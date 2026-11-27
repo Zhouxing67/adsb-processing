@@ -16,7 +16,7 @@ from .candidates import Candidate, CandidateIndex
 from .edge_dtw import decode_arrival_route, decode_departure_route
 from .models import FlightOD, MapMatchingError, MapMatchingFailure, MatchConfig
 from .path import DirectedEdge, DirectedEdgeId, EdgeId, Path
-from .recovery import project_observations, trim_runway_edges
+from .recovery import parse_runway_refs, project_observations, trim_runway_edges
 from .router import DirectedNetworkRouter
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,8 @@ class Matcher:
             if flight.movement is None:
                 # Apply the same per-direction conflict checks as a database-loaded flight.
                 flight = Flight(flight.rows, movement=movetype)
-        is_departure, _ = self._flight_stand_edges(flight)
+        is_departure = self._validate_flight_direction(flight)
+        self._flight_stand_edges(flight)
         candidates = []
         if not flight.runway_ref:
             observations = project_observations(self.airport_graph, flight)
@@ -129,10 +130,10 @@ class Matcher:
                 phase1_edges, all_runway_roll_edges, is_departure=is_departure
             )
             if trimmed and self._is_valid_pure_path(flight, trimmed, is_departure):
-                return Path(self.airport_graph, trimmed)
+                return Path(self.airport_graph, trimmed, validate=False)
 
         # Phase 2: OD-bounded decoding with zero-emission start/end edge layers.
-        _, stand_edges = self._flight_stand_edges(flight)
+        stand_edges = self._flight_stand_edges(flight)
         runway = self._flight_runway_spec(
             flight, layers[-1] if is_departure else layers[0], is_departure
         )
@@ -165,7 +166,7 @@ class Matcher:
                 "Retained candidates have no along-network movement; "
                 "a directed path cannot be determined",
             )
-        return Path(self.airport_graph, trimmed)
+        return Path(self.airport_graph, trimmed, validate=False)
 
     def _decode(
         self,
@@ -237,19 +238,15 @@ class Matcher:
         if flight.runway_ref:
             expected_runway = flight.runway_ref.upper()
             node_runways = {
-                part.strip()
+                ref
                 for edge_id in interface["runway"]
-                for part in str(self.airport_graph.graph.edges[edge_id].get("ref") or "")
-                .upper()
-                .split("/")
-                if part.strip()
+                for ref in parse_runway_refs(self.airport_graph.graph.edges[edge_id].get("ref"))
             }
             if expected_runway not in node_runways:
                 return False
         return True
 
-    def _flight_stand_edges(self, flight: Flight) -> tuple[bool, frozenset[DirectedEdgeId]]:
-        is_departure = self._validate_flight_direction(flight)
+    def _flight_stand_edges(self, flight: Flight) -> frozenset[DirectedEdgeId]:
         if not flight.stand_ref:
             raise MapMatchingError(
                 MapMatchingFailure.MISSING_OD,
@@ -265,7 +262,7 @@ class Matcher:
                 f"Unknown or unusable stand in flight OD: {flight.stand_ref!r}",
                 context={"field": "stand", "value": flight.stand_ref},
             )
-        return is_departure, stand_edges
+        return stand_edges
 
     def _flight_runway_spec(
         self,
@@ -296,8 +293,7 @@ class Matcher:
                 "Missing flight OD: runway is required when track does not reach a runway",
                 context={"fields": ["runway"]},
             )
-        raw_ref = str(self.airport_graph.graph.edges[hit].get("ref") or "").upper()
-        refs = [ref.strip() for ref in raw_ref.split("/") if ref.strip()]
+        refs = parse_runway_refs(self.airport_graph.graph.edges[hit].get("ref"))
         od = FlightOD(movement, stand, "/".join(refs) or None, "inferred", hit)
         boundary = self._runway_boundary(refs[0] if refs else None, is_departure)
         return _RunwaySpec(od, boundary.boundary_edges, boundary.roll_edges)
@@ -310,9 +306,7 @@ class Matcher:
         for u, v, key, data in graph.graph.edges(keys=True, data=True):
             if data.get("aeroway") != "runway":
                 continue
-            if runway_ref is None or runway_ref in {
-                ref.strip() for ref in str(data.get("ref") or "").upper().split("/")
-            }:
+            if runway_ref is None or runway_ref in parse_runway_refs(data.get("ref")):
                 roll_edges.update(((u, v, key), (v, u, key)))
         target_interface_edges: set[EdgeId] = (
             set(graph.edge_to_runways)
@@ -338,15 +332,12 @@ class Matcher:
 
     def _candidates(self, observation_index: int, point: Point) -> list[Candidate]:
         """Find the nearest candidates in one complete-radius spatial query."""
-        candidates = self.index.candidates(
+        return self.index.candidates(
             observation_index,
             point,
             self.config.candidate_radius,
             self.config.max_candidates,
         )
-        return [
-            candidate for candidate in candidates if candidate.edge_id[0] != candidate.edge_id[1]
-        ]
 
 
 def get_od(

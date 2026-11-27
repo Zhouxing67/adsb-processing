@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from shapely.geometry import Point
 
@@ -10,6 +11,11 @@ from airport_surface import AirportGraph
 from flight import Flight
 
 from .path import DirectedEdge, EdgeId
+
+
+def parse_runway_refs(raw_ref: Any) -> tuple[str, ...]:
+    """Split a raw runway ``ref`` attribute (e.g. ``'01/19'``) into uppercase labels."""
+    return tuple(part.strip() for part in str(raw_ref or "").upper().split("/") if part.strip())
 
 
 def project_observations(airport_graph: AirportGraph, flight: Flight) -> list[Point]:

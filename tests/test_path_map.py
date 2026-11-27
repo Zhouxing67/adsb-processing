@@ -21,7 +21,6 @@ from path_map import (
     PathRecord,
     get_od,
 )
-from path_map.candidates import Candidate
 from tests.flight_database_fixture import create_flight_database
 
 
@@ -343,16 +342,17 @@ def test_candidate_search_respects_max_candidates_after_distance_sorting():
     assert candidates[0].edge_id == ("1", "2", 0)
 
 
-def test_self_loop_candidates_are_ignored():
+def test_self_loop_edges_are_excluded_by_candidate_index():
     airport_graph, _ = straight_airport_graph()
+    pos = airport_graph.graph.nodes["1"]["pos"]
+    airport_graph.graph.add_edge(
+        "1",
+        "1",
+        key=2,
+        geometry=LineString([pos, (pos[0] + 0.0001, pos[1]), pos]),
+    )
     matcher = robust_matcher(airport_graph)
-    matcher.index = type(
-        "SelfLoopIndex",
-        (),
-        {"candidates": lambda self, *_args: [Candidate(0, ("1", "1", 2), 0.0)]},
-    )()
-
-    assert matcher._candidates(0, Point(0, 0)) == []
+    assert all(edge[0] != edge[1] for edge in matcher.index.edge_ids)
 
 
 def test_all_observations_without_candidates_still_fail():

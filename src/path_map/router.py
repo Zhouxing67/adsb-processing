@@ -14,7 +14,6 @@ from airport_surface import NodeId
 from .candidates import CandidateIndex
 from .path import DirectedEdge, DirectedEdgeId, EdgeId
 
-ZERO_DISTANCE_TOLERANCE_M = 1e-9
 ANGLE_COMPARISON_TOLERANCE_DEG = 1e-9
 
 type Tangent = tuple[float, float]
@@ -54,8 +53,6 @@ class DirectedNetworkRouter:
         for edge, line in zip(index.edge_ids, index.lines):
             u, v, key = edge
             length = line.length
-            if u == v or length <= ZERO_DISTANCE_TOLERANCE_M:
-                continue
             reverse: DirectedEdgeId = (v, u, key)
             start_point = Point(line.coords[0])
             end_point = Point(line.coords[-1])
@@ -127,7 +124,7 @@ class DirectedNetworkRouter:
 
     def edge_centroid(self, edges: Iterable[DirectedEdgeId]) -> Point:
         """Return the mean endpoint coordinate of the given directed edges."""
-        points = [self._endpoints[edge][0] for edge in edges if edge in self._endpoints]
+        points = [self._endpoints[edge][0] for edge in edges]
         return Point(
             sum(point.x for point in points) / len(points),
             sum(point.y for point in points) / len(points),

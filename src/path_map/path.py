@@ -44,10 +44,13 @@ class Path(Sequence[DirectedEdge]):
         self,
         airport_graph: AirportGraph,
         edges: Sequence[DirectedEdge | EdgeId],
+        *,
+        validate: bool = True,
     ) -> None:
         self.airport_graph = airport_graph
         self._edges = tuple(e if isinstance(e, DirectedEdge) else DirectedEdge(*e) for e in edges)
-        self.base_validate()
+        if validate:
+            self.base_validate()
 
     def __len__(self) -> int:
         return len(self._edges)

@@ -12,6 +12,8 @@ from airport_surface import AirportGraph
 
 from .path import EdgeId
 
+ZERO_DISTANCE_TOLERANCE_M = 1e-9
+
 
 @dataclass(frozen=True, slots=True)
 class Candidate:
@@ -33,8 +35,10 @@ class CandidateIndex:
         self.edge_ids: list[EdgeId] = []
         self.lines: list[LineString] = []
         for u, v, key in airport_graph.graph.edges(keys=True):
+            if u == v:
+                continue
             line = airport_graph.project_shape(airport_graph.oriented_edge_geometry(u, v, key))
-            if line.is_empty or line.length == 0:
+            if line.is_empty or line.length <= ZERO_DISTANCE_TOLERANCE_M:
                 continue
             self.edge_ids.append((u, v, key))
             self.lines.append(line)

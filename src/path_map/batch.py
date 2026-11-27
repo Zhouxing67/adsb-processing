@@ -13,6 +13,7 @@ from flight import Flight
 from .matcher import Matcher
 from .models import MapMatchingError
 from .path import Path
+from .recovery import parse_runway_refs
 
 
 def _infer_stand_ref(
@@ -43,8 +44,7 @@ def _infer_runway_ref(
     interface = airport_graph.runway_interfaces.get(interface_node)
     if interface is not None:
         for edge_id in interface["runway"]:
-            raw_ref = str(airport_graph.graph.edges[edge_id].get("ref") or "").upper()
-            refs.update(part.strip() for part in raw_ref.split("/") if part.strip())
+            refs.update(parse_runway_refs(airport_graph.graph.edges[edge_id].get("ref")))
     if not refs:
         edge_runways = airport_graph.runways_for_edge(boundary_edge)
         if edge_runways:

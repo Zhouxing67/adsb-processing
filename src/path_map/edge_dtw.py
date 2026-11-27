@@ -46,13 +46,11 @@ def directed_edge_distances(
     router: DirectedNetworkRouter,
 ) -> dict[DirectedEdgeId, float]:
     """Expand undirected edge candidates to both travel directions keeping min 2D distance."""
+    del router  # CandidateIndex guarantees every indexed edge is valid in both directions.
     distances: dict[DirectedEdgeId, float] = {}
-    lengths = router.lengths
     for candidate in candidates:
         u, v, key = candidate.edge_id
         for directed_edge in ((u, v, key), (v, u, key)):
-            if directed_edge not in lengths:
-                continue
             previous = distances.get(directed_edge)
             if previous is None or candidate.distance < previous:
                 distances[directed_edge] = candidate.distance
@@ -76,7 +74,7 @@ def _build_emission_layers(
     layer_points: list[Point] = []
 
     if start_edges is not None:
-        valid_start = {edge: 0.0 for edge in start_edges if edge in router.lengths}
+        valid_start = {edge: 0.0 for edge in start_edges}
         if not valid_start:
             raise nx.NetworkXNoPath("No usable start boundary edges")
         emission_layers.append(valid_start)
@@ -92,7 +90,7 @@ def _build_emission_layers(
         layer_points.append(point)
 
     if end_edges is not None:
-        valid_end = {edge: 0.0 for edge in end_edges if edge in router.lengths}
+        valid_end = {edge: 0.0 for edge in end_edges}
         if not valid_end:
             raise nx.NetworkXNoPath("No usable end boundary edges")
         emission_layers.append(valid_end)
@@ -237,10 +235,9 @@ class DepartureTransitionStep:
                 if self.allow_reversal:
                     u, v, key = directed_edge
                     rev_edge: DirectedEdgeId = (v, u, key)
-                    if rev_edge in self.router.lengths:
-                        flipped_from_pushback.append(
-                            (index, score, rev_edge, distances_from(rev_edge))
-                        )
+                    flipped_from_pushback.append(
+                        (index, score, rev_edge, distances_from(rev_edge))
+                    )
 
         inv_scale = 1.0 / self.length_scale_m
         reversal_penalty = -self.reversal_penalty_m * inv_scale
