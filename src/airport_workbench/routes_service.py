@@ -11,9 +11,9 @@ from airport_surface import AirportGraph
 from flight.flight_repository import FlightDatabase
 from path_map import PathGraphMismatch
 from route_library.anomalies import detect_route_anomalies
+from route_library.importer import MatchedRouteItem, import_matched_paths
 from route_library.models import (
     RouteEntry,
-    RouteFlightMatch,
     RouteStatus,
     normalize_movement,
     normalize_runway_ref,
@@ -392,6 +392,12 @@ class RouteLibraryService:
         *,
         replace_candidates: bool = False,
     ) -> dict[str, Any]:
+        """Import in-memory matched flights via the shared ``import_matched_paths`` core.
+
+        Defaults to ``replace_candidates=False`` (incremental append), unlike the CLI batch
+        importer (``adsb routes import``, which defaults to ``replace_candidates=True``), so
+        partial interactive workbench runs do not wipe existing candidate routes.
+        """
         if self.flight_database.read_only:
             raise ValueError("当前数据库为只读模式，无法写入路径库")
         resolved: dict[str, Any]
@@ -425,71 +431,40 @@ class RouteLibraryService:
                     successful.append((key, result.stand_ref, result.runway_ref, result.path))
             resolved = self._resolve_items([key for key, _, _, _ in successful])
 
-        matched_records = []
+        matched_items: list[MatchedRouteItem] = []
         for key, result_stand, runway_ref, path in successful:
             item = resolved.get(key)
             if item is None:
                 continue
-            stand_ref = result_stand or item.stand_position
-            matched_records.append(
-                (item.flight_id, item.movement_type, stand_ref, runway_ref, path)
+            matched_items.append(
+                MatchedRouteItem(
+                    flight_id=str(item.flight_id),
+                    movement=item.movement_type,
+                    stand_ref=result_stand or item.stand_position,
+                    runway_ref=runway_ref,
+                    path=path,
+                )
             )
 
-        unique_entries: dict[str, RouteEntry] = {}
-        flight_matches: list[RouteFlightMatch] = []
-        skipped_missing_stand = 0
-        skipped_invalid_path = 0
-        for flight_id, movement, stand_ref, runway_ref, path in matched_records:
-            if not stand_ref or not stand_ref.strip():
-                skipped_missing_stand += 1
-                continue
-            if not runway_ref or not runway_ref.strip():
-                skipped_invalid_path += 1
-                continue
-            try:
-                entry = RouteEntry.from_path(
-                    self.airport_graph,
-                    path,
-                    movement=movement,
-                    stand_ref=stand_ref,
-                    runway_ref=runway_ref,
-                    graph_identity=self.graph_id,
-                )
-            except ValueError:
-                skipped_invalid_path += 1
-                continue
-            unique_entries.setdefault(entry.route_id, entry)
-            if flight_id and str(flight_id).strip():
-                flight_matches.append(
-                    RouteFlightMatch(
-                        route_id=entry.route_id,
-                        movement=movement,
-                        flight_id=str(flight_id),
-                    )
-                )
-
-        entries = list(unique_entries.values())
         try:
-            if replace_candidates:
-                deleted, inserted, existing = self.repository.replace_candidates(
-                    self.graph_id, entries, flight_matches=flight_matches
-                )
-            else:
-                deleted = 0
-                inserted, existing = self.repository.upsert_routes(
-                    entries, flight_matches=flight_matches
-                )
+            result = import_matched_paths(
+                self.airport_graph,
+                self.graph_id,
+                matched_items,
+                self.repository,
+                replace_candidates=replace_candidates,
+            )
         except self.flight_database.database_error as error:
-            logger.exception("Failed to write %d routes to route_library", len(entries))
+            logger.exception("Failed to write matched routes to route_library")
             raise RuntimeError(f"路径库写入失败：{error}") from error
 
         return {
-            "graph_id": self.graph_id,
-            "evaluated_flights": len(matched_records),
-            "unique_routes": len(entries),
-            "deleted_candidates": deleted,
-            "inserted_routes": inserted,
-            "existing_routes": existing,
-            "skipped_missing_stand": skipped_missing_stand,
-            "skipped_invalid_path": skipped_invalid_path,
+            "graph_id": result.graph_id,
+            "evaluated_flights": result.evaluated_flights,
+            "unique_routes": result.unique_routes,
+            "deleted_candidates": result.deleted_candidates,
+            "inserted_routes": result.inserted_routes,
+            "existing_routes": result.existing_routes,
+            "skipped_missing_stand": result.skipped_missing_stand,
+            "skipped_invalid_path": result.skipped_missing_runway + result.skipped_invalid_path,
         }

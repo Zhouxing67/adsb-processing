@@ -6,7 +6,13 @@ from .anomalies import (
     RouteAnomalyReport,
     detect_route_anomalies,
 )
-from .importer import ImportSummary, import_batch_run
+from .importer import (
+    ImportSummary,
+    MatchedImportResult,
+    MatchedRouteItem,
+    import_batch_run,
+    import_matched_paths,
+)
 from .lookup import (
     HistoricalRouteLookup,
     HistoricalRouteQuery,
@@ -33,6 +39,8 @@ __all__ = [
     "HistoricalRouteLookup",
     "HistoricalRouteQuery",
     "ImportSummary",
+    "MatchedImportResult",
+    "MatchedRouteItem",
     "ROUTE_FLIGHT_MATCHES_TABLE",
     "ROUTE_LIBRARY_TABLE",
     "RouteAnomalyReason",
@@ -47,6 +55,7 @@ __all__ = [
     "find_historical_routes",
     "get_his_path",
     "import_batch_run",
+    "import_matched_paths",
     "make_route_id",
     "serialize_edges",
 ]
