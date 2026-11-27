@@ -1,6 +1,13 @@
 """HMM map matching for :class:`airport_surface.AirportGraph`."""
 
-from .batch import BatchStats, MatchOutcome, match_batch
+from .batch import (
+    BatchStats,
+    MatchOutcome,
+    ParallelBatchMatcher,
+    default_match_workers,
+    match_batch,
+    match_batch_parallel,
+)
 from .matcher import Matcher, get_od
 from .models import (
     FlightOD,
@@ -13,7 +20,10 @@ from .path import DirectedEdge, Path, PathGraphMismatch, PathRecord
 __all__ = [
     "BatchStats",
     "MatchOutcome",
+    "ParallelBatchMatcher",
+    "default_match_workers",
     "match_batch",
+    "match_batch_parallel",
     "DirectedEdge",
     "FlightOD",
     "get_od",

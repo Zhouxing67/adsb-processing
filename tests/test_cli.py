@@ -82,13 +82,16 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
             closed.append(True)
 
     class FakeRunner:
-        def __init__(self, graph_path, datasets, output_dir, *, match_config, limit) -> None:
+        def __init__(
+            self, graph_path, datasets, output_dir, *, match_config, limit, workers=None
+        ) -> None:
             recorded.update(
                 graph_path=graph_path,
                 datasets=datasets,
                 output_dir=output_dir,
                 match_config=match_config,
                 limit=limit,
+                workers=workers,
             )
 
         def run(self) -> None:
@@ -97,7 +100,7 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
     settings = SimpleNamespace(
         graph_path=tmp_path / "graph.json",
         database=SimpleNamespace(dsn="postgresql://test"),
-        batch=SimpleNamespace(output_dir=tmp_path / "default_out", limit=50),
+        batch=SimpleNamespace(output_dir=tmp_path / "default_out", limit=50, workers=None),
         matching=SimpleNamespace(),
     )
     monkeypatch.setattr(match_cli, "load_settings", lambda: settings)
@@ -107,12 +110,13 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
     override_out = tmp_path / "custom_out"
     result = runner.invoke(
         app,
-        ["match", "batch", "--limit", "5", "--output-dir", str(override_out)],
+        ["match", "batch", "--limit", "5", "--output-dir", str(override_out), "--workers", "4"],
     )
     assert result.exit_code == 0
     assert recorded["ran"] is True
     assert recorded["limit"] == 5
     assert recorded["output_dir"] == override_out
+    assert recorded["workers"] == 4
     assert closed == [True]
 
 

@@ -11,7 +11,20 @@ from typing import Any, Callable, Iterable, Sequence
 
 from airport_surface import AirportGraph, graph_id
 from flight import Flight
-from path_map import BatchStats, MatchConfig, Matcher, MatchOutcome, Path, match_batch
+from path_map import (
+    BatchStats,
+    MatchConfig,
+    Matcher,
+    MatchOutcome,
+    ParallelBatchMatcher,
+    Path,
+    default_match_workers,
+    match_batch,
+)
+
+_DEFAULT_MATCHER_CLS = Matcher
+PARALLEL_MIN_FLIGHTS = 64
+PARALLEL_WARM_MIN_FLIGHTS = 16
 
 
 @dataclass(slots=True)
@@ -80,14 +93,20 @@ class FlightMatchTasks:
         config: MatchConfig,
         validate_keys: Callable[[Sequence[str]], set[str]],
         load_flights_batch: Callable[[Sequence[str]], dict[str, Flight]] | None = None,
+        workers: int | None = None,
     ) -> None:
         self.load_flight = load_flight
         self.load_flights_batch = load_flights_batch
         self.validate_keys = validate_keys
         self.lock = lock
+        self.airport_graph = airport_graph
         self.match_config = config
         self.graph_id = graph_id(airport_graph)
         self.matcher = Matcher(airport_graph, self.match_config)
+        self._workers = default_match_workers() if workers is None else workers
+        if self._workers < 1:
+            raise ValueError("workers must be >= 1")
+        self._parallel_matcher: ParallelBatchMatcher | None = None
         self._closing = False
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="flight-match")
         self.tasks: dict[str, MatchTask] = {}
@@ -97,6 +116,10 @@ class FlightMatchTasks:
         with self.lock:
             self._closing = True
         self.executor.shutdown(wait=True, cancel_futures=True)
+        parallel_matcher = self._parallel_matcher
+        self._parallel_matcher = None
+        if parallel_matcher is not None:
+            parallel_matcher.close(cancel_futures=True)
         with self.lock:
             for task in self.tasks.values():
                 self._fail_pending(task.flight_keys, task.task_id, "工作台已关闭")
@@ -220,10 +243,99 @@ class FlightMatchTasks:
                 )
         return {"graph_id": self.graph_id, "tasks": payload, "progress": total_stats.progress()}
 
+    def _use_parallel(self, count: int) -> bool:
+        min_flights = (
+            PARALLEL_WARM_MIN_FLIGHTS
+            if self._parallel_matcher is not None
+            else PARALLEL_MIN_FLIGHTS
+        )
+        return (
+            self._workers > 1
+            and count >= min_flights
+            and self.load_flights_batch is not None
+            and Matcher is _DEFAULT_MATCHER_CLS
+            and type(self.matcher) is _DEFAULT_MATCHER_CLS
+        )
+
+    def _is_closing(self) -> bool:
+        with self.lock:
+            return self._closing
+
+    def _ensure_parallel_matcher(self) -> ParallelBatchMatcher:
+        if self._parallel_matcher is None:
+            self._parallel_matcher = ParallelBatchMatcher(
+                self.airport_graph,
+                self.match_config,
+                workers=self._workers,
+            )
+        return self._parallel_matcher
+
     def _run(self, task_id: str, keys: tuple[str, ...]) -> None:
+        if self._use_parallel(len(keys)):
+            self._run_parallel(task_id, keys)
+            return
         inputs = self._batch_inputs(task_id, keys)
         for outcome in match_batch(self.matcher, inputs, capture_system_errors=True):
             self._complete(task_id, outcome)
+
+    def _run_parallel(self, task_id: str, keys: tuple[str, ...]) -> None:
+        assert self.load_flights_batch is not None
+        runner = self._ensure_parallel_matcher()
+        for offset in range(0, len(keys), BATCH_LOAD_SIZE):
+            chunk = keys[offset : offset + BATCH_LOAD_SIZE]
+            active_chunk: list[str] = []
+            with self.lock:
+                if self._closing:
+                    return
+                for key in chunk:
+                    if self.results[key].task_id == task_id:
+                        active_chunk.append(key)
+            if not active_chunk:
+                continue
+            try:
+                preloaded = self.load_flights_batch(active_chunk)
+            except Exception:
+                preloaded = {}
+
+            ready_items: list[tuple[str, Flight]] = []
+            for key in active_chunk:
+                with self.lock:
+                    if self._closing:
+                        return
+                    result = self.results[key]
+                    if result.task_id != task_id:
+                        continue
+                    result.status = "matching"
+                    result.updated_at = self._now()
+                    self._snapshot_task_result(key, task_id)
+                flight = preloaded.pop(key, None)
+                if flight is None:
+                    try:
+                        flight = self.load_flight(key)
+                    except Exception as error:
+                        reason = f"系统异常（非正常匹配失败）：{type(error).__name__}: {error}"
+                        self._complete(
+                            task_id,
+                            MatchOutcome(
+                                key=key,
+                                observation_count=None,
+                                elapsed_seconds=0.0,
+                                reason=reason,
+                                failure_type="system",
+                                error_kind="system",
+                            ),
+                        )
+                        continue
+                ready_items.append((key, flight))
+
+            if not ready_items:
+                continue
+            for outcome in runner.match_chunk(
+                ready_items,
+                capture_system_errors=True,
+                should_stop=self._is_closing,
+            ):
+                self._complete(task_id, outcome)
 
     def _batch_inputs(
         self,

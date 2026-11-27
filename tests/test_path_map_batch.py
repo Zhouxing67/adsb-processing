@@ -5,7 +5,16 @@ import pandas as pd
 import pytest
 
 from flight import Flight
-from path_map import BatchStats, MapMatchingError, MapMatchingFailure, Path, match_batch
+from path_map import (
+    BatchStats,
+    MapMatchingError,
+    MapMatchingFailure,
+    MatchConfig,
+    Matcher,
+    Path,
+    match_batch,
+    match_batch_parallel,
+)
 from path_map.path import DirectedEdge
 
 
@@ -134,3 +143,72 @@ def test_batch_infers_missing_stand_and_runway_from_path():
     assert (outcomes[0].stand_ref, outcomes[0].runway_ref) == ("301", "18L/36R")
     assert (outcomes[1].stand_ref, outcomes[1].runway_ref) == ("301", "18L/36R")
     assert (outcomes[2].stand_ref, outcomes[2].runway_ref) == ("999", "01")
+
+
+def test_match_batch_parallel_matches_serial_results():
+    from tests.test_path_map import straight_od_graph
+
+    airport_graph, to_wgs84 = straight_od_graph()
+    config = MatchConfig(candidate_radius=20.0, max_candidates=4, gps_sigma=5.0)
+    pts = [to_wgs84.transform(450_000.0 + x, 4_428_000.0) for x in (2.0, 12.0, 22.0)]
+
+    good_flights = [
+        Flight(
+            [
+                {
+                    "flight_id": f"dep-{idx}",
+                    "timestamp": f"2026-01-01T00:0{step}:00+00:00",
+                    "longitude": lon,
+                    "latitude": lat,
+                    "dep_stand_position": "009",
+                    "org_runway": "01",
+                }
+                for step, (lon, lat) in enumerate(pts)
+            ],
+            movement="departure",
+        )
+        for idx in range(6)
+    ]
+    bad_flight = Flight(
+        [
+            {
+                "flight_id": "bad-0",
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "longitude": 116.0,
+                "latitude": 40.0,
+            }
+        ],
+        movement="departure",
+    )
+    items = [(item.flight_id, item) for item in (*good_flights, bad_flight)]
+
+    serial = {
+        outcome.key: (
+            outcome.status,
+            outcome.failure_type,
+            outcome.path.edge_ids if outcome.path is not None else None,
+            outcome.stand_ref,
+            outcome.runway_ref,
+        )
+        for outcome in match_batch(Matcher(airport_graph, config), items)
+    }
+    parallel = {
+        outcome.key: (
+            outcome.status,
+            outcome.failure_type,
+            outcome.path.edge_ids if outcome.path is not None else None,
+            outcome.stand_ref,
+            outcome.runway_ref,
+        )
+        for outcome in match_batch_parallel(
+            airport_graph,
+            items,
+            config=config,
+            workers=2,
+            chunk_size=2,
+        )
+    }
+
+    assert parallel == serial
+    assert parallel["dep-0"][0] == "success"
+    assert parallel["bad-0"][1] == MapMatchingFailure.NO_CANDIDATES.value

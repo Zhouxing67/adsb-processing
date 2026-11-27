@@ -37,6 +37,14 @@ def run_batch(
             help="Override [batch].output_dir in config.local.toml.",
         ),
     ] = None,
+    workers: Annotated[
+        int | None,
+        typer.Option(
+            "--workers",
+            min=1,
+            help="Override [batch].workers in config.local.toml (1 for serial).",
+        ),
+    ] = None,
 ) -> None:
     """Run offline batch path matching against PostgreSQL and write report artifacts."""
     try:
@@ -54,6 +62,7 @@ def run_batch(
                     output_dir if output_dir is not None else settings.batch.output_dir,
                     match_config=settings.matching,
                     limit=limit if limit is not None else settings.batch.limit,
+                    workers=workers if workers is not None else settings.batch.workers,
                 ).run()
             except database.database_error as error:
                 typer.secho(f"PostgreSQL: {error}", fg=typer.colors.RED, err=True)
@@ -99,6 +108,7 @@ def run_workbench(
                     input_time_semantics=BEIJING,
                     display_timezone=wb.display_timezone,
                     flight_database=database,
+                    match_workers=wb.match_workers,
                 )
             except database.database_error as error:
                 typer.secho(f"PostgreSQL: {error}", fg=typer.colors.RED, err=True)

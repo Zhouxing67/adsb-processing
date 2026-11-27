@@ -145,6 +145,7 @@ class FlightWorkbench:
         match_config: MatchConfig | None = None,
         input_time_semantics: str = "UTC",
         display_timezone: str = "UTC",
+        match_workers: int | None = None,
     ) -> None:
         self.airport_graph = airport_graph
         self.match_config = match_config or MatchConfig()
@@ -170,6 +171,7 @@ class FlightWorkbench:
             config=self.match_config,
             validate_keys=self._validate_keys,
             load_flights_batch=self._flights_batch,
+            workers=match_workers,
         )
         self.routes_service = RouteLibraryService(
             self.airport_graph,

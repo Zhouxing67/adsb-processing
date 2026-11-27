@@ -28,6 +28,7 @@ def open_workbench(
     input_time_semantics: str = "UTC",
     display_timezone: str = "UTC",
     flight_database: FlightDatabase | None = None,
+    match_workers: int | None = None,
 ) -> AirportGraph:
     """Serve the workbench and block until it is stopped or finished."""
     session = EditorSession(airport_graph)
@@ -44,6 +45,7 @@ def open_workbench(
         input_time_semantics=input_time_semantics,
         display_timezone=display_timezone,
         flight_database=flight_database,
+        match_workers=match_workers,
     )
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="info"))
     if open_browser:

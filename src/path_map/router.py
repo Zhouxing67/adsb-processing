@@ -7,6 +7,9 @@ from functools import lru_cache
 from math import acos, degrees, hypot
 
 import networkx as nx
+import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra as csgraph_dijkstra
 from shapely.geometry import LineString, Point
 
 from airport_surface import NodeId
@@ -72,22 +75,36 @@ class DirectedNetworkRouter:
         for edge in self.lengths:
             self._directed_edges[edge] = DirectedEdge(*edge)
             self.outgoing.setdefault(edge[0], []).append(edge)
-        for edge in self.lengths:
+
+        self._edge_list: list[DirectedEdgeId] = list(self.lengths)
+        self._edge_to_idx: dict[DirectedEdgeId, int] = {
+            edge: idx for idx, edge in enumerate(self._edge_list)
+        }
+        csr_rows: list[int] = []
+        csr_cols: list[int] = []
+        csr_data: list[float] = []
+        for src_idx, edge in enumerate(self._edge_list):
             end = edge[1]
             for following in self.outgoing.get(end, ()):
                 angle = self.turn_angle(edge, following)
                 if angle <= self.max_turn_angle_deg + ANGLE_COMPARISON_TOLERANCE_DEG:
-                    self.graph.add_edge(
-                        edge, following, length=self.lengths[following], angle=angle
-                    )
+                    weight = self.lengths[following]
+                    self.graph.add_edge(edge, following, length=weight, angle=angle)
+                    csr_rows.append(src_idx)
+                    csr_cols.append(self._edge_to_idx[following])
+                    csr_data.append(weight)
         nx.freeze(self.graph)
+
+        num_edges = len(self._edge_list)
+        self._csr = csr_matrix(
+            (csr_data, (csr_rows, csr_cols)),
+            shape=(num_edges, num_edges),
+            dtype=np.float64,
+        )
+        self._dist_rows: list[np.ndarray | None] = [None] * num_edges
 
         graph = self.graph
         directed_edges = self._directed_edges
-
-        @lru_cache(maxsize=4_096)
-        def _distances_from(source: DirectedEdgeId) -> dict[DirectedEdgeId, float]:
-            return dict(nx.single_source_dijkstra_path_length(graph, source, weight="length"))
 
         @lru_cache(maxsize=50_000)
         def _route_tail(
@@ -99,7 +116,6 @@ class DirectedNetworkRouter:
                 return None
             return tuple(directed_edges[edge] for edge in route[1:])
 
-        self._distances_from = _distances_from
         self._route_tail = _route_tail
 
     def turn_angle(
@@ -142,9 +158,27 @@ class DirectedNetworkRouter:
                 result.append(edge)
         return result
 
+    def edge_index(self, edge: DirectedEdgeId) -> int:
+        """Return the compact integer index of ``edge`` in the dual graph."""
+        return self._edge_to_idx[edge]
+
+    def distance_array_from_index(self, src_idx: int) -> np.ndarray:
+        """Return cached single-source shortest distance array (inf = unreachable)."""
+        row = self._dist_rows[src_idx]
+        if row is None:
+            row = np.asarray(
+                csgraph_dijkstra(self._csr, directed=True, indices=src_idx),
+                dtype=np.float64,
+            )
+            self._dist_rows[src_idx] = row
+        return row
+
     def distances_from(self, source: DirectedEdgeId) -> dict[DirectedEdgeId, float]:
-        """Return single-source dual-graph shortest distances (hot path during Viterbi)."""
-        return self._distances_from(source)
+        """Return single-source dual-graph shortest distances as a mapping."""
+        row = self.distance_array_from_index(self._edge_to_idx[source])
+        edge_list = self._edge_list
+        reachable = np.flatnonzero(np.isfinite(row))
+        return {edge_list[int(idx)]: float(row[int(idx)]) for idx in reachable}
 
     def route_tail(
         self, source: DirectedEdgeId, target: DirectedEdgeId

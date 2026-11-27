@@ -49,6 +49,7 @@ def create_app(
     input_time_semantics: str = "UTC",
     display_timezone: str = "UTC",
     flight_database: FlightDatabase | None = None,
+    match_workers: int | None = None,
 ) -> FastAPI:
     browser = BrowserState(session)
     flight_mode = flight_database is not None
@@ -60,6 +61,7 @@ def create_app(
             match_config=match_config,
             input_time_semantics=input_time_semantics,
             display_timezone=display_timezone,
+            match_workers=match_workers,
         )
         if flight_workbench.dataset_total_flights == 0:
             flight_workbench.close()

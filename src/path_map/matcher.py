@@ -97,9 +97,12 @@ class Matcher:
         observations = project_observations(self.airport_graph, flight)
         matched_observations: list[Point] = []
         layers: list[list[Candidate]] = []
-
-        for index, point in enumerate(observations):
-            candidates = self._candidates(index, point)
+        candidate_lists = self.index.candidates_batch(
+            observations,
+            self.config.candidate_radius,
+            self.config.max_candidates,
+        )
+        for point, candidates in zip(observations, candidate_lists):
             if not candidates:
                 continue
             matched_observations.append(point)

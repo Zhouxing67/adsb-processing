@@ -17,7 +17,10 @@ from path_map import (
     BatchStats,
     MatchConfig,
     Matcher,
+    MatchOutcome,
+    ParallelBatchMatcher,
     PathRecord,
+    default_match_workers,
     match_batch,
 )
 
@@ -49,17 +52,21 @@ class BatchMatchingRunner:
         *,
         match_config: MatchConfig | None = None,
         limit: int | None = None,
+        workers: int | None = None,
     ) -> None:
         self.graph_path = graph_path
         self.output_dir = output_dir
         self.match_config = match_config or MatchConfig()
         self.limit = limit
+        self.workers = default_match_workers() if workers is None else workers
+        if self.workers < 1:
+            raise ValueError("workers must be >= 1")
         self.datasets = datasets
 
     def _run_batch(
         self,
         dataset: DatabaseDataset,
-        matcher: Matcher,
+        matcher: Matcher | ParallelBatchMatcher,
         graph_identity: str,
         path_file: TextIO,
         match_file: TextIO,
@@ -68,7 +75,12 @@ class BatchMatchingRunner:
         started = time.perf_counter()
         stats = BatchStats()
         inputs = ((flight.flight_id, flight) for flight in dataset.iterate(limit=self.limit))
-        for number, outcome in enumerate(match_batch(matcher, inputs), start=1):
+        outcomes: Iterator[MatchOutcome] = (
+            matcher.match_iter(inputs)
+            if isinstance(matcher, ParallelBatchMatcher)
+            else match_batch(matcher, inputs)
+        )
+        for number, outcome in enumerate(outcomes, start=1):
             stats.add(outcome.status, outcome.failure_type, outcome.elapsed_seconds)
             result: dict[str, Any] = {
                 "flight_id": outcome.key,
@@ -134,7 +146,6 @@ class BatchMatchingRunner:
         if not self.graph_path.exists():
             raise FileNotFoundError(f"Airport graph does not exist: {self.graph_path}")
         airport_graph = load_graph(self.graph_path)
-        matcher = Matcher(airport_graph, self.match_config)
         run_started_at = datetime.now(LOCAL_TIMEZONE)
         run_dir = self.output_dir / run_started_at.strftime("%Y%m%d_%H%M%S")
         run_dir.mkdir(parents=True, exist_ok=False)
@@ -146,26 +157,41 @@ class BatchMatchingRunner:
         stats = BatchStats()
         path_ids: dict[tuple[tuple[Any, Any, Any], ...], int] = {}
         started = time.perf_counter()
-        with (
-            (run_dir / "paths.jsonl").open("w", encoding="utf-8") as path_file,
-            (run_dir / "matches.jsonl").open("w", encoding="utf-8") as match_file,
-        ):
-            for dataset in self.datasets:
-                summary, batch_stats = self._run_batch(
-                    dataset,
-                    matcher,
-                    graph_identity,
-                    path_file,
-                    match_file,
-                    path_ids,
-                )
-                summaries.append(summary)
-                stats.merge(batch_stats)
+        parallel_matcher = (
+            ParallelBatchMatcher(airport_graph, self.match_config, workers=self.workers)
+            if self.workers > 1
+            else None
+        )
+        matcher: Matcher | ParallelBatchMatcher = (
+            parallel_matcher
+            if parallel_matcher is not None
+            else Matcher(airport_graph, self.match_config)
+        )
+        try:
+            with (
+                (run_dir / "paths.jsonl").open("w", encoding="utf-8") as path_file,
+                (run_dir / "matches.jsonl").open("w", encoding="utf-8") as match_file,
+            ):
+                for dataset in self.datasets:
+                    summary, batch_stats = self._run_batch(
+                        dataset,
+                        matcher,
+                        graph_identity,
+                        path_file,
+                        match_file,
+                        path_ids,
+                    )
+                    summaries.append(summary)
+                    stats.merge(batch_stats)
+        finally:
+            if parallel_matcher is not None:
+                parallel_matcher.close()
 
         report = {
             "started_at": run_started_at.isoformat(),
             "completed_at": datetime.now(LOCAL_TIMEZONE).isoformat(),
             "graph_id": graph_identity,
+            "workers": self.workers,
             **stats.summary(),
             "unique_paths": len(path_ids),
             "elapsed_seconds": time.perf_counter() - started,

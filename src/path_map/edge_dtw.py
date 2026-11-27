@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from math import inf, log, pi
 
 import networkx as nx
+import numpy as np
 from shapely.geometry import Point
 
 from .candidates import Candidate
@@ -22,8 +23,6 @@ from .viterbi import viterbi
 
 DEFAULT_LENGTH_SCALE_M = 50.0
 REVERSAL_PENALTY_M = 40.0
-
-type _ScoredSource = tuple[int, float, DirectedEdgeId, dict[DirectedEdgeId, float]]
 
 
 # ---------------------------------------------------------------------------
@@ -99,28 +98,33 @@ def _build_emission_layers(
     return emission_layers, layer_points
 
 
-def _best_predecessor(
-    sources: Sequence[_ScoredSource],
-    target_edge: DirectedEdgeId,
+def _best_predecessors_matrix(
+    router: DirectedNetworkRouter,
+    src_positions: list[int],
+    src_scores: list[float],
+    src_edge_indices: list[int],
+    target_edge_indices: list[int],
     inv_scale: float,
-    *,
-    penalty: float = 0.0,
-    best_score: float = -inf,
-    best_index: int = -1,
-) -> tuple[float, int]:
-    for index, score, source_edge, dists in sources:
-        if source_edge == target_edge:
-            distance = 0.0
-        else:
-            raw = dists.get(target_edge)
-            if raw is None:
-                continue
-            distance = raw
-        value = score - distance * inv_scale + penalty
-        if value > best_score:
-            best_score = value
-            best_index = index
-    return best_score, best_index
+) -> tuple[list[float], list[int]]:
+    """Vectorized best-predecessor evaluation over cached CSR Dijkstra rows."""
+    num_targets = len(target_edge_indices)
+    if not src_positions or num_targets == 0:
+        return [-inf] * num_targets, [-1] * num_targets
+
+    target_arr = np.asarray(target_edge_indices, dtype=np.intp)
+    dist_rows = [router.distance_array_from_index(e_idx)[target_arr] for e_idx in src_edge_indices]
+    dist_mat = np.vstack(dist_rows)
+    scores_arr = np.asarray(src_scores, dtype=np.float64)[:, None]
+    total_scores = scores_arr - dist_mat * inv_scale
+
+    best_rows = np.argmax(total_scores, axis=0)
+    best_vals = total_scores[best_rows, np.arange(num_targets)]
+    best_scores: list[float] = best_vals.tolist()
+    best_indices = [
+        src_positions[int(row_idx)] if val > -inf else -1
+        for row_idx, val in zip(best_rows.tolist(), best_scores)
+    ]
+    return best_scores, best_indices
 
 
 # ---------------------------------------------------------------------------
@@ -141,20 +145,24 @@ class ArrivalTransitionStep:
         previous_scores: Sequence[float],
         current_layer: Sequence[DirectedEdgeId],
     ) -> tuple[list[float], list[int]]:
-        distances_from = self.router.distances_from
-        sources: list[_ScoredSource] = [
-            (index, score, directed_edge, distances_from(directed_edge))
-            for index, (directed_edge, score) in enumerate(zip(previous_layer, previous_scores))
-            if score > -inf
-        ]
-        inv_scale = 1.0 / self.length_scale_m
-        best_scores: list[float] = []
-        best_indices: list[int] = []
-        for target_edge in current_layer:
-            score, index = _best_predecessor(sources, target_edge, inv_scale)
-            best_scores.append(score)
-            best_indices.append(index)
-        return best_scores, best_indices
+        edge_index = self.router.edge_index
+        src_positions: list[int] = []
+        src_scores: list[float] = []
+        src_edge_indices: list[int] = []
+        for index, (directed_edge, score) in enumerate(zip(previous_layer, previous_scores)):
+            if score > -inf:
+                src_positions.append(index)
+                src_scores.append(score)
+                src_edge_indices.append(edge_index(directed_edge))
+        target_edge_indices = [edge_index(edge) for edge in current_layer]
+        return _best_predecessors_matrix(
+            self.router,
+            src_positions,
+            src_scores,
+            src_edge_indices,
+            target_edge_indices,
+            1.0 / self.length_scale_m,
+        )
 
 
 def decode_arrival_route(
@@ -219,50 +227,82 @@ class DepartureTransitionStep:
         previous_scores: Sequence[float],
         current_layer: Sequence[DepartureState],
     ) -> tuple[list[float], list[int]]:
-        distances_from = self.router.distances_from
-        before_pushback: list[_ScoredSource] = []
-        after_pushback: list[_ScoredSource] = []
-        flipped_from_pushback: list[_ScoredSource] = []
+        edge_index = self.router.edge_index
+        inv_scale = 1.0 / self.length_scale_m
+        reversal_penalty = -self.reversal_penalty_m * inv_scale
+
+        before_pos: list[int] = []
+        before_scores: list[float] = []
+        before_edges: list[int] = []
+
+        after_pos: list[int] = []
+        after_scores: list[float] = []
+        after_edges: list[int] = []
+
+        flipped_pos: list[int] = []
+        flipped_scores: list[float] = []
+        flipped_edges: list[int] = []
 
         for index, (state, score) in enumerate(zip(previous_layer, previous_scores)):
             if score == -inf:
                 continue
             directed_edge = state.directed_edge
             if state.reversed_used:
-                after_pushback.append((index, score, directed_edge, distances_from(directed_edge)))
+                after_pos.append(index)
+                after_scores.append(score)
+                after_edges.append(edge_index(directed_edge))
             else:
-                before_pushback.append((index, score, directed_edge, distances_from(directed_edge)))
+                before_pos.append(index)
+                before_scores.append(score)
+                before_edges.append(edge_index(directed_edge))
                 if self.allow_reversal:
                     u, v, key = directed_edge
-                    rev_edge: DirectedEdgeId = (v, u, key)
-                    flipped_from_pushback.append(
-                        (index, score, rev_edge, distances_from(rev_edge))
-                    )
+                    flipped_pos.append(index)
+                    flipped_scores.append(score + reversal_penalty)
+                    flipped_edges.append(edge_index((v, u, key)))
 
-        inv_scale = 1.0 / self.length_scale_m
-        reversal_penalty = -self.reversal_penalty_m * inv_scale
-        best_scores: list[float] = []
-        best_indices: list[int] = []
-        for target_state in current_layer:
+        before_target_slots: list[int] = []
+        before_target_edges: list[int] = []
+        after_target_slots: list[int] = []
+        after_target_edges: list[int] = []
+        for slot, target_state in enumerate(current_layer):
+            e_idx = edge_index(target_state.directed_edge)
             if not target_state.reversed_used:
-                score, index = _best_predecessor(
-                    before_pushback, target_state.directed_edge, inv_scale
-                )
+                before_target_slots.append(slot)
+                before_target_edges.append(e_idx)
             else:
-                score, index = _best_predecessor(
-                    after_pushback, target_state.directed_edge, inv_scale
-                )
-                if flipped_from_pushback:
-                    score, index = _best_predecessor(
-                        flipped_from_pushback,
-                        target_state.directed_edge,
-                        inv_scale,
-                        penalty=reversal_penalty,
-                        best_score=score,
-                        best_index=index,
-                    )
-            best_scores.append(score)
-            best_indices.append(index)
+                after_target_slots.append(slot)
+                after_target_edges.append(e_idx)
+
+        best_scores = [-inf] * len(current_layer)
+        best_indices = [-1] * len(current_layer)
+
+        if before_target_slots:
+            scores, indices = _best_predecessors_matrix(
+                self.router,
+                before_pos,
+                before_scores,
+                before_edges,
+                before_target_edges,
+                inv_scale,
+            )
+            for slot, score, idx in zip(before_target_slots, scores, indices):
+                best_scores[slot] = score
+                best_indices[slot] = idx
+
+        if after_target_slots:
+            scores, indices = _best_predecessors_matrix(
+                self.router,
+                after_pos + flipped_pos,
+                after_scores + flipped_scores,
+                after_edges + flipped_edges,
+                after_target_edges,
+                inv_scale,
+            )
+            for slot, score, idx in zip(after_target_slots, scores, indices):
+                best_scores[slot] = score
+                best_indices[slot] = idx
+
         return best_scores, best_indices
 
 

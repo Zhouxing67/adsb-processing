@@ -31,6 +31,7 @@ class BatchSettings(BaseModel):
 
     output_dir: Path = Path("outputs/path_map")
     limit: NonNegativeInt | None = None
+    workers: int | None = Field(default=None, ge=1)
 
 
 class WorkbenchSettings(BaseModel):
@@ -40,6 +41,7 @@ class WorkbenchSettings(BaseModel):
     port: int = Field(default=8765, ge=1, le=65535)
     open_browser: bool = True
     display_timezone: str = "Asia/Shanghai"
+    match_workers: int | None = Field(default=None, ge=1)
 
     @field_validator("display_timezone")
     @classmethod

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
+import shapely
 from shapely import STRtree
 from shapely.geometry import LineString, Point
 
@@ -44,6 +46,7 @@ class CandidateIndex:
             self.lines.append(line)
         if not self.lines:
             raise ValueError("Airport graph has no non-empty edge geometries")
+        self._lines_array = np.array(self.lines, dtype=object)
         self.tree = STRtree(self.lines)
 
     def candidates(
@@ -52,16 +55,49 @@ class CandidateIndex:
         indices = self.tree.query(point, predicate="dwithin", distance=radius)
         if len(indices) == 0:
             return []
-        lines = self.lines
-        scored: list[tuple[float, int]] = []
-        for raw_index in np.asarray(indices).tolist():
-            index = int(raw_index)
-            distance = point.distance(lines[index])
-            if distance <= radius:
-                scored.append((distance, index))
+        distances = shapely.distance(point, self._lines_array[indices])
+        scored = [
+            (float(dist), int(idx))
+            for idx, dist in zip(indices.tolist(), distances.tolist())
+            if dist <= radius
+        ]
         scored.sort()
         edge_ids = self.edge_ids
         return [
             Candidate(observation_index, edge_ids[index], distance)
             for distance, index in scored[:maximum]
         ]
+
+    def candidates_batch(
+        self, points: Sequence[Point], radius: float, maximum: int
+    ) -> list[list[Candidate]]:
+        """Query nearest edge candidates for all points in one vectorized STRtree pass."""
+        num_points = len(points)
+        if num_points == 0:
+            return []
+        points_array = np.array(points, dtype=object)
+        pairs = self.tree.query(points_array, predicate="dwithin", distance=radius)
+        grouped: list[list[tuple[float, int]]] = [[] for _ in range(num_points)]
+        if pairs.shape[1] > 0:
+            obs_indices = pairs[0]
+            line_indices = pairs[1]
+            distances = shapely.distance(points_array[obs_indices], self._lines_array[line_indices])
+            for obs_idx, line_idx, dist in zip(
+                obs_indices.tolist(), line_indices.tolist(), distances.tolist()
+            ):
+                if dist <= radius:
+                    grouped[obs_idx].append((dist, line_idx))
+        edge_ids = self.edge_ids
+        result: list[list[Candidate]] = []
+        for obs_idx, scored in enumerate(grouped):
+            if not scored:
+                result.append([])
+                continue
+            scored.sort()
+            result.append(
+                [
+                    Candidate(obs_idx, edge_ids[line_idx], dist)
+                    for dist, line_idx in scored[:maximum]
+                ]
+            )
+        return result
