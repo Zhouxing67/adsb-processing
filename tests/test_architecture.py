@@ -27,6 +27,16 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
         "route_library",
         "utils",
     },
+    "cli": {
+        "airport_surface",
+        "airport_workbench",
+        "config",
+        "db",
+        "flight",
+        "path_map",
+        "route_library",
+        "utils",
+    },
 }
 
 PURE_DOMAIN_PACKAGES = {"airport_surface", "path_map"}

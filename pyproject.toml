@@ -20,7 +20,11 @@ dependencies = [
     "pydantic-settings>=2.16.3",
     "psycopg[binary]>=3.2",
     "sqlalchemy>=2.0,<3",
+    "typer>=0.29.3",
 ]
+
+[project.scripts]
+adsb = "cli:main"
 
 [project.optional-dependencies]
 stand-editing = [
@@ -48,6 +52,7 @@ module-name = [
     "flight",
     "airport_surface",
     "airport_workbench",
+    "cli",
     "path_map",
     "route_library",
     "utils",
