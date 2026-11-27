@@ -7,11 +7,17 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from airport_surface import AirportGraph, graph_id, load_graph
+from airport_surface import AirportGraph, EdgeId, graph_id, load_graph
+from path_map import DirectedEdge, PathRecord
 from path_map import Path as MatchedPath
-from path_map import PathRecord
 
-from .models import RouteEntry, RouteFlightMatch, normalize_movement
+from .models import (
+    RouteEntry,
+    RouteFlightMatch,
+    normalize_movement,
+    normalize_runway_ref,
+    normalize_stand_ref,
+)
 from .repository import RouteLibraryRepository
 
 
@@ -70,7 +76,25 @@ def import_matched_paths(
     skipped_missing_runway = 0
     skipped_invalid_path = 0
     unique_entries: dict[str, RouteEntry] = {}
+    seen_route_ids: dict[tuple[str, str, str, tuple[DirectedEdge, ...]], str] = {}
+    edge_lengths: dict[EdgeId, float] = {}
     flight_matches: list[RouteFlightMatch] = []
+
+    def _path_total_length(edges: tuple[DirectedEdge, ...]) -> float:
+        total = 0.0
+        for edge in edges:
+            key = edge.id
+            length = edge_lengths.get(key)
+            if length is None:
+                length = float(
+                    airport_graph.length(
+                        airport_graph.graph.edges[edge.from_, edge.to_, edge.key_]["geometry"]
+                    )
+                )
+                edge_lengths[key] = length
+                edge_lengths[(edge.to_, edge.from_, edge.key_)] = length
+            total += length
+        return total
 
     for item in items:
         evaluated_flights += 1
@@ -84,23 +108,41 @@ def import_matched_paths(
             continue
         try:
             movement = normalize_movement(item.movement)
-            entry = RouteEntry.from_path(
-                airport_graph,
-                item.path,
-                movement=movement,
-                stand_ref=stand_ref,
-                runway_ref=runway_ref,
-                graph_identity=graph_identity,
-            )
+            normalized_stand = normalize_stand_ref(stand_ref)
+            normalized_runway = normalize_runway_ref(runway_ref)
         except ValueError:
             skipped_invalid_path += 1
             continue
 
-        unique_entries.setdefault(entry.route_id, entry)
+        edges = item.path.edges
+        if not edges:
+            skipped_invalid_path += 1
+            continue
+
+        dedup_key = (movement, normalized_stand, normalized_runway, edges)
+        route_id = seen_route_ids.get(dedup_key)
+        if route_id is None:
+            try:
+                entry = RouteEntry.from_path(
+                    airport_graph,
+                    item.path,
+                    movement=movement,
+                    stand_ref=normalized_stand,
+                    runway_ref=normalized_runway,
+                    graph_identity=graph_identity,
+                    total_length_m=_path_total_length(edges),
+                )
+            except ValueError:
+                skipped_invalid_path += 1
+                continue
+            route_id = entry.route_id
+            seen_route_ids[dedup_key] = route_id
+            unique_entries[route_id] = entry
+
         if item.flight_id is not None and item.flight_id.strip():
             flight_matches.append(
                 RouteFlightMatch(
-                    route_id=entry.route_id,
+                    route_id=route_id,
                     movement=movement,
                     flight_id=item.flight_id.strip(),
                 )
@@ -165,7 +207,9 @@ def import_batch_run(
             item = json.loads(text)
             path_id = int(item["path_id"])
             record = PathRecord.from_dict(item["path"])
-            resolved_paths[path_id] = record.resolve(airport_graph)
+            resolved_paths[path_id] = record.resolve(
+                airport_graph, actual_graph_id=graph_identity
+            )
 
     total_match_rows = 0
     matched_items: list[MatchedRouteItem] = []

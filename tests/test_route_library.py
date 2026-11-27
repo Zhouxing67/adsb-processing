@@ -541,3 +541,108 @@ def test_flight_count_is_idempotent_and_historical_lookup_falls_back_to_cluster(
     flight_paths = query.get_paths_for_flight(probe_flight)
     assert [p.edge_ids for p in flight_paths] == [od_paths[0].edge_ids]
     assert query.get_paths_by_od("arrival", "010", "01") == []
+
+
+def test_import_matched_paths_deduplicates_before_entry_and_caches_edge_lengths(monkeypatch):
+    from route_library.importer import MatchedRouteItem, import_matched_paths
+
+    airport_graph, _ = _persisted_od_graph()
+    gid = graph_id(airport_graph)
+    dep_path = Path(airport_graph, (DirectedEdge("1", "2", 0), DirectedEdge("2", "3", 1)))
+    arr_path = Path(airport_graph, (DirectedEdge("3", "2", 1), DirectedEdge("2", "1", 0)))
+
+    length_calls = 0
+    original_length = airport_graph.length
+
+    def counted_length(geometry):
+        nonlocal length_calls
+        length_calls += 1
+        return original_length(geometry)
+
+    monkeypatch.setattr(airport_graph, "length", counted_length)
+
+    recorded: dict[str, object] = {}
+
+    class FakeRepo:
+        def replace_candidates(self, target_graph_id, entries, *, flight_matches=()):
+            recorded["graph_id"] = target_graph_id
+            recorded["entries"] = list(entries)
+            recorded["flight_matches"] = list(flight_matches)
+            return 0, len(entries), 0
+
+    items = [
+        MatchedRouteItem(f"DEP_{i}", "departure", "009", "01", dep_path) for i in range(50)
+    ] + [
+        MatchedRouteItem(f"ARR_{i}", "arrival", "009", "01", arr_path) for i in range(50)
+    ]
+    result = import_matched_paths(airport_graph, gid, items, FakeRepo())  # type: ignore[arg-type]
+
+    # Only 2 unique undirected edges exist across all 100 flights -> at most 2 projections.
+    assert length_calls == 2
+    assert result.evaluated_flights == 100
+    assert result.unique_routes == 2
+    entries = recorded["entries"]
+    assert len(entries) == 2
+    assert len(recorded["flight_matches"]) == 100
+    assert all(entry.total_length_m == pytest.approx(20.0, abs=0.1) for entry in entries)
+
+
+def test_import_batch_run_does_not_recompute_graph_id_per_path(tmp_path, monkeypatch):
+    import path_map.path as path_module
+    from path_map import PathRecord
+
+    airport_graph, _ = _persisted_od_graph()
+    save_graph(airport_graph, tmp_path / "graph.json")
+    gid = graph_id(airport_graph)
+
+    dep_record = PathRecord(gid, (DirectedEdge("1", "2", 0), DirectedEdge("2", "3", 1)))
+    arr_record = PathRecord(gid, (DirectedEdge("3", "2", 1), DirectedEdge("2", "1", 0)))
+    (tmp_path / "paths.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"path_id": 1, "path": dep_record.to_dict()}),
+                json.dumps({"path_id": 2, "path": arr_record.to_dict()}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "matches.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "flight_id": "F1",
+                        "movement_type": "departure",
+                        "stand_ref": "009",
+                        "runway_ref": "01",
+                        "path_id": 1,
+                    }
+                ),
+                json.dumps(
+                    {
+                        "flight_id": "F2",
+                        "movement_type": "arrival",
+                        "stand_ref": "009",
+                        "runway_ref": "01",
+                        "path_id": 2,
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    def fail_if_called(_graph):
+        raise AssertionError("graph_id() must not be recomputed per path during import_batch_run")
+
+    monkeypatch.setattr(path_module, "graph_id", fail_if_called)
+
+    class FakeRepo:
+        def replace_candidates(self, _gid, entries, *, flight_matches=()):
+            return 0, len(entries), 0
+
+    summary = import_batch_run(tmp_path, FakeRepo())  # type: ignore[arg-type]
+    assert summary.unique_routes == 2
+    assert summary.matched_rows == 2

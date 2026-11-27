@@ -141,6 +141,7 @@ class RouteEntry:
         stand_ref: str,
         runway_ref: str,
         graph_identity: str | None = None,
+        total_length_m: float | None = None,
         flight_count: int = 0,
         status: RouteStatus = RouteStatus.CANDIDATE,
         source: RouteSource = RouteSource.MATCHED,
@@ -158,6 +159,9 @@ class RouteEntry:
             if normalized_movement == "departure"
             else str(path.edges[0].from_)
         )
+        resolved_length = (
+            float(total_length_m) if total_length_m is not None else float(path.total_length)
+        )
         return cls(
             route_id=make_route_id(
                 identity,
@@ -173,7 +177,7 @@ class RouteEntry:
             runway_interface_node=interface_node,
             edges=path.edges,
             edge_count=len(path.edges),
-            total_length_m=float(path.total_length),
+            total_length_m=resolved_length,
             flight_count=max(0, int(flight_count)),
             status=status,
             source=source,

@@ -54,7 +54,7 @@ ROUTE_LIBRARY_SUMMARY_COLUMNS = (
     "created_at",
     "updated_at",
 )
-BATCH_INSERT_SIZE = 200
+BATCH_INSERT_SIZE = 1000
 
 
 def _row_to_entry(row: Mapping[str, Any]) -> RouteEntry:
@@ -184,12 +184,14 @@ class RouteLibraryRepository:
             connection.execute(
                 f"""
                 UPDATE {ROUTE_LIBRARY_TABLE} r
-                SET flight_count = (
-                    SELECT COUNT(*)
-                    FROM {ROUTE_FLIGHT_MATCHES_TABLE} m
-                    WHERE m.route_id = r.route_id
-                )
-                WHERE r.route_id = ANY(CAST(:route_ids AS TEXT[]))
+                SET flight_count = counts.cnt
+                FROM (
+                    SELECT route_id, COUNT(*)::INTEGER AS cnt
+                    FROM {ROUTE_FLIGHT_MATCHES_TABLE}
+                    WHERE route_id = ANY(CAST(:route_ids AS TEXT[]))
+                    GROUP BY route_id
+                ) counts
+                WHERE r.route_id = counts.route_id
                 """,
                 {"route_ids": chunk},
             )
