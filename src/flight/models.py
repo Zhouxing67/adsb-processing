@@ -74,6 +74,25 @@ class FlightObservation:
             name: value for name, value in record.items() if name not in REQUIRED_FLIGHT_COLUMNS
         }
 
+    @classmethod
+    def from_trusted(
+        cls,
+        *,
+        flight_id: str,
+        timestamp: datetime,
+        longitude: float,
+        latitude: float,
+        metadata: dict[str, Any] | None = None,
+    ) -> FlightObservation:
+        """Construct an observation directly from trusted PostgreSQL row values."""
+        obs = cls.__new__(cls)
+        obs.flight_id = flight_id
+        obs.timestamp = timestamp
+        obs.longitude = longitude
+        obs.latitude = latitude
+        obs.metadata = metadata if metadata is not None else {}
+        return obs
+
     @property
     def altitude(self) -> float | None:
         value = to_json_value(self.metadata.get("altitude"))
@@ -165,6 +184,51 @@ class Flight:
         conflicts = [field for field in od_fields if len(values[field]) > 1]
         self.od_error = f"Conflicting OD fields: {', '.join(conflicts)}" if conflicts else None
 
+    @classmethod
+    def from_database(
+        cls,
+        *,
+        flight_id: str,
+        movement: str,
+        observations: tuple[FlightObservation, ...],
+        number: str | None = None,
+        org_name: str | None = None,
+        dst_name: str | None = None,
+        r_type: str | None = None,
+        a_num: str | None = None,
+        org_runway: str | None = None,
+        dst_runway: str | None = None,
+        dep_stand_position: str | None = None,
+        arr_stand_position: str | None = None,
+        sche_dep: datetime | None = None,
+        sche_arr: datetime | None = None,
+        actual_dep: datetime | None = None,
+        actual_arr: datetime | None = None,
+        od_error: str | None = None,
+    ) -> Flight:
+        """Construct a Flight directly from pre-validated PostgreSQL metadata and observations."""
+        if not observations:
+            raise ValueError("Flight must contain at least one observation")
+        flight = cls.__new__(cls)
+        flight.flight_id = flight_id
+        flight.movement = movement
+        flight.observations = observations
+        flight.number = number
+        flight.org_name = org_name
+        flight.dst_name = dst_name
+        flight.r_type = r_type
+        flight.a_num = a_num
+        flight.org_runway = org_runway
+        flight.dst_runway = dst_runway
+        flight.dep_stand_position = dep_stand_position
+        flight.arr_stand_position = arr_stand_position
+        flight.sche_dep = sche_dep
+        flight.sche_arr = sche_arr
+        flight.actual_dep = actual_dep
+        flight.actual_arr = actual_arr
+        flight.od_error = od_error
+        return flight
+
     @property
     def stand_ref(self) -> str | None:
         if self.movement == "departure":
@@ -180,7 +244,26 @@ class Flight:
     @property
     def rows(self) -> tuple[dict[str, Any], ...]:
         """Return record snapshots for callers that consume raw fields."""
-        return tuple(point.to_record() for point in self.observations)
+        flight_fields = {
+            name: value
+            for name in (
+                "number",
+                "org_name",
+                "dst_name",
+                "r_type",
+                "a_num",
+                "org_runway",
+                "dst_runway",
+                "dep_stand_position",
+                "arr_stand_position",
+                "sche_dep",
+                "sche_arr",
+                "actual_dep",
+                "actual_arr",
+            )
+            if (value := getattr(self, name)) is not None
+        }
+        return tuple({**flight_fields, **point.to_record()} for point in self.observations)
 
     @property
     def point_count(self) -> int:

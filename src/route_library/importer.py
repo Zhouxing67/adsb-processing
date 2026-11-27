@@ -52,8 +52,10 @@ def import_batch_run(
     paths_file = _require_file(directory / "paths.jsonl")
     matches_file = _require_file(directory / "matches.jsonl")
 
+    raw_graph_doc = json.loads(graph_file.read_text(encoding="utf-8"))
     airport_graph = load_graph(graph_file)
-    graph_identity = graph_id(airport_graph)
+    declared_id = raw_graph_doc.get("graph_id")
+    graph_identity = str(declared_id) if declared_id else graph_id(airport_graph)
 
     resolved_paths: dict[int, MatchedPath] = {}
     with paths_file.open("r", encoding="utf-8") as handle:

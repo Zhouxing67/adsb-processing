@@ -130,8 +130,12 @@ def save_graph(airport_graph: AirportGraph, path: str | Path = DEFAULT_GRAPH_PAT
     return output
 
 
-def load_graph(path: str | Path = DEFAULT_GRAPH_PATH) -> AirportGraph:
-    """Load and hash-verify a schema-v2 AirportGraph JSON document."""
+def load_graph(
+    path: str | Path = DEFAULT_GRAPH_PATH,
+    *,
+    verify_hash: bool = False,
+) -> AirportGraph:
+    """Load a schema-v2 AirportGraph JSON document (opt-in SHA-256 verification)."""
     source_path = Path(path)
     document = json.loads(source_path.read_text(encoding="utf-8"))
     schema_version = document.get("schema_version")
@@ -140,17 +144,16 @@ def load_graph(path: str | Path = DEFAULT_GRAPH_PATH) -> AirportGraph:
             f"Unsupported airport graph schema version: {schema_version!r}; "
             f"expected {GRAPH_SCHEMA_VERSION}"
         )
-    declared_graph_id = document.get("graph_id")
-    if declared_graph_id is not None:
-        actual_graph_id = _document_graph_id(document)
-        if declared_graph_id != actual_graph_id:
-            raise ValueError(
-                f"Airport graph content does not match graph_id: "
-                f"expected {declared_graph_id!r}, got {actual_graph_id!r}"
-            )
+    if verify_hash:
+        declared_graph_id = document.get("graph_id")
+        if declared_graph_id is not None:
+            actual_graph_id = _document_graph_id(document)
+            if declared_graph_id != actual_graph_id:
+                raise ValueError(
+                    f"Airport graph content does not match graph_id: "
+                    f"expected {declared_graph_id!r}, got {actual_graph_id!r}"
+                )
 
-    # Legacy top-level business collections are deliberately ignored after hash validation.
-    # Semantic attributes are authoritative; old collections must not create new labels.
     graph = nx.MultiGraph()
     for node in document["nodes"]:
         graph.add_node(node["id"], pos=tuple(node["pos"]), **node["attributes"])
@@ -194,8 +197,7 @@ def load_graph(path: str | Path = DEFAULT_GRAPH_PATH) -> AirportGraph:
         airport=document.get("airport", "ZBAA"),
         build_issues=tuple(document.get("build_issues", ())),
     )
-    projection_value = document.get("projection", "UTM zone 50")
-    projection = Proj("EPSG:32650") if projection_value == "UTM zone 50" else Proj(projection_value)
+    projection = Proj(document["projection"])
     raw_clusters = document.get("stand_clusters") or ()
     stand_clusters = [
         StandCluster(

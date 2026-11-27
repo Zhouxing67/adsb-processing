@@ -26,14 +26,9 @@ dependencies = [
 [project.scripts]
 adsb = "cli:main"
 
-[project.optional-dependencies]
-stand-editing = [
-    "duckdb>=2.0.0",
-    "duckdb-engine>=0.17",
-]
-
 [dependency-groups]
 dev = [
+    "duckdb>=1.2",
     "pytest",
     "ruff",
     "jupyterlab",

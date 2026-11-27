@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import threading
 import time
 import webbrowser
@@ -11,7 +10,7 @@ from typing import Any
 
 import uvicorn
 
-from airport_surface import DEFAULT_GRAPH_PATH, AirportGraph, load_graph
+from airport_surface import DEFAULT_GRAPH_PATH, AirportGraph
 from flight.flight_repository import FlightDatabase
 
 from .app import create_app
@@ -52,19 +51,3 @@ def open_workbench(
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     server.run()
     return session.airport_graph
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Start the airport workbench.")
-    parser.add_argument("--graph", type=FilePath, default=DEFAULT_GRAPH_PATH)
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--no-browser", action="store_true")
-    args = parser.parse_args()
-    open_workbench(
-        load_graph(args.graph),
-        save_path=args.graph,
-        host=args.host,
-        port=args.port,
-        open_browser=not args.no_browser,
-    )

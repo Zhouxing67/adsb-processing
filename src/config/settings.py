@@ -70,6 +70,6 @@ class ApplicationSettings(BaseSettings):
 def load_settings() -> ApplicationSettings:
     if not CONFIG_FILE.is_file():
         raise ValueError(
-            "Missing config.local.toml. Copy config.example.toml and set [database].path."
+            "Missing config.local.toml. Copy config.example.toml and set [database].dsn."
         )
     return ApplicationSettings()

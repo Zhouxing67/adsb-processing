@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import timezone
 from itertools import groupby
 from typing import Any, Iterator
 
 from db import PostgresConnection
 
-from .models import Flight
+from .models import Flight, FlightObservation
 
 OBSERVATION_COLUMNS = [
     "timestamp",
@@ -96,10 +96,7 @@ def _active_conflicts(row: Mapping[str, Any]) -> dict[str, list[Any]]:
     return result
 
 
-def _apply_od_conflicts(flight: Flight, row: Mapping[str, Any]) -> Flight:
-    """Restore od_error when normalized public.flights records conflicting raw OD values."""
-    if flight.od_error is not None:
-        return flight
+def _od_error_for_row(row: Mapping[str, Any]) -> str | None:
     movement = str(row["movement"])
     od_fields = (
         ("dep_stand_position", "org_runway")
@@ -108,24 +105,51 @@ def _apply_od_conflicts(flight: Flight, row: Mapping[str, Any]) -> Flight:
     )
     active = _active_conflicts(row)
     conflicting = [field for field in od_fields if field in active]
-    if conflicting:
-        flight.od_error = f"Conflicting OD fields: {', '.join(conflicting)}"
-    return flight
+    return f"Conflicting OD fields: {', '.join(conflicting)}" if conflicting else None
 
 
-def _merge_observation_row(base: Mapping[str, Any], obs: Mapping[str, Any]) -> dict[str, Any]:
-    ts = obs["ts"]
-    return {
-        **base,
-        "timestamp": ts.astimezone(timezone.utc) if ts is not None else None,
-        "longitude": obs["longitude"],
-        "latitude": obs["latitude"],
-        "altitude": obs["altitude"],
-        "groundspeed": obs["groundspeed"],
-        "vertical_rate": obs["vertical_rate"],
-        "track": obs["track"],
-        "source_month": obs["source_month"],
-    }
+def _build_flight_from_db(
+    flight_row: Mapping[str, Any],
+    obs_rows: Iterable[Mapping[str, Any]],
+) -> Flight:
+    movement = str(flight_row["movement"])
+    flight_id = str(flight_row["flight_id"])
+    effective_stand = flight_row["effective_stand"]
+    observations = tuple(
+        FlightObservation.from_trusted(
+            flight_id=flight_id,
+            timestamp=obs["ts"].astimezone(timezone.utc),
+            longitude=float(obs["longitude"]),
+            latitude=float(obs["latitude"]),
+            metadata={
+                "altitude": obs["altitude"],
+                "groundspeed": obs["groundspeed"],
+                "vertical_rate": obs["vertical_rate"],
+                "track": obs["track"],
+                "source_month": obs["source_month"],
+            },
+        )
+        for obs in obs_rows
+    )
+    return Flight.from_database(
+        flight_id=flight_id,
+        movement=movement,
+        observations=observations,
+        number=flight_row["number"],
+        org_name=flight_row["org_name"],
+        dst_name=flight_row["dst_name"],
+        r_type=flight_row["r_type"],
+        a_num=flight_row["a_num"],
+        org_runway=flight_row["org_runway"],
+        dst_runway=flight_row["dst_runway"],
+        dep_stand_position=effective_stand if movement == "departure" else None,
+        arr_stand_position=effective_stand if movement == "arrival" else None,
+        sche_dep=flight_row["sche_dep"],
+        sche_arr=flight_row["sche_arr"],
+        actual_dep=flight_row["actual_dep"],
+        actual_arr=flight_row["actual_arr"],
+        od_error=_od_error_for_row(flight_row),
+    )
 
 
 class FlightObservationRepository:
@@ -140,7 +164,6 @@ class FlightObservationRepository:
             ).mappings().fetchone()
             if flight_row is None:
                 raise ValueError(f"Flight not found: {movement}/{identifier}")
-            base = _flight_base_fields(flight_row)
             obs_rows = connection.execute(
                 """
                 SELECT ts, longitude, latitude, altitude, groundspeed,
@@ -151,9 +174,7 @@ class FlightObservationRepository:
                 """,
                 {"flight_pk": flight_row["flight_pk"]},
             ).mappings()
-            records = [_merge_observation_row(base, obs) for obs in obs_rows]
-            flight_obj = Flight(records, movement=movement, input_zone=timezone.utc)
-            return _apply_od_conflicts(flight_obj, flight_row)
+            return _build_flight_from_db(flight_row, obs_rows)
 
     def flights_batch(self, movement: str, identifiers: Sequence[str]) -> dict[str, Flight]:
         """Load multiple flights for one movement in two indexed queries."""
@@ -168,9 +189,8 @@ class FlightObservationRepository:
             ).mappings().fetchall()
             if not flight_rows:
                 return {}
-            pk_to_meta: dict[int, tuple[str, dict[str, Any], Mapping[str, Any]]] = {
-                int(row["flight_pk"]): (str(row["flight_id"]), _flight_base_fields(row), row)
-                for row in flight_rows
+            pk_to_row: dict[int, Mapping[str, Any]] = {
+                int(row["flight_pk"]): row for row in flight_rows
             }
             obs_rows = connection.execute(
                 """
@@ -180,15 +200,14 @@ class FlightObservationRepository:
                 WHERE flight_pk = ANY(:flight_pks)
                 ORDER BY flight_pk, ts, ctid
                 """,
-                {"flight_pks": list(pk_to_meta.keys())},
+                {"flight_pks": list(pk_to_row.keys())},
             ).mappings()
             result: dict[str, Flight] = {}
             for fpk, group in groupby(obs_rows, key=lambda r: int(r["flight_pk"])):
-                fid, base, row_meta = pk_to_meta[fpk]
-                records = [_merge_observation_row(base, obs) for obs in group]
-                if records:
-                    flight_obj = Flight(records, movement=movement, input_zone=timezone.utc)
-                    result[fid] = _apply_od_conflicts(flight_obj, row_meta)
+                row_meta = pk_to_row[fpk]
+                obs_list = list(group)
+                if obs_list:
+                    result[str(row_meta["flight_id"])] = _build_flight_from_db(row_meta, obs_list)
             return result
 
     def detail(

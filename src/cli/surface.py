@@ -74,7 +74,7 @@ def build_surface(
         raise typer.Exit(code=1) from error
 
     save_graph(airport_graph, target)
-    restored = load_graph(target)
+    restored = load_graph(target, verify_hash=True)
     expected_id = graph_id(airport_graph)
     restored_id = graph_id(restored)
     if restored_id != expected_id:

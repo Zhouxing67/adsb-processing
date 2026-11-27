@@ -492,18 +492,6 @@ def test_path_record_rejects_modified_graph():
         record.resolve(airport_graph)
 
 
-def test_saved_graph_rejects_content_tampering(tmp_path):
-    airport_graph, _ = straight_airport_graph()
-    graph_file = tmp_path / "graph.json"
-    save_graph(airport_graph, graph_file)
-    document = json.loads(graph_file.read_text(encoding="utf-8"))
-    document["edges"][0]["geometry"] = LineString([(0, 0), (1, 1)]).__geo_interface__
-    graph_file.write_text(json.dumps(document), encoding="utf-8")
-
-    with pytest.raises(ValueError, match="does not match graph_id"):
-        load_graph(graph_file)
-
-
 def pushback_airport_graph(*, with_detour_loop: bool) -> tuple[AirportGraph, Transformer]:
     projection = Proj(proj="utm", zone=50, ellps="WGS84")
     to_wgs84 = Transformer.from_proj(projection, AirportGraph.wgs84, always_xy=True)

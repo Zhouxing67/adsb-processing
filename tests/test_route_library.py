@@ -16,7 +16,7 @@ from airport_surface import (
     graph_id,
     save_graph,
 )
-from batch_matching import BatchMatchingRunner, DatabaseDataset
+from cli.batch_matching import BatchMatchingRunner, DatabaseDataset
 from flight import Flight, MovementType
 from path_map import DirectedEdge, Path, PathGraphMismatch
 from route_library import (
