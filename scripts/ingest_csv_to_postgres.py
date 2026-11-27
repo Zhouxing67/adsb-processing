@@ -1,300 +1,476 @@
-"""Directly ingest monthly raw ADS-B CSV files into PostgreSQL.
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#   "duckdb>=1.2",
+#   "psycopg[binary]>=3.2",
+# ]
+# ///
+"""Standalone CLI to ingest monthly raw ADS-B CSV files into PostgreSQL.
 
-Features:
-  1. Streams large raw CSVs in chunks (handles multi-GB files with low memory).
-  2. Vectorized airport-boundary filtering via Shapely 2 (no PostGIS required).
-  3. Converts groundspeed from km/h to kt and filters surface points (<= max_groundspeed_kt).
-  4. Idempotent per source_month: safely replaces observations for that month while
-     preserving manual stand overrides (stand_override / stand_is_overridden) in public.flights.
-  5. Automatically creates monthly UTC partitions on public.adsb_observations before COPY.
+Designed to be copied directly onto the remote server where raw ADS-B CSVs and
+PostgreSQL live, with zero dependency on the rest of the repository:
+
+    ADSB_PG_DSN='postgresql://postgres:PASS@127.0.0.1:5432/adsb' \\
+      uv run ingest_csv_to_postgres.py /data/M_adsb_data_2024-06.csv
+
+Architecture:
+  - DuckDB (in-memory + spatial extension) handles all heavy data processing in SQL:
+    multi-threaded CSV reading, GeoJSON airport boundary filtering (ST_Read / ST_Contains),
+    groundspeed unit conversion (km/h -> kt), Beijing->UTC conversion, deduplication,
+    and per-flight aggregation.
+  - Python + psycopg orchestrates only the workflow: fail-fast schema verification
+    (DDL lives exclusively in sql/schema/), UTC partition creation, idempotent
+    single-transaction upsert into public.flights, streaming COPY into
+    public.adsb_observations, and public.ingest_batches bookkeeping.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
+import os
+import re
+import sys
 import tomllib
-from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
-import geopandas as gpd
-import numpy as np
-import pandas as pd
+import duckdb
 import psycopg
-from shapely import contains_xy, unary_union
 
-from db import CORE_SCHEMA_SQL
-
-BEIJING_TZ = ZoneInfo("Asia/Shanghai")
-CONFIG_FILE = Path("config.local.toml")
-DEFAULT_BOUNDARY_PATH = Path("data/Geojson/airport_boundary.geojson")
-DEFAULT_CHUNK_SIZE = 250_000
 KMH_TO_KT = 0.54
+COPY_FETCH_BATCH = 50_000
+SOURCE_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+FILENAME_MONTH_RE = re.compile(r"(?<!\d)(20\d{2}-(?:0[1-9]|1[0-2]))(?!\d)")
+
+REQUIRED_TABLES = (
+    "public.flights",
+    "public.adsb_observations",
+    "public.ingest_batches",
+)
+REQUIRED_PARTITION_FUNC = "public.ensure_observations_month_partition(timestamp with time zone)"
 
 
-def _default_pg_dsn() -> str:
-    if CONFIG_FILE.is_file():
-        data = tomllib.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+@dataclass(frozen=True)
+class IngestSummary:
+    arr_flights: int
+    arr_rows: int
+    dep_flights: int
+    dep_rows: int
+    utc_months: tuple[datetime, ...]
+
+
+def _normalize_psycopg_dsn(dsn: str) -> str:
+    cleaned = dsn.strip()
+    if not cleaned:
+        raise ValueError("PostgreSQL DSN must be non-empty")
+    if cleaned.startswith("postgresql+psycopg://"):
+        return "postgresql://" + cleaned.removeprefix("postgresql+psycopg://")
+    if cleaned.startswith("postgres://"):
+        return "postgresql://" + cleaned.removeprefix("postgres://")
+    return cleaned
+
+
+def resolve_pg_dsn(cli_dsn: str | None, *, config_path: Path | None = None) -> str:
+    """Resolve PostgreSQL DSN from CLI flag, env vars, or optional config.local.toml."""
+    if cli_dsn and cli_dsn.strip():
+        return _normalize_psycopg_dsn(cli_dsn)
+
+    for env_key in ("ADSB_PG_DSN", "DATABASE_URL"):
+        env_val = os.environ.get(env_key, "").strip()
+        if env_val:
+            return _normalize_psycopg_dsn(env_val)
+
+    cfg = config_path if config_path is not None else Path("config.local.toml")
+    if cfg.is_file():
+        data = tomllib.loads(cfg.read_text(encoding="utf-8"))
         dsn = (data.get("database") or {}).get("dsn")
-        if dsn:
-            return str(dsn)
-    raise ValueError("Missing --pg-dsn and no [database].dsn found in config.local.toml")
+        if dsn and str(dsn).strip():
+            return _normalize_psycopg_dsn(str(dsn))
+
+    raise ValueError(
+        "Missing PostgreSQL DSN. Provide --pg-dsn, set ADSB_PG_DSN / DATABASE_URL, "
+        "or configure [database].dsn in config.local.toml."
+    )
 
 
-def _psycopg_dsn(dsn: str) -> str:
-    if dsn.startswith("postgresql+psycopg://"):
-        return "postgresql://" + dsn.removeprefix("postgresql+psycopg://")
-    return dsn
+def resolve_boundary_path(cli_path: Path | None) -> Path:
+    """Locate airport_boundary.geojson from CLI flag, CWD, script dir, or repo path."""
+    if cli_path is not None:
+        if not cli_path.is_file():
+            raise FileNotFoundError(f"Airport boundary GeoJSON not found: {cli_path}")
+        return cli_path
+
+    candidates = (
+        Path("airport_boundary.geojson"),
+        Path(__file__).resolve().parent / "airport_boundary.geojson",
+        Path("data/Geojson/airport_boundary.geojson"),
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+
+    searched = ", ".join(str(p) for p in candidates)
+    raise FileNotFoundError(
+        f"Airport boundary GeoJSON not found (searched: {searched}). "
+        "Pass --boundary-path explicitly."
+    )
 
 
-def _load_airport_boundary(geojson_path: Path, iata: str) -> Any:
-    frame = gpd.read_file(geojson_path)
-    if "iata" in frame.columns:
-        matched = frame[frame["iata"].astype(str).str.upper() == iata.upper()]
-        if matched.empty:
-            raise ValueError(f"Airport IATA {iata!r} not found in {geojson_path}")
-        frame = matched
-    return unary_union(frame.geometry)
+def resolve_source_month(csv_path: Path, explicit_month: str | None) -> str:
+    """Validate explicit source_month or infer YYYY-MM from the CSV filename."""
+    if explicit_month is not None:
+        month = explicit_month.strip()
+        if not SOURCE_MONTH_RE.match(month):
+            raise ValueError(
+                f"Invalid --source-month {explicit_month!r}; expected YYYY-MM (e.g. 2024-06)."
+            )
+        return month
+
+    match = FILENAME_MONTH_RE.search(csv_path.name)
+    if match:
+        return match.group(1)
+
+    raise ValueError(
+        f"Cannot infer YYYY-MM source month from filename {csv_path.name!r}; "
+        "pass --source-month explicitly (e.g. --source-month 2024-06)."
+    )
 
 
-def _clean_text(value: Any) -> str | None:
-    if value is None or pd.isna(value):
-        return None
-    text = str(value).strip()
-    return text or None
+def verify_schema_ready(cur: Any) -> None:
+    """Fail fast if canonical tables or partition helper have not been initialized."""
+    missing_tables: list[str] = []
+    for table_name in REQUIRED_TABLES:
+        row = cur.execute("SELECT to_regclass(%s)", (table_name,)).fetchone()
+        if not row or row[0] is None:
+            missing_tables.append(table_name)
+
+    func_row = cur.execute("SELECT to_regprocedure(%s)", (REQUIRED_PARTITION_FUNC,)).fetchone()
+    missing_func = not func_row or func_row[0] is None
+
+    if missing_tables or missing_func:
+        missing_parts: list[str] = []
+        if missing_tables:
+            missing_parts.append("tables: " + ", ".join(missing_tables))
+        if missing_func:
+            missing_parts.append(f"function: {REQUIRED_PARTITION_FUNC}")
+        raise RuntimeError(
+            "PostgreSQL schema is not initialized ("
+            + "; ".join(missing_parts)
+            + "). Initialize the database first with: "
+            "psql <dsn> -f sql/schema/01_core_tables.sql"
+        )
 
 
-def _to_utc(value: Any) -> datetime | None:
-    if value is None or pd.isna(value):
-        return None
-    if isinstance(value, pd.Timestamp):
-        dt = value.to_pydatetime()
-    elif isinstance(value, datetime):
-        dt = value
+def batch_already_ingested(cur: Any, source_month: str) -> bool:
+    row = cur.execute(
+        "SELECT 1 FROM public.ingest_batches WHERE source_month = %s",
+        (source_month,),
+    ).fetchone()
+    return row is not None
+
+
+def _ensure_spatial_extension(con: duckdb.DuckDBPyConnection) -> None:
+    try:
+        con.execute("LOAD spatial")
+    except duckdb.IOException:
+        con.execute("INSTALL spatial")
+        con.execute("LOAD spatial")
+
+
+def load_airport_boundary_table(
+    con: duckdb.DuckDBPyConnection,
+    boundary_path: Path,
+    airport_iata: str,
+) -> None:
+    """Load airport boundary GeoJSON into TEMP TABLE airport_boundary via DuckDB spatial."""
+    _ensure_spatial_extension(con)
+    columns = {
+        row[0].lower()
+        for row in con.execute("DESCRIBE SELECT * FROM ST_Read(?)", [str(boundary_path)]).fetchall()
+    }
+    if "iata" in columns:
+        con.execute(
+            """
+            CREATE OR REPLACE TEMP TABLE airport_boundary AS
+            WITH unioned AS (
+                SELECT ST_Union_Agg(geom) AS geom
+                FROM ST_Read(?)
+                WHERE UPPER(TRIM(CAST(iata AS VARCHAR))) = UPPER(?)
+            )
+            SELECT
+                geom,
+                ST_XMin(geom) AS min_lon,
+                ST_XMax(geom) AS max_lon,
+                ST_YMin(geom) AS min_lat,
+                ST_YMax(geom) AS max_lat
+            FROM unioned
+            WHERE geom IS NOT NULL AND NOT ST_IsEmpty(geom)
+            """,
+            [str(boundary_path), airport_iata],
+        )
     else:
-        text = str(value).strip()
-        if not text:
-            return None
-        dt = datetime.fromisoformat(text)
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=BEIJING_TZ)
-    return dt.astimezone(timezone.utc)
+        con.execute(
+            """
+            CREATE OR REPLACE TEMP TABLE airport_boundary AS
+            WITH unioned AS (
+                SELECT ST_Union_Agg(geom) AS geom
+                FROM ST_Read(?)
+            )
+            SELECT
+                geom,
+                ST_XMin(geom) AS min_lon,
+                ST_XMax(geom) AS max_lon,
+                ST_YMin(geom) AS min_lat,
+                ST_YMax(geom) AS max_lat
+            FROM unioned
+            WHERE geom IS NOT NULL AND NOT ST_IsEmpty(geom)
+            """,
+            [str(boundary_path)],
+        )
+
+    count_row = con.execute("SELECT COUNT(*) FROM airport_boundary").fetchone()
+    if not count_row or int(count_row[0]) == 0:
+        raise ValueError(f"Airport IATA {airport_iata!r} not found in {boundary_path}")
 
 
-def _finite_float(value: Any) -> float | None:
-    if value is None or pd.isna(value):
-        return None
-    numeric = float(value)
-    return numeric if math.isfinite(numeric) else None
-
-
-def _single_or_none(values: set[str]) -> str | None:
-    return next(iter(values)) if len(values) == 1 else None
-
-
-def _single_dt_or_none(values: set[datetime]) -> datetime | None:
-    return next(iter(values)) if len(values) == 1 else None
-
-
-def ingest_month_csv(
+def build_surface_tables(
+    con: duckdb.DuckDBPyConnection,
     csv_path: Path,
     source_month: str,
-    pg_dsn: str,
     *,
     airport_name: str = "北京首都",
-    airport_iata: str = "PEK",
-    boundary_path: Path = DEFAULT_BOUNDARY_PATH,
     max_groundspeed_kt: float = 30.0,
-    chunk_size: int = DEFAULT_CHUNK_SIZE,
-) -> None:
-    if not csv_path.is_file():
-        raise FileNotFoundError(f"CSV file not found: {csv_path}")
-    if not boundary_path.is_file():
-        raise FileNotFoundError(f"Airport boundary GeoJSON not found: {boundary_path}")
+    spatial_predicate: str = "ST_Contains(b.geom, ST_Point(p.longitude, p.latitude))",
+) -> IngestSummary:
+    """Run the DuckDB SQL pipeline to filter, deduplicate, and aggregate surface ADS-B data."""
+    con.execute("SET TimeZone = 'UTC'")
 
-    boundary = _load_airport_boundary(boundary_path, airport_iata)
-    min_lon, min_lat, max_lon, max_lat = boundary.bounds
-
-    # Per-flight accumulators
-    flight_obs: dict[tuple[str, str], dict[tuple[datetime, float, float], tuple[Any, ...]]] = (
-        defaultdict(dict)
-    )
-    flight_meta: dict[tuple[str, str], dict[str, set[Any]]] = defaultdict(
-        lambda: defaultdict(set)
-    )
-
-    raw_rows = 0
-    in_boundary_rows = 0
-    surface_rows = 0
-
-    use_dtypes = {
-        "fnum": "string",
-        "org_name": "string",
-        "dst_name": "string",
-        "r_type": "string",
-        "a_num": "string",
-        "org_runway": "string",
-        "dst_runway": "string",
-        "dep_stand_position": "string",
-        "arr_stand_position": "string",
-        "sche_dep": "string",
-        "sche_arr": "string",
-        "actual_dep": "string",
-        "actual_arr": "string",
-        "time_": "string",
-    }
-
-    print(f"Streaming raw CSV: {csv_path} (source_month={source_month})")
-    for chunk_idx, chunk in enumerate(
-        pd.read_csv(
-            csv_path,
-            chunksize=chunk_size,
-            dtype=use_dtypes,
-            low_memory=False,
-            on_bad_lines="warn",
-        ),
-        start=1,
-    ):
-        raw_rows += len(chunk)
-        lon = pd.to_numeric(chunk["lon"], errors="coerce").to_numpy(dtype=np.float64)
-        lat = pd.to_numeric(chunk["lat"], errors="coerce").to_numpy(dtype=np.float64)
-
-        # Fast bbox pre-filter before exact polygon containment
-        bbox_mask = (
-            np.isfinite(lon)
-            & np.isfinite(lat)
-            & (lon >= min_lon)
-            & (lon <= max_lon)
-            & (lat >= min_lat)
-            & (lat <= max_lat)
-        )
-        if not np.any(bbox_mask):
-            continue
-        sub = chunk.loc[bbox_mask].copy()
-        sub_lon = lon[bbox_mask]
-        sub_lat = lat[bbox_mask]
-
-        poly_mask = contains_xy(boundary, sub_lon, sub_lat)
-        if not np.any(poly_mask):
-            continue
-        sub = sub.loc[poly_mask].copy()
-        in_boundary_rows += len(sub)
-
-        speed_raw = pd.to_numeric(sub["speed"], errors="coerce")
-        gs_kt = speed_raw * KMH_TO_KT
-        sub["groundspeed"] = gs_kt
-        speed_mask = gs_kt.isna() | (gs_kt <= max_groundspeed_kt)
-        sub = sub.loc[speed_mask]
-        if sub.empty:
-            continue
-        surface_rows += len(sub)
-
-        # Normalize columns needed for arrival/departure split
-        for row in sub.itertuples(index=False):
-            number = _clean_text(getattr(row, "fnum", None))
-            if not number:
-                continue
-            dst_name = _clean_text(getattr(row, "dst_name", None))
-            org_name = _clean_text(getattr(row, "org_name", None))
-
-            if dst_name == airport_name:
-                movement = "arrival"
-                actual_raw = _clean_text(getattr(row, "actual_arr", None))
-                stand_raw = _clean_text(getattr(row, "arr_stand_position", None))
-            elif org_name == airport_name:
-                movement = "departure"
-                actual_raw = _clean_text(getattr(row, "actual_dep", None))
-                stand_raw = _clean_text(getattr(row, "dep_stand_position", None))
-            else:
-                continue
-
-            if not actual_raw:
-                continue
-            actual_local = datetime.fromisoformat(actual_raw)
-            flight_id = f"{number}_{actual_local.strftime('%Y%m%d%H%M%S')}"
-
-            ts_utc = _to_utc(getattr(row, "time_", None))
-            lon_val = _finite_float(getattr(row, "lon", None))
-            lat_val = _finite_float(getattr(row, "lat", None))
-            if ts_utc is None or lon_val is None or lat_val is None:
-                continue
-
-            key = (movement, flight_id)
-            obs_key = (ts_utc, lon_val, lat_val)
-            if obs_key not in flight_obs[key]:
-                flight_obs[key][obs_key] = (
-                    ts_utc,
-                    lon_val,
-                    lat_val,
-                    _finite_float(getattr(row, "height", None)),
-                    _finite_float(getattr(row, "groundspeed", None)),
-                    _finite_float(getattr(row, "vspeed", None)),
-                    _finite_float(getattr(row, "angle", None)),
-                    source_month,
-                )
-
-            meta = flight_meta[key]
-            meta["number"].add(number)
-            if a_num := _clean_text(getattr(row, "a_num", None)):
-                meta["a_num"].add(a_num.upper())
-            if r_type := _clean_text(getattr(row, "r_type", None)):
-                meta["r_type"].add(r_type)
-            if org_name:
-                meta["org_name"].add(org_name)
-            if dst_name:
-                meta["dst_name"].add(dst_name)
-            if org_rwy := _clean_text(getattr(row, "org_runway", None)):
-                meta["org_runway"].add(org_rwy)
-            if dst_rwy := _clean_text(getattr(row, "dst_runway", None)):
-                meta["dst_runway"].add(dst_rwy)
-            if stand_raw:
-                meta["stand"].add(stand_raw)
-            if sche_dep := _to_utc(getattr(row, "sche_dep", None)):
-                meta["sche_dep"].add(sche_dep)
-            if sche_arr := _to_utc(getattr(row, "sche_arr", None)):
-                meta["sche_arr"].add(sche_arr)
-            if actual_dep := _to_utc(getattr(row, "actual_dep", None)):
-                meta["actual_dep"].add(actual_dep)
-            if actual_arr := _to_utc(getattr(row, "actual_arr", None)):
-                meta["actual_arr"].add(actual_arr)
-
-        if chunk_idx % 20 == 0:
-            print(
-                f"  Processed {raw_rows:,} raw rows -> "
-                f"{in_boundary_rows:,} in boundary -> {surface_rows:,} surface rows..."
+    con.execute(
+        f"""
+        CREATE OR REPLACE TEMP TABLE surface_obs AS
+        WITH parsed AS (
+            SELECT
+                NULLIF(TRIM(fnum), '') AS number,
+                NULLIF(TRIM(org_name), '') AS org_name,
+                NULLIF(TRIM(dst_name), '') AS dst_name,
+                NULLIF(TRIM(r_type), '') AS r_type,
+                UPPER(NULLIF(TRIM(a_num), '')) AS a_num,
+                NULLIF(TRIM(org_runway), '') AS org_runway,
+                NULLIF(TRIM(dst_runway), '') AS dst_runway,
+                NULLIF(TRIM(dep_stand_position), '') AS dep_stand_position,
+                NULLIF(TRIM(arr_stand_position), '') AS arr_stand_position,
+                TRY_CAST(NULLIF(TRIM(sche_dep), '') AS TIMESTAMP) AS sche_dep_local,
+                TRY_CAST(NULLIF(TRIM(sche_arr), '') AS TIMESTAMP) AS sche_arr_local,
+                TRY_CAST(NULLIF(TRIM(actual_dep), '') AS TIMESTAMP) AS actual_dep_local,
+                TRY_CAST(NULLIF(TRIM(actual_arr), '') AS TIMESTAMP) AS actual_arr_local,
+                TRY_CAST(NULLIF(TRIM(time_), '') AS TIMESTAMP) AS ts_local,
+                TRY_CAST(NULLIF(TRIM(lon), '') AS DOUBLE) AS longitude,
+                TRY_CAST(NULLIF(TRIM(lat), '') AS DOUBLE) AS latitude,
+                TRY_CAST(NULLIF(TRIM(height), '') AS DOUBLE) AS altitude,
+                TRY_CAST(NULLIF(TRIM(speed), '') AS DOUBLE) * ? AS groundspeed,
+                TRY_CAST(NULLIF(TRIM(vspeed), '') AS DOUBLE) AS vertical_rate,
+                TRY_CAST(NULLIF(TRIM(angle), '') AS DOUBLE) AS track
+            FROM read_csv(
+                ?,
+                all_varchar = true,
+                header = true,
+                ignore_errors = true,
+                strict_mode = false
             )
-
-    print(
-        f"Finished CSV scan: raw={raw_rows:,}, in_boundary={in_boundary_rows:,}, "
-        f"surface={surface_rows:,}, flights={len(flight_obs):,}"
+        ),
+        filtered AS (
+            SELECT
+                CASE
+                    WHEN p.dst_name = ? THEN 'arrival'
+                    WHEN p.org_name = ? THEN 'departure'
+                END AS movement,
+                CASE
+                    WHEN p.dst_name = ? THEN p.actual_arr_local
+                    WHEN p.org_name = ? THEN p.actual_dep_local
+                END AS actual_local,
+                CASE
+                    WHEN p.dst_name = ? THEN p.arr_stand_position
+                    WHEN p.org_name = ? THEN p.dep_stand_position
+                END AS stand_raw,
+                p.*
+            FROM parsed p
+            CROSS JOIN airport_boundary b
+            WHERE p.longitude IS NOT NULL
+              AND p.latitude IS NOT NULL
+              AND isfinite(p.longitude)
+              AND isfinite(p.latitude)
+              AND p.longitude BETWEEN b.min_lon AND b.max_lon
+              AND p.latitude BETWEEN b.min_lat AND b.max_lat
+              AND {spatial_predicate}
+              AND (p.groundspeed IS NULL OR (isfinite(p.groundspeed) AND p.groundspeed <= ?))
+              AND p.number IS NOT NULL
+              AND (p.dst_name = ? OR p.org_name = ?)
+              AND p.ts_local IS NOT NULL
+        ),
+        normalized AS (
+            SELECT
+                movement,
+                number || '_' || strftime(actual_local, '%Y%m%d%H%M%S') AS flight_id,
+                timezone('Asia/Shanghai', ts_local) AS ts,
+                longitude,
+                latitude,
+                CASE WHEN isfinite(altitude) THEN altitude END AS altitude,
+                CASE WHEN isfinite(groundspeed) THEN groundspeed END AS groundspeed,
+                CASE WHEN isfinite(vertical_rate) THEN vertical_rate END AS vertical_rate,
+                CASE WHEN isfinite(track) THEN track END AS track,
+                number,
+                a_num,
+                r_type,
+                org_name,
+                dst_name,
+                org_runway,
+                dst_runway,
+                stand_raw,
+                CASE
+                    WHEN sche_dep_local IS NOT NULL
+                    THEN timezone('Asia/Shanghai', sche_dep_local)
+                END AS sche_dep,
+                CASE
+                    WHEN sche_arr_local IS NOT NULL
+                    THEN timezone('Asia/Shanghai', sche_arr_local)
+                END AS sche_arr,
+                CASE
+                    WHEN actual_dep_local IS NOT NULL
+                    THEN timezone('Asia/Shanghai', actual_dep_local)
+                END AS actual_dep,
+                CASE
+                    WHEN actual_arr_local IS NOT NULL
+                    THEN timezone('Asia/Shanghai', actual_arr_local)
+                END AS actual_arr
+            FROM filtered
+            WHERE actual_local IS NOT NULL
+        )
+        SELECT *
+        FROM normalized
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY movement, flight_id, ts, longitude, latitude
+            ORDER BY 1
+        ) = 1
+        """,
+        [
+            KMH_TO_KT,
+            str(csv_path),
+            airport_name,
+            airport_name,
+            airport_name,
+            airport_name,
+            airport_name,
+            airport_name,
+            max_groundspeed_kt,
+            airport_name,
+            airport_name,
+        ],
     )
-    if not flight_obs:
-        print("No valid surface flights found; nothing written to PostgreSQL.")
-        return
 
-    # Determine UTC monthly partitions needed
-    all_ts = [obs[0] for obs_map in flight_obs.values() for obs in obs_map.values()]
-    start_month = min(all_ts).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    end_month = max(all_ts).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    utc_months: list[datetime] = []
-    cursor_m = start_month
-    while cursor_m <= end_month:
-        utc_months.append(cursor_m)
-        cursor_m = (cursor_m + timedelta(days=32)).replace(day=1)
+    con.execute(
+        """
+        CREATE OR REPLACE TEMP TABLE flight_summaries AS
+        SELECT
+            movement,
+            flight_id,
+            CASE WHEN COUNT(DISTINCT number) = 1 THEN ANY_VALUE(number) END AS number,
+            COUNT(DISTINCT number)::INTEGER AS number_count,
+            LIST(DISTINCT number ORDER BY number) FILTER (WHERE number IS NOT NULL) AS numbers,
+            CASE WHEN COUNT(DISTINCT a_num) = 1 THEN ANY_VALUE(a_num) END AS a_num,
+            CASE WHEN COUNT(DISTINCT r_type) = 1 THEN ANY_VALUE(r_type) END AS r_type,
+            CASE WHEN COUNT(DISTINCT org_name) = 1 THEN ANY_VALUE(org_name) END AS org_name,
+            CASE WHEN COUNT(DISTINCT dst_name) = 1 THEN ANY_VALUE(dst_name) END AS dst_name,
+            CASE WHEN COUNT(DISTINCT org_runway) = 1 THEN ANY_VALUE(org_runway) END AS org_runway,
+            CASE WHEN COUNT(DISTINCT dst_runway) = 1 THEN ANY_VALUE(dst_runway) END AS dst_runway,
+            LIST(DISTINCT org_runway ORDER BY org_runway)
+                FILTER (WHERE org_runway IS NOT NULL) AS org_runways,
+            LIST(DISTINCT dst_runway ORDER BY dst_runway)
+                FILTER (WHERE dst_runway IS NOT NULL) AS dst_runways,
+            CASE WHEN COUNT(DISTINCT stand_raw) = 1 THEN ANY_VALUE(stand_raw) END
+                AS raw_stand_position,
+            COUNT(DISTINCT stand_raw)::INTEGER AS stand_count,
+            LIST(DISTINCT stand_raw ORDER BY stand_raw)
+                FILTER (WHERE stand_raw IS NOT NULL) AS stands,
+            CASE WHEN COUNT(DISTINCT sche_dep) = 1 THEN ANY_VALUE(sche_dep) END AS sche_dep,
+            CASE WHEN COUNT(DISTINCT sche_arr) = 1 THEN ANY_VALUE(sche_arr) END AS sche_arr,
+            CASE WHEN COUNT(DISTINCT actual_dep) = 1 THEN ANY_VALUE(actual_dep) END AS actual_dep,
+            CASE WHEN COUNT(DISTINCT actual_arr) = 1 THEN ANY_VALUE(actual_arr) END AS actual_arr,
+            MIN(ts) AS start_time,
+            MAX(ts) AS end_time,
+            COUNT(*)::INTEGER AS point_count
+        FROM surface_obs
+        GROUP BY movement, flight_id
+        ORDER BY movement, flight_id
+        """
+    )
 
-    with psycopg.connect(_psycopg_dsn(pg_dsn)) as pg_con:
-        schema_sql = CORE_SCHEMA_SQL.read_text(encoding="utf-8")
+    stats = con.execute(
+        """
+        SELECT
+            COALESCE(SUM(CASE WHEN movement = 'arrival' THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN movement = 'arrival' THEN point_count ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN movement = 'departure' THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN movement = 'departure' THEN point_count ELSE 0 END), 0)
+        FROM flight_summaries
+        """
+    ).fetchone()
+    assert stats is not None
+
+    month_rows = con.execute(
+        """
+        SELECT DISTINCT date_trunc('month', ts) AS month_start
+        FROM surface_obs
+        ORDER BY month_start
+        """
+    ).fetchall()
+
+    return IngestSummary(
+        arr_flights=int(stats[0]),
+        arr_rows=int(stats[1]),
+        dep_flights=int(stats[2]),
+        dep_rows=int(stats[3]),
+        utc_months=tuple(row[0] for row in month_rows),
+    )
+
+
+def _build_conflicts_json(
+    movement: str,
+    numbers: list[str] | None,
+    stands: list[str] | None,
+    org_runways: list[str] | None,
+    dst_runways: list[str] | None,
+) -> str:
+    conflicts: dict[str, list[str]] = {}
+    if numbers and len(numbers) > 1:
+        conflicts["number"] = numbers
+    if stands and len(stands) > 1:
+        stand_col = "arr_stand_position" if movement == "arrival" else "dep_stand_position"
+        conflicts[stand_col] = stands
+    runways = dst_runways if movement == "arrival" else org_runways
+    if runways and len(runways) > 1:
+        runway_col = "dst_runway" if movement == "arrival" else "org_runway"
+        conflicts[runway_col] = runways
+    return json.dumps(conflicts, ensure_ascii=False)
+
+
+def _write_to_postgres(
+    duck_con: duckdb.DuckDBPyConnection,
+    pg_dsn: str,
+    source_month: str,
+    csv_path: Path,
+    summary: IngestSummary,
+    *,
+    note: str | None = None,
+) -> None:
+    with psycopg.connect(pg_dsn) as pg_con:
         with pg_con.cursor() as cur:
-            cur.execute(schema_sql)
-            for m_start in utc_months:
-                cur.execute("SELECT public.ensure_observations_month_partition(%s)", (m_start,))
+            for month_start in summary.utc_months:
+                cur.execute("SELECT public.ensure_observations_month_partition(%s)", (month_start,))
         pg_con.commit()
 
-        # Single atomic transaction for this source_month
         with pg_con.cursor() as cur:
             cur.execute(
                 "DELETE FROM public.adsb_observations WHERE source_month = %s",
@@ -302,26 +478,48 @@ def ingest_month_csv(
             )
 
             flight_pk_map: dict[tuple[str, str], int] = {}
-            arr_flights = 0
-            dep_flights = 0
-            arr_rows = 0
-            dep_rows = 0
+            flight_rows = duck_con.execute(
+                """
+                SELECT
+                    movement, flight_id, number, number_count, numbers,
+                    a_num, r_type, org_name, dst_name, org_runway, dst_runway,
+                    org_runways, dst_runways, raw_stand_position, stand_count, stands,
+                    sche_dep, sche_arr, actual_dep, actual_arr,
+                    start_time, end_time, point_count
+                FROM flight_summaries
+                ORDER BY movement, flight_id
+                """
+            ).fetchall()
 
-            for key in sorted(flight_obs):
-                movement, flight_id = key
-                obs_list = sorted(flight_obs[key].values(), key=lambda item: item[0])
-                meta = flight_meta[key]
-                stand_col = "arr_stand_position" if movement == "arrival" else "dep_stand_position"
-                runway_col = "dst_runway" if movement == "arrival" else "org_runway"
-
-                conflicts: dict[str, list[str]] = {}
-                if len(meta["number"]) > 1:
-                    conflicts["number"] = sorted(meta["number"])
-                if len(meta["stand"]) > 1:
-                    conflicts[stand_col] = sorted(meta["stand"])
-                if len(meta[runway_col]) > 1:
-                    conflicts[runway_col] = sorted(meta[runway_col])
-
+            for row in flight_rows:
+                (
+                    movement,
+                    flight_id,
+                    number,
+                    number_count,
+                    numbers,
+                    a_num,
+                    r_type,
+                    org_name,
+                    dst_name,
+                    org_runway,
+                    dst_runway,
+                    org_runways,
+                    dst_runways,
+                    raw_stand_position,
+                    stand_count,
+                    stands,
+                    sche_dep,
+                    sche_arr,
+                    actual_dep,
+                    actual_arr,
+                    start_time,
+                    end_time,
+                    point_count,
+                ) = row
+                conflicts_json = _build_conflicts_json(
+                    movement, numbers, stands, org_runways, dst_runways
+                )
                 pk_row = cur.execute(
                     """
                     INSERT INTO public.flights (
@@ -363,100 +561,215 @@ def ingest_month_csv(
                     (
                         movement,
                         flight_id,
-                        _single_or_none(meta["number"]),
-                        len(meta["number"]),
-                        _single_or_none(meta["a_num"]),
-                        _single_or_none(meta["r_type"]),
-                        _single_or_none(meta["org_name"]),
-                        _single_or_none(meta["dst_name"]),
-                        _single_or_none(meta["org_runway"]),
-                        _single_or_none(meta["dst_runway"]),
-                        _single_or_none(meta["stand"]),
-                        len(meta["stand"]),
-                        json.dumps(conflicts, ensure_ascii=False),
-                        _single_dt_or_none(meta["sche_dep"]),
-                        _single_dt_or_none(meta["sche_arr"]),
-                        _single_dt_or_none(meta["actual_dep"]),
-                        _single_dt_or_none(meta["actual_arr"]),
-                        obs_list[0][0],
-                        obs_list[-1][0],
-                        len(obs_list),
+                        number,
+                        number_count,
+                        a_num,
+                        r_type,
+                        org_name,
+                        dst_name,
+                        org_runway,
+                        dst_runway,
+                        raw_stand_position,
+                        stand_count,
+                        conflicts_json,
+                        sche_dep,
+                        sche_arr,
+                        actual_dep,
+                        actual_arr,
+                        start_time,
+                        end_time,
+                        point_count,
                         source_month,
                     ),
                 ).fetchone()
                 assert pk_row is not None
-                flight_pk_map[key] = int(pk_row[0])
-                if movement == "arrival":
-                    arr_flights += 1
-                    arr_rows += len(obs_list)
-                else:
-                    dep_flights += 1
-                    dep_rows += len(obs_list)
+                flight_pk_map[(movement, flight_id)] = int(pk_row[0])
 
+            obs_cursor = duck_con.execute(
+                """
+                SELECT
+                    movement, flight_id, ts, longitude, latitude,
+                    altitude, groundspeed, vertical_rate, track
+                FROM surface_obs
+                ORDER BY movement, flight_id, ts
+                """
+            )
             with cur.copy(
                 "COPY public.adsb_observations ("
                 "flight_pk, ts, longitude, latitude, "
                 "altitude, groundspeed, vertical_rate, track, source_month"
                 ") FROM STDIN"
             ) as copy:
-                for key in sorted(flight_obs):
-                    fpk = flight_pk_map[key]
-                    for obs in sorted(flight_obs[key].values(), key=lambda item: item[0]):
-                        copy.write_row((fpk, *obs))
+                while batch := obs_cursor.fetchmany(COPY_FETCH_BATCH):
+                    for movement, flight_id, ts, lon, lat, alt, gs, vs, trk in batch:
+                        fpk = flight_pk_map[(movement, flight_id)]
+                        copy.write_row((fpk, ts, lon, lat, alt, gs, vs, trk, source_month))
 
             cur.execute(
                 """
                 INSERT INTO public.ingest_batches (
                     source_month, source_file, imported_at,
-                    arr_rows, arr_flights, dep_rows, dep_flights
-                ) VALUES (%s, %s, now(), %s, %s, %s, %s)
+                    arr_rows, arr_flights, dep_rows, dep_flights, note
+                ) VALUES (%s, %s, now(), %s, %s, %s, %s, %s)
                 ON CONFLICT (source_month) DO UPDATE SET
                     source_file = EXCLUDED.source_file,
                     imported_at = EXCLUDED.imported_at,
                     arr_rows = EXCLUDED.arr_rows,
                     arr_flights = EXCLUDED.arr_flights,
                     dep_rows = EXCLUDED.dep_rows,
-                    dep_flights = EXCLUDED.dep_flights
+                    dep_flights = EXCLUDED.dep_flights,
+                    note = EXCLUDED.note
                 """,
-                (source_month, str(csv_path), arr_rows, arr_flights, dep_rows, dep_flights),
+                (
+                    source_month,
+                    csv_path.name,
+                    summary.arr_rows,
+                    summary.arr_flights,
+                    summary.dep_rows,
+                    summary.dep_flights,
+                    note,
+                ),
             )
         pg_con.commit()
 
+
+def ingest_month_csv(
+    csv_path: Path,
+    source_month: str,
+    pg_dsn: str | None,
+    *,
+    airport_name: str = "北京首都",
+    airport_iata: str = "PEK",
+    boundary_path: Path | None = None,
+    max_groundspeed_kt: float = 30.0,
+    skip_existing: bool = False,
+    dry_run: bool = False,
+    note: str | None = None,
+) -> IngestSummary | None:
+    if not csv_path.is_file():
+        raise FileNotFoundError(f"CSV file not found: {csv_path}")
+
+    resolved_boundary = resolve_boundary_path(boundary_path)
+    dsn = _normalize_psycopg_dsn(pg_dsn) if pg_dsn is not None else None
+
+    if not dry_run:
+        if not dsn:
+            raise ValueError("PostgreSQL DSN is required unless --dry-run is set.")
+        # Fast pre-flight check before scanning multi-GB CSVs; close connection before DuckDB scan.
+        with psycopg.connect(dsn) as pg_con:
+            with pg_con.cursor() as cur:
+                verify_schema_ready(cur)
+                if skip_existing and batch_already_ingested(cur, source_month):
+                    print(
+                        f"Skipping source_month={source_month}: already recorded in "
+                        "public.ingest_batches (--skip-existing)."
+                    )
+                    return None
+
+    print(f"Processing raw CSV with DuckDB: {csv_path} (source_month={source_month})")
+    with duckdb.connect(":memory:") as duck_con:
+        load_airport_boundary_table(duck_con, resolved_boundary, airport_iata)
+        summary = build_surface_tables(
+            duck_con,
+            csv_path,
+            source_month,
+            airport_name=airport_name,
+            max_groundspeed_kt=max_groundspeed_kt,
+        )
+
+        total_flights = summary.arr_flights + summary.dep_flights
+        if total_flights == 0:
+            print("No valid surface flights found; nothing written to PostgreSQL.")
+            return summary
+
+        if dry_run:
+            month_labels = ", ".join(m.strftime("%Y-%m") for m in summary.utc_months)
+            print(
+                f"[dry-run] source_month={source_month} (UTC partitions: {month_labels}): "
+                f"arrival=({summary.arr_flights:,} flights, {summary.arr_rows:,} obs), "
+                f"departure=({summary.dep_flights:,} flights, {summary.dep_rows:,} obs)"
+            )
+            return summary
+
+        assert dsn is not None
+        _write_to_postgres(duck_con, dsn, source_month, csv_path, summary, note=note)
+
     print(
         f"Ingested source_month={source_month}: "
-        f"arrival=({arr_flights:,} flights, {arr_rows:,} obs), "
-        f"departure=({dep_flights:,} flights, {dep_rows:,} obs)"
+        f"arrival=({summary.arr_flights:,} flights, {summary.arr_rows:,} obs), "
+        f"departure=({summary.dep_flights:,} flights, {summary.dep_rows:,} obs)"
     )
+    return summary
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Filter a monthly raw ADS-B CSV via DuckDB spatial and idempotently ingest it into "
+            "PostgreSQL. Standalone script (no repository dependency; requires pre-initialized "
+            "schema)."
+        )
+    )
     parser.add_argument("csv_path", type=Path, help="Path to raw monthly ADS-B CSV file")
-    parser.add_argument("--source-month", required=True, help="Batch month label, e.g. 2024-06")
+    parser.add_argument(
+        "--source-month",
+        default=None,
+        help="Batch month label YYYY-MM (inferred from filename if omitted)",
+    )
     parser.add_argument(
         "--pg-dsn",
         type=str,
         default=None,
-        help="PostgreSQL DSN (defaults to [database].dsn in config.local.toml)",
+        help="PostgreSQL DSN (fallback: ADSB_PG_DSN, DATABASE_URL, or config.local.toml)",
     )
     parser.add_argument("--airport-name", default="北京首都")
     parser.add_argument("--airport-iata", default="PEK")
-    parser.add_argument("--boundary-path", type=Path, default=DEFAULT_BOUNDARY_PATH)
+    parser.add_argument(
+        "--boundary-path",
+        type=Path,
+        default=None,
+        help=(
+            "Path to airport boundary GeoJSON (default: ./airport_boundary.geojson, "
+            "co-located with script, or data/Geojson/airport_boundary.geojson)"
+        ),
+    )
     parser.add_argument("--max-groundspeed-kt", type=float, default=30.0)
-    parser.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE)
-    args = parser.parse_args()
-    dsn = args.pg_dsn or _default_pg_dsn()
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="Skip ingestion if source_month is already recorded in public.ingest_batches",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Scan and filter CSV with DuckDB without connecting or writing to PostgreSQL",
+    )
+    parser.add_argument("--note", default=None, help="Optional note stored in ingest_batches")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    source_month = resolve_source_month(args.csv_path, args.source_month)
+    dsn = None if args.dry_run else resolve_pg_dsn(args.pg_dsn)
     ingest_month_csv(
         args.csv_path,
-        args.source_month,
+        source_month,
         dsn,
         airport_name=args.airport_name,
         airport_iata=args.airport_iata,
         boundary_path=args.boundary_path,
         max_groundspeed_kt=args.max_groundspeed_kt,
-        chunk_size=args.chunk_size,
+        skip_existing=args.skip_existing,
+        dry_run=args.dry_run,
+        note=args.note,
     )
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
