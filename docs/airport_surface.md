@@ -2,7 +2,7 @@
 
 `airport_surface` 定义了本项目的核心路网对象 `AirportGraph`，负责表达机场地面可通行连接、保留精确曲线几何、维护业务索引（机位与跑道接口），并支撑离线 OSM 建图、人工修复与 Schema v2 持久化。
 
-- 日常建图、编辑与运行命令见 [快速上手与运行指南](quickstart.md#43-机场图构建与编辑)
+- 日常建图、编辑与运行命令见 [机场图构建与人工修订](quickstart_airport_surface.md)
 - 模块文件索引与字典字段速查见 [机场图模块指南](../src/airport_surface/README.md)
 - 路径匹配如何使用路网见 [匹配算法](path_map.md)
 

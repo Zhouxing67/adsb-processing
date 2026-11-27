@@ -23,12 +23,16 @@
 
 ## 常见操作流程
 
-### 1. 直接从原始 CSV 导入一个月份
+### 1. 直接从原始 CSV 导入一个月份（支持远程服务器单文件独立运行）
 
-```powershell
-.venv\Scripts\python.exe scripts\ingest_csv_to_postgres.py data\ADS-B\M_adsb_data_2024-06-2.csv --source-month 2024-06
+[scripts/ingest_csv_to_postgres.py](../scripts/ingest_csv_to_postgres.py) 是零项目依赖的 PEP 723 单文件脚本（内部采用 **DuckDB `spatial` + `psycopg`**），**不负责建表**（运行前需已对目标库执行 `sql/schema/01_core_tables.sql`）。在存放原始 CSV 和 PostgreSQL 的远程服务器上，只需拷贝该脚本与 `data/Geojson/airport_boundary.geojson` 到同一目录即可执行（完整说明见 [数据源搭建与航班导入](../docs/quickstart_data_source.md)）：
+
+```bash
+ADSB_PG_DSN='postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb' \
+  uv run ingest_csv_to_postgres.py /path/to/M_adsb_data_2024-06-2.csv
 ```
 
+- `--source-month` 可省略（默认从文件名推断 `YYYY-MM`），也可显式指定；支持 `--skip-existing` 与 `--dry-run`。
 - 同一 `source_month` 可安全幂等重跑（单事务内替换当月观测点，完整保留工作台人工修正的 `stand_override`）。
 
 ### 2. 回滚删除某个月份

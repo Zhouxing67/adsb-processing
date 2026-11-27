@@ -2,7 +2,7 @@
 
 The package matches validated ADS-B observations to directed edge sequences on an
 airport graph. The [algorithm guide](../../docs/path_map.md) explains the HMM and
-its assumptions. The [quickstart and run guide](../../docs/quickstart.md) covers commands,
+its assumptions. The [matching quickstart guide](../../docs/quickstart_matching.md) covers commands,
 TOML settings, and report files.
 
 ## Python entry point

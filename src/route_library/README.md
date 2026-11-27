@@ -2,7 +2,7 @@
 
 `route_library` 负责将批量匹配产出的机场地面滑行路径持久化到 PostgreSQL（与原始航班表同库，表名 `public.route_library`），并提供按 OD 分组键 `(graph_id, movement, stand_ref, runway_ref)` 索引的查询、幂等入库与人工审校状态管理。
 
-- 命令行运行步骤见 [快速上手与运行指南](../../docs/quickstart.md#43-路径库入库postgresql-持久化)
+- 命令行运行步骤见 [路径匹配运行指南](../../docs/quickstart_matching.md#22-将批处理结果导入路径库postgresql-持久化)
 - 路径匹配算法与 `PathRecord` 说明见 [匹配算法](../../docs/path_map.md)
 
 ## 下游最小对接示例（MVP）

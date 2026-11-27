@@ -17,11 +17,11 @@ this directory at `/`. A missing build returns HTTP 503 with build instructions.
 
 | Mode | Backend command | Browser behavior |
 |---|---|---|
-| Airport graph editor | `uv run python -m airport_workbench` | Loads map and editing tools. Flight tabs and flight requests are absent. |
-| Flight workbench | `uv run --extra stand-editing python -m src --workbench` | Loads flight catalogue, map comparisons, and observation details. The graph is read-only. |
+| Airport graph editor | `uv run adsb surface edit` | Loads map and editing tools. Flight tabs and flight requests are absent. |
+| Flight workbench | `uv run adsb match workbench` | Loads flight catalogue, map comparisons, and observation details. The graph is read-only. |
 
 Configure the flight backend in `config.local.toml` as described in the
-[quickstart and run guide](../../docs/quickstart.md). For frontend development, start
+[matching quickstart guide](../../docs/quickstart_matching.md). For frontend development, start
 the desired Python backend first, then run `pnpm --dir frontend/workbench dev`.
 The Vite proxy forwards `/api` to port 8765. If the backend listens elsewhere,
 adjust the proxy target in `vite.config.ts` for that development session.

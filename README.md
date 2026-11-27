@@ -4,22 +4,26 @@
 
 ## 快速开始
 
-新电脑首次部署（安装依赖、初始化 PostgreSQL 与 `config.local.toml`、导入原始 CSV、构建前端）请按步骤执行 **[快速上手与运行指南](docs/quickstart.md)**。
+项目分为 **机场图处理**、**数据源管理**、**路径匹配（Batch / Workbench）** 三条相对独立的主线。新电脑首次部署请先阅读 **[快速上手总览](docs/quickstart.md)**，再按需进入对应主线指南：
 
-完成初始化后，从仓库根目录运行常用任务：
+- **主线一（AirportSurface）**：[机场图构建与人工修订](docs/quickstart_airport_surface.md) —— OSM 自动建图与人工修复。
+- **主线二（数据源管理）**：[数据源搭建与航班导入](docs/quickstart_data_source.md) —— PostgreSQL 建库与远程单文件 DuckDB `spatial` 导数。
+- **主线三（路径匹配）**：[路径匹配运行指南](docs/quickstart_matching.md) —— Batch 离线批处理、路径库入库与 Workbench 可视化汇总。
+
+完成初始化后，从仓库根目录使用统一命令行 `adsb` 运行常用任务（`uv run adsb --help` 查看全部子命令）：
 
 | 任务 | 命令 | 说明 |
 |---|---|---|
-| 导入原始 CSV | `uv run python scripts/ingest_csv_to_postgres.py <csv> --source-month <YYYY-MM>` | 流式清洗原始 ADS-B CSV 并幂等导入 PostgreSQL 分区表。 |
+| 导入原始 CSV | `ADSB_PG_DSN=... uv run scripts/ingest_csv_to_postgres.py <csv>` | 独立单文件脚本（DuckDB `spatial` + `psycopg`，可拷至远程服务器运行）。 |
 | 构建前端 | `pnpm --dir frontend/workbench build` | 编译浏览器工作台静态资源（首次或前端更新后执行）。 |
-| 航班工作台 | `uv run python -m src --workbench` | 筛选航班、编辑机位、提交匹配并对比轨迹（机场图只读）。 |
-| 批量匹配 | `uv run python -m src` | 离线顺序匹配全部航班，输出路径、结果与统计报告。 |
-| 路径库入库 | `uv run python -m route_library import outputs/path_map/<run_id>` | 将批匹配结果去重导入 PostgreSQL `public.route_library` 表（加 `--append` 可增量追加）。 |
-| 机场图编辑 | `uv run python -m airport_workbench` | 检查和修复机场路网 JSON。 |
+| 航班工作台 | `uv run adsb match workbench` | 筛选航班、编辑机位、提交匹配、轨迹对比与路径库审校（机场图只读）。 |
+| 批量匹配 | `uv run adsb match batch` | 离线顺序匹配全部航班，输出路径、结果与统计报告。 |
+| 路径库入库 | `uv run adsb routes import outputs/path_map/<run_id>` | 将批匹配结果去重导入 PostgreSQL `public.route_library` 表（加 `--append` 可增量追加）。 |
+| 机场图编辑 | `uv run adsb surface edit` | 检查和修复机场路网 JSON（传 `--output` 可另存修订版）。 |
 
 ## 文档导航
 
-- **操作指南**：[快速上手与运行指南](docs/quickstart.md) —— 涵盖环境安装、PostgreSQL 配置与入库、DataGrip 连接、前端构建、工作台操作、批量匹配、路径库入库、机场图构建修复、配置参考与常见问题。
+- **操作指南**：[快速上手总览](docs/quickstart.md) —— 公共环境准备及三条主线分册（[机场图](docs/quickstart_airport_surface.md) / [数据源](docs/quickstart_data_source.md) / [路径匹配](docs/quickstart_matching.md)）。
 - **架构与算法**：
   - [机场图数据设计](docs/airport_surface.md) —— 拓扑、几何、来源区间、业务索引与版本控制。
   - [匹配算法](docs/path_map.md) —— 候选生成、有向对偶图转角约束、OD 约束与两阶段 Viterbi 解码。
