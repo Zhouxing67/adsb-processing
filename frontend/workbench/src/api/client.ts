@@ -65,9 +65,9 @@ export const api = {
   recommendStands: (key: string, signal: AbortSignal) =>
     request<FlightApi['schemas']['StandRecommendations']>(`/api/flights/${encodeURIComponent(key)}/stand-recommendations`, { signal }),
   submitMatches: (flight_keys: string[], force = false) => request<FlightApi['schemas']['MatchSubmissionResponse']>('/api/matches', json('POST', { flight_keys, force })),
-  matchStatus: (params?: MatchStatusQuery) => {
+  matchStatus: (params?: MatchStatusQuery, signal?: AbortSignal) => {
     const qs = params ? queryString(params) : '';
-    return request<MatchStatus>(qs ? `/api/matches?${qs}` : '/api/matches');
+    return request<MatchStatus>(qs ? `/api/matches?${qs}` : '/api/matches', { signal });
   },
   routes: (params: RouteListQuery, signal?: AbortSignal) => request<RouteList>(`/api/routes?${queryString(params)}`, { signal }),
   routeCoverage: (signal?: AbortSignal) => request<RouteCoverage>('/api/routes/coverage', { signal }),

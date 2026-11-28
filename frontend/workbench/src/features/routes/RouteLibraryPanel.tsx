@@ -93,11 +93,6 @@ export function RouteLibraryPanel({ active = true, splitView = false }: RouteLib
   }, []);
 
   useEffect(() => {
-    const resultPage = routesQuery.data?.page;
-    if (resultPage && resultPage !== page) setPage(resultPage);
-  }, [page, routesQuery.data?.page]);
-
-  useEffect(() => {
     if (!pageError || !(routesQuery.error instanceof ApiError)) return;
     setPage(Math.max(1, Number(routesQuery.error.detail?.context?.total_pages)));
   }, [pageError, routesQuery.error]);

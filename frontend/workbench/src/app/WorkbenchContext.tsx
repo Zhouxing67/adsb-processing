@@ -35,7 +35,6 @@ interface UiState {
   flightsLayer: MapLayerCollection<MapFlightEntry>;
   routesLayer: MapLayerCollection<MapRouteEntry>;
   observationLocation: [number, number] | null;
-  flightCatalogueVersion: number;
   issueKeys: Set<string>;
   topologyOpen: boolean; searchOpen: boolean; detailsOpen: boolean; coverageOpen: boolean;
 }
@@ -74,7 +73,6 @@ type Action =
   | { type: 'focus-route'; routeId: string; preserveView?: boolean }
   | { type: 'fit-map-routes'; preserveView?: boolean }
   | { type: 'toggle-map-routes-group' }
-  | { type: 'flights-updated' }
   | { type: 'set-issue-keys'; keys: string[] }
   | { type: 'observation-location'; value: [number, number] | null; preserveView?: boolean }
   | { type: 'panel'; panel: 'topologyOpen' | 'searchOpen' | 'detailsOpen' | 'coverageOpen'; value: boolean };
@@ -86,7 +84,6 @@ const initial: UiState = {
   flightsLayer: createMapLayerCollection<MapFlightEntry>(),
   routesLayer: createMapLayerCollection<MapRouteEntry>(),
   observationLocation: null,
-  flightCatalogueVersion: 0,
   issueKeys: new Set(),
   topologyOpen: false, searchOpen: false, detailsOpen: false, coverageOpen: false,
 };
@@ -241,10 +238,6 @@ function reducer(state: UiState, action: Action): UiState {
         status: state.routesLayer.visible ? '已隐藏地图路径图层' : '已显示地图路径图层',
         error: '',
       };
-    case 'flights-updated': return {
-      ...state,
-      flightCatalogueVersion: state.flightCatalogueVersion + 1,
-    };
     case 'set-issue-keys': return {
       ...state,
       issueKeys: new Set(action.keys),

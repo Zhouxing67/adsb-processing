@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, FileText, MapPinOff, MapPinPlus, RotateCw } from 'lucide-react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '@/api/client';
 import type { FlightCatalogue, FlightItem, MatchStatus } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
@@ -32,6 +33,7 @@ import {
   validateFlightDraft,
 } from './flightFilterHelpers';
 import { StandEditorCell } from './StandEditorCell';
+import { flightQueryKeys } from './flightQueries';
 import { defaultFlightFilters, patchStoredFlightState, readStoredFlightState } from './storage';
 import type { FlightFilters } from './storage';
 
@@ -62,6 +64,7 @@ export function FlightPanel({
   activeDetailKey = null,
 }: FlightPanelProps) {
   const wb = useWorkbench();
+  const queryClient = useQueryClient();
   const dispatch = wb.dispatch;
   const saved = useMemo(readStoredFlightState, []);
   const initialFilters = useMemo(
@@ -70,12 +73,10 @@ export function FlightPanel({
   );
   const [draft, setDraft] = useState<DraftFilters>(() => toDraft(initialFilters));
   const [filters, setFilters] = useState<FlightFilters>(initialFilters);
-  const [catalogue, setCatalogue] = useState<FlightCatalogue | null>(null);
   const [page, setPage] = useState(Number.isInteger(saved.page) && saved.page! > 0 ? saved.page! : 1);
   const [pageSize, setPageSize] = useState(
     Number.isInteger(saved.pageSize) && saved.pageSize! > 0 ? saved.pageSize! : 20,
   );
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [allResultsIntent, setAllResultsIntent] = useState<boolean | null>(null);
   const [filteredKeys, setFilteredKeys] = useState<{ catalogue: FlightCatalogue; keys: string[] } | null>(null);
@@ -84,6 +85,25 @@ export function FlightPanel({
 
   const mounted = useRef(true);
   const toggleFilteredSeqRef = useRef(0);
+  const queryParams = useMemo(() => paramsFor(filters, page, pageSize), [filters, page, pageSize]);
+  const catalogueQuery = useQuery({
+    queryKey: flightQueryKeys.catalogue(queryParams),
+    queryFn: ({ signal }) => api.catalogue(queryParams, signal),
+    enabled: active,
+    placeholderData: keepPreviousData,
+  });
+  const catalogue = catalogueQuery.data ?? null;
+  const loading = catalogueQuery.isFetching;
+  const pageError = catalogueQuery.error instanceof ApiError && catalogueQuery.error.detail?.context?.total_pages !== undefined;
+  const catalogueError = catalogueQuery.error && !pageError
+    ? catalogueQuery.error instanceof Error ? catalogueQuery.error.message : '航班目录加载失败'
+    : '';
+  const invalidateCatalogues = useCallback(
+    async () => {
+      await queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() });
+    },
+    [queryClient],
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -92,42 +112,23 @@ export function FlightPanel({
     };
   }, []);
 
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      setError('');
-      try {
-        const value = await api.catalogue(paramsFor(filters, page, pageSize), signal);
-        setCatalogue(value);
-        setPage(value.page || 1);
-        setDraft(current => ({
-          ...current,
-          maximum: current.maximum === '' ? String(value.dataset_max_points) : current.maximum,
-          start: !current.start && !current.end && value.dataset_min_date ? value.dataset_min_date : current.start,
-          end: !current.start && !current.end && value.dataset_max_date ? value.dataset_max_date : current.end,
-        }));
-        return value;
-      } catch (failure) {
-        if ((failure as Error).name !== 'AbortError') {
-          if (failure instanceof ApiError && failure.detail?.context?.total_pages !== undefined) {
-            setPage(Math.max(1, Number(failure.detail.context.total_pages)));
-          } else {
-            setError(failure instanceof Error ? failure.message : '航班目录加载失败');
-          }
-        }
-        return null;
-      } finally {
-        setLoading(false);
-      }
-    },
-    [filters, page, pageSize],
-  );
+  useEffect(() => {
+    const value = catalogueQuery.data;
+    if (!value || catalogueQuery.isPlaceholderData) return;
+    setDraft(current => ({
+      ...current,
+      maximum: current.maximum === '' ? String(value.dataset_max_points) : current.maximum,
+      start: !current.start && !current.end && value.dataset_min_date ? value.dataset_min_date : current.start,
+      end: !current.start && !current.end && value.dataset_max_date ? value.dataset_max_date : current.end,
+    }));
+  }, [catalogueQuery.data, catalogueQuery.isPlaceholderData]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load, wb.flightCatalogueVersion]);
+    if (!pageError || !(catalogueQuery.error instanceof ApiError)) return;
+    setPage(Math.max(1, Number(catalogueQuery.error.detail?.context?.total_pages)));
+  }, [catalogueQuery.error, pageError]);
+
+  useEffect(() => setError(''), [queryParams]);
 
   useEffect(() => {
     toggleFilteredSeqRef.current += 1;
@@ -152,7 +153,7 @@ export function FlightPanel({
             ? `异常归档完成：新增 ${res.inserted} 条，已存在 ${res.existing} 条`
             : `已从异常归档移出 ${res.deleted} 条航班`,
       });
-      await load();
+      await invalidateCatalogues();
     } catch (failure) {
       dispatch({
         type: 'error',
@@ -251,9 +252,12 @@ export function FlightPanel({
         preserveView: splitView,
       }),
     fetchPage: async targetPage => {
-      const nextCatalogue = await api.catalogue(paramsFor(filters, targetPage, pageSize));
+      const targetParams = paramsFor(filters, targetPage, pageSize);
+      const nextCatalogue = await queryClient.fetchQuery({
+        queryKey: flightQueryKeys.catalogue(targetParams),
+        queryFn: ({ signal }) => api.catalogue(targetParams, signal),
+      });
       if (mounted.current) {
-        setCatalogue(nextCatalogue);
         setPage(nextCatalogue.page || targetPage);
       }
       return {
@@ -281,7 +285,7 @@ export function FlightPanel({
   const saveStand = async (flightKey: string, standValue: string | null) => {
     try {
       await api.updateStand(flightKey, standValue);
-      await load();
+      await invalidateCatalogues();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '机位保存失败');
     }
@@ -319,7 +323,7 @@ export function FlightPanel({
     if (!dialog || dialog.kind !== 'match') return;
     try {
       await submitMatches(dialog.keys, dialog.force);
-      await load();
+      await invalidateCatalogues();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '任务提交失败');
     }
@@ -384,7 +388,7 @@ export function FlightPanel({
         issueCount={wb.issueKeys.size || catalogue?.issue_count || 0}
         advancedActiveCount={advancedActiveCount}
         activeChips={activeChips}
-        error={error}
+        error={error || catalogueError}
         onDraftChange={setDraft}
         onValidateAndApply={validateAndApply}
         onReset={resetFilters}

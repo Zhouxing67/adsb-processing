@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { FlightDetail, MapFlightEntry, MatchStatus } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
 import { runWithConcurrency } from '@/lib/async';
 import { patchStoredFlightState, readStoredFlightState } from './storage';
+import { flightQueryKeys } from './flightQueries';
 import { useMatchPolling } from './useMatchPolling';
 
 export function useFlightSession(enabled: boolean) {
   const wb = useWorkbench();
+  const queryClient = useQueryClient();
   const dispatch = wb.dispatch;
   const saved = useMemo(readStoredFlightState, []);
   const [detail, setDetail] = useState<FlightDetail | null>(null);
@@ -119,8 +122,8 @@ export function useFlightSession(enabled: boolean) {
   }, [enabled, saved, dispatch]);
 
   const handleComplete = useCallback(async () => {
-    dispatch({ type: 'flights-updated' });
-  }, [dispatch]);
+    await queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() });
+  }, [queryClient]);
 
   const handleStop = useCallback(() => {
     setMatchRun('');
