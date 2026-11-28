@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "lint": "eslint . --max-warnings 0",
     "preview": "vite preview",
     "contracts:export": "uv run --project ../.. python ../../scripts/export_workbench_openapi.py",
     "contracts:generate": "pnpm contracts:export && openapi-typescript --redocly redocly.yaml",
@@ -34,14 +35,19 @@
     "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "1.56.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/leaflet": "1.9.15",
     "@types/react": "18.3.18",
     "@types/react-dom": "18.3.5",
+    "eslint": "^10.15.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4.3.5",
     "typescript": "5.7.3",
+    "typescript-eslint": "^8.74.0",
     "vite": "6.4.1"
   }
 }

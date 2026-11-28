@@ -35,7 +35,7 @@ export const TrellisCanvas = memo(function TrellisCanvas({
   onSelectObs,
 }: TrellisCanvasProps) {
   const [showAll, setShowAll] = useState(false);
-  const attemptLayers = attempt.layers ?? [];
+  const attemptLayers = useMemo(() => attempt.layers ?? [], [attempt.layers]);
   const hasHiddenStates = attemptLayers.some(layer => layer.states.length > COMPACT_LIMIT);
 
   const layout = useMemo(() => {

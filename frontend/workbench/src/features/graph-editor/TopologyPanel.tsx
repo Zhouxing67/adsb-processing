@@ -60,7 +60,7 @@ export function TopologyPanel({
     [wb.state?.nodes.features],
   );
 
-  const edges = wb.state?.edges.features ?? [];
+  const edges = useMemo(() => wb.state?.edges.features ?? [], [wb.state?.edges.features]);
 
   const anomalyGroups = useMemo(() => {
     const isolated: AnomalyItem[] = [];

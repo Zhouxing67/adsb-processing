@@ -7,7 +7,7 @@ export default defineConfig({
   use: { channel: process.platform === 'win32' ? 'msedge' : undefined, headless: true, viewport: { width: 1600, height: 1000 }, trace: 'retain-on-failure' },
   webServer: [
     { command: `${python} ${fixture} --port 8891`, url: 'http://127.0.0.1:8891/api/state', reuseExistingServer: false },
-    { command: `${python} ${fixture} --port 8892 --flights 18`, url: 'http://127.0.0.1:8892/api/state', reuseExistingServer: false },
+    { command: `${python} ${fixture} --port 8892 --flights 23`, url: 'http://127.0.0.1:8892/api/state', reuseExistingServer: false },
   ],
   projects: [
     { name: 'editing', testMatch: 'editing.spec.ts', use: { baseURL: 'http://127.0.0.1:8891' } },

@@ -78,6 +78,7 @@ function Workspace() {
 
   const workspaceRef = useRef<HTMLElement>(null);
   const editor = useGraphEditorMachine();
+  const dispatch = wb.dispatch;
 
   const hasRightContext = Boolean(editor.dialog || (wb.selected && wb.detailsOpen) || wb.coverageOpen);
   const dualMap = flightMode && wb.mapFlights.size > 0 && wb.mapRoutes.size > 0;
@@ -107,10 +108,10 @@ function Workspace() {
 
   useEffect(() => {
     if (!dualMap) {
-      if (wb.view === 'route-map') wb.dispatch({ type: 'view', value: 'map' });
+      if (wb.view === 'route-map') dispatch({ type: 'view', value: 'map' });
       setSplitViews(current => (current && current.includes('route-map') ? null : current));
     }
-  }, [dualMap, wb.view, wb.dispatch]);
+  }, [dualMap, wb.view, dispatch]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
@@ -138,10 +139,10 @@ function Workspace() {
   useEffect(() => {
     if (!flightMode || wb.error || !wb.status || wb.status === '航班工作台') return;
     const timer = window.setTimeout(() => {
-      wb.dispatch({ type: 'status', value: '航班工作台' });
+      dispatch({ type: 'status', value: '航班工作台' });
     }, 3500);
     return () => window.clearTimeout(timer);
-  }, [flightMode, wb.error, wb.status, wb.dispatch]);
+  }, [flightMode, wb.error, wb.status, dispatch]);
 
   useEffect(() => {
     if (!splitViews) return;

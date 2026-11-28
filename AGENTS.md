@@ -28,6 +28,7 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
 - **L3 Frontend (`frontend/workbench/src/`)**:
   - Layering: `components/ui/` ← `domain/` (shared palettes/labels/geometry) ← `api/` (sole `fetch` & generated types) ← `features/<domain>/` ← `app/`.
   - Never call `fetch()` directly outside `src/api/client.ts`; never duplicate color palettes or status label maps across components.
+  - Keep `pnpm --dir frontend/workbench lint` clean; React hooks must satisfy `rules-of-hooks` and `exhaustive-deps` without blanket disables.
   - **Shadcn & Design-System Discipline** (enforced by `tests/test_architecture.py`):
     - Always compose UI from `src/components/ui/` primitives (`Button`, `Table`, `Card`, `Label`, `Alert`, `Toggle`, `Empty`, `Spinner`, etc.) and `workbench-shell.tsx` (`ViewHeader`, `FilterBar`, `DataTableContainer`, `PaginationFooter`, `PopoverFooter`, `InlineEditTrigger`, `IconActionButton`); never hand-roll raw `<table>`, `<label>`, `<input>`, `<select>`, `<textarea>`, or `<button>` in `app/` or `features/`.
     - Every data-table view must use `ViewHeader`, `DataTableContainer`, and `PaginationFooter` (never wrap `<Table>` in Radix `ScrollArea`).

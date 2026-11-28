@@ -170,6 +170,8 @@ export function MapView({ state, flights, routes = EMPTY_ROUTES, splitValidation
 
   useEffect(() => {
     if (!element.current) return;
+    const flightLayers = flightLayersRef.current;
+    const routeLayers = routeLayersRef.current;
     const map = L.map(element.current, {
       preferCanvas: true,
       renderer: L.canvas({ padding: 0.5 }),
@@ -234,9 +236,9 @@ export function MapView({ state, flights, routes = EMPTY_ROUTES, splitValidation
       nodesGroup.current = null;
       edgesLayerRef.current = null;
       parkingLayerRef.current = null;
-      flightLayersRef.current.clear();
+      flightLayers.clear();
       flightGroup.current = null;
-      routeLayersRef.current.clear();
+      routeLayers.clear();
       routeGroup.current = null;
       previewGroup.current = null;
       baseLayers.current = null;

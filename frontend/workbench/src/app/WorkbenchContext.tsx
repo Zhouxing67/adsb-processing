@@ -114,7 +114,9 @@ function reducer(state: UiState, action: Action): UiState {
         : state.focusFeatureRequest,
     };
     case 'toggle-match': {
-      const next = new Set(state.matchSelection); action.checked ? next.add(action.key) : next.delete(action.key);
+      const next = new Set(state.matchSelection);
+      if (action.checked) next.add(action.key);
+      else next.delete(action.key);
       return { ...state, matchSelection: next };
     }
     case 'set-match-selection': return { ...state, matchSelection: new Set(action.keys) };

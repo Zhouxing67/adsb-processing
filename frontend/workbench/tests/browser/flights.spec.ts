@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('flight catalogue, selection, matching, detail and map are React-owned', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
-  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(15);
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
   await page.getByPlaceholder('航班号 / ID').fill('F01');
   await page.getByRole('button', { name: '过滤', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
@@ -29,14 +29,14 @@ test('flight catalogue, selection, matching, detail and map are React-owned', as
 test('filter draft is committed explicitly and reset restores catalogue', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
-  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(15);
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
   await page.getByPlaceholder('航班号 / ID').fill('F00');
-  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(15);
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
   await page.getByRole('button', { name: '过滤', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
   await expect(page.getByText('搜索: F00')).toBeVisible();
   await page.getByRole('button', { name: '重置', exact: true }).click();
-  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(15);
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
 });
 
 test('flight mode restores topology, drag split view and resizable rails', async ({ page }) => {
@@ -118,9 +118,9 @@ test('all filtered flights can be displayed without a ten-flight cap', async ({ 
     if (/^\/api\/flights\/[^/]+$/.test(pathname)) detailRequests.push(pathname);
   });
   await page.getByRole('checkbox', { name: '选择全部结果', exact: true }).click();
-  await expect(page.getByText('已选 18 条')).toBeVisible();
+  await expect(page.getByText('已选 23 条')).toBeVisible();
   await page.getByRole('button', { name: '所选加入地图', exact: true }).click();
-  await expect(page.locator('.map-selection .selected-chip')).toHaveCount(18);
+  await expect(page.locator('.map-selection .selected-chip')).toHaveCount(23);
   expect(detailRequests).toHaveLength(0);
 });
 
@@ -176,7 +176,7 @@ test('stand and date range filters default to dataset bounds and validate before
   await page.getByRole('button', { name: '确定', exact: true }).click();
   await page.getByRole('checkbox', { name: '空机位', exact: true }).click();
   await page.getByRole('button', { name: '应用', exact: true }).click();
-  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(15);
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
   await expect(page.getByText('机位: 空机位')).toBeVisible();
   await page.getByRole('button', { name: /更多筛选/ }).click();
   await page.getByLabel('最小观测点数').fill('20');
@@ -220,7 +220,7 @@ test('recommend a stand for an empty arrival and save the selected candidate', a
 test('max points draft does not auto-fetch and advanced popover supports multi-select and chips', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
-  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(15);
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
   let flightRequests = 0;
   page.on('request', request => {
     if (new URL(request.url()).pathname === '/api/flights') flightRequests += 1;
