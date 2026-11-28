@@ -4,6 +4,7 @@ import { api } from '@/api/client';
 import type { MapFlightEntry, MatchStatus } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
 import type { MapFlightInput } from '@/app/WorkbenchContext';
+import { useMapLayerStore } from '@/app/useMapLayerStore';
 import { runWithConcurrency } from '@/lib/async';
 import { flightQueryKeys } from './flightQueries';
 
@@ -17,15 +18,16 @@ interface UseMatchPollingOptions {
 
 export function useMatchPolling({ matchRun, onProgress, onComplete, onStop, onError }: UseMatchPollingOptions) {
   const wb = useWorkbench();
-  const mapFlightsRef = useRef<Map<string, MapFlightEntry>>(wb.mapFlights);
-  mapFlightsRef.current = wb.mapFlights;
+  const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
+  const mapFlightsRef = useRef<Map<string, MapFlightEntry>>(mapFlights);
+  mapFlightsRef.current = mapFlights;
   const callbacksRef = useRef({ onProgress, onComplete, onStop, onError });
   callbacksRef.current = { onProgress, onComplete, onStop, onError };
   const processedAtRef = useRef(0);
   const errorAtRef = useRef(0);
   const consecutiveErrorsRef = useRef(0);
   const dispatch = wb.dispatch;
-  const trackedKeys = useMemo(() => [...wb.mapFlights.keys()].sort(), [wb.mapFlights]);
+  const trackedKeys = useMemo(() => [...mapFlights.keys()].sort(), [mapFlights]);
   const statusParams = useMemo(
     () => ({ include_items: false, flight_key: trackedKeys.length ? trackedKeys : undefined }),
     [trackedKeys],

@@ -31,6 +31,7 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
   - Keep `pnpm --dir frontend/workbench lint` clean; React hooks must satisfy `rules-of-hooks` and `exhaustive-deps` without blanket disables.
   - Keep workspace layout, rail, and split-view state transitions in `app/useWorkspaceLayout.ts`; keep draggable main-view tab rendering in `features/layout/WorkspaceFooter.tsx`.
   - New server-state queries must use TanStack Query with centralized query keys; do not add manual `useEffect + api.*` loading state or version-counter refresh actions.
+  - Keep high-frequency shared client state in focused Zustand stores with selector-based subscriptions; do not add it back to `WorkbenchContext` or duplicate `mapLayerCollection.ts` transition logic.
   - **Shadcn & Design-System Discipline** (enforced by `tests/test_architecture.py`):
     - Always compose UI from `src/components/ui/` primitives (`Button`, `Table`, `Card`, `Label`, `Alert`, `Toggle`, `Empty`, `Spinner`, etc.) and `workbench-shell.tsx` (`ViewHeader`, `FilterBar`, `DataTableContainer`, `PaginationFooter`, `PopoverFooter`, `InlineEditTrigger`, `IconActionButton`); never hand-roll raw `<table>`, `<label>`, `<input>`, `<select>`, `<textarea>`, or `<button>` in `app/` or `features/`.
     - Every data-table view must use `ViewHeader`, `DataTableContainer`, and `PaginationFooter` (never wrap `<Table>` in Radix `ScrollArea`).

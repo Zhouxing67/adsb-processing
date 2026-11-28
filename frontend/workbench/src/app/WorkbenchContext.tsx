@@ -2,29 +2,17 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import type { Dispatch, ReactNode } from 'react';
 import { ApiError, api } from '../api/client';
 import type { GraphPostInput, GraphPostPath, GraphPostRequest, GraphPostResponse } from '../api/client';
-import type { MapFlightEntry, MapRouteEntry, SelectedFeature, WorkbenchState } from '../api/types';
+import type { SelectedFeature, WorkbenchState } from '../api/types';
 import { readStoredFlightState } from '../features/flights/storage';
-import {
-  addLayerBatch,
-  clearLayerCollection,
-  createMapLayerCollection,
-  fitLayerCollection,
-  focusLayerEntry,
-  highlightLayerEntry,
-  isolateLayerEntry,
-  removeLayerBatch,
-  replaceLayerBatch,
-  toggleLayerVisible,
-  upsertLayerEntry,
-} from './mapLayerCollection';
-import type { FocusRequest, MapLayerCollection, MapLayerInput } from './mapLayerCollection';
+import type { FocusRequest } from './mapLayerCollection';
+import { isMapLayerAction, useMapLayerStore } from './useMapLayerStore';
+import type { MapLayerAction } from './useMapLayerStore';
 
 export type EditorTool = 'inspect' | 'split' | 'draw' | 'restore' | 'merge' | 'snap' | 'cluster' | 'delete';
 export type MainView = 'map' | 'route-map' | 'flights' | 'observations' | 'routes';
 export type FocusFlightRequest = FocusRequest;
 export interface FocusFeatureRequest { feature: SelectedFeature; seq: number }
-export type MapFlightInput = MapLayerInput<MapFlightEntry>;
-export type MapRouteInput = MapLayerInput<MapRouteEntry>;
+export type { MapFlightInput, MapRouteInput } from './useMapLayerStore';
 
 interface UiState {
   state: WorkbenchState | null; loading: boolean; busy: boolean; error: string;
@@ -32,13 +20,11 @@ interface UiState {
   focusFeatureRequest: FocusFeatureRequest | null;
   hasUnsavedChanges: boolean;
   matchSelection: Set<string>;
-  flightsLayer: MapLayerCollection<MapFlightEntry>;
-  routesLayer: MapLayerCollection<MapRouteEntry>;
   observationLocation: [number, number] | null;
   issueKeys: Set<string>;
   topologyOpen: boolean; searchOpen: boolean; detailsOpen: boolean; coverageOpen: boolean;
 }
-type Action =
+type UiAction =
   | { type: 'loaded'; value: WorkbenchState }
   | { type: 'loading'; value: boolean }
   | { type: 'busy'; value: boolean }
@@ -54,40 +40,21 @@ type Action =
   | { type: 'merge-match-selection'; keys: string[] }
   | { type: 'remove-match-selection'; keys: string[] }
   | { type: 'prune-match-selection'; keys: string[] }
-  | { type: 'map-flight'; key: string; value: MapFlightInput | null }
-  | { type: 'map-flights-batch'; entries: Array<{ key: string; value: MapFlightInput }> }
-  | { type: 'replace-map-flights-batch'; entries: Array<{ key: string; value: MapFlightInput }>; isolateFirst?: boolean; preserveView?: boolean }
-  | { type: 'clear-map-flights' }
-  | { type: 'isolate-flight'; key: string | null }
-  | { type: 'highlight-flight'; key: string | null }
-  | { type: 'focus-flight'; key: string; preserveView?: boolean }
-  | { type: 'fit-map-flights'; preserveView?: boolean }
-  | { type: 'toggle-map-flights-group' }
-  | { type: 'map-route'; routeId: string; value: MapRouteInput | null }
-  | { type: 'map-routes-batch'; entries: Array<{ routeId: string; value: MapRouteInput }> }
-  | { type: 'replace-map-routes-batch'; entries: Array<{ routeId: string; value: MapRouteInput }>; isolateFirst?: boolean; preserveView?: boolean }
-  | { type: 'remove-map-routes-batch'; routeIds: string[] }
-  | { type: 'clear-map-routes' }
-  | { type: 'isolate-route'; routeId: string | null }
-  | { type: 'highlight-route'; routeId: string | null }
-  | { type: 'focus-route'; routeId: string; preserveView?: boolean }
-  | { type: 'fit-map-routes'; preserveView?: boolean }
-  | { type: 'toggle-map-routes-group' }
   | { type: 'set-issue-keys'; keys: string[] }
   | { type: 'observation-location'; value: [number, number] | null; preserveView?: boolean }
   | { type: 'panel'; panel: 'topologyOpen' | 'searchOpen' | 'detailsOpen' | 'coverageOpen'; value: boolean };
+
+type Action = UiAction | MapLayerAction;
 
 const initial: UiState = {
   state: null, loading: true, busy: false, error: '', status: '正在载入工作台…', tool: 'inspect',
   view: 'map', selected: null, focusFeatureRequest: null, hasUnsavedChanges: false,
   matchSelection: new Set(readStoredFlightState().matchSelection ?? []),
-  flightsLayer: createMapLayerCollection<MapFlightEntry>(),
-  routesLayer: createMapLayerCollection<MapRouteEntry>(),
   observationLocation: null,
   issueKeys: new Set(),
   topologyOpen: false, searchOpen: false, detailsOpen: false, coverageOpen: false,
 };
-function reducer(state: UiState, action: Action): UiState {
+function reducer(state: UiState, action: UiAction): UiState {
   switch (action.type) {
     case 'loaded': return { ...state, state: action.value, loading: false, error: '' };
     case 'loading': return { ...state, loading: action.value };
@@ -127,117 +94,6 @@ function reducer(state: UiState, action: Action): UiState {
       const valid = new Set(action.keys);
       return { ...state, matchSelection: new Set([...state.matchSelection].filter(key => valid.has(key))) };
     }
-    case 'map-flight':
-      return { ...state, flightsLayer: upsertLayerEntry(state.flightsLayer, action.key, action.value) };
-    case 'map-flights-batch':
-      return { ...state, flightsLayer: addLayerBatch(state.flightsLayer, action.entries) };
-    case 'replace-map-flights-batch':
-      return {
-        ...state,
-        flightsLayer: replaceLayerBatch(state.flightsLayer, action.entries, { isolateFirst: action.isolateFirst }),
-        view: action.preserveView ? state.view : 'map',
-      };
-    case 'clear-map-flights':
-      return { ...state, flightsLayer: clearLayerCollection(state.flightsLayer) };
-    case 'isolate-flight':
-      return {
-        ...state,
-        flightsLayer: isolateLayerEntry(state.flightsLayer, action.key),
-        status: action.key ? '仅显示所选航班' : '已恢复全部地图航班',
-        error: '',
-      };
-    case 'highlight-flight':
-      return { ...state, flightsLayer: highlightLayerEntry(state.flightsLayer, action.key) };
-    case 'focus-flight':
-      return {
-        ...state,
-        flightsLayer: focusLayerEntry(state.flightsLayer, action.key),
-        view: action.preserveView ? state.view : 'map',
-        status: '已定位航班',
-        error: '',
-      };
-    case 'fit-map-flights':
-      return {
-        ...state,
-        flightsLayer: fitLayerCollection(state.flightsLayer),
-        view: action.preserveView ? state.view : 'map',
-        status: '已适配全部地图航班',
-        error: '',
-      };
-    case 'toggle-map-flights-group':
-      return {
-        ...state,
-        flightsLayer: toggleLayerVisible(state.flightsLayer),
-        status: state.flightsLayer.visible ? '已隐藏地图航班图层' : '已显示地图航班图层',
-        error: '',
-      };
-    case 'map-route':
-      return { ...state, routesLayer: upsertLayerEntry(state.routesLayer, action.routeId, action.value) };
-    case 'map-routes-batch':
-      return {
-        ...state,
-        routesLayer: addLayerBatch(
-          state.routesLayer,
-          action.entries.map(({ routeId, value }) => ({ key: routeId, value })),
-        ),
-      };
-    case 'replace-map-routes-batch': {
-      const nextRoutes = replaceLayerBatch(
-        state.routesLayer,
-        action.entries.map(({ routeId, value }) => ({ key: routeId, value })),
-        { isolateFirst: action.isolateFirst },
-      );
-      const targetView = state.flightsLayer.entries.size > 0 && nextRoutes.entries.size > 0 ? 'route-map' : 'map';
-      return {
-        ...state,
-        routesLayer: nextRoutes,
-        view: action.preserveView ? state.view : targetView,
-      };
-    }
-    case 'remove-map-routes-batch':
-      return { ...state, routesLayer: removeLayerBatch(state.routesLayer, action.routeIds) };
-    case 'clear-map-routes':
-      return { ...state, routesLayer: clearLayerCollection(state.routesLayer) };
-    case 'isolate-route':
-      return {
-        ...state,
-        routesLayer: isolateLayerEntry(state.routesLayer, action.routeId),
-        status: action.routeId ? '仅显示所选路径' : '已恢复全部地图路径',
-        error: '',
-      };
-    case 'highlight-route':
-      return { ...state, routesLayer: highlightLayerEntry(state.routesLayer, action.routeId) };
-    case 'focus-route':
-      return {
-        ...state,
-        routesLayer: focusLayerEntry(state.routesLayer, action.routeId),
-        view: action.preserveView
-          ? state.view
-          : state.flightsLayer.entries.size > 0 && state.routesLayer.entries.size > 0
-            ? 'route-map'
-            : 'map',
-        status: '已定位路径',
-        error: '',
-      };
-    case 'fit-map-routes':
-      return {
-        ...state,
-        routesLayer: fitLayerCollection(state.routesLayer),
-        view: action.preserveView
-          ? state.view
-          : state.flightsLayer.entries.size > 0 && state.routesLayer.entries.size > 0
-            ? 'route-map'
-            : 'map',
-        status: '已适配全部地图路径',
-        error: '',
-      };
-    case 'toggle-map-routes-group':
-      return {
-        ...state,
-        routesLayer: toggleLayerVisible(state.routesLayer),
-        status: state.routesLayer.visible ? '已隐藏地图路径图层' : '已显示地图路径图层',
-        error: '',
-      };
     case 'set-issue-keys': return {
       ...state,
       issueKeys: new Set(action.keys),
@@ -256,18 +112,6 @@ export type PageStepperKind = 'flights' | 'routes';
 export type PageStepHandler = (delta: -1 | 1) => Promise<void>;
 
 interface ContextValue extends UiState {
-  mapFlights: Map<string, MapFlightEntry>;
-  isolatedFlightKey: string | null;
-  highlightedFlight: FocusFlightRequest | null;
-  mapFocusRequest: FocusFlightRequest | null;
-  fitMapVersion: number;
-  showMapFlights: boolean;
-  mapRoutes: Map<string, MapRouteEntry>;
-  isolatedRouteId: string | null;
-  highlightedRoute: FocusFlightRequest | null;
-  routeFocusRequest: FocusFlightRequest | null;
-  fitRoutesVersion: number;
-  showMapRoutes: boolean;
   dispatch: Dispatch<Action>;
   refresh(options?: { preserveStatus?: boolean; signal?: AbortSignal }): Promise<WorkbenchState | null>;
   runGraphCommand<P extends GraphPostPath>(path: P, body?: GraphPostInput<P>): Promise<GraphPostResponse<P> | null>;
@@ -278,7 +122,59 @@ interface ContextValue extends UiState {
 const WorkbenchContext = createContext<ContextValue | null>(null);
 
 export function WorkbenchProvider({ children }: { children: ReactNode }) {
-  const [model, dispatch] = useReducer(reducer, initial);
+  const [model, dispatchUi] = useReducer(reducer, initial);
+  const dispatch = useCallback<Dispatch<Action>>(action => {
+    if (!isMapLayerAction(action)) {
+      dispatchUi(action);
+      return;
+    }
+
+    const before = useMapLayerStore.getState();
+    before.dispatchMapLayer(action);
+    const after = useMapLayerStore.getState();
+    const routeMapView = after.flightsLayer.entries.size > 0 && after.routesLayer.entries.size > 0
+      ? 'route-map'
+      : 'map';
+
+    switch (action.type) {
+      case 'replace-map-flights-batch':
+        if (!action.preserveView) dispatchUi({ type: 'view', value: 'map' });
+        break;
+      case 'isolate-flight':
+        dispatchUi({ type: 'status', value: action.key ? '仅显示所选航班' : '已恢复全部地图航班' });
+        break;
+      case 'focus-flight':
+        if (!action.preserveView) dispatchUi({ type: 'view', value: 'map' });
+        dispatchUi({ type: 'status', value: '已定位航班' });
+        break;
+      case 'fit-map-flights':
+        if (!action.preserveView) dispatchUi({ type: 'view', value: 'map' });
+        dispatchUi({ type: 'status', value: '已适配全部地图航班' });
+        break;
+      case 'toggle-map-flights-group':
+        dispatchUi({ type: 'status', value: before.flightsLayer.visible ? '已隐藏地图航班图层' : '已显示地图航班图层' });
+        break;
+      case 'replace-map-routes-batch':
+        if (!action.preserveView) dispatchUi({ type: 'view', value: routeMapView });
+        break;
+      case 'isolate-route':
+        dispatchUi({ type: 'status', value: action.routeId ? '仅显示所选路径' : '已恢复全部地图路径' });
+        break;
+      case 'focus-route':
+        if (!action.preserveView) dispatchUi({ type: 'view', value: routeMapView });
+        dispatchUi({ type: 'status', value: '已定位路径' });
+        break;
+      case 'fit-map-routes':
+        if (!action.preserveView) dispatchUi({ type: 'view', value: routeMapView });
+        dispatchUi({ type: 'status', value: '已适配全部地图路径' });
+        break;
+      case 'toggle-map-routes-group':
+        dispatchUi({ type: 'status', value: before.routesLayer.visible ? '已隐藏地图路径图层' : '已显示地图路径图层' });
+        break;
+      default:
+        break;
+    }
+  }, []);
   const pageSteppersRef = useRef<Record<PageStepperKind, PageStepHandler | null>>({
     flights: null,
     routes: null,
@@ -309,7 +205,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       if ((error as Error).name !== 'AbortError') dispatch({ type: 'error', value: error instanceof Error ? error.message : '工作台加载失败' });
       return null;
     }
-  }, []);
+  }, [dispatch]);
   useEffect(() => {
     const controller = new AbortController();
     void refresh({ signal: controller.signal });
@@ -342,7 +238,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       } else dispatch({ type: 'error', value: error instanceof Error ? error.message : '操作失败' });
       return null;
     } finally { dispatch({ type: 'busy', value: false }); }
-  }, [model.state, refresh]);
+  }, [dispatch, model.state, refresh]);
   const runGraphCommand = useCallback(<P extends GraphPostPath,>(path: P, body: GraphPostInput<P> = {} as GraphPostInput<P>) => graphRequest(path, body, true), [graphRequest]);
   const previewGraphCommand = useCallback(<P extends GraphPostPath,>(path: P, body: GraphPostInput<P> = {} as GraphPostInput<P>) => graphRequest(path, body, false), [graphRequest]);
 
@@ -359,18 +255,6 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       ...model,
-      mapFlights: model.flightsLayer.entries,
-      isolatedFlightKey: model.flightsLayer.isolatedKey,
-      highlightedFlight: model.flightsLayer.highlighted,
-      mapFocusRequest: model.flightsLayer.focusRequest,
-      fitMapVersion: model.flightsLayer.fitVersion,
-      showMapFlights: model.flightsLayer.visible,
-      mapRoutes: model.routesLayer.entries,
-      isolatedRouteId: model.routesLayer.isolatedKey,
-      highlightedRoute: model.routesLayer.highlighted,
-      routeFocusRequest: model.routesLayer.focusRequest,
-      fitRoutesVersion: model.routesLayer.fitVersion,
-      showMapRoutes: model.routesLayer.visible,
       dispatch,
       refresh,
       runGraphCommand,
@@ -378,7 +262,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       registerPageStepper,
       stepPage,
     }),
-    [model, refresh, runGraphCommand, previewGraphCommand, registerPageStepper, stepPage],
+    [dispatch, model, refresh, runGraphCommand, previewGraphCommand, registerPageStepper, stepPage],
   );
   return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>;
 }

@@ -1,6 +1,7 @@
 import { Crosshair, Eye, X } from 'lucide-react';
 import type { MapRouteEntry } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
+import { useMapLayerStore } from '@/app/useMapLayerStore';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-stepper';
@@ -18,11 +19,12 @@ interface MapRouteListProps {
 
 export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   const wb = useWorkbench();
+  const routesLayer = useMapLayerStore(store => store.routesLayer);
   const inspection = useRailInspection({
     kind: 'routes',
     sortedEntries: sortedRoutes,
-    isolatedKey: wb.isolatedRouteId,
-    highlighted: wb.highlightedRoute,
+    isolatedKey: routesLayer.isolatedKey,
+    highlighted: routesLayer.highlighted,
     onIsolate: routeId => wb.dispatch({ type: 'isolate-route', routeId }),
     onFocus: routeId => wb.dispatch({ type: 'focus-route', routeId, preserveView: splitView }),
     onFitAll: () => wb.dispatch({ type: 'fit-map-routes', preserveView: splitView }),
@@ -46,7 +48,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
             </Empty>
           )}
           {sortedRoutes.map(([routeId, entry]) => {
-            const isolated = wb.isolatedRouteId === routeId;
+            const isolated = routesLayer.isolatedKey === routeId;
             const highlighted = inspection.flashingKey === routeId;
             const slotColor = routeColors[entry.slot % routeColors.length];
             const route = entry.geometry.route;
@@ -121,7 +123,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
       </ScrollArea>
 
       <MapRailFooter
-        disabled={!wb.mapRoutes.size}
+        disabled={!routesLayer.entries.size}
         fitLabel="适配全部路径"
         clearLabel="清空地图路径"
         onFitAll={() => wb.dispatch({ type: 'fit-map-routes', preserveView: splitView })}

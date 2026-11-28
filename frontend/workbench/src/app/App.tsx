@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { X } from 'lucide-react';
 import type { MapFlightEntry, MapRouteEntry, SelectedFeature } from '@/api/types';
 import { Alert } from '@/components/ui/alert';
@@ -32,8 +33,8 @@ import { WorkspaceFooter } from '@/features/layout/WorkspaceFooter';
 import { MapView } from '@/features/map/MapView';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './ErrorBoundary';
-import { WorkbenchProvider, useWorkbench } from './WorkbenchContext';
-import type { MainView } from './WorkbenchContext';
+import { WorkbenchProvider, useWorkbench, type MainView } from './WorkbenchContext';
+import { useMapLayerStore } from './useMapLayerStore';
 import { useWorkspaceLayout } from './useWorkspaceLayout';
 
 const EMPTY_FLIGHTS: Map<string, MapFlightEntry> = new Map();
@@ -41,6 +42,7 @@ const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 
 function Workspace() {
   const wb = useWorkbench();
+  const { flightsLayer, routesLayer } = useMapLayerStore(useShallow(store => ({ flightsLayer: store.flightsLayer, routesLayer: store.routesLayer })));
   const state = wb.state;
   const flightMode = Boolean(state?.flight_mode);
   const session = useFlightSession(flightMode);
@@ -49,7 +51,7 @@ function Workspace() {
   const hasRightContext = Boolean(editor.dialog || (wb.selected && wb.detailsOpen) || wb.coverageOpen);
   const layout = useWorkspaceLayout({
     flightMode, currentView: wb.view, topologyOpen: wb.topologyOpen, hasRightContext,
-    hasMapFlights: wb.mapFlights.size > 0, hasMapRoutes: wb.mapRoutes.size > 0,
+    hasMapFlights: flightsLayer.entries.size > 0, hasMapRoutes: routesLayer.entries.size > 0,
     error: wb.error, status: wb.status, dispatch,
   });
   const {
@@ -65,20 +67,20 @@ function Workspace() {
   } = layout;
 
   const visibleMapFlights = useMemo(() => {
-    if (!wb.showMapFlights) return EMPTY_FLIGHTS;
-    if (wb.isolatedFlightKey && wb.mapFlights.has(wb.isolatedFlightKey)) {
-      return new Map([[wb.isolatedFlightKey, wb.mapFlights.get(wb.isolatedFlightKey)!]]);
+    if (!flightsLayer.visible) return EMPTY_FLIGHTS;
+    if (flightsLayer.isolatedKey && flightsLayer.entries.has(flightsLayer.isolatedKey)) {
+      return new Map([[flightsLayer.isolatedKey, flightsLayer.entries.get(flightsLayer.isolatedKey)!]]);
     }
-    return wb.mapFlights;
-  }, [wb.showMapFlights, wb.isolatedFlightKey, wb.mapFlights]);
+    return flightsLayer.entries;
+  }, [flightsLayer]);
 
   const visibleMapRoutes = useMemo(() => {
-    if (!wb.showMapRoutes) return EMPTY_ROUTES;
-    if (wb.isolatedRouteId && wb.mapRoutes.has(wb.isolatedRouteId)) {
-      return new Map([[wb.isolatedRouteId, wb.mapRoutes.get(wb.isolatedRouteId)!]]);
+    if (!routesLayer.visible) return EMPTY_ROUTES;
+    if (routesLayer.isolatedKey && routesLayer.entries.has(routesLayer.isolatedKey)) {
+      return new Map([[routesLayer.isolatedKey, routesLayer.entries.get(routesLayer.isolatedKey)!]]);
     }
-    return wb.mapRoutes;
-  }, [wb.showMapRoutes, wb.isolatedRouteId, wb.mapRoutes]);
+    return routesLayer.entries;
+  }, [routesLayer]);
 
   const selectedFeatures = useMemo(() => {
     const base = wb.selected ? [...editor.selection, wb.selected] : [...editor.selection];
@@ -232,11 +234,11 @@ function Workspace() {
           selected={selectedFeatures}
           drawPoints={editor.drawPoints}
           previewOverlays={editor.previewOverlays}
-          focusFlightRequest={!dualMap || !isRouteMap || routeMapOverlayFlights ? wb.mapFocusRequest : null}
-          focusRouteRequest={!dualMap || isRouteMap || flightMapOverlayRoutes ? wb.routeFocusRequest : null}
+          focusFlightRequest={!dualMap || !isRouteMap || routeMapOverlayFlights ? flightsLayer.focusRequest : null}
+          focusRouteRequest={!dualMap || isRouteMap || flightMapOverlayRoutes ? routesLayer.focusRequest : null}
           focusFeatureRequest={wb.focusFeatureRequest}
-          fitMapVersion={!dualMap || !isRouteMap || routeMapOverlayFlights ? wb.fitMapVersion : 0}
-          fitRoutesVersion={!dualMap || isRouteMap || flightMapOverlayRoutes ? wb.fitRoutesVersion : 0}
+          fitMapVersion={!dualMap || !isRouteMap || routeMapOverlayFlights ? flightsLayer.fitVersion : 0}
+          fitRoutesVersion={!dualMap || isRouteMap || flightMapOverlayRoutes ? routesLayer.fitVersion : 0}
           observationLocation={!isRouteMap ? wb.observationLocation : null}
           onFeature={handleMapFeature}
           onMapClick={editor.handleMapClick}

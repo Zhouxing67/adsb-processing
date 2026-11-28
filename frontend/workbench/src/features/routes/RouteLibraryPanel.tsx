@@ -4,6 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { ApiError, api } from '@/api/client';
 import type { RouteAnomalyItem, RouteItem, RouteList } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
+import { useMapLayerStore } from '@/app/useMapLayerStore';
 import type { MapRouteInput } from '@/app/WorkbenchContext';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -38,6 +39,7 @@ interface RouteLibraryPanelProps {
 
 export function RouteLibraryPanel({ active = true, splitView = false }: RouteLibraryPanelProps) {
   const wb = useWorkbench();
+  const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<RouteFilters>(defaultRouteFilters);
   const [filters, setFilters] = useState<RouteFilters>(defaultRouteFilters);
@@ -125,7 +127,7 @@ export function RouteLibraryPanel({ active = true, splitView = false }: RouteLib
         };
       });
       batch.clearSelection();
-      const existingMapRoute = wb.mapRoutes.get(updated.route_id);
+      const existingMapRoute = mapRoutes.get(updated.route_id);
       if (existingMapRoute) {
         wb.dispatch({
           type: 'map-route',
@@ -142,7 +144,7 @@ export function RouteLibraryPanel({ active = true, splitView = false }: RouteLib
   });
 
   const toggleOnMap = async (item: RouteItem, focus = false) => {
-    if (wb.mapRoutes.has(item.route_id)) {
+    if (mapRoutes.has(item.route_id)) {
       if (focus) {
         wb.dispatch({ type: 'focus-route', routeId: item.route_id, preserveView: splitView });
       } else {
@@ -376,7 +378,7 @@ export function RouteLibraryPanel({ active = true, splitView = false }: RouteLib
             </TableHeader>
             <TableBody>
               {(data?.items ?? []).map(item => {
-                const onMap = wb.mapRoutes.has(item.route_id);
+                const onMap = mapRoutes.has(item.route_id);
                 const checked = batch.selectedRoutes.has(item.route_id);
                 const busy = busyRouteId === item.route_id || batch.addingProgress !== null;
                 const odKey = `${item.movement}\0${item.stand_ref}\0${item.runway_ref ?? ''}`;

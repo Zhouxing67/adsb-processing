@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { FlightDetail, MapFlightEntry, MatchStatus } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
+import { useMapLayerStore } from '@/app/useMapLayerStore';
 import { runWithConcurrency } from '@/lib/async';
 import { patchStoredFlightState, readStoredFlightState } from './storage';
 import { flightQueryKeys } from './flightQueries';
@@ -10,6 +11,7 @@ import { useMatchPolling } from './useMatchPolling';
 
 export function useFlightSession(enabled: boolean) {
   const wb = useWorkbench();
+  const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
   const queryClient = useQueryClient();
   const dispatch = wb.dispatch;
   const saved = useMemo(readStoredFlightState, []);
@@ -21,10 +23,10 @@ export function useFlightSession(enabled: boolean) {
   const userMutatedMapRef = useRef(false);
 
   useEffect(() => {
-    if (!restoreCompleteRef.current && wb.mapFlights.size > 0) {
+    if (!restoreCompleteRef.current && mapFlights.size > 0) {
       userMutatedMapRef.current = true;
     }
-  }, [wb.mapFlights]);
+  }, [mapFlights]);
 
   const submitMatches = useCallback(async (keys: string[], force: boolean) => {
     const result = await api.submitMatches(keys, force);
@@ -48,7 +50,7 @@ export function useFlightSession(enabled: boolean) {
 
   useEffect(() => {
     if (!enabled || !restoreCompleteRef.current) return;
-    const displayed = [...wb.mapFlights].map(([key, entry]) => ({
+    const displayed = [...mapFlights].map(([key, entry]) => ({
       key,
       label: entry.label,
       slot: entry.slot,
@@ -56,7 +58,7 @@ export function useFlightSession(enabled: boolean) {
       pathVisible: entry.pathVisible,
     }));
     patchStoredFlightState({ matchSelection: [...wb.matchSelection], displayed });
-  }, [enabled, wb.mapFlights, wb.matchSelection]);
+  }, [enabled, mapFlights, wb.matchSelection]);
 
   useEffect(() => {
     if (!enabled || restoredRef.current) return;

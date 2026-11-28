@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { ApiError, api } from '@/api/client';
 import type { FlightCatalogue, FlightItem, MatchStatus } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
+import { useMapLayerStore } from '@/app/useMapLayerStore';
 import type { MapFlightInput } from '@/app/WorkbenchContext';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -64,6 +65,7 @@ export function FlightPanel({
   activeDetailKey = null,
 }: FlightPanelProps) {
   const wb = useWorkbench();
+  const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
   const queryClient = useQueryClient();
   const dispatch = wb.dispatch;
   const saved = useMemo(readStoredFlightState, []);
@@ -207,7 +209,7 @@ export function FlightPanel({
   );
 
   const toggleMap = async (item: FlightItem) => {
-    if (wb.mapFlights.has(item.flight_key)) {
+    if (mapFlights.has(item.flight_key)) {
       return dispatch({ type: 'map-flight', key: item.flight_key, value: null });
     }
     try {
@@ -270,7 +272,7 @@ export function FlightPanel({
 
   const addSelectedToMap = () => {
     const pending = [...wb.matchSelection]
-      .filter(key => !wb.mapFlights.has(key))
+      .filter(key => !mapFlights.has(key))
       .map(flight_key => ({ flight_key }));
     if (!pending.length) {
       if (wb.matchSelection.size > 0) {
@@ -443,7 +445,7 @@ export function FlightPanel({
           </TableHeader>
           <TableBody>
             {catalogue?.items.map(item => {
-              const onMap = wb.mapFlights.has(item.flight_key);
+              const onMap = mapFlights.has(item.flight_key);
               const isInspecting = activeDetailKey === item.flight_key;
               return (
                 <TableRow

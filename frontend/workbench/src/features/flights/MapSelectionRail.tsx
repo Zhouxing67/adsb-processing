@@ -14,6 +14,7 @@ import {
 import { api } from '@/api/client';
 import type { MapFlightEntry, WorkbenchState } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
+import { useMapLayerStore } from '@/app/useMapLayerStore';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-stepper';
@@ -48,6 +49,8 @@ export function MapSelectionRail({
   submitMatches,
 }: MapSelectionRailProps) {
   const wb = useWorkbench();
+  const flightsLayer = useMapLayerStore(store => store.flightsLayer);
+  const routesLayer = useMapLayerStore(store => store.routesLayer);
   const [tab, setTab] = useState<RailTab>('flights');
   const [loadingDetailKey, setLoadingDetailKey] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<Set<string>>(new Set());
@@ -93,20 +96,20 @@ export function MapSelectionRail({
   };
 
   useEffect(() => {
-    if (wb.highlightedRoute || wb.routeFocusRequest) setTab('routes');
-  }, [wb.highlightedRoute, wb.routeFocusRequest]);
+    if (routesLayer.highlighted || routesLayer.focusRequest) setTab('routes');
+  }, [routesLayer.highlighted, routesLayer.focusRequest]);
 
   useEffect(() => {
-    if (wb.mapFocusRequest) setTab('flights');
-  }, [wb.mapFocusRequest]);
+    if (flightsLayer.focusRequest) setTab('flights');
+  }, [flightsLayer.focusRequest]);
 
   useEffect(() => {
     if (wb.view === 'route-map') setTab('routes');
-    else if (wb.view === 'map' && wb.mapFlights.size > 0) setTab('flights');
-  }, [wb.view, wb.mapFlights.size]);
+    else if (wb.view === 'map' && flightsLayer.entries.size > 0) setTab('flights');
+  }, [wb.view, flightsLayer.entries.size]);
 
   const updateMapEntry = (key: string, patch: Partial<MapFlightEntry>) => {
-    const entry = wb.mapFlights.get(key);
+    const entry = flightsLayer.entries.get(key);
     if (entry) wb.dispatch({ type: 'map-flight', key, value: { ...entry, ...patch } });
   };
 
@@ -119,12 +122,12 @@ export function MapSelectionRail({
     }
   };
 
-  const sortedFlights = [...wb.mapFlights].sort((a, b) => a[1].slot - b[1].slot);
-  const sortedRoutes = [...wb.mapRoutes].sort((a, b) => a[1].slot - b[1].slot);
+  const sortedFlights = [...flightsLayer.entries].sort((a, b) => a[1].slot - b[1].slot);
+  const sortedRoutes = [...routesLayer.entries].sort((a, b) => a[1].slot - b[1].slot);
 
   const toggleIsolatedFlightIssue = async () => {
-    const currentIndex = wb.isolatedFlightKey
-      ? sortedFlights.findIndex(([key]) => key === wb.isolatedFlightKey)
+    const currentIndex = flightsLayer.isolatedKey
+      ? sortedFlights.findIndex(([key]) => key === flightsLayer.isolatedKey)
       : -1;
     if (currentIndex < 0) {
       if (sortedFlights.length > 0) {
@@ -140,8 +143,8 @@ export function MapSelectionRail({
   const flightInspection = useRailInspection({
     kind: 'flights',
     sortedEntries: sortedFlights,
-    isolatedKey: wb.isolatedFlightKey,
-    highlighted: wb.highlightedFlight,
+    isolatedKey: flightsLayer.isolatedKey,
+    highlighted: flightsLayer.highlighted,
     onIsolate: key => wb.dispatch({ type: 'isolate-flight', key }),
     onFocus: key => wb.dispatch({ type: 'focus-flight', key, preserveView: splitView }),
     onFitAll: () => wb.dispatch({ type: 'fit-map-flights', preserveView: splitView }),
@@ -157,31 +160,31 @@ export function MapSelectionRail({
         <strong className="truncate text-[15px] font-semibold text-foreground">{tabTitle}</strong>
         {tab === 'flights' && (
           <div className="flex items-center gap-1">
-            <span className="text-[11px] text-muted-foreground tabular-nums">{wb.mapFlights.size}</span>
+            <span className="text-[11px] text-muted-foreground tabular-nums">{flightsLayer.entries.size}</span>
             <IconActionButton
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
-              label={wb.showMapFlights ? '隐藏地图航班图层' : '显示地图航班图层'}
-              tooltip={wb.showMapFlights ? '隐藏全部地图航班图层' : '显示全部地图航班图层'}
-              aria-pressed={wb.showMapFlights}
+              label={flightsLayer.visible ? '隐藏地图航班图层' : '显示地图航班图层'}
+              tooltip={flightsLayer.visible ? '隐藏全部地图航班图层' : '显示全部地图航班图层'}
+              aria-pressed={flightsLayer.visible}
               onClick={() => wb.dispatch({ type: 'toggle-map-flights-group' })}
             >
-              {wb.showMapFlights ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
+              {flightsLayer.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
             </IconActionButton>
           </div>
         )}
         {tab === 'routes' && (
           <div className="flex items-center gap-1">
-            <span className="text-[11px] text-muted-foreground tabular-nums">{wb.mapRoutes.size}</span>
+            <span className="text-[11px] text-muted-foreground tabular-nums">{routesLayer.entries.size}</span>
             <IconActionButton
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
-              label={wb.showMapRoutes ? '隐藏地图路径图层' : '显示地图路径图层'}
-              tooltip={wb.showMapRoutes ? '隐藏全部地图路径图层' : '显示全部地图路径图层'}
-              aria-pressed={wb.showMapRoutes}
+              label={routesLayer.visible ? '隐藏地图路径图层' : '显示地图路径图层'}
+              tooltip={routesLayer.visible ? '隐藏全部地图路径图层' : '显示全部地图路径图层'}
+              aria-pressed={routesLayer.visible}
               onClick={() => wb.dispatch({ type: 'toggle-map-routes-group' })}
             >
-              {wb.showMapRoutes ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
+              {routesLayer.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
             </IconActionButton>
           </div>
         )}
@@ -199,13 +202,13 @@ export function MapSelectionRail({
           />
           <ScrollArea className="min-h-0 flex-1 bg-background/60">
             <div className="divide-y divide-border/60 px-2 py-1">
-              {wb.mapFlights.size === 0 && (
+              {flightsLayer.entries.size === 0 && (
                 <Empty className="py-12">
                   <EmptyDescription>尚无地图展示航班</EmptyDescription>
                 </Empty>
               )}
               {sortedFlights.map(([key, entry]) => {
-                const isolated = wb.isolatedFlightKey === key;
+                const isolated = flightsLayer.isolatedKey === key;
                 const highlighted = flightInspection.flashingKey === key;
                 const slotColor = colors[entry.slot % colors.length];
                 const hasPath = Boolean(entry.geometry.path);
@@ -362,7 +365,7 @@ export function MapSelectionRail({
           </ScrollArea>
 
           <MapRailFooter
-            disabled={!wb.mapFlights.size}
+            disabled={!flightsLayer.entries.size}
             fitLabel="适配全部航班"
             clearLabel="清空地图航班"
             onFitAll={() => wb.dispatch({ type: 'fit-map-flights', preserveView: splitView })}
@@ -386,8 +389,8 @@ export function MapSelectionRail({
       >
         {(
           [
-            { key: 'flights' as const, label: '航班', count: wb.mapFlights.size, icon: Plane },
-            { key: 'routes' as const, label: '路径', count: wb.mapRoutes.size, icon: Route },
+            { key: 'flights' as const, label: '航班', count: flightsLayer.entries.size, icon: Plane },
+            { key: 'routes' as const, label: '路径', count: routesLayer.entries.size, icon: Route },
             { key: 'layers' as const, label: '图层', count: null, icon: Layers },
           ] as const
         ).map(item => {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/api/client';
 import type { RouteItem } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
+import { useMapLayerStore } from '@/app/useMapLayerStore';
 import type { MapRouteInput } from '@/app/WorkbenchContext';
 import { useMapBatchLoader } from '@/features/map/useMapBatchLoader';
 
@@ -23,6 +24,7 @@ export function useRouteBatchSelection({
   fetchPage,
 }: UseRouteBatchSelectionOptions) {
   const wb = useWorkbench();
+  const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const [selectedRoutes, setSelectedRoutes] = useState<Map<string, RouteItem>>(() => new Map());
 
   const mapLoader = useMapBatchLoader<RouteItem, MapRouteInput>({
@@ -104,10 +106,10 @@ export function useRouteBatchSelection({
   const selectedOnMapCount = useMemo(() => {
     let count = 0;
     selectedRoutes.forEach((_item, routeId) => {
-      if (wb.mapRoutes.has(routeId)) count += 1;
+      if (mapRoutes.has(routeId)) count += 1;
     });
     return count;
-  }, [selectedRoutes, wb.mapRoutes]);
+  }, [selectedRoutes, mapRoutes]);
 
   const toggleSelectRoute = useCallback((item: RouteItem, checked: boolean) => {
     if (!item.matches_current_graph) return;
@@ -138,7 +140,7 @@ export function useRouteBatchSelection({
     (targetItems: RouteItem[]) => {
       const validItems = targetItems.filter(item => item.matches_current_graph);
       if (validItems.length === 0) return;
-      const pending = validItems.filter(item => !wb.mapRoutes.has(item.route_id));
+      const pending = validItems.filter(item => !mapRoutes.has(item.route_id));
       if (pending.length === 0) {
         wb.dispatch({ type: 'fit-map-routes', preserveView: splitView });
         wb.dispatch({ type: 'status', value: `所选 ${validItems.length} 条路径均已在地图中` });
@@ -146,7 +148,7 @@ export function useRouteBatchSelection({
       }
       mapLoader.addItems(pending);
     },
-    [wb, splitView, mapLoader],
+    [wb, splitView, mapLoader, mapRoutes],
   );
 
   const addSelectedToMap = useCallback(() => {
@@ -163,11 +165,11 @@ export function useRouteBatchSelection({
   );
 
   const removeSelectedFromMap = useCallback(() => {
-    const onMapIds = [...selectedRoutes.keys()].filter(routeId => wb.mapRoutes.has(routeId));
+    const onMapIds = [...selectedRoutes.keys()].filter(routeId => mapRoutes.has(routeId));
     if (onMapIds.length === 0) return;
     wb.dispatch({ type: 'remove-map-routes-batch', routeIds: onMapIds });
     wb.dispatch({ type: 'status', value: `已从地图移出 ${onMapIds.length} 条路径` });
-  }, [selectedRoutes, wb]);
+  }, [selectedRoutes, wb, mapRoutes]);
 
   return {
     selectedRoutes,
