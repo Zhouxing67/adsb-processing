@@ -42,6 +42,13 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
 PURE_DOMAIN_PACKAGES = {"airport_surface", "path_map"}
 FORBIDDEN_IN_PURE_DOMAIN = {"fastapi", "starlette", "uvicorn", "duckdb", "psycopg", "sqlalchemy"}
 
+MAX_FRONTEND_COMPONENT_LINES = 500
+OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST = {
+    "app/App.tsx",
+    "features/flights/FlightPanel.tsx",
+    "features/map/MapView.tsx",
+}
+
 
 def _imported_top_modules(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -145,6 +152,32 @@ def test_frontend_components_never_call_raw_fetch():
         if fetch_call.search(ts_file.read_text(encoding="utf-8")):
             offenders.append(rel)
     assert not offenders, "Direct fetch() outside src/api/client.ts:\n" + "\n".join(offenders)
+
+
+def test_frontend_components_stay_focused():
+    """Keep TSX components within 500 non-blank source lines, except known split targets."""
+    oversized: list[str] = []
+    stale_allowlist: list[str] = []
+
+    for tsx_file in FRONTEND_SRC.rglob("*.tsx"):
+        rel = tsx_file.relative_to(FRONTEND_SRC).as_posix()
+        line_count = sum(
+            bool(line.strip()) for line in tsx_file.read_text(encoding="utf-8").splitlines()
+        )
+        if line_count > MAX_FRONTEND_COMPONENT_LINES:
+            if rel not in OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST:
+                oversized.append(f"{rel}: {line_count} lines")
+        elif rel in OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST:
+            stale_allowlist.append(f"{rel}: {line_count} lines")
+
+    assert not oversized, (
+        f"Frontend components must not exceed {MAX_FRONTEND_COMPONENT_LINES} non-blank lines:\n"
+        + "\n".join(oversized)
+    )
+    assert not stale_allowlist, (
+        "Remove components at or below the limit from "
+        "OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST:\n" + "\n".join(stale_allowlist)
+    )
 
 
 def test_frontend_palettes_live_only_in_domain_palette():

@@ -40,7 +40,9 @@ and never owns application state.
 | `api/client.ts` and `api/types.ts` | Typed access to the unchanged FastAPI contract and uniform error handling. |
 | `features/map/MapView.tsx` | Leaflet lifecycle and graph/flight layer rendering. |
 | `features/flights/FlightPanel.tsx` | Catalogue filters, selection, matching, geometry, and observation navigation. |
-| `domain/properties.ts` and `domain/popup-layout.ts` | Editable-field validation and map popup placement. |
+| `features/routes/` | Route-library filtering, coverage review, anomaly review, and batch actions. |
+| `features/algorithm-demo/` | Interactive matching trace, trellis, network stages, and scenario inspection. |
+| `domain/properties.ts` and `domain/geometry.ts` | Shared editable-field validation and geometry calculations. |
 | `styles/*.css` | Design tokens, legacy visual vocabulary, and React layout overrides. |
 
 There are no global controller facades or `window` custom-event buses. Graph
@@ -83,7 +85,7 @@ pnpm --dir frontend/workbench test:unit
 pnpm --dir frontend/workbench test:browser
 ```
 
-Unit tests cover editable property validation and popup placement. They use
+Unit tests cover editable property validation and shared geometry calculations. They use
 Node.js with native TypeScript type stripping. Browser tests
 use the project Python environment to start isolated graph and flight fixtures on
 ports 8891 and 8892, with headless Edge on Windows. They cover mode separation,
