@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { X } from 'lucide-react';
 import type { MapFlightEntry, MapRouteEntry, SelectedFeature } from '@/api/types';
 import { Alert } from '@/components/ui/alert';
@@ -20,7 +20,6 @@ import { EditorToolOverlay } from '@/features/graph-editor/EditorToolOverlay';
 import { FeatureDetails } from '@/features/graph-editor/FeatureDetails';
 import { GraphDialog } from '@/features/graph-editor/GraphDialog';
 import { Inspector } from '@/features/graph-editor/Inspector';
-import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import { SearchPanel } from '@/features/graph-editor/SearchPanel';
 import { ToolDock } from '@/features/graph-editor/ToolDock';
 import { TopologyPanel } from '@/features/graph-editor/TopologyPanel';
@@ -29,11 +28,13 @@ import { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMac
 import { Header } from '@/features/layout/Header';
 import { MapToolbar } from '@/features/layout/MapToolbar';
 import { RailResizer, RestoreRailWidth } from '@/features/layout/RailResizer';
+import { WorkspaceFooter } from '@/features/layout/WorkspaceFooter';
 import { MapView } from '@/features/map/MapView';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './ErrorBoundary';
 import { WorkbenchProvider, useWorkbench } from './WorkbenchContext';
 import type { MainView } from './WorkbenchContext';
+import { useWorkspaceLayout } from './useWorkspaceLayout';
 
 const EMPTY_FLIGHTS: Map<string, MapFlightEntry> = new Map();
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
@@ -43,46 +44,25 @@ function Workspace() {
   const state = wb.state;
   const flightMode = Boolean(state?.flight_mode);
   const session = useFlightSession(flightMode);
-  const [splitValidation, setSplitValidation] = useState(false);
-  const [angleMeasureActive, setAngleMeasureActive] = useState(false);
-  const [angleEdges, setAngleEdges] = useState<AngleMeasureEdge[]>([]);
-  const [inspectedClusterEdges, setInspectedClusterEdges] = useState<AngleMeasureEdge[]>([]);
-  const [zoomLocked, setZoomLocked] = useState(false);
-  const [graphEditing, setGraphEditing] = useState(false);
-  const [algorithmDemoOpen, setAlgorithmDemoOpen] = useState(false);
-  const [splitViews, setSplitViews] = useState<[MainView, MainView] | null>(null);
-  const splitView = splitViews !== null;
-  const [splitLeftSize, setSplitLeftSize] = useState(() => {
-    try {
-      const value = Number(localStorage.getItem('airport-workbench.map-split-width'));
-      return value >= 25 && value <= 75 ? value : 50;
-    } catch {
-      return 50;
-    }
-  });
-  const [draggedView, setDraggedView] = useState<MainView | null>(null);
-  const [dropSide, setDropSide] = useState<'left' | 'right' | null>(null);
-  const [splitterResizing, setSplitterResizing] = useState(false);
-  const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
-  const [layers, setLayers] = useState<LayerSettings>({
-    base: 'none',
-    edges: true,
-    parking: true,
-    nodes: false,
-    spreadRoutes: true,
-    colorByCluster: false,
-  });
-  const [flightMapOverlayRoutes, setFlightMapOverlayRoutes] = useState(false);
-  const [routeMapOverlayFlights, setRouteMapOverlayFlights] = useState(false);
-
-  const workspaceRef = useRef<HTMLElement>(null);
   const editor = useGraphEditorMachine();
   const dispatch = wb.dispatch;
-
   const hasRightContext = Boolean(editor.dialog || (wb.selected && wb.detailsOpen) || wb.coverageOpen);
-  const dualMap = flightMode && wb.mapFlights.size > 0 && wb.mapRoutes.size > 0;
-  const showRightRail = flightMode ? rightOpen && hasRightContext : rightOpen;
+  const layout = useWorkspaceLayout({
+    flightMode, currentView: wb.view, topologyOpen: wb.topologyOpen, hasRightContext,
+    hasMapFlights: wb.mapFlights.size > 0, hasMapRoutes: wb.mapRoutes.size > 0,
+    error: wb.error, status: wb.status, dispatch,
+  });
+  const {
+    splitValidation, setSplitValidation, angleMeasureActive, setAngleMeasureActive,
+    angleEdges, setAngleEdges, inspectedClusterEdges, setInspectedClusterEdges,
+    zoomLocked, setZoomLocked, graphEditing, setGraphEditing,
+    algorithmDemoOpen, setAlgorithmDemoOpen, splitViews, splitView,
+    splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,
+    leftOpen, setLeftOpen, setRightOpen, layers, setLayers,
+    flightMapOverlayRoutes, setFlightMapOverlayRoutes,
+    routeMapOverlayFlights, setRouteMapOverlayFlights, workspaceRef,
+    dualMap, showRightRail, topologyLeft, flightLeft, shellLeft, gridTemplateColumns,
+  } = layout;
 
   const visibleMapFlights = useMemo(() => {
     if (!wb.showMapFlights) return EMPTY_FLIGHTS;
@@ -106,84 +86,6 @@ function Workspace() {
     return inspectedClusterEdges.length ? [...withAngles, ...inspectedClusterEdges] : withAngles;
   }, [editor.selection, wb.selected, angleEdges, inspectedClusterEdges]);
 
-  useEffect(() => {
-    if (!dualMap) {
-      if (wb.view === 'route-map') dispatch({ type: 'view', value: 'map' });
-      setSplitViews(current => (current && current.includes('route-map') ? null : current));
-    }
-  }, [dualMap, wb.view, dispatch]);
-
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
-    return () => window.cancelAnimationFrame(frame);
-  }, [splitView, leftOpen, showRightRail, flightMode]);
-
-  useEffect(() => {
-    if (wb.topologyOpen) {
-      setLeftOpen(true);
-    } else {
-      setAngleMeasureActive(false);
-      setAngleEdges([]);
-      setInspectedClusterEdges([]);
-    }
-  }, [wb.topologyOpen]);
-
-  useEffect(() => {
-    if (hasRightContext) {
-      setRightOpen(true);
-    } else if (flightMode) {
-      setRightOpen(false);
-    }
-  }, [hasRightContext, flightMode]);
-
-  useEffect(() => {
-    if (!flightMode || wb.error || !wb.status || wb.status === '航班工作台') return;
-    const timer = window.setTimeout(() => {
-      dispatch({ type: 'status', value: '航班工作台' });
-    }, 3500);
-    return () => window.clearTimeout(timer);
-  }, [flightMode, wb.error, wb.status, dispatch]);
-
-  useEffect(() => {
-    if (!splitViews) return;
-    if (!splitViews.includes(wb.view)) {
-      setSplitViews(current => {
-        if (!current || current.includes(wb.view)) return current;
-        const [left, right] = current;
-        return left === 'map' ? [left, wb.view] : right === 'map' ? [wb.view, right] : [left, wb.view];
-      });
-    }
-  }, [wb.view, splitViews]);
-
-  useEffect(() => {
-    if (!splitView) setSplitterResizing(false);
-  }, [splitView]);
-
-  useEffect(() => {
-    if (!splitterResizing) return;
-    const stop = () => setSplitterResizing(false);
-    window.addEventListener('pointerup', stop);
-    window.addEventListener('pointercancel', stop);
-    return () => {
-      window.removeEventListener('pointerup', stop);
-      window.removeEventListener('pointercancel', stop);
-    };
-  }, [splitterResizing]);
-
-  useEffect(() => {
-    const target = workspaceRef.current;
-    if (!target || !splitView) return;
-    const observer = new ResizeObserver(entries => {
-      const width = entries[0]?.contentRect.width ?? 0;
-      if (width > 0 && width < 640) {
-        setSplitViews(null);
-        setSplitterResizing(false);
-      }
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [splitView]);
-
   if (!state) {
     return (
       <main className="grid h-full w-full place-items-center bg-[var(--canvas)] text-[13px] text-muted-foreground">
@@ -191,10 +93,6 @@ function Workspace() {
       </main>
     );
   }
-
-  const topologyLeft = leftOpen && wb.topologyOpen;
-  const flightLeft = state.flight_mode && leftOpen && !topologyLeft;
-  const shellLeft = topologyLeft || flightLeft;
 
   const focusEdgesOnMap = (matchedEdges: AngleMeasureEdge[], statusText: string) => {
     setInspectedClusterEdges(matchedEdges);
@@ -258,55 +156,6 @@ function Workspace() {
     if (!next) {
       wb.dispatch({ type: 'tool', value: 'inspect' });
       editor.reset();
-    }
-  };
-
-  const startDrag = (event: React.DragEvent, view: MainView) => {
-    setDraggedView(view);
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', view);
-  };
-
-  const dropIntoWorkspace = (event: React.DragEvent<HTMLElement>) => {
-    if (!draggedView) return;
-    event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    const side = event.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
-    setSplitViews(current => {
-      if (current) {
-        const [left, right] = current;
-        if (side === 'left') {
-          return draggedView === right ? [right, left] : [draggedView, right];
-        }
-        return draggedView === left ? [right, left] : [left, draggedView];
-      }
-      const other: MainView =
-        wb.view !== draggedView ? wb.view : draggedView === 'map' ? 'flights' : 'map';
-      return side === 'left' ? [draggedView, other] : [other, draggedView];
-    });
-    wb.dispatch({ type: 'view', value: draggedView });
-    setDraggedView(null);
-    setDropSide(null);
-  };
-
-  const returnToSingleView = (event: React.DragEvent) => {
-    if (!draggedView) return;
-    event.preventDefault();
-    setSplitViews(null);
-    wb.dispatch({ type: 'view', value: draggedView });
-    setDraggedView(null);
-    setDropSide(null);
-  };
-
-  const handleSplitLayoutChange = (layout: Record<string, number>) => {
-    const next = layout.left;
-    if (typeof next === 'number' && Number.isFinite(next) && next >= 25 && next <= 75) {
-      setSplitLeftSize(next);
-      try {
-        localStorage.setItem('airport-workbench.map-split-width', String(next));
-      } catch {
-        /* storage is optional */
-      }
     }
   };
 
@@ -464,15 +313,6 @@ function Workspace() {
   const showFlightBanner = state.flight_mode && (Boolean(wb.error) || (Boolean(wb.status) && wb.status !== '航班工作台'));
   const tabTitle = splitView ? '拖回标签栏退出分屏，或拖到内容区切换左右分屏' : '拖到内容区左侧或右侧分屏';
 
-  const gridTemplateColumns =
-    shellLeft && showRightRail
-      ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))'
-      : shellLeft
-        ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr)'
-        : showRightRail
-          ? 'minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))'
-          : 'minmax(0, 1fr)';
-
   return (
     <div
       className="grid h-full w-full grid-rows-[56px_minmax(0,1fr)_34px] overflow-hidden bg-[var(--canvas)]"
@@ -526,22 +366,15 @@ function Workspace() {
           shellLeft ? 'col-start-2' : 'col-start-1',
           splitterResizing && 'splitter-resizing',
         )}
-        onDragOver={event => {
-          if (!draggedView) return;
-          event.preventDefault();
-          const rect = event.currentTarget.getBoundingClientRect();
-          setDropSide(event.clientX < rect.left + rect.width / 2 ? 'left' : 'right');
-        }}
-        onDragLeave={event => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropSide(null);
-        }}
-        onDrop={dropIntoWorkspace}
+        onDragOver={layout.handleWorkspaceDragOver}
+        onDragLeave={layout.handleWorkspaceDragLeave}
+        onDrop={layout.dropIntoWorkspace}
       >
         {state.flight_mode && splitViews ? (
           <>
             <ResizablePanelGroup
               orientation="horizontal"
-              onLayoutChanged={handleSplitLayoutChange}
+              onLayoutChanged={layout.handleSplitLayoutChange}
               className="h-full w-full"
             >
               <ResizablePanel
@@ -649,75 +482,25 @@ function Workspace() {
       {shellLeft && <RailResizer side="left" />}
       {showRightRail && <RailResizer side="right" />}
 
-      {state.flight_mode ? (
-        <nav
-          className={cn(
-            'main-tabs relative z-[1300] row-start-3 flex h-[34px] items-stretch justify-center border-t border-border bg-muted transition-colors',
-            shellLeft ? 'col-start-2' : 'col-start-1',
-            splitView && draggedView && 'tabs-drop-target bg-accent ring-2 ring-inset ring-muted-foreground',
-          )}
-          aria-label="航班主视图"
-          onDragOver={event => {
-            if (draggedView) event.preventDefault();
-          }}
-          onDrop={returnToSingleView}
-        >
-          {(
-            [
-              { key: 'map' as const, label: dualMap ? '航班地图' : '地图', visible: true },
-              { key: 'flights' as const, label: '航班', visible: true },
-              { key: 'route-map' as const, label: '路径地图', visible: dualMap },
-              { key: 'routes' as const, label: '路径库', visible: true },
-              { key: 'observations' as const, label: '观测记录', visible: Boolean(session.detail) },
-            ] as const
-          )
-            .filter(tab => tab.visible)
-            .map(tab => (
-              <button
-                key={tab.key}
-                type="button"
-                draggable
-                title={tabTitle}
-                className={cn(
-                  'min-w-[88px] cursor-grab border-x border-border/70 px-5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 active:cursor-grabbing',
-                  (splitViews ? splitViews.includes(tab.key) : wb.view === tab.key)
-                    ? 'bg-background text-foreground shadow-[inset_0_-2px_0_0_var(--primary)]'
-                    : 'bg-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground',
-                )}
-                onDragStart={event => startDrag(event, tab.key)}
-                onDragEnd={() => {
-                  setDraggedView(null);
-                  setDropSide(null);
-                }}
-                onClick={() => wb.dispatch({ type: 'view', value: tab.key })}
-              >
-                {tab.label}
-              </button>
-            ))}
-        </nav>
-      ) : (
-        <div
-          className={cn(
-            'status relative z-[1150] col-span-full row-start-3 flex h-[34px] items-center justify-center gap-2 border-t border-border px-3.5 text-[11px]',
-            wb.error
-              ? 'bg-red-50 text-destructive'
-              : 'pointer-events-none bg-background text-muted-foreground',
-          )}
-        >
-          <span>{wb.error || wb.status}</span>
-          {wb.error && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="h-5 w-5 text-destructive hover:bg-destructive/10"
-              aria-label="清除错误"
-              onClick={() => wb.dispatch({ type: 'clear-error' })}
-            >
-              <X className="h-3 w-3" />
-            </Button>
-          )}
-        </div>
-      )}
+      <WorkspaceFooter
+        flightMode={state.flight_mode}
+        shellLeft={shellLeft}
+        splitView={splitView}
+        draggedView={draggedView}
+        dualMap={dualMap}
+        splitViews={splitViews}
+        currentView={wb.view}
+        hasDetail={Boolean(session.detail)}
+        error={wb.error}
+        status={wb.status}
+        tabTitle={tabTitle}
+        onDragOver={event => { if (draggedView) event.preventDefault(); }}
+        onDrop={layout.returnToSingleView}
+        onDragStart={layout.startDrag}
+        onDragEnd={layout.finishDrag}
+        onSelectView={view => wb.dispatch({ type: 'view', value: view })}
+        onClearError={() => wb.dispatch({ type: 'clear-error' })}
+      />
 
       {algorithmDemoOpen && <AlgorithmDemoView onClose={() => setAlgorithmDemoOpen(false)} />}
 

@@ -44,7 +44,6 @@ FORBIDDEN_IN_PURE_DOMAIN = {"fastapi", "starlette", "uvicorn", "duckdb", "psycop
 
 MAX_FRONTEND_COMPONENT_LINES = 500
 OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST = {
-    "app/App.tsx",
     "features/flights/FlightPanel.tsx",
     "features/map/MapView.tsx",
 }
@@ -196,7 +195,7 @@ def test_frontend_palettes_live_only_in_domain_palette():
 
 
 RAW_BUTTON_ALLOWLIST = {
-    "app/App.tsx",  # Draggable main-view tab buttons for split-screen DnD
+    "features/layout/WorkspaceFooter.tsx",  # Draggable main-view tab buttons for split-screen DnD
     "features/layout/RailResizer.tsx",  # Specialized pointer-capture drag separator
 }
 
