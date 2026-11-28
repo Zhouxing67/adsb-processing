@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Database } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useWorkbench } from '@/app/WorkbenchContext';
 import { Alert } from '@/components/ui/alert';
@@ -12,6 +13,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PopoverFooter } from '@/components/ui/workbench-shell';
 import { cn } from '@/lib/utils';
+import { routeQueryKeys } from '@/features/routes/routeQueries';
 
 interface RouteImportPopoverProps {
   disabled: boolean;
@@ -19,6 +21,7 @@ interface RouteImportPopoverProps {
 
 export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
   const wb = useWorkbench();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<'all' | 'selected'>('all');
   const [replaceCandidates, setReplaceCandidates] = useState(false);
@@ -61,7 +64,7 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
       if (summary.evaluated_flights === 0) {
         wb.dispatch({ type: 'status', value: '当前范围内尚无匹配成功的航班可入库' });
       } else {
-        wb.dispatch({ type: 'routes-updated' });
+        await queryClient.invalidateQueries({ queryKey: routeQueryKeys.all });
         const extra = summary.deleted_candidates > 0 ? `，清理旧候选 ${summary.deleted_candidates} 条` : '';
         wb.dispatch({
           type: 'status',

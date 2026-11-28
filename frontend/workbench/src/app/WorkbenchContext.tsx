@@ -36,7 +36,6 @@ interface UiState {
   routesLayer: MapLayerCollection<MapRouteEntry>;
   observationLocation: [number, number] | null;
   flightCatalogueVersion: number;
-  routeLibraryVersion: number;
   issueKeys: Set<string>;
   topologyOpen: boolean; searchOpen: boolean; detailsOpen: boolean; coverageOpen: boolean;
 }
@@ -76,7 +75,6 @@ type Action =
   | { type: 'fit-map-routes'; preserveView?: boolean }
   | { type: 'toggle-map-routes-group' }
   | { type: 'flights-updated' }
-  | { type: 'routes-updated' }
   | { type: 'set-issue-keys'; keys: string[] }
   | { type: 'observation-location'; value: [number, number] | null; preserveView?: boolean }
   | { type: 'panel'; panel: 'topologyOpen' | 'searchOpen' | 'detailsOpen' | 'coverageOpen'; value: boolean };
@@ -89,7 +87,6 @@ const initial: UiState = {
   routesLayer: createMapLayerCollection<MapRouteEntry>(),
   observationLocation: null,
   flightCatalogueVersion: 0,
-  routeLibraryVersion: 0,
   issueKeys: new Set(),
   topologyOpen: false, searchOpen: false, detailsOpen: false, coverageOpen: false,
 };
@@ -247,10 +244,6 @@ function reducer(state: UiState, action: Action): UiState {
     case 'flights-updated': return {
       ...state,
       flightCatalogueVersion: state.flightCatalogueVersion + 1,
-    };
-    case 'routes-updated': return {
-      ...state,
-      routeLibraryVersion: state.routeLibraryVersion + 1,
     };
     case 'set-issue-keys': return {
       ...state,

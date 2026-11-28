@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown, Crosshair, RefreshCw, X } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import type { RouteCoverage } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
@@ -10,6 +9,7 @@ import { IconActionButton } from '@/components/ui/workbench-shell';
 import { formatClusterLabel } from '@/domain/features';
 import { MOVEMENT_LABELS } from '@/domain/palette';
 import { cn } from '@/lib/utils';
+import { routeQueryKeys } from './routeQueries';
 
 type GapGroupKey = 'clusters' | 'stands' | 'runways';
 
@@ -28,32 +28,15 @@ export function RouteCoveragePanel({
   onFocusCluster,
   onClose,
 }: RouteCoveragePanelProps) {
-  const wb = useWorkbench();
-  const [coverage, setCoverage] = useState<RouteCoverage | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const queryClient = useQueryClient();
   const [openGroup, setOpenGroup] = useState<GapGroupKey | null>('clusters');
-
-  const load = async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await api.routeCoverage(signal);
-      setCoverage(data);
-    } catch (failure) {
-      if ((failure as Error).name !== 'AbortError') {
-        setError(failure instanceof Error ? failure.message : '覆盖率加载失败');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [wb.routeLibraryVersion]);
+  const coverageQuery = useQuery({
+    queryKey: routeQueryKeys.coverage(),
+    queryFn: ({ signal }) => api.routeCoverage(signal),
+  });
+  const coverage = coverageQuery.data ?? null;
+  const loading = coverageQuery.isFetching;
+  const error = coverageQuery.error instanceof Error ? coverageQuery.error.message : '';
 
   const metrics = coverage
     ? [
@@ -104,7 +87,7 @@ export function RouteCoveragePanel({
             label="刷新覆盖率"
             tooltip="刷新覆盖率"
             disabled={loading}
-            onClick={() => void load()}
+            onClick={() => void queryClient.invalidateQueries({ queryKey: routeQueryKeys.coverage() })}
           >
             <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
           </IconActionButton>

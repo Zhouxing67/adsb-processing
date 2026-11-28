@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, Crosshair, Layers, MapPinOff, MapPinPlus } from 'lucide-react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '@/api/client';
-import type { RouteListQuery } from '@/api/client';
 import type { RouteAnomalyItem, RouteItem, RouteList } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
 import type { MapRouteInput } from '@/app/WorkbenchContext';
@@ -27,21 +27,9 @@ import { RouteBulkBar } from './RouteBulkBar';
 import { RouteFilterBar, defaultRouteFilters } from './RouteFilterBar';
 import type { RouteFilters } from './RouteFilterBar';
 import { RouteNoteCell, RouteStatusCell } from './RouteReviewCells';
+import { routeListParams, routeQueryKeys } from './routeQueries';
 import { useRouteBatchSelection } from './useRouteBatchSelection';
 import { useRouteLibraryInsights } from './useRouteLibraryInsights';
-
-function paramsFor(filters: RouteFilters, page: number, pageSize: number): RouteListQuery {
-  return {
-    q: filters.query.trim() || undefined,
-    movement: filters.movement || undefined,
-    stand_ref: filters.stand || undefined,
-    runway_ref: filters.runway || undefined,
-    status: filters.status || undefined,
-    all_graphs: filters.allGraphs || undefined,
-    page,
-    page_size: pageSize,
-  };
-}
 
 interface RouteLibraryPanelProps {
   active?: boolean;
@@ -50,16 +38,33 @@ interface RouteLibraryPanelProps {
 
 export function RouteLibraryPanel({ active = true, splitView = false }: RouteLibraryPanelProps) {
   const wb = useWorkbench();
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState<RouteFilters>(defaultRouteFilters);
   const [filters, setFilters] = useState<RouteFilters>(defaultRouteFilters);
-  const [data, setData] = useState<RouteList | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
   const [busyRouteId, setBusyRouteId] = useState<string | null>(null);
-  const [savingReview, setSavingReview] = useState(false);
   const mountedRef = useRef(true);
+  const queryParams = useMemo(() => routeListParams(filters, page, pageSize), [filters, page, pageSize]);
+  const routesQuery = useQuery({
+    queryKey: routeQueryKeys.library(queryParams),
+    queryFn: ({ signal }) => api.routes(queryParams, signal),
+    enabled: active,
+    placeholderData: keepPreviousData,
+  });
+  const data = routesQuery.data ?? null;
+  const loading = routesQuery.isFetching;
+  const pageError = routesQuery.error instanceof ApiError && routesQuery.error.detail?.context?.total_pages !== undefined;
+  const error = routesQuery.error && !pageError
+    ? routesQuery.error instanceof Error ? routesQuery.error.message : '路径库加载失败'
+    : '';
+
+  const invalidateRoutes = useCallback(
+    async () => {
+      await queryClient.invalidateQueries({ queryKey: routeQueryKeys.all });
+    },
+    [queryClient],
+  );
 
   const batch = useRouteBatchSelection({
     items: data?.items ?? [],
@@ -68,9 +73,12 @@ export function RouteLibraryPanel({ active = true, splitView = false }: RouteLib
     splitView,
     labelFor: formatRouteOd,
     fetchPage: async targetPage => {
-      const nextData = await api.routes(paramsFor(filters, targetPage, pageSize));
+      const targetParams = routeListParams(filters, targetPage, pageSize);
+      const nextData = await queryClient.fetchQuery({
+        queryKey: routeQueryKeys.library(targetParams),
+        queryFn: ({ signal }) => api.routes(targetParams, signal),
+      });
       if (mountedRef.current) {
-        setData(nextData);
         setPage(nextData.page || targetPage);
       }
       return { items: nextData.items, page: nextData.page || targetPage };
@@ -84,39 +92,58 @@ export function RouteLibraryPanel({ active = true, splitView = false }: RouteLib
     };
   }, []);
 
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      setError('');
-      try {
-        const result = await api.routes(paramsFor(filters, page, pageSize), signal);
-        setData(result);
-        if (result.page > 0 && result.page !== page) setPage(result.page);
-      } catch (failure) {
-        if ((failure as Error).name !== 'AbortError') {
-          if (failure instanceof ApiError && failure.detail?.context?.total_pages !== undefined) {
-            setPage(Math.max(1, Number(failure.detail.context.total_pages)));
-          } else {
-            setError(failure instanceof Error ? failure.message : '路径库加载失败');
-          }
-        }
-      } finally {
-        setLoading(false);
-      }
-    },
-    [filters, page, pageSize],
-  );
+  useEffect(() => {
+    const resultPage = routesQuery.data?.page;
+    if (resultPage && resultPage !== page) setPage(resultPage);
+  }, [page, routesQuery.data?.page]);
 
   useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [active, load, wb.routeLibraryVersion]);
+    if (!pageError || !(routesQuery.error instanceof ApiError)) return;
+    setPage(Math.max(1, Number(routesQuery.error.detail?.context?.total_pages)));
+  }, [pageError, routesQuery.error]);
 
   const insights = useRouteLibraryInsights({
     mountedRef,
-    onReloadRoutes: () => load(),
+    onReloadRoutes: async () => {
+      batch.clearSelection();
+      await invalidateRoutes();
+    },
+  });
+
+  const reviewMutation = useMutation({
+    mutationFn: ({ routeId, status, note }: { routeId: string; status: string; note: string | null }) =>
+      api.updateRouteReview(routeId, { status, note }),
+    onSuccess: async updated => {
+      queryClient.setQueriesData<RouteList>({ queryKey: routeQueryKeys.libraries() }, current => {
+        if (!current) return current;
+        const previous = current.items.find(item => item.route_id === updated.route_id);
+        if (!previous) return current;
+        const nextCounts = { ...current.status_counts };
+        if (previous.status !== updated.status) {
+          nextCounts[previous.status] = Math.max(0, (nextCounts[previous.status] ?? 0) - 1);
+          nextCounts[updated.status] = (nextCounts[updated.status] ?? 0) + 1;
+        }
+        return {
+          ...current,
+          status_counts: nextCounts,
+          items: current.items.map(item => (item.route_id === updated.route_id ? updated : item)),
+        };
+      });
+      batch.clearSelection();
+      const existingMapRoute = wb.mapRoutes.get(updated.route_id);
+      if (existingMapRoute) {
+        wb.dispatch({
+          type: 'map-route',
+          routeId: updated.route_id,
+          value: { ...existingMapRoute, geometry: { ...existingMapRoute.geometry, route: updated } },
+        });
+      }
+      wb.dispatch({ type: 'status', value: `已更新路径状态为「${statusLabels[updated.status] ?? updated.status}」` });
+      await invalidateRoutes();
+    },
+    onError: failure => {
+      wb.dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '路径审校更新失败' });
+    },
   });
 
   const toggleOnMap = async (item: RouteItem, focus = false) => {
@@ -169,43 +196,11 @@ export function RouteLibraryPanel({ active = true, splitView = false }: RouteLib
   };
 
   const applyReview = async (routeId: string, status: string, note: string | null): Promise<boolean> => {
-    setSavingReview(true);
     try {
-      const updated = await api.updateRouteReview(routeId, { status, note });
-      setData(current => {
-        if (!current) return current;
-        const prev = current.items.find(item => item.route_id === routeId);
-        const nextCounts = { ...current.status_counts };
-        if (prev && prev.status !== updated.status) {
-          nextCounts[prev.status] = Math.max(0, (nextCounts[prev.status] ?? 0) - 1);
-          nextCounts[updated.status] = (nextCounts[updated.status] ?? 0) + 1;
-        }
-        return {
-          ...current,
-          status_counts: nextCounts,
-          items: current.items.map(item => (item.route_id === routeId ? updated : item)),
-        };
-      });
-      batch.syncSelectedItem(updated);
-      const existingMapRoute = wb.mapRoutes.get(routeId);
-      if (existingMapRoute) {
-        wb.dispatch({
-          type: 'map-route',
-          routeId,
-          value: {
-            ...existingMapRoute,
-            geometry: { ...existingMapRoute.geometry, route: updated },
-          },
-        });
-      }
-      wb.dispatch({ type: 'status', value: `已更新路径状态为「${statusLabels[updated.status] ?? updated.status}」` });
-      wb.dispatch({ type: 'routes-updated' });
+      await reviewMutation.mutateAsync({ routeId, status, note });
       return true;
-    } catch (failure) {
-      wb.dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '路径审校更新失败' });
+    } catch {
       return false;
-    } finally {
-      setSavingReview(false);
     }
   };
 
@@ -314,8 +309,8 @@ export function RouteLibraryPanel({ active = true, splitView = false }: RouteLib
         onApply={applyFilters}
         onReset={resetFilters}
         onRefresh={() => {
-          void load();
-          wb.dispatch({ type: 'routes-updated' });
+          batch.clearSelection();
+          void invalidateRoutes();
         }}
       />
 
@@ -442,7 +437,7 @@ export function RouteLibraryPanel({ active = true, splitView = false }: RouteLib
                       <RouteStatusCell
                         item={item}
                         canEdit={Boolean(data?.can_edit)}
-                        saving={savingReview}
+                        saving={reviewMutation.isPending}
                         onSave={applyReview}
                       />
                     </TableCell>
@@ -451,7 +446,7 @@ export function RouteLibraryPanel({ active = true, splitView = false }: RouteLib
                       <RouteNoteCell
                         item={item}
                         canEdit={Boolean(data?.can_edit)}
-                        saving={savingReview}
+                        saving={reviewMutation.isPending}
                         onSave={applyReview}
                       />
                     </TableCell>

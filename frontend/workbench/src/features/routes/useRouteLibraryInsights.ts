@@ -66,8 +66,7 @@ export function useRouteLibraryInsights({
             : current,
         );
         wb.dispatch({ type: 'status', value: `已批量驳回 ${summary.updated_count} 条异常路径` });
-        wb.dispatch({ type: 'routes-updated' });
-        void onReloadRoutes();
+        await onReloadRoutes();
       } catch (failure) {
         if (mountedRef.current) {
           wb.dispatch({

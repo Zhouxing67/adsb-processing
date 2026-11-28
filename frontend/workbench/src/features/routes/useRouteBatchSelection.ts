@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/api/client';
 import type { RouteItem } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
@@ -24,7 +24,6 @@ export function useRouteBatchSelection({
 }: UseRouteBatchSelectionOptions) {
   const wb = useWorkbench();
   const [selectedRoutes, setSelectedRoutes] = useState<Map<string, RouteItem>>(() => new Map());
-  const prevLibraryVersionRef = useRef(wb.routeLibraryVersion);
 
   const mapLoader = useMapBatchLoader<RouteItem, MapRouteInput>({
     kind: 'routes',
@@ -59,13 +58,6 @@ export function useRouteBatchSelection({
       };
     },
   });
-
-  useEffect(() => {
-    if (prevLibraryVersionRef.current !== wb.routeLibraryVersion) {
-      prevLibraryVersionRef.current = wb.routeLibraryVersion;
-      setSelectedRoutes(new Map());
-    }
-  }, [wb.routeLibraryVersion]);
 
   useEffect(() => {
     if (items.length === 0) return;
