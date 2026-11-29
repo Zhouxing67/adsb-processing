@@ -9,7 +9,7 @@ Organized into two independent decoders for clarity:
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import inf, log, pi
 
 import networkx as nx
@@ -72,12 +72,17 @@ def _build_emission_layers(
     emission_layers: list[dict[DirectedEdgeId, float]] = []
     layer_points: list[Point] = []
 
+    def _append_boundary(
+        edges: Iterable[DirectedEdgeId], ref_point: Point, label: str
+    ) -> None:
+        valid = {edge: 0.0 for edge in edges}
+        if not valid:
+            raise nx.NetworkXNoPath(f"No usable {label} boundary edges")
+        emission_layers.append(valid)
+        layer_points.append(ref_point)
+
     if start_edges is not None:
-        valid_start = {edge: 0.0 for edge in start_edges}
-        if not valid_start:
-            raise nx.NetworkXNoPath("No usable start boundary edges")
-        emission_layers.append(valid_start)
-        layer_points.append(observations[0])
+        _append_boundary(start_edges, observations[0], "start")
 
     for point, candidates in zip(observations, observation_candidates):
         edge_dists = directed_edge_distances(candidates, router)
@@ -89,39 +94,74 @@ def _build_emission_layers(
         layer_points.append(point)
 
     if end_edges is not None:
-        valid_end = {edge: 0.0 for edge in end_edges}
-        if not valid_end:
-            raise nx.NetworkXNoPath("No usable end boundary edges")
-        emission_layers.append(valid_end)
-        layer_points.append(observations[-1])
+        _append_boundary(end_edges, observations[-1], "end")
 
     return emission_layers, layer_points
 
 
+@dataclass(slots=True)
+class _SourceBucket:
+    """Grouped reachable source states ready for vectorized matrix scoring."""
+
+    positions: list[int] = field(default_factory=list)
+    scores: list[float] = field(default_factory=list)
+    edge_indices: list[int] = field(default_factory=list)
+
+    def add(self, position: int, score: float, edge_idx: int) -> None:
+        self.positions.append(position)
+        self.scores.append(score)
+        self.edge_indices.append(edge_idx)
+
+    def merged_with(self, other: _SourceBucket) -> _SourceBucket:
+        return _SourceBucket(
+            positions=self.positions + other.positions,
+            scores=self.scores + other.scores,
+            edge_indices=self.edge_indices + other.edge_indices,
+        )
+
+
+@dataclass(slots=True)
+class _TargetBucket:
+    """Grouped target state slots sharing the same transition source set."""
+
+    slots: list[int] = field(default_factory=list)
+    edge_indices: list[int] = field(default_factory=list)
+
+    def add(self, slot: int, edge_idx: int) -> None:
+        self.slots.append(slot)
+        self.edge_indices.append(edge_idx)
+
+
 def _best_predecessors_matrix(
     router: DirectedNetworkRouter,
-    src_positions: list[int],
-    src_scores: list[float],
-    src_edge_indices: list[int],
-    target_edge_indices: list[int],
+    sources: _SourceBucket,
+    target_edge_indices: Sequence[int],
     inv_scale: float,
 ) -> tuple[list[float], list[int]]:
     """Vectorized best-predecessor evaluation over cached CSR Dijkstra rows."""
     num_targets = len(target_edge_indices)
-    if not src_positions or num_targets == 0:
+    if not sources.positions or num_targets == 0:
         return [-inf] * num_targets, [-1] * num_targets
 
+    # 1. Slice a (num_sources, num_targets) shortest-distance matrix from cached CSR rows.
     target_arr = np.asarray(target_edge_indices, dtype=np.intp)
-    dist_rows = [router.distance_array_from_index(e_idx)[target_arr] for e_idx in src_edge_indices]
+    dist_rows = [
+        router.distance_array_from_index(e_idx)[target_arr] for e_idx in sources.edge_indices
+    ]
     dist_mat = np.vstack(dist_rows)
-    scores_arr = np.asarray(src_scores, dtype=np.float64)[:, None]
+
+    # 2. Broadcast column vector (num_sources, 1) against distance penalties.
+    scores_arr = np.asarray(sources.scores, dtype=np.float64)[:, None]
     total_scores = scores_arr - dist_mat * inv_scale
 
+    # 3. Column-wise argmax: pick the best predecessor row for each target.
     best_rows = np.argmax(total_scores, axis=0)
     best_vals = total_scores[best_rows, np.arange(num_targets)]
+
+    # 4. Map matrix row indices back to original positions in the previous layer.
     best_scores: list[float] = best_vals.tolist()
     best_indices = [
-        src_positions[int(row_idx)] if val > -inf else -1
+        sources.positions[int(row_idx)] if val > -inf else -1
         for row_idx, val in zip(best_rows.tolist(), best_scores)
     ]
     return best_scores, best_indices
@@ -146,20 +186,14 @@ class ArrivalTransitionStep:
         current_layer: Sequence[DirectedEdgeId],
     ) -> tuple[list[float], list[int]]:
         edge_index = self.router.edge_index
-        src_positions: list[int] = []
-        src_scores: list[float] = []
-        src_edge_indices: list[int] = []
+        sources = _SourceBucket()
         for index, (directed_edge, score) in enumerate(zip(previous_layer, previous_scores)):
             if score > -inf:
-                src_positions.append(index)
-                src_scores.append(score)
-                src_edge_indices.append(edge_index(directed_edge))
+                sources.add(index, score, edge_index(directed_edge))
         target_edge_indices = [edge_index(edge) for edge in current_layer]
         return _best_predecessors_matrix(
             self.router,
-            src_positions,
-            src_scores,
-            src_edge_indices,
+            sources,
             target_edge_indices,
             1.0 / self.length_scale_m,
         )
@@ -231,75 +265,47 @@ class DepartureTransitionStep:
         inv_scale = 1.0 / self.length_scale_m
         reversal_penalty = -self.reversal_penalty_m * inv_scale
 
-        before_pos: list[int] = []
-        before_scores: list[float] = []
-        before_edges: list[int] = []
-
-        after_pos: list[int] = []
-        after_scores: list[float] = []
-        after_edges: list[int] = []
-
-        flipped_pos: list[int] = []
-        flipped_scores: list[float] = []
-        flipped_edges: list[int] = []
-
+        # 1. Partition reachable previous states into: unreversed, already-reversed, and flipped.
+        before_sources = _SourceBucket()
+        after_sources = _SourceBucket()
+        flipped_sources = _SourceBucket()
         for index, (state, score) in enumerate(zip(previous_layer, previous_scores)):
             if score == -inf:
                 continue
             directed_edge = state.directed_edge
             if state.reversed_used:
-                after_pos.append(index)
-                after_scores.append(score)
-                after_edges.append(edge_index(directed_edge))
+                after_sources.add(index, score, edge_index(directed_edge))
             else:
-                before_pos.append(index)
-                before_scores.append(score)
-                before_edges.append(edge_index(directed_edge))
+                before_sources.add(index, score, edge_index(directed_edge))
                 if self.allow_reversal:
                     u, v, key = directed_edge
-                    flipped_pos.append(index)
-                    flipped_scores.append(score + reversal_penalty)
-                    flipped_edges.append(edge_index((v, u, key)))
+                    flipped_sources.add(index, score + reversal_penalty, edge_index((v, u, key)))
 
-        before_target_slots: list[int] = []
-        before_target_edges: list[int] = []
-        after_target_slots: list[int] = []
-        after_target_edges: list[int] = []
+        # 2. Partition current-layer targets by whether reversal has been used.
+        before_targets = _TargetBucket()
+        after_targets = _TargetBucket()
         for slot, target_state in enumerate(current_layer):
             e_idx = edge_index(target_state.directed_edge)
             if not target_state.reversed_used:
-                before_target_slots.append(slot)
-                before_target_edges.append(e_idx)
+                before_targets.add(slot, e_idx)
             else:
-                after_target_slots.append(slot)
-                after_target_edges.append(e_idx)
+                after_targets.add(slot, e_idx)
 
+        # 3. Evaluate the two allowed transition groups and scatter back to target slots:
+        #    - False -> False (normal taxi before pushback reversal)
+        #    - True -> True  OR  flipped(False) -> True (continue after reversal, or flip now)
         best_scores = [-inf] * len(current_layer)
         best_indices = [-1] * len(current_layer)
-
-        if before_target_slots:
+        for sources, targets in (
+            (before_sources, before_targets),
+            (after_sources.merged_with(flipped_sources), after_targets),
+        ):
+            if not targets.slots:
+                continue
             scores, indices = _best_predecessors_matrix(
-                self.router,
-                before_pos,
-                before_scores,
-                before_edges,
-                before_target_edges,
-                inv_scale,
+                self.router, sources, targets.edge_indices, inv_scale
             )
-            for slot, score, idx in zip(before_target_slots, scores, indices):
-                best_scores[slot] = score
-                best_indices[slot] = idx
-
-        if after_target_slots:
-            scores, indices = _best_predecessors_matrix(
-                self.router,
-                after_pos + flipped_pos,
-                after_scores + flipped_scores,
-                after_edges + flipped_edges,
-                after_target_edges,
-                inv_scale,
-            )
-            for slot, score, idx in zip(after_target_slots, scores, indices):
+            for slot, score, idx in zip(targets.slots, scores, indices):
                 best_scores[slot] = score
                 best_indices[slot] = idx
 
@@ -329,6 +335,7 @@ def decode_departure_route(
     )
     origin = reversal_origin if reversal_origin is not None else observations[0]
 
+    # 1. Expand each layer after layer 0 into (reversed_used=False) + (reversed_used=True) states.
     state_layers: list[list[DepartureState]] = [
         [DepartureState(edge, reversed_used=False) for edge in emission_layers[0]]
     ]
@@ -341,6 +348,7 @@ def decode_departure_route(
         layer_scores = list(layer.values())
         emission_values.append(layer_scores + layer_scores)
 
+    # 2. Gate pushback reversal to steps within max_pushback_radius_m of the stand origin.
     step_scorers = [
         DepartureTransitionStep(
             router=router,
@@ -353,6 +361,7 @@ def decode_departure_route(
         for step in range(1, len(state_layers))
     ]
 
+    # 3. Decode optimal state sequence and insert the flipped edge at the unique False -> True step.
     states = viterbi(state_layers, emission_values, step_scorers)
 
     output: list[DirectedEdge] = [DirectedEdge(*states[0].directed_edge)]

@@ -26,6 +26,7 @@ def viterbi[S](
     step_scorers: Sequence[StepScorer[S]],
 ) -> list[S]:
     """Decode the highest-scoring state sequence across layered HMM states."""
+    # 1. Guard parallel sequence lengths up front so zip() below never truncates silently.
     if not layers or not layers[0]:
         raise nx.NetworkXNoPath("No reachable candidate sequence")
     if len(emissions) != len(layers):
@@ -39,6 +40,7 @@ def viterbi[S](
             f"got {len(step_scorers)}"
         )
 
+    # 2. Forward DP pass: propagate cumulative scores layer by layer and record backpointers.
     scores = list(emissions[0])
     backrefs: list[list[int]] = []
 
@@ -54,12 +56,14 @@ def viterbi[S](
         ]
         backrefs.append(step_refs)
 
+    # 3. Pick the highest-scoring state in the final layer (pure-Python argmax).
     if not scores:
         raise nx.NetworkXNoPath("No reachable candidate sequence")
     best_index = max(range(len(scores)), key=scores.__getitem__)
     if scores[best_index] == -inf:
         raise nx.NetworkXNoPath("No reachable candidate sequence")
 
+    # 4. Backtrack from the final winner through backrefs to recover the optimal sequence.
     path_indices = [best_index]
     for step_refs in reversed(backrefs):
         best_index = step_refs[best_index]
