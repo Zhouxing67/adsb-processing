@@ -84,11 +84,12 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
           {item.stand_position || '选择机位'}
         </InlineEditTrigger>
       </PopoverTrigger>
-      <PopoverContent
-        role="dialog"
-        aria-label={`编辑 ${item.flight_id} 机位`}
-        className="w-64 space-y-2.5 p-3"
-      >
+      {open && (
+        <PopoverContent
+          role="dialog"
+          aria-label={`编辑 ${item.flight_id} 机位`}
+          className="w-64 space-y-2.5 p-3"
+        >
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-foreground">编辑机位</span>
           {canRecommend && (
@@ -172,7 +173,8 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
             保存
           </Button>
         </PopoverFooter>
-      </PopoverContent>
+        </PopoverContent>
+      )}
     </Popover>
   );
 }

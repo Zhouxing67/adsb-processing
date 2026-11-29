@@ -3,6 +3,7 @@ import { Database } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useWorkbench } from '@/app/WorkbenchContext';
+import { useMatchSelectionStore } from '@/app/useMatchSelectionStore';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -21,6 +22,7 @@ interface RouteImportPopoverProps {
 
 export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
   const wb = useWorkbench();
+  const selectedCount = useMatchSelectionStore(store => store.matchSelection.size);
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<'all' | 'selected'>('all');
@@ -55,7 +57,7 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
     try {
       const summary = await api.importMatchedRoutes(
         {
-          flight_keys: scope === 'selected' ? [...wb.matchSelection] : null,
+          flight_keys: scope === 'selected' ? [...useMatchSelectionStore.getState().matchSelection] : null,
           replace_candidates: replaceCandidates,
         },
         controller.signal,
@@ -118,13 +120,13 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
           <Label
             className={cn(
               'flex items-center gap-2 font-normal',
-              wb.matchSelection.size > 0 && !importing
+              selectedCount > 0 && !importing
                 ? 'cursor-pointer text-foreground'
                 : 'cursor-not-allowed text-muted-foreground',
             )}
           >
-            <RadioGroupItem value="selected" disabled={importing || wb.matchSelection.size === 0} />
-            <span>仅当前已勾选航班（{wb.matchSelection.size} 条）</span>
+            <RadioGroupItem value="selected" disabled={importing || selectedCount === 0} />
+            <span>仅当前已勾选航班（{selectedCount} 条）</span>
           </Label>
         </RadioGroup>
         <Label className="flex cursor-pointer items-center gap-2 border-t border-border pt-2 font-normal">
@@ -147,7 +149,7 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
           <Button
             variant="default"
             size="sm"
-            disabled={importing || (scope === 'selected' && wb.matchSelection.size === 0)}
+            disabled={importing || (scope === 'selected' && selectedCount === 0)}
             onClick={() => void importToRouteLibrary()}
           >
             {importing && <Spinner className="h-3.5 w-3.5" />}

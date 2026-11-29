@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, FileText, MapPinOff, MapPinPlus, RotateCw } from 'lucide-react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api } from '@/api/client';
 import type { FlightCatalogue, FlightItem, MatchStatus } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
 import { useMapLayerStore } from '@/app/useMapLayerStore';
+import { useMatchSelectionStore } from '@/app/useMatchSelectionStore';
 import type { MapFlightInput } from '@/app/WorkbenchContext';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -55,7 +56,134 @@ interface FlightPanelProps {
   activeDetailKey?: string | null;
 }
 
-export function FlightPanel({
+interface FlightRowProps {
+  item: FlightItem;
+  checked: boolean;
+  onMap: boolean;
+  isIssue: boolean;
+  isInspecting: boolean;
+  standOptions: string[];
+  onToggleMatch(key: string, checked: boolean): void;
+  onSaveStand(flightKey: string, standValue: string | null): Promise<void>;
+  onOpenDetail(flightKey: string): void;
+  onToggleMap(item: FlightItem): void;
+  onFocusFlight(flightKey: string): void;
+  onRetryMatch(flightKey: string): void;
+}
+
+const FlightRow = memo(function FlightRow({
+  item,
+  checked,
+  onMap,
+  isIssue,
+  isInspecting,
+  standOptions,
+  onToggleMatch,
+  onSaveStand,
+  onOpenDetail,
+  onToggleMap,
+  onFocusFlight,
+  onRetryMatch,
+}: FlightRowProps) {
+  return (
+    <TableRow
+      data-state={onMap ? 'selected' : undefined}
+      className={cn('group', isInspecting && 'bg-primary/5 shadow-[inset_3px_0_0_0_var(--primary)]')}
+    >
+      <TableCell>
+        <Checkbox
+          aria-label={`选择航班 ${item.flight_id}`}
+          checked={checked}
+          onCheckedChange={next => onToggleMatch(item.flight_key, next === true)}
+        />
+      </TableCell>
+      <TableCell>
+        <div className="flex items-center gap-1.5">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <strong className="cursor-default font-medium text-foreground">
+                {item.flight_number || item.flight_id}
+              </strong>
+            </TooltipTrigger>
+            <TooltipContent side="right" className="font-mono text-[11px]">
+              {item.flight_id}
+            </TooltipContent>
+          </Tooltip>
+          {isIssue && (
+            <Badge
+              variant="destructive"
+              className="h-4 px-1.5 text-[11px]"
+              title={item.issue_reason || '已归档到 match_issues'}
+            >
+              异常
+            </Badge>
+          )}
+        </div>
+      </TableCell>
+      <TableCell className="text-foreground">{movementLabels[item.movement_type] ?? '未知'}</TableCell>
+      <TableCell>
+        <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
+      </TableCell>
+      <TableCell>
+        <Badge variant={statusBadgeVariant(item.match.status)}>
+          {statusLabels[item.match.status] || item.match.status}
+        </Badge>
+        {item.match.error && (
+          <small className="ml-1.5 text-[11px] text-destructive" title={item.match.error}>
+            {item.match.failure_type}
+          </small>
+        )}
+      </TableCell>
+      <TableCell className="tabular-nums text-foreground">{item.point_count}</TableCell>
+      <TableCell className="tabular-nums text-muted-foreground">
+        {item.start_time.replace('T', ' ').slice(0, 19)}
+      </TableCell>
+      <TableCell>
+        <div className="flex items-center gap-0.5">
+          <IconActionButton
+            reveal="table"
+            label="详情"
+            tooltip="查看观测记录"
+            onClick={() => onOpenDetail(item.flight_key)}
+          >
+            <FileText className="h-3.5 w-3.5" />
+          </IconActionButton>
+          <IconActionButton
+            variant={onMap ? 'secondary' : 'ghost'}
+            reveal={!onMap ? 'table' : undefined}
+            label={onMap ? '移出地图' : '加入地图'}
+            onClick={() => onToggleMap(item)}
+          >
+            {onMap ? <MapPinOff className="h-3.5 w-3.5" /> : <MapPinPlus className="h-3.5 w-3.5" />}
+          </IconActionButton>
+          {onMap && (
+            <IconActionButton
+              reveal="table"
+              className="flight-locate-action"
+              label="定位"
+              tooltip="在地图中定位"
+              onClick={() => onFocusFlight(item.flight_key)}
+            >
+              <Crosshair className="h-3.5 w-3.5" />
+            </IconActionButton>
+          )}
+          {item.match.status === 'failed' && (
+            <IconActionButton
+              className="text-destructive hover:text-destructive"
+              label="重试"
+              tooltip="重新匹配"
+              onClick={() => onRetryMatch(item.flight_key)}
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+            </IconActionButton>
+          )}
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+});
+
+export const FlightPanel = memo(function FlightPanel({
   tracking,
   progress,
   submitMatches,
@@ -66,6 +194,7 @@ export function FlightPanel({
 }: FlightPanelProps) {
   const wb = useWorkbench();
   const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
+  const matchSelection = useMatchSelectionStore(store => store.matchSelection);
   const queryClient = useQueryClient();
   const dispatch = wb.dispatch;
   const saved = useMemo(readStoredFlightState, []);
@@ -117,12 +246,13 @@ export function FlightPanel({
   useEffect(() => {
     const value = catalogueQuery.data;
     if (!value || catalogueQuery.isPlaceholderData) return;
-    setDraft(current => ({
-      ...current,
-      maximum: current.maximum === '' ? String(value.dataset_max_points) : current.maximum,
-      start: !current.start && !current.end && value.dataset_min_date ? value.dataset_min_date : current.start,
-      end: !current.start && !current.end && value.dataset_max_date ? value.dataset_max_date : current.end,
-    }));
+    setDraft(current => {
+      const nextMaximum = current.maximum === '' ? String(value.dataset_max_points) : current.maximum;
+      const nextStart = !current.start && !current.end && value.dataset_min_date ? value.dataset_min_date : current.start;
+      const nextEnd = !current.start && !current.end && value.dataset_max_date ? value.dataset_max_date : current.end;
+      if (nextMaximum === current.maximum && nextStart === current.start && nextEnd === current.end) return current;
+      return { ...current, maximum: nextMaximum, start: nextStart, end: nextEnd };
+    });
   }, [catalogueQuery.data, catalogueQuery.isPlaceholderData]);
 
   useEffect(() => {
@@ -142,7 +272,7 @@ export function FlightPanel({
   }, [filters, page, pageSize]);
 
   const mutateIssues = async (mode: 'add' | 'remove') => {
-    const keys = [...wb.matchSelection];
+    const keys = [...matchSelection];
     if (!keys.length) return;
     setMutatingIssues(true);
     try {
@@ -208,9 +338,10 @@ export function FlightPanel({
     [catalogue?.dataset_min_date, catalogue?.dataset_max_date],
   );
 
-  const toggleMap = async (item: FlightItem) => {
-    if (mapFlights.has(item.flight_key)) {
-      return dispatch({ type: 'map-flight', key: item.flight_key, value: null });
+  const toggleMap = useCallback(async (item: FlightItem) => {
+    if (useMapLayerStore.getState().flightsLayer.entries.has(item.flight_key)) {
+      dispatch({ type: 'map-flight', key: item.flight_key, value: null });
+      return;
     }
     try {
       const geometry = await api.geometry(item.flight_key);
@@ -228,7 +359,7 @@ export function FlightPanel({
     } catch (failure) {
       if (mounted.current) setError(failure instanceof Error ? failure.message : '轨迹加载失败');
     }
-  };
+  }, [dispatch]);
 
   const mapLoader = useMapBatchLoader<{ flight_key: string; label?: string }, MapFlightInput>({
     kind: 'flights',
@@ -271,27 +402,27 @@ export function FlightPanel({
   });
 
   const addSelectedToMap = () => {
-    const pending = [...wb.matchSelection]
+    const pending = [...matchSelection]
       .filter(key => !mapFlights.has(key))
       .map(flight_key => ({ flight_key }));
     if (!pending.length) {
-      if (wb.matchSelection.size > 0) {
+      if (matchSelection.size > 0) {
         dispatch({ type: 'fit-map-flights', preserveView: splitView });
-        dispatch({ type: 'status', value: `所选 ${wb.matchSelection.size} 条航班均已在地图中` });
+        dispatch({ type: 'status', value: `所选 ${matchSelection.size} 条航班均已在地图中` });
       }
       return;
     }
     mapLoader.addItems(pending);
   };
 
-  const saveStand = async (flightKey: string, standValue: string | null) => {
+  const saveStand = useCallback(async (flightKey: string, standValue: string | null) => {
     try {
       await api.updateStand(flightKey, standValue);
       await invalidateCatalogues();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '机位保存失败');
     }
-  };
+  }, [invalidateCatalogues]);
 
   const toggleFiltered = async (checked: boolean) => {
     const seq = ++toggleFilteredSeqRef.current;
@@ -314,10 +445,30 @@ export function FlightPanel({
     }
   };
 
-  const requestSubmit = (keys = [...wb.matchSelection], force = false) => {
+  const requestSubmit = useCallback((keys = [...useMatchSelectionStore.getState().matchSelection], force = false) => {
     if (!keys.length) return;
     setConfirmDialog({ kind: 'match', keys, force });
-  };
+  }, []);
+
+  const handleToggleMatch = useCallback((key: string, checked: boolean) => {
+    dispatch({ type: 'toggle-match', key, checked });
+  }, [dispatch]);
+
+  const handleOpenDetailRow = useCallback((flightKey: string) => {
+    void onOpenDetail(flightKey, setError);
+  }, [onOpenDetail]);
+
+  const handleToggleMapRow = useCallback((item: FlightItem) => {
+    void toggleMap(item);
+  }, [toggleMap]);
+
+  const handleFocusFlightRow = useCallback((flightKey: string) => {
+    dispatch({ type: 'focus-flight', key: flightKey, preserveView: splitView });
+  }, [dispatch, splitView]);
+
+  const handleRetryMatchRow = useCallback((flightKey: string) => {
+    requestSubmit([flightKey], true);
+  }, [requestSubmit]);
 
   const executeConfirm = async () => {
     const dialog = confirmDialog;
@@ -332,12 +483,12 @@ export function FlightPanel({
   };
 
   const allPageSelected = useMemo(
-    () => Boolean(catalogue?.items.length) && catalogue!.items.every(item => wb.matchSelection.has(item.flight_key)),
-    [catalogue, wb.matchSelection],
+    () => Boolean(catalogue?.items.length) && catalogue!.items.every(item => matchSelection.has(item.flight_key)),
+    [catalogue, matchSelection],
   );
 
   const needsFilteredKeys = Boolean(
-    catalogue && catalogue.total > catalogue.items.length && allPageSelected && wb.matchSelection.size >= catalogue.total,
+    catalogue && catalogue.total > catalogue.items.length && allPageSelected && matchSelection.size >= catalogue.total,
   );
   useEffect(() => {
     if (!needsFilteredKeys || !catalogue || filteredKeys?.catalogue === catalogue) return;
@@ -360,7 +511,7 @@ export function FlightPanel({
     (catalogue?.total === catalogue?.items.length ||
       (needsFilteredKeys &&
         filteredKeys?.catalogue === catalogue &&
-        filteredKeys.keys.every(key => wb.matchSelection.has(key))));
+        filteredKeys.keys.every(key => matchSelection.has(key))));
 
   const datasetMax = catalogue?.dataset_max_points ?? null;
   const advancedActiveCount = useMemo(
@@ -397,7 +548,7 @@ export function FlightPanel({
       />
 
       <FlightBulkBar
-        selectedCount={wb.matchSelection.size}
+        selectedCount={matchSelection.size}
         pageCount={catalogue?.items.length ?? 0}
         allPageSelected={allPageSelected}
         allResultsChecked={allResultsIntent ?? allResultsSelected}
@@ -406,11 +557,14 @@ export function FlightPanel({
         addingProgress={mapLoader.addingProgress}
         tracking={tracking}
         progress={progress}
-        onTogglePage={() =>
-          catalogue?.items.forEach(item =>
-            dispatch({ type: 'toggle-match', key: item.flight_key, checked: !allPageSelected }),
-          )
-        }
+        onTogglePage={() => {
+          const keys = (catalogue?.items ?? []).map(item => item.flight_key);
+          if (!keys.length) return;
+          dispatch({
+            type: allPageSelected ? 'remove-match-selection' : 'merge-match-selection',
+            keys,
+          });
+        }}
         onToggleAllResults={next => {
           setAllResultsIntent(next);
           void toggleFiltered(next);
@@ -444,109 +598,23 @@ export function FlightPanel({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {catalogue?.items.map(item => {
-              const onMap = mapFlights.has(item.flight_key);
-              const isInspecting = activeDetailKey === item.flight_key;
-              return (
-                <TableRow
-                  key={item.flight_key}
-                  data-state={onMap ? 'selected' : undefined}
-                  className={cn('group', isInspecting && 'bg-primary/5 shadow-[inset_3px_0_0_0_var(--primary)]')}
-                >
-                  <TableCell>
-                    <Checkbox
-                      aria-label={`选择航班 ${item.flight_id}`}
-                      checked={wb.matchSelection.has(item.flight_key)}
-                      onCheckedChange={checked =>
-                        dispatch({ type: 'toggle-match', key: item.flight_key, checked: checked === true })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1.5">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <strong className="cursor-default font-medium text-foreground">
-                            {item.flight_number || item.flight_id}
-                          </strong>
-                        </TooltipTrigger>
-                        <TooltipContent side="right" className="font-mono text-[11px]">
-                          {item.flight_id}
-                        </TooltipContent>
-                      </Tooltip>
-                      {(wb.issueKeys.has(item.flight_key) || item.is_issue) && (
-                        <Badge
-                          variant="destructive"
-                          className="h-4 px-1.5 text-[11px]"
-                          title={item.issue_reason || '已归档到 match_issues'}
-                        >
-                          异常
-                        </Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-foreground">{movementLabels[item.movement_type] ?? '未知'}</TableCell>
-                  <TableCell>
-                    <StandEditorCell item={item} standOptions={catalogue?.stand_options ?? []} onSave={saveStand} />
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={statusBadgeVariant(item.match.status)}>
-                      {statusLabels[item.match.status] || item.match.status}
-                    </Badge>
-                    {item.match.error && (
-                      <small className="ml-1.5 text-[11px] text-destructive" title={item.match.error}>
-                        {item.match.failure_type}
-                      </small>
-                    )}
-                  </TableCell>
-                  <TableCell className="tabular-nums text-foreground">{item.point_count}</TableCell>
-                  <TableCell className="tabular-nums text-muted-foreground">
-                    {item.start_time.replace('T', ' ').slice(0, 19)}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-0.5">
-                      <IconActionButton
-                        reveal="table"
-                        label="详情"
-                        tooltip="查看观测记录"
-                        onClick={() => void onOpenDetail(item.flight_key, setError)}
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                      </IconActionButton>
-                      <IconActionButton
-                        variant={onMap ? 'secondary' : 'ghost'}
-                        reveal={!onMap ? 'table' : undefined}
-                        label={onMap ? '移出地图' : '加入地图'}
-                        onClick={() => void toggleMap(item)}
-                      >
-                        {onMap ? <MapPinOff className="h-3.5 w-3.5" /> : <MapPinPlus className="h-3.5 w-3.5" />}
-                      </IconActionButton>
-                      {onMap && (
-                        <IconActionButton
-                          reveal="table"
-                          className="flight-locate-action"
-                          label="定位"
-                          tooltip="在地图中定位"
-                          onClick={() => dispatch({ type: 'focus-flight', key: item.flight_key, preserveView: splitView })}
-                        >
-                          <Crosshair className="h-3.5 w-3.5" />
-                        </IconActionButton>
-                      )}
-                      {item.match.status === 'failed' && (
-                        <IconActionButton
-                          className="text-destructive hover:text-destructive"
-                          label="重试"
-                          tooltip="重新匹配"
-                          onClick={() => requestSubmit([item.flight_key], true)}
-                        >
-                          <RotateCw className="h-3.5 w-3.5" />
-                        </IconActionButton>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
+            {catalogue?.items.map(item => (
+              <FlightRow
+                key={item.flight_key}
+                item={item}
+                checked={matchSelection.has(item.flight_key)}
+                onMap={mapFlights.has(item.flight_key)}
+                isIssue={wb.issueKeys.has(item.flight_key) || Boolean(item.is_issue)}
+                isInspecting={activeDetailKey === item.flight_key}
+                standOptions={catalogue.stand_options}
+                onToggleMatch={handleToggleMatch}
+                onSaveStand={saveStand}
+                onOpenDetail={handleOpenDetailRow}
+                onToggleMap={handleToggleMapRow}
+                onFocusFlight={handleFocusFlightRow}
+                onRetryMatch={handleRetryMatchRow}
+              />
+            ))}
           </TableBody>
         </Table>
       </DataTableContainer>
@@ -575,4 +643,4 @@ export function FlightPanel({
       <MapBatchConfirmDialog dialog={mapLoader.confirmDialog} onClose={mapLoader.dismissConfirm} />
     </section>
   );
-}
+});

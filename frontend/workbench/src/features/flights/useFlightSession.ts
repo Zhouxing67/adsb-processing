@@ -4,6 +4,7 @@ import { api } from '@/api/client';
 import type { FlightDetail, MapFlightEntry, MatchStatus } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
 import { useMapLayerStore } from '@/app/useMapLayerStore';
+import { useMatchSelectionStore } from '@/app/useMatchSelectionStore';
 import { runWithConcurrency } from '@/lib/async';
 import { patchStoredFlightState, readStoredFlightState } from './storage';
 import { flightQueryKeys } from './flightQueries';
@@ -11,7 +12,6 @@ import { useMatchPolling } from './useMatchPolling';
 
 export function useFlightSession(enabled: boolean) {
   const wb = useWorkbench();
-  const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
   const queryClient = useQueryClient();
   const dispatch = wb.dispatch;
   const saved = useMemo(readStoredFlightState, []);
@@ -23,10 +23,14 @@ export function useFlightSession(enabled: boolean) {
   const userMutatedMapRef = useRef(false);
 
   useEffect(() => {
-    if (!restoreCompleteRef.current && mapFlights.size > 0) {
-      userMutatedMapRef.current = true;
-    }
-  }, [mapFlights]);
+    const checkMutated = () => {
+      if (!restoreCompleteRef.current && useMapLayerStore.getState().flightsLayer.entries.size > 0) {
+        userMutatedMapRef.current = true;
+      }
+    };
+    checkMutated();
+    return useMapLayerStore.subscribe(checkMutated);
+  }, []);
 
   const submitMatches = useCallback(async (keys: string[], force: boolean) => {
     const result = await api.submitMatches(keys, force);
@@ -49,16 +53,51 @@ export function useFlightSession(enabled: boolean) {
   );
 
   useEffect(() => {
-    if (!enabled || !restoreCompleteRef.current) return;
-    const displayed = [...mapFlights].map(([key, entry]) => ({
-      key,
-      label: entry.label,
-      slot: entry.slot,
-      trajectoryVisible: entry.trajectoryVisible,
-      pathVisible: entry.pathVisible,
-    }));
-    patchStoredFlightState({ matchSelection: [...wb.matchSelection], displayed });
-  }, [enabled, mapFlights, wb.matchSelection]);
+    if (!enabled) return;
+    let timer: number | null = null;
+    const persist = () => {
+      if (!restoreCompleteRef.current) return;
+      const displayed = [...useMapLayerStore.getState().flightsLayer.entries].map(([key, entry]) => ({
+        key,
+        label: entry.label,
+        slot: entry.slot,
+        trajectoryVisible: entry.trajectoryVisible,
+        pathVisible: entry.pathVisible,
+      }));
+      const matchSelection = [...useMatchSelectionStore.getState().matchSelection];
+      patchStoredFlightState({ matchSelection, displayed });
+    };
+    const schedulePersist = () => {
+      if (!restoreCompleteRef.current) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        persist();
+      }, 200);
+    };
+    const flushPersist = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+        persist();
+      }
+    };
+    const unsubMap = useMapLayerStore.subscribe((next, prev) => {
+      if (next.flightsLayer.entries !== prev.flightsLayer.entries) schedulePersist();
+    });
+    const unsubSelection = useMatchSelectionStore.subscribe((next, prev) => {
+      if (next.matchSelection !== prev.matchSelection) schedulePersist();
+    });
+    window.addEventListener('pagehide', flushPersist);
+    window.addEventListener('beforeunload', flushPersist);
+    return () => {
+      unsubMap();
+      unsubSelection();
+      window.removeEventListener('pagehide', flushPersist);
+      window.removeEventListener('beforeunload', flushPersist);
+      flushPersist();
+    };
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled || restoredRef.current) return;

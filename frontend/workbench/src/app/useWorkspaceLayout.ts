@@ -4,7 +4,7 @@ import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import type { AngleMeasureEdge } from '@/features/graph-editor/TopologyPanel';
 import type { MainView } from './WorkbenchContext';
 
-type ViewDispatch = (action: { type: 'view'; value: MainView } | { type: 'status'; value: string }) => void;
+type ViewDispatch = (action: { type: 'view'; value: MainView }) => void;
 
 interface WorkspaceLayoutOptions {
   flightMode: boolean;
@@ -13,8 +13,6 @@ interface WorkspaceLayoutOptions {
   hasRightContext: boolean;
   hasMapFlights: boolean;
   hasMapRoutes: boolean;
-  error: string;
-  status: string;
   dispatch: ViewDispatch;
 }
 
@@ -34,8 +32,6 @@ export function useWorkspaceLayout({
   hasRightContext,
   hasMapFlights,
   hasMapRoutes,
-  error,
-  status,
   dispatch,
 }: WorkspaceLayoutOptions) {
   const [splitValidation, setSplitValidation] = useState(false);
@@ -105,12 +101,6 @@ export function useWorkspaceLayout({
     if (hasRightContext) setRightOpen(true);
     else if (flightMode) setRightOpen(false);
   }, [hasRightContext, flightMode]);
-
-  useEffect(() => {
-    if (!flightMode || error || !status || status === '航班工作台') return;
-    const timer = window.setTimeout(() => dispatch({ type: 'status', value: '航班工作台' }), 3500);
-    return () => window.clearTimeout(timer);
-  }, [dispatch, error, flightMode, status]);
 
   useEffect(() => {
     if (!splitViews || splitViews.includes(currentView)) return;

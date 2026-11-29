@@ -37,6 +37,7 @@ export function useMatchPolling({ matchRun, onProgress, onComplete, onStop, onEr
     queryKey: flightQueryKeys.matchStatus(matchRun, statusParams),
     queryFn: ({ signal }) => api.matchStatus(statusParams, signal),
     enabled: Boolean(matchRun),
+    staleTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
     refetchInterval: query =>

@@ -1,4 +1,6 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
 import {
   addLayerBatch,
@@ -114,3 +116,51 @@ export const useMapLayerStore = create<MapLayerState>(set => ({
     }
   }),
 }));
+
+const EMPTY_FLIGHTS: Map<string, MapFlightEntry> = new Map();
+const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
+
+export function useWorkspaceMapLayers() {
+  const {
+    flightEntries, flightVisible, isolatedFlightKey, flightFocusRequest, flightFitVersion,
+    routeEntries, routeVisible, isolatedRouteId, routeFocusRequest, routeFitVersion,
+  } = useMapLayerStore(useShallow(store => ({
+    flightEntries: store.flightsLayer.entries,
+    flightVisible: store.flightsLayer.visible,
+    isolatedFlightKey: store.flightsLayer.isolatedKey,
+    flightFocusRequest: store.flightsLayer.focusRequest,
+    flightFitVersion: store.flightsLayer.fitVersion,
+    routeEntries: store.routesLayer.entries,
+    routeVisible: store.routesLayer.visible,
+    isolatedRouteId: store.routesLayer.isolatedKey,
+    routeFocusRequest: store.routesLayer.focusRequest,
+    routeFitVersion: store.routesLayer.fitVersion,
+  })));
+
+  const visibleMapFlights = useMemo(() => {
+    if (!flightVisible) return EMPTY_FLIGHTS;
+    if (isolatedFlightKey && flightEntries.has(isolatedFlightKey)) {
+      return new Map([[isolatedFlightKey, flightEntries.get(isolatedFlightKey)!]]);
+    }
+    return flightEntries;
+  }, [flightVisible, isolatedFlightKey, flightEntries]);
+
+  const visibleMapRoutes = useMemo(() => {
+    if (!routeVisible) return EMPTY_ROUTES;
+    if (isolatedRouteId && routeEntries.has(isolatedRouteId)) {
+      return new Map([[isolatedRouteId, routeEntries.get(isolatedRouteId)!]]);
+    }
+    return routeEntries;
+  }, [routeVisible, isolatedRouteId, routeEntries]);
+
+  return {
+    hasMapFlights: flightEntries.size > 0,
+    hasMapRoutes: routeEntries.size > 0,
+    visibleMapFlights,
+    visibleMapRoutes,
+    flightFocusRequest,
+    flightFitVersion,
+    routeFocusRequest,
+    routeFitVersion,
+  };
+}

@@ -50,35 +50,37 @@ export function RouteStatusCell({ item, canEdit, saving, onSave }: RouteReviewCe
           </Badge>
         </InlineEditTrigger>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-48 space-y-2.5 p-3">
-        <div className="text-xs font-semibold text-foreground">修改状态</div>
-        <RadioGroup value={draft} onValueChange={setDraft} className="gap-1">
-          {STATUS_ORDER.map(status => (
-            <Label
-              key={status}
-              className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal hover:bg-accent"
+      {open && (
+        <PopoverContent align="start" className="w-48 space-y-2.5 p-3">
+          <div className="text-xs font-semibold text-foreground">修改状态</div>
+          <RadioGroup value={draft} onValueChange={setDraft} className="gap-1">
+            {STATUS_ORDER.map(status => (
+              <Label
+                key={status}
+                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal hover:bg-accent"
+              >
+                <RadioGroupItem value={status} />
+                <span>{statusLabels[status]}</span>
+              </Label>
+            ))}
+          </RadioGroup>
+          <PopoverFooter>
+            <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              disabled={saving}
+              onClick={async () => {
+                if (await onSave(item.route_id, draft, item.note)) setOpen(false);
+              }}
             >
-              <RadioGroupItem value={status} />
-              <span>{statusLabels[status]}</span>
-            </Label>
-          ))}
-        </RadioGroup>
-        <PopoverFooter>
-          <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-            取消
-          </Button>
-          <Button
-            variant="default"
-            size="sm"
-            disabled={saving}
-            onClick={async () => {
-              if (await onSave(item.route_id, draft, item.note)) setOpen(false);
-            }}
-          >
-            保存
-          </Button>
-        </PopoverFooter>
-      </PopoverContent>
+              保存
+            </Button>
+          </PopoverFooter>
+        </PopoverContent>
+      )}
     </Popover>
   );
 }
@@ -115,25 +117,27 @@ export function RouteNoteCell({ item, canEdit, saving, onSave }: RouteReviewCell
           <span className="truncate">{item.note || '—'}</span>
         </InlineEditTrigger>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 space-y-2.5 p-3">
-        <div className="text-xs font-semibold text-foreground">编辑备注</div>
-        <Input
-          placeholder="填写备注（留空清空）"
-          value={draft}
-          onChange={event => setDraft(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter') void commit();
-          }}
-        />
-        <PopoverFooter>
-          <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-            取消
-          </Button>
-          <Button variant="default" size="sm" disabled={saving} onClick={() => void commit()}>
-            保存
-          </Button>
-        </PopoverFooter>
-      </PopoverContent>
+      {open && (
+        <PopoverContent align="start" className="w-64 space-y-2.5 p-3">
+          <div className="text-xs font-semibold text-foreground">编辑备注</div>
+          <Input
+            placeholder="填写备注（留空清空）"
+            value={draft}
+            onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter') void commit();
+            }}
+          />
+          <PopoverFooter>
+            <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+              取消
+            </Button>
+            <Button variant="default" size="sm" disabled={saving} onClick={() => void commit()}>
+              保存
+            </Button>
+          </PopoverFooter>
+        </PopoverContent>
+      )}
     </Popover>
   );
 }

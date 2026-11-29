@@ -1,8 +1,81 @@
+import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import type { DragEvent } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { MainView } from '@/app/WorkbenchContext';
+import { useStatusStore } from '@/app/useStatusStore';
+
+export function LoadingFallback() {
+  const error = useStatusStore(store => store.error);
+  return (
+    <main className="grid h-full w-full place-items-center bg-[var(--canvas)] text-[13px] text-muted-foreground">
+      {error || '正在载入工作台…'}
+    </main>
+  );
+}
+
+export function FlightStatusBanner({ flightMode }: { flightMode: boolean }) {
+  const { error, status, setStatus } = useStatusStore(
+    useShallow(store => ({ error: store.error, status: store.status, setStatus: store.setStatus })),
+  );
+
+  useEffect(() => {
+    if (!flightMode || error || !status || status === '航班工作台') return;
+    const timer = window.setTimeout(() => setStatus('航班工作台'), 3500);
+    return () => window.clearTimeout(timer);
+  }, [error, flightMode, setStatus, status]);
+
+  if (!flightMode || (!error && (!status || status === '航班工作台'))) return null;
+
+  return (
+    <Alert
+      variant={error ? 'destructive' : 'default'}
+      className="flight-status-toast absolute left-1/2 top-3 z-[1350] w-auto max-w-[min(420px,calc(100%-28px))] -translate-x-1/2 bg-background/95 py-1.5 shadow-md backdrop-blur-xs"
+      role={error ? 'alert' : 'status'}
+    >
+      <span>{error || status}</span>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="h-5 w-5 text-current opacity-70 hover:opacity-100"
+        aria-label="关闭提示"
+        onClick={() => setStatus('航班工作台')}
+      >
+        <X className="h-3.5 w-3.5" />
+      </Button>
+    </Alert>
+  );
+}
+
+function GraphStatusBar() {
+  const { error, status, clearError } = useStatusStore(
+    useShallow(store => ({ error: store.error, status: store.status, clearError: store.clearError })),
+  );
+  return (
+    <div
+      className={cn(
+        'status relative z-[1150] col-span-full row-start-3 flex h-[34px] items-center justify-center gap-2 border-t border-border px-3.5 text-[11px]',
+        error ? 'bg-red-50 text-destructive' : 'pointer-events-none bg-background text-muted-foreground',
+      )}
+    >
+      <span>{error || status}</span>
+      {error && (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="h-5 w-5 text-destructive hover:bg-destructive/10"
+          aria-label="清除错误"
+          onClick={clearError}
+        >
+          <X className="h-3 w-3" />
+        </Button>
+      )}
+    </div>
+  );
+}
 
 interface WorkspaceFooterProps {
   flightMode: boolean;
@@ -13,15 +86,12 @@ interface WorkspaceFooterProps {
   splitViews: [MainView, MainView] | null;
   currentView: MainView;
   hasDetail: boolean;
-  error: string;
-  status: string;
   tabTitle: string;
   onDragOver(event: DragEvent<HTMLElement>): void;
   onDrop(event: DragEvent<HTMLElement>): void;
   onDragStart(event: DragEvent, view: MainView): void;
   onDragEnd(): void;
   onSelectView(view: MainView): void;
-  onClearError(): void;
 }
 
 export function WorkspaceFooter({
@@ -33,38 +103,15 @@ export function WorkspaceFooter({
   splitViews,
   currentView,
   hasDetail,
-  error,
-  status,
   tabTitle,
   onDragOver,
   onDrop,
   onDragStart,
   onDragEnd,
   onSelectView,
-  onClearError,
 }: WorkspaceFooterProps) {
   if (!flightMode) {
-    return (
-      <div
-        className={cn(
-          'status relative z-[1150] col-span-full row-start-3 flex h-[34px] items-center justify-center gap-2 border-t border-border px-3.5 text-[11px]',
-          error ? 'bg-red-50 text-destructive' : 'pointer-events-none bg-background text-muted-foreground',
-        )}
-      >
-        <span>{error || status}</span>
-        {error && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="h-5 w-5 text-destructive hover:bg-destructive/10"
-            aria-label="清除错误"
-            onClick={onClearError}
-          >
-            <X className="h-3 w-3" />
-          </Button>
-        )}
-      </div>
-    );
+    return <GraphStatusBar />;
   }
 
   const tabs = [

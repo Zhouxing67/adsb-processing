@@ -1,9 +1,5 @@
 import { useMemo } from 'react';
-import { useShallow } from 'zustand/react/shallow';
-import { X } from 'lucide-react';
 import type { MapFlightEntry, MapRouteEntry, SelectedFeature } from '@/api/types';
-import { Alert } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Spinner } from '@/components/ui/spinner';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -29,12 +25,12 @@ import { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMac
 import { Header } from '@/features/layout/Header';
 import { MapToolbar } from '@/features/layout/MapToolbar';
 import { RailResizer, RestoreRailWidth } from '@/features/layout/RailResizer';
-import { WorkspaceFooter } from '@/features/layout/WorkspaceFooter';
+import { FlightStatusBanner, LoadingFallback, WorkspaceFooter } from '@/features/layout/WorkspaceFooter';
 import { MapView } from '@/features/map/MapView';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './ErrorBoundary';
 import { WorkbenchProvider, useWorkbench, type MainView } from './WorkbenchContext';
-import { useMapLayerStore } from './useMapLayerStore';
+import { useWorkspaceMapLayers } from './useMapLayerStore';
 import { useWorkspaceLayout } from './useWorkspaceLayout';
 
 const EMPTY_FLIGHTS: Map<string, MapFlightEntry> = new Map();
@@ -42,7 +38,10 @@ const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 
 function Workspace() {
   const wb = useWorkbench();
-  const { flightsLayer, routesLayer } = useMapLayerStore(useShallow(store => ({ flightsLayer: store.flightsLayer, routesLayer: store.routesLayer })));
+  const {
+    hasMapFlights, hasMapRoutes, visibleMapFlights, visibleMapRoutes,
+    flightFocusRequest, flightFitVersion, routeFocusRequest, routeFitVersion,
+  } = useWorkspaceMapLayers();
   const state = wb.state;
   const flightMode = Boolean(state?.flight_mode);
   const session = useFlightSession(flightMode);
@@ -51,8 +50,7 @@ function Workspace() {
   const hasRightContext = Boolean(editor.dialog || (wb.selected && wb.detailsOpen) || wb.coverageOpen);
   const layout = useWorkspaceLayout({
     flightMode, currentView: wb.view, topologyOpen: wb.topologyOpen, hasRightContext,
-    hasMapFlights: flightsLayer.entries.size > 0, hasMapRoutes: routesLayer.entries.size > 0,
-    error: wb.error, status: wb.status, dispatch,
+    hasMapFlights, hasMapRoutes, dispatch,
   });
   const {
     splitValidation, setSplitValidation, angleMeasureActive, setAngleMeasureActive,
@@ -66,35 +64,13 @@ function Workspace() {
     dualMap, showRightRail, topologyLeft, flightLeft, shellLeft, gridTemplateColumns,
   } = layout;
 
-  const visibleMapFlights = useMemo(() => {
-    if (!flightsLayer.visible) return EMPTY_FLIGHTS;
-    if (flightsLayer.isolatedKey && flightsLayer.entries.has(flightsLayer.isolatedKey)) {
-      return new Map([[flightsLayer.isolatedKey, flightsLayer.entries.get(flightsLayer.isolatedKey)!]]);
-    }
-    return flightsLayer.entries;
-  }, [flightsLayer]);
-
-  const visibleMapRoutes = useMemo(() => {
-    if (!routesLayer.visible) return EMPTY_ROUTES;
-    if (routesLayer.isolatedKey && routesLayer.entries.has(routesLayer.isolatedKey)) {
-      return new Map([[routesLayer.isolatedKey, routesLayer.entries.get(routesLayer.isolatedKey)!]]);
-    }
-    return routesLayer.entries;
-  }, [routesLayer]);
-
   const selectedFeatures = useMemo(() => {
     const base = wb.selected ? [...editor.selection, wb.selected] : [...editor.selection];
     const withAngles = angleEdges.length ? [...base, ...angleEdges] : base;
     return inspectedClusterEdges.length ? [...withAngles, ...inspectedClusterEdges] : withAngles;
   }, [editor.selection, wb.selected, angleEdges, inspectedClusterEdges]);
 
-  if (!state) {
-    return (
-      <main className="grid h-full w-full place-items-center bg-[var(--canvas)] text-[13px] text-muted-foreground">
-        {wb.error || '正在载入工作台…'}
-      </main>
-    );
-  }
+  if (!state) return <LoadingFallback />;
 
   const focusEdgesOnMap = (matchedEdges: AngleMeasureEdge[], statusText: string) => {
     setInspectedClusterEdges(matchedEdges);
@@ -234,11 +210,11 @@ function Workspace() {
           selected={selectedFeatures}
           drawPoints={editor.drawPoints}
           previewOverlays={editor.previewOverlays}
-          focusFlightRequest={!dualMap || !isRouteMap || routeMapOverlayFlights ? flightsLayer.focusRequest : null}
-          focusRouteRequest={!dualMap || isRouteMap || flightMapOverlayRoutes ? routesLayer.focusRequest : null}
+          focusFlightRequest={!dualMap || !isRouteMap || routeMapOverlayFlights ? flightFocusRequest : null}
+          focusRouteRequest={!dualMap || isRouteMap || flightMapOverlayRoutes ? routeFocusRequest : null}
           focusFeatureRequest={wb.focusFeatureRequest}
-          fitMapVersion={!dualMap || !isRouteMap || routeMapOverlayFlights ? flightsLayer.fitVersion : 0}
-          fitRoutesVersion={!dualMap || isRouteMap || flightMapOverlayRoutes ? routesLayer.fitVersion : 0}
+          fitMapVersion={!dualMap || !isRouteMap || routeMapOverlayFlights ? flightFitVersion : 0}
+          fitRoutesVersion={!dualMap || isRouteMap || flightMapOverlayRoutes ? routeFitVersion : 0}
           observationLocation={!isRouteMap ? wb.observationLocation : null}
           onFeature={handleMapFeature}
           onMapClick={editor.handleMapClick}
@@ -312,7 +288,6 @@ function Workspace() {
     return <ObservationView detail={session.detail} splitView />;
   };
 
-  const showFlightBanner = state.flight_mode && (Boolean(wb.error) || (Boolean(wb.status) && wb.status !== '航班工作台'));
   const tabTitle = splitView ? '拖回标签栏退出分屏，或拖到内容区切换左右分屏' : '拖到内容区左侧或右侧分屏';
 
   return (
@@ -447,24 +422,7 @@ function Workspace() {
           </div>
         )}
 
-        {showFlightBanner && (
-          <Alert
-            variant={wb.error ? 'destructive' : 'default'}
-            className="flight-status-toast absolute left-1/2 top-3 z-[1350] w-auto max-w-[min(420px,calc(100%-28px))] -translate-x-1/2 bg-background/95 py-1.5 shadow-md backdrop-blur-xs"
-            role={wb.error ? 'alert' : 'status'}
-          >
-            <span>{wb.error || wb.status}</span>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="h-5 w-5 text-current opacity-70 hover:opacity-100"
-              aria-label="关闭提示"
-              onClick={() => wb.dispatch({ type: 'status', value: '航班工作台' })}
-            >
-              <X className="h-3.5 w-3.5" />
-            </Button>
-          </Alert>
-        )}
+        <FlightStatusBanner flightMode={state.flight_mode} />
       </main>
 
       <SearchPanel leftOffset={shellLeft} />
@@ -493,15 +451,12 @@ function Workspace() {
         splitViews={splitViews}
         currentView={wb.view}
         hasDetail={Boolean(session.detail)}
-        error={wb.error}
-        status={wb.status}
         tabTitle={tabTitle}
         onDragOver={event => { if (draggedView) event.preventDefault(); }}
         onDrop={layout.returnToSingleView}
         onDragStart={layout.startDrag}
         onDragEnd={layout.finishDrag}
         onSelectView={view => wb.dispatch({ type: 'view', value: view })}
-        onClearError={() => wb.dispatch({ type: 'clear-error' })}
       />
 
       {algorithmDemoOpen && <AlgorithmDemoView onClose={() => setAlgorithmDemoOpen(false)} />}
