@@ -8,8 +8,9 @@ from copy import deepcopy
 from typing import Any, Mapping
 
 import networkx as nx
-from pyproj import CRS, Proj
-from shapely.geometry import LineString
+from pyproj import CRS, Proj, Transformer
+from shapely.geometry import LineString, Point
+from shapely.ops import transform
 
 from .identifiers import NodeId, normalize_osm_id
 from .models import (
@@ -20,7 +21,7 @@ from .models import (
     SourceSegment,
     mutable_source_attributes,
 )
-from .source_chain import ENDPOINT_TOLERANCE_M, cumulative_distances
+from .source_chain import ENDPOINT_TOLERANCE_M
 from .validation import (
     validate_edge_endpoints,
     validate_edge_sources,
@@ -65,6 +66,17 @@ def resolve_projection(specification: str) -> Proj:
 
 def build_airport_graph(airport: Any, projection: Proj) -> AirportGraph:
     """Build and validate an AirportGraph from a traffic Airport object."""
+    raw_graph, frame = _fetch_osm_inputs(airport)
+    return _build_airport_graph_from_osm(raw_graph, frame, projection, airport.icao)
+
+
+# ---------------------------------------------------------------------------
+# Pipeline stages (ordered by execution)
+# ---------------------------------------------------------------------------
+
+
+def _fetch_osm_inputs(airport: Any) -> tuple[nx.MultiGraph, Any]:
+    """Fetch raw OSM network graph and full feature table from a traffic Airport."""
     # traffic exposes the underlying cartes Overpass helper via _openstreetmap().
     osm = airport._openstreetmap()
     raw_graph = osm.network_graph(
@@ -77,41 +89,40 @@ def build_airport_graph(airport: Any, projection: Proj) -> AirportGraph:
         "nodes",
         query_str='aeroway == "taxiway" or aeroway == "runway" or aeroway == "parking_position"',
     )
-
-    # Step 1: Register open LineString OSM ways as immutable SourceEdges.
-    sources, node_positions, issues = _extract_sources(raw_graph)
-
-    # Step 2: Parse OSM features once to gather node tags and standalone Point stands.
     frame = osm.parse()
+    return raw_graph, frame
+
+
+def _build_airport_graph_from_osm(
+    raw_graph: nx.MultiGraph,
+    frame: Any,
+    projection: Proj,
+    airport_icao: str,
+) -> AirportGraph:
+    """Pure in-memory graph-building pipeline from fetched OSM inputs."""
+    # Step 1: Register open LineString OSM ways as immutable SourceEdges.
+    sources, way_node_positions, source_issues = _extract_sources(raw_graph)
+
+    # Step 2: Gather node tags, merge standalone Point stands, and canonicalize colocated nodes.
     node_attributes = _node_attributes_from_frame(frame)
-    _merge_point_stand_positions(frame, node_positions)
+    node_positions, stand_issues = _merge_point_stand_positions(frame, way_node_positions)
     source_nodes, aliases = _canonicalize_source_nodes(node_positions, node_attributes)
 
-    # Step 3 & 4: Select topology nodes and slice each SourceEdge into graph edges.
+    # Step 3: Build topology, slice SourceEdges, attach Point stands, and create AirportGraph once.
     graph = _build_derived_graph(
         sources,
         source_nodes,
         aliases,
         projection,
-        airport.icao,
-        issues,
+        airport_icao,
+        [*source_issues, *stand_issues],
     )
 
-    # Step 5: Retain OSM Point parking_position tags on matching or standalone nodes.
-    _attach_point_stand_nodes(graph, source_nodes)
-
-    # Step 6: Validate structural invariants and rebuild business indices once.
+    # Step 4: Validate structural invariants on the finalized graph.
     validate_edge_endpoints(graph)
     validate_edge_sources(graph)
     validate_source_intervals(graph)
-    graph.rebuild_stand_index()
-    graph.rebuild_runway_interfaces()
     return graph
-
-
-# ---------------------------------------------------------------------------
-# Pipeline stages (ordered by execution)
-# ---------------------------------------------------------------------------
 
 
 def _source_identifier(
@@ -213,14 +224,21 @@ def _node_attributes_from_frame(frame: Any) -> dict[NodeId, dict[str, Any]]:
 
 
 def _merge_point_stand_positions(
-    frame: Any, node_positions: dict[NodeId, tuple[float, float]]
-) -> None:
+    frame: Any, node_positions: Mapping[NodeId, tuple[float, float]]
+) -> tuple[dict[NodeId, tuple[float, float]], list[str]]:
+    merged = dict(node_positions)
+    issues: list[str] = []
     if not {"aeroway", "geometry", "id_"} <= set(frame.columns):
-        return
+        return merged, issues
     for _, row in frame.loc[frame["aeroway"] == "parking_position"].iterrows():
         geometry = row["geometry"]
         if getattr(geometry, "geom_type", None) == "Point":
-            node_positions[normalize_osm_id(row["id_"])] = (geometry.x, geometry.y)
+            node_id = normalize_osm_id(row["id_"])
+            coordinate = (geometry.x, geometry.y)
+            previous = merged.setdefault(node_id, coordinate)
+            if previous != coordinate:
+                issues.append(f"OSM node {node_id!r} has inconsistent coordinates")
+    return merged, issues
 
 
 def _canonicalize_source_nodes(
@@ -262,6 +280,13 @@ def _topology_nodes(
     return endpoints | shared | repeated
 
 
+def _cumulative_projected_distances(projected: LineString) -> list[float]:
+    distances = [0.0]
+    for left, right in zip(projected.coords, projected.coords[1:]):
+        distances.append(distances[-1] + Point(left).distance(Point(right)))
+    return distances
+
+
 def _build_derived_graph(
     source_edges: Mapping[str, SourceEdge],
     source_nodes: Mapping[NodeId, SourceNode],
@@ -280,20 +305,14 @@ def _build_derived_graph(
             source_type="osm",
             osm_node_ids=source_node.osm_node_ids,
         )
-    airport_graph = AirportGraph(
-        graph,
-        projection,
-        source_nodes=source_nodes,
-        source_edges=source_edges,
-        node_aliases=aliases,
-        metadata=GraphMetadata(airport=airport),
-    )
+    project = Transformer.from_proj(AirportGraph.wgs84, projection, always_xy=True)
     issues = list(initial_issues)
     for source_id, source in source_edges.items():
         original_nodes = source.osm_node_ids
         canonical_nodes = tuple(aliases.get(node, node) for node in original_nodes)
         coordinates = tuple(source.geometry.coords)
-        distances = cumulative_distances(airport_graph, source.geometry)
+        projected = transform(project.transform, source.geometry)
+        distances = _cumulative_projected_distances(projected)
         split_indices = [
             index
             for index, node_id in enumerate(canonical_nodes)
@@ -320,25 +339,27 @@ def _build_derived_graph(
             graph.add_edge(first, last, **data)
             if first == last:
                 issues.append(f"source {source_id!r} produced self-loop at node {first!r}")
-            if airport_graph.length(geometry) <= ENDPOINT_TOLERANCE_M:
+            if distances[end_index] - distances[start_index] <= ENDPOINT_TOLERANCE_M:
                 issues.append(f"source {source_id!r} produced a zero-length derived edge")
-    airport_graph.metadata = GraphMetadata(
-        airport=airport,
-        build_issues=tuple(issues),
+    _attach_point_stand_nodes(graph, source_nodes)
+    return AirportGraph(
+        graph,
+        projection,
+        source_nodes=source_nodes,
+        source_edges=source_edges,
+        node_aliases=aliases,
+        metadata=GraphMetadata(airport=airport, build_issues=tuple(issues)),
     )
-    airport_graph.rebuild_stand_index()
-    airport_graph.rebuild_runway_interfaces()
-    return airport_graph
 
 
 def _attach_point_stand_nodes(
-    airport_graph: AirportGraph, source_nodes: Mapping[NodeId, SourceNode]
+    graph: nx.MultiGraph, source_nodes: Mapping[NodeId, SourceNode]
 ) -> None:
     for node, source in source_nodes.items():
         tags = source.attributes.get("osm_node_attributes", {})
         if any(value.get("aeroway") == "parking_position" for value in tags.values()):
-            if node not in airport_graph.graph:
-                airport_graph.graph.add_node(
+            if node not in graph:
+                graph.add_node(
                     node, pos=source.position, source_type="osm", osm_node_ids=source.osm_node_ids
                 )
-            airport_graph.graph.nodes[node]["aeroway"] = "parking_position"
+            graph.nodes[node]["aeroway"] = "parking_position"

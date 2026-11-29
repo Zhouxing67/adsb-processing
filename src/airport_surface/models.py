@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Self, overload
+from typing import Any, Self
 
 import networkx as nx
 from pyproj import Proj, Transformer
@@ -181,7 +181,7 @@ class AirportGraph:
     def __init__(
         self,
         graph: nx.MultiGraph,
-        projection: Any,
+        projection: Proj,
         *,
         source_nodes: Mapping[NodeId, SourceNode] | None = None,
         source_edges: Mapping[str, SourceEdge] | None = None,
@@ -215,70 +215,30 @@ class AirportGraph:
         self.rebuild_cluster_index()
         self.rebuild_runway_interfaces()
 
-    def rebuild_runway_interfaces(self) -> None:
-        """Index runway-taxiway interface nodes and symmetric runway boundary edges.
+    def copy(self) -> AirportGraph:
+        return AirportGraph(
+            deepcopy(self.graph),
+            self.projection,
+            source_nodes=self.source_nodes,
+            source_edges=self.source_edges,
+            node_aliases=self.node_aliases,
+            metadata=self.metadata,
+            stand_clusters=dict(self.stand_clusters),
+        )
 
-        - ``runway_interfaces`` maps each node incident to both runway and taxiway
-          edges to ``{"runway": ..., "taxiway": ...}``.
-        - ``runway_to_edges`` maps each uppercase runway designator (e.g. ``"01"``)
-          to the incident taxiway boundary edges (symmetric with ``stand_to_edges``).
-        - ``edge_to_runways`` maps each runway-interface taxiway edge to the
-          ``frozenset`` of connected uppercase runway designators (empty when the
-          connected runway edge has no ``ref``).
-        """
-        incident: dict[NodeId, dict[str, list[EdgeId]]] = {}
-        for u, v, key, data in self.graph.edges(keys=True, data=True):
-            kind = data.get("aeroway")
-            if kind in ("runway", "taxiway"):
-                for node in {u, v}:
-                    incident.setdefault(node, {"runway": [], "taxiway": []})[kind].append(
-                        (u, v, key)
-                    )
-        self.runway_interfaces = {
-            node: {kind: tuple(edges) for kind, edges in kinds.items()}
-            for node, kinds in incident.items()
-            if kinds["runway"] and kinds["taxiway"]
-        }
-        forward: dict[str, list[EdgeId]] = {}
-        reverse: dict[EdgeId, set[str]] = {}
-        for interface in self.runway_interfaces.values():
-            refs: set[str] = set()
-            for edge_id in interface["runway"]:
-                raw_ref = str(self.graph.edges[edge_id].get("ref") or "").upper()
-                refs.update(part.strip() for part in raw_ref.split("/") if part.strip())
-            for taxiway_edge in interface["taxiway"]:
-                reverse.setdefault(taxiway_edge, set()).update(refs)
-                for ref in refs:
-                    forward.setdefault(ref, []).append(taxiway_edge)
-        self.runway_to_edges: dict[str, tuple[EdgeId, ...]] = {
-            ref: tuple(dict.fromkeys(edges)) for ref, edges in forward.items()
-        }
-        self.edge_to_runways: dict[EdgeId, frozenset[str]] = {
-            edge_id: frozenset(refs) for edge_id, refs in reverse.items()
-        }
+    @property
+    def components(self) -> list[int]:
+        return [len(component) for component in nx.connected_components(self.graph)]
 
-    def stand_for_edge(self, edge: EdgeId) -> str | None:
-        """Return the stand ref for an undirected edge, regardless of orientation."""
-        stand = self.edge_to_stand.get(edge)
-        if stand is not None:
-            return stand
-        u, v, key = edge
-        return self.edge_to_stand.get((v, u, key))
-
-    def runways_for_edge(self, edge: EdgeId) -> frozenset[str] | None:
-        """Return connected runway refs if ``edge`` is a runway-interface taxiway edge."""
-        runways = self.edge_to_runways.get(edge)
-        if runways is not None:
-            return runways
-        u, v, key = edge
-        return self.edge_to_runways.get((v, u, key))
+    # ------------------------------------------------------------------
+    # Stand index & lookups
+    # ------------------------------------------------------------------
 
     def rebuild_stand_index(self) -> None:
-        """Map OSM stand refs to edge IDs and back; unlabelled stands are omitted.
+        """Map OSM stand refs to canonical edge IDs and back; unlabelled stands are omitted.
 
         The forward index groups every labelled edge by ref.
-        Direct graph mutations require an explicit rebuild. Edge IDs use the
-        orientation returned by graph.edges(), independent of travel direction.
+        Direct graph mutations require an explicit rebuild.
         """
         forward: dict[str, list[EdgeId]] = {}
         reverse: dict[EdgeId, str] = {}
@@ -289,11 +249,19 @@ class AirportGraph:
             if ref is None or not str(ref).strip():
                 continue
             stand_id = str(ref)
-            edge_id = (u, v, key)
+            edge_id = canonical_edge_id((u, v, key))
             forward.setdefault(stand_id, []).append(edge_id)
             reverse[edge_id] = stand_id
         self.stand_to_edges = {stand_id: tuple(edges) for stand_id, edges in forward.items()}
         self.edge_to_stand = reverse
+
+    def stand_for_edge(self, edge: EdgeId) -> str | None:
+        """Return the stand ref for an undirected edge, regardless of orientation."""
+        return self.edge_to_stand.get(canonical_edge_id(edge))
+
+    # ------------------------------------------------------------------
+    # Stand cluster index & management
+    # ------------------------------------------------------------------
 
     def rebuild_cluster_index(self) -> None:
         """Build O(1) lookup indices from stand edges and stand refs to StandCluster."""
@@ -346,27 +314,64 @@ class AirportGraph:
         self.rebuild_cluster_index()
         return len(empty_ids)
 
-    @property
-    def components(self) -> list[int]:
-        return [len(component) for component in nx.connected_components(self.graph)]
+    # ------------------------------------------------------------------
+    # Runway interface index & lookups
+    # ------------------------------------------------------------------
 
-    @overload
-    def project_shape(self, geometry: LineString) -> LineString: ...
+    def rebuild_runway_interfaces(self) -> None:
+        """Index runway-taxiway interface nodes and symmetric runway boundary edges.
 
-    @overload
-    def project_shape(self, geometry: BaseGeometry) -> BaseGeometry: ...
+        - ``runway_interfaces`` maps each node incident to both runway and taxiway
+          edges to ``{"runway": ..., "taxiway": ...}``.
+        - ``runway_to_edges`` maps each uppercase runway designator (e.g. ``"01"``)
+          to the incident taxiway boundary edges (symmetric with ``stand_to_edges``).
+        - ``edge_to_runways`` maps each runway-interface taxiway edge to the
+          ``frozenset`` of connected uppercase runway designators (empty when the
+          connected runway edge has no ``ref``).
+        """
+        incident: dict[NodeId, dict[str, list[EdgeId]]] = {}
+        for u, v, key, data in self.graph.edges(keys=True, data=True):
+            kind = data.get("aeroway")
+            if kind in ("runway", "taxiway"):
+                edge_id = canonical_edge_id((u, v, key))
+                for node in {u, v}:
+                    incident.setdefault(node, {"runway": [], "taxiway": []})[kind].append(edge_id)
+        self.runway_interfaces = {
+            node: {kind: tuple(edges) for kind, edges in kinds.items()}
+            for node, kinds in incident.items()
+            if kinds["runway"] and kinds["taxiway"]
+        }
+        forward: dict[str, list[EdgeId]] = {}
+        reverse: dict[EdgeId, set[str]] = {}
+        for interface in self.runway_interfaces.values():
+            refs: set[str] = set()
+            for edge_id in interface["runway"]:
+                raw_ref = str(self.graph.edges[edge_id].get("ref") or "").upper()
+                refs.update(part.strip() for part in raw_ref.split("/") if part.strip())
+            for taxiway_edge in interface["taxiway"]:
+                reverse.setdefault(taxiway_edge, set()).update(refs)
+                for ref in refs:
+                    forward.setdefault(ref, []).append(taxiway_edge)
+        self.runway_to_edges: dict[str, tuple[EdgeId, ...]] = {
+            ref: tuple(dict.fromkeys(edges)) for ref, edges in forward.items()
+        }
+        self.edge_to_runways: dict[EdgeId, frozenset[str]] = {
+            edge_id: frozenset(refs) for edge_id, refs in reverse.items()
+        }
 
-    def project_shape(self, geometry: BaseGeometry) -> BaseGeometry:
+    def runways_for_edge(self, edge: EdgeId) -> frozenset[str] | None:
+        """Return connected runway refs if ``edge`` is a runway-interface taxiway edge."""
+        return self.edge_to_runways.get(canonical_edge_id(edge))
+
+    # ------------------------------------------------------------------
+    # Geometry projection & source provenance
+    # ------------------------------------------------------------------
+
+    def project_shape[T: BaseGeometry](self, geometry: T) -> T:
         """Transform coordinates while preserving the input geometry kind."""
         return transform(self.project.transform, geometry)
 
-    @overload
-    def to_wgs84_shape(self, geometry: LineString) -> LineString: ...
-
-    @overload
-    def to_wgs84_shape(self, geometry: BaseGeometry) -> BaseGeometry: ...
-
-    def to_wgs84_shape(self, geometry: BaseGeometry) -> BaseGeometry:
+    def to_wgs84_shape[T: BaseGeometry](self, geometry: T) -> T:
         """Transform coordinates while preserving the input geometry kind."""
         return transform(self.to_wgs84.transform, geometry)
 
@@ -401,20 +406,11 @@ class AirportGraph:
     def get_source_edge(self, source_id: str) -> SourceEdge:
         return self.source_edges[source_id]
 
-    def derived_edges(self, source_id: str) -> list[tuple[Any, Any, Any, dict[str, Any]]]:
+    def derived_edges(
+        self, source_id: str
+    ) -> list[tuple[NodeId, NodeId, EdgeKey, dict[str, Any]]]:
         return [
             (u, v, key, data)
             for u, v, key, data in self.graph.edges(keys=True, data=True)
             if any(segment.source_id == source_id for segment in edge_source_segments(data))
         ]
-
-    def copy(self) -> AirportGraph:
-        return AirportGraph(
-            deepcopy(self.graph),
-            self.projection,
-            source_nodes=self.source_nodes,
-            source_edges=self.source_edges,
-            node_aliases=self.node_aliases,
-            metadata=self.metadata,
-            stand_clusters=dict(self.stand_clusters),
-        )
