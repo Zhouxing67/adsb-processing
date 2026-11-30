@@ -154,11 +154,15 @@ class RouteEntry:
         normalized_runway = normalize_runway_ref(runway_ref)
         identity = graph_identity or graph_id(airport_graph)
         edges_json = serialize_edges(path.edges)
-        interface_node = (
-            str(path.edges[-1].to_)
-            if normalized_movement == "departure"
-            else str(path.edges[0].from_)
-        )
+        od = path.od
+        if od is not None and od.movement == normalized_movement:
+            interface_node = str(od.interface_node)
+        else:
+            interface_node = (
+                str(path.edges[-1].to_)
+                if normalized_movement == "departure"
+                else str(path.edges[0].from_)
+            )
         resolved_length = (
             float(total_length_m) if total_length_m is not None else float(path.total_length)
         )

@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from functools import partial
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Iterator, Sequence
 
 from airport_surface import AirportGraph, graph_id
 from flight import Flight
@@ -72,12 +72,69 @@ class LazyMatchResults(dict[str, MatchResultItem]):
 
 
 @dataclass(slots=True)
+class TaskProgress:
+    """Workbench task lifecycle counters composed over BatchStats."""
+
+    batch: BatchStats = field(default_factory=BatchStats)
+    waiting: int = 0
+    running: int = 0
+
+    def transition(
+        self,
+        previous: dict[str, Any],
+        updated: dict[str, Any],
+    ) -> None:
+        prev_status = previous["status"]
+        if prev_status == "queued":
+            self.waiting = max(0, self.waiting - 1)
+        elif prev_status == "matching":
+            self.running = max(0, self.running - 1)
+        else:
+            self.batch.counts[prev_status] -= 1
+            if self.batch.counts[prev_status] <= 0:
+                del self.batch.counts[prev_status]
+            self.batch.matching_seconds -= previous["elapsed_seconds"]
+            if prev_status == "failed":
+                prev_failure = previous["failure_type"] or prev_status
+                self.batch.failures[prev_failure] -= 1
+                if self.batch.failures[prev_failure] <= 0:
+                    del self.batch.failures[prev_failure]
+
+        new_status = updated["status"]
+        if new_status == "queued":
+            self.waiting += 1
+        elif new_status == "matching":
+            self.running += 1
+        else:
+            self.batch.add(new_status, updated["failure_type"], updated["elapsed_seconds"])
+
+    def merge(self, other: TaskProgress) -> None:
+        self.waiting += other.waiting
+        self.running += other.running
+        self.batch.merge(other.batch)
+
+    def to_dict(self) -> dict[str, Any]:
+        summary = self.batch.summary()
+        total = self.waiting + self.running + summary["matched_flights"] + summary["failed_flights"]
+        summary["total_flights"] = total
+        return {
+            "total": total,
+            "waiting": self.waiting,
+            "running": self.running,
+            "success": summary["matched_flights"],
+            "failed": summary["failed_flights"],
+            "complete": not (self.waiting or self.running),
+            "summary": summary,
+        }
+
+
+@dataclass(slots=True)
 class MatchTask:
     task_id: str
     flight_keys: tuple[str, ...]
     created_at: str
     results: dict[str, dict[str, Any]]
-    stats: BatchStats = field(default_factory=BatchStats)
+    progress: TaskProgress = field(default_factory=TaskProgress)
 
 
 BATCH_LOAD_SIZE = 200
@@ -185,15 +242,13 @@ class FlightMatchTasks:
                 result.task_id = task_id
                 result.updated_at = self._now()
                 pending.append(key)
-            task_stats = BatchStats()
-            if pending:
-                task_stats.counts["queued"] = len(pending)
+            task_progress = TaskProgress(waiting=len(pending))
             self.tasks[task_id] = MatchTask(
                 task_id,
                 tuple(pending),
                 self._now(),
                 {key: self.results[key].public() for key in pending},
-                task_stats,
+                task_progress,
             )
             if pending:
                 self.executor.submit(self._run, task_id, tuple(pending))
@@ -222,9 +277,9 @@ class FlightMatchTasks:
                 if not wanted_tasks or task_id in wanted_tasks
             ]
             payload = []
-            total_stats = BatchStats()
+            total_progress = TaskProgress()
             for task in tasks:
-                total_stats.merge(task.stats)
+                total_progress.merge(task.progress)
                 if include_items:
                     task_flight_keys = list(task.flight_keys)
                     items = [dict(task.results[key]) for key in task.flight_keys]
@@ -239,11 +294,11 @@ class FlightMatchTasks:
                     {
                         "task_id": task.task_id,
                         "flight_keys": task_flight_keys,
-                        **task.stats.progress(),
+                        **task.progress.to_dict(),
                         "items": items,
                     }
                 )
-        return {"graph_id": self.graph_id, "tasks": payload, "progress": total_stats.progress()}
+        return {"graph_id": self.graph_id, "tasks": payload, "progress": total_progress.to_dict()}
 
     def _use_parallel(self, count: int) -> bool:
         min_flights = (
@@ -279,7 +334,12 @@ class FlightMatchTasks:
                 self._run_parallel(task_id, keys)
                 return
             inputs = self._batch_inputs(task_id, keys)
-            for outcome in match_batch(self.matcher, inputs, capture_system_errors=True):
+            for outcome in match_batch(
+                self.matcher,
+                inputs,
+                capture_system_errors=True,
+                should_stop=self._is_closing,
+            ):
                 self._complete(task_id, outcome)
         except Exception as error:
             failure_message = f"系统异常（匹配任务终止）：{type(error).__name__}: {error}"
@@ -294,9 +354,10 @@ class FlightMatchTasks:
         finally:
             self._fail_pending(keys, task_id, failure_message)
 
-    def _run_parallel(self, task_id: str, keys: tuple[str, ...]) -> None:
-        assert self.load_flights_batch is not None
-        runner = self._ensure_parallel_matcher()
+    def _iter_preloaded_chunks(
+        self, task_id: str, keys: tuple[str, ...]
+    ) -> Iterator[tuple[list[str], dict[str, Flight]]]:
+        """Yield active key chunks paired with batch-preloaded flights when supported."""
         for offset in range(0, len(keys), BATCH_LOAD_SIZE):
             chunk = keys[offset : offset + BATCH_LOAD_SIZE]
             active_chunk: list[str] = []
@@ -308,39 +369,43 @@ class FlightMatchTasks:
                         active_chunk.append(key)
             if not active_chunk:
                 continue
-            try:
-                preloaded = self.load_flights_batch(active_chunk)
-            except Exception:
-                preloaded = {}
+            preloaded: dict[str, Flight] = {}
+            if self.load_flights_batch is not None:
+                try:
+                    preloaded = self.load_flights_batch(active_chunk)
+                except Exception:
+                    preloaded = {}
+            yield active_chunk, preloaded
 
+    def _begin_matching_key(self, key: str, task_id: str) -> str:
+        """Mark ``key`` as matching; returns ``'ok'``, ``'skip'``, or ``'stop'``."""
+        with self.lock:
+            if self._closing:
+                return "stop"
+            result = self.results[key]
+            if result.task_id != task_id:
+                return "skip"
+            result.status = "matching"
+            result.updated_at = self._now()
+            self._snapshot_task_result(key, task_id)
+            return "ok"
+
+    def _run_parallel(self, task_id: str, keys: tuple[str, ...]) -> None:
+        runner = self._ensure_parallel_matcher()
+        for active_chunk, preloaded in self._iter_preloaded_chunks(task_id, keys):
             ready_items: list[tuple[str, Flight]] = []
             for key in active_chunk:
-                with self.lock:
-                    if self._closing:
-                        return
-                    result = self.results[key]
-                    if result.task_id != task_id:
-                        continue
-                    result.status = "matching"
-                    result.updated_at = self._now()
-                    self._snapshot_task_result(key, task_id)
+                state = self._begin_matching_key(key, task_id)
+                if state == "stop":
+                    return
+                if state == "skip":
+                    continue
                 flight = preloaded.pop(key, None)
                 if flight is None:
                     try:
                         flight = self.load_flight(key)
                     except Exception as error:
-                        reason = f"系统异常（非正常匹配失败）：{type(error).__name__}: {error}"
-                        self._complete(
-                            task_id,
-                            MatchOutcome(
-                                key=key,
-                                observation_count=None,
-                                elapsed_seconds=0.0,
-                                reason=reason,
-                                failure_type="system",
-                                error_kind="system",
-                            ),
-                        )
+                        self._complete(task_id, MatchOutcome.from_system_error(key, error))
                         continue
                 ready_items.append((key, flight))
 
@@ -358,45 +423,13 @@ class FlightMatchTasks:
         task_id: str,
         keys: tuple[str, ...],
     ) -> Iterable[tuple[str, Flight | Callable[[], Flight]]]:
-        if self.load_flights_batch is None:
-            for key in keys:
-                with self.lock:
-                    if self._closing:
-                        return
-                    result = self.results[key]
-                    if result.task_id != task_id:
-                        continue
-                    result.status = "matching"
-                    result.updated_at = self._now()
-                    self._snapshot_task_result(key, task_id)
-                yield key, partial(self.load_flight, key)
-            return
-
-        for offset in range(0, len(keys), BATCH_LOAD_SIZE):
-            chunk = keys[offset : offset + BATCH_LOAD_SIZE]
-            active_chunk: list[str] = []
-            with self.lock:
-                if self._closing:
-                    return
-                for key in chunk:
-                    if self.results[key].task_id == task_id:
-                        active_chunk.append(key)
-            if not active_chunk:
-                continue
-            try:
-                preloaded = self.load_flights_batch(active_chunk)
-            except Exception:
-                preloaded = {}
+        for active_chunk, preloaded in self._iter_preloaded_chunks(task_id, keys):
             for key in active_chunk:
-                with self.lock:
-                    if self._closing:
-                        return
-                    result = self.results[key]
-                    if result.task_id != task_id:
-                        continue
-                    result.status = "matching"
-                    result.updated_at = self._now()
-                    self._snapshot_task_result(key, task_id)
+                state = self._begin_matching_key(key, task_id)
+                if state == "stop":
+                    return
+                if state == "skip":
+                    continue
                 flight = preloaded.pop(key, None)
                 yield key, flight if flight is not None else partial(self.load_flight, key)
 
@@ -438,14 +471,4 @@ class FlightMatchTasks:
             previous = task.results[key]
             updated = self.results[key].public()
             task.results[key] = updated
-            prev_status = previous["status"]
-            task.stats.counts[prev_status] -= 1
-            if task.stats.counts[prev_status] <= 0:
-                del task.stats.counts[prev_status]
-            task.stats.matching_seconds -= previous["elapsed_seconds"]
-            if prev_status == "failed":
-                prev_failure = previous["failure_type"] or prev_status
-                task.stats.failures[prev_failure] -= 1
-                if task.stats.failures[prev_failure] <= 0:
-                    del task.stats.failures[prev_failure]
-            task.stats.add(updated["status"], updated["failure_type"], updated["elapsed_seconds"])
+            task.progress.transition(previous, updated)

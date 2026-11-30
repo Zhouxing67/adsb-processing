@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 from shapely.geometry import Point
 
 from airport_surface import AirportGraph
 from flight import Flight
 
-from .path import DirectedEdge, EdgeId
+from .path import DirectedEdge, EdgeId, parse_runway_refs
 
-
-def parse_runway_refs(raw_ref: Any) -> tuple[str, ...]:
-    """Split a raw runway ``ref`` attribute (e.g. ``'01/19'``) into uppercase labels."""
-    return tuple(part.strip() for part in str(raw_ref or "").upper().split("/") if part.strip())
+__all__ = ["parse_runway_refs", "project_observations", "trim_runway_edges"]
 
 
 def project_observations(airport_graph: AirportGraph, flight: Flight) -> list[Point]:
@@ -34,12 +30,11 @@ def trim_runway_edges(
 ) -> list[DirectedEdge]:
     """Trim runway-roll edges on the runway side so the path ends at the interface taxiway."""
     if is_departure:
-        trimmed = list(edges)
-        while trimmed and trimmed[-1].id in runway_edges:
-            trimmed.pop()
-        return trimmed
-    first_taxi = next(
-        (i for i, edge in enumerate(edges) if edge.id not in runway_edges),
-        len(edges),
-    )
-    return list(edges[first_taxi:])
+        end = len(edges)
+        while end > 0 and edges[end - 1].id in runway_edges:
+            end -= 1
+        return list(edges[:end])
+    start = 0
+    while start < len(edges) and edges[start].id in runway_edges:
+        start += 1
+    return list(edges[start:])

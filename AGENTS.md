@@ -21,6 +21,7 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
 - **L0 Infrastructure (`db`, `config`, `utils`)**: Generic connection/config/utility helpers only; no business domain or web framework imports.
 - **L1 Core Domain (`airport_surface`, `flight`, `path_map`, `route_library`)**:
   - `airport_surface` and `path_map` are pure domain/algorithm packages and must never import `fastapi`, `psycopg`, `duckdb`, or `airport_workbench`.
+  - Keep path-intrinsic topology logic on `path_map.Path` (`od`, `trim_runway_edges`, `closed_loop`/`reversals`, `to_record`) and reuse it from `matcher`, `batch`, and `route_library`; do not duplicate runway-interface/endpoint parsing in callers, and keep `Path` decoupled from `Flight` and cross-path caches.
   - `flight` and `route_library` depend on `db` only (never import each other).
 - **L2 Application / Workbench (`airport_workbench`)**:
   - Organize by flat domain modules (`routes_*.py` + focused service modules); keep `app.py` as thin wiring only.

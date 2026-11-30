@@ -15,7 +15,15 @@ from .models import (
     MapMatchingFailure,
     MatchConfig,
 )
-from .path import DirectedEdge, Path, PathGraphMismatch, PathRecord
+from .path import (
+    DirectedEdge,
+    Path,
+    PathGraphMismatch,
+    PathOD,
+    PathRecord,
+    find_closed_loop,
+    find_reversals,
+)
 
 __all__ = [
     "BatchStats",
@@ -33,5 +41,8 @@ __all__ = [
     "MatchConfig",
     "Path",
     "PathGraphMismatch",
+    "PathOD",
     "PathRecord",
+    "find_closed_loop",
+    "find_reversals",
 ]

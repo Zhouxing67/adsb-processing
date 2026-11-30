@@ -576,3 +576,49 @@ def test_close_finishes_current_flight_and_cancels_queued_work(monkeypatch):
         "failed",
         "failed",
     ]
+
+
+def test_flight_match_tasks_tracks_progress_and_preload_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeMatcher:
+        def __init__(self, _graph: SmallGraph, _config: object) -> None:
+            pass
+
+        def map_flight(self, item: Flight) -> object:
+            if item.flight_id == "bad":
+                raise MapMatchingError(MapMatchingFailure.NO_LEGAL_PATH, "blocked")
+            return object()
+
+    monkeypatch.setattr("airport_workbench.flight_match_tasks.Matcher", FakeMatcher)
+    flights = {"good": flight("good"), "bad": flight("bad")}
+
+    def load_one(key: str) -> Flight:
+        if key == "broken":
+            raise RuntimeError("corrupt flight")
+        return flights[key]
+
+    tasks = FlightMatchTasks(
+        load_one,
+        airport_graph=SmallGraph(),
+        lock=threading.RLock(),
+        config=MatchConfig(),
+        validate_keys=lambda keys: set(keys) & {"good", "bad", "broken"},
+        load_flights_batch=lambda _keys: (_ for _ in ()).throw(RuntimeError("batch fail")),
+        workers=1,
+    )
+    submitted = tasks.submit(["good", "bad", "broken"])
+    tasks.executor.shutdown(wait=True)
+
+    status = tasks.task_status([submitted["task_id"]])
+    progress = status["progress"]
+    assert progress["total"] == 3
+    assert progress["waiting"] == 0
+    assert progress["running"] == 0
+    assert progress["success"] == 1
+    assert progress["failed"] == 2
+    assert progress["complete"] is True
+    assert progress["summary"]["total_flights"] == 3
+    assert progress["summary"]["failure_counts"] == {"no_legal_path": 1, "system": 1}
+    assert tasks.results["broken"].error_kind == "system"
+    assert "RuntimeError: corrupt flight" in (tasks.results["broken"].error or "")

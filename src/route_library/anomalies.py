@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from path_map import find_closed_loop
+
 from .models import RouteEntry
 
 AnomalyCode = Literal["closed_loop"]
@@ -34,22 +36,14 @@ class RouteAnomalyReport:
 
 def _detect_closed_loop(entry: RouteEntry) -> RouteAnomalyReason | None:
     """Flag a cycle of >= 3 edges (excludes 2-step pushback reversals A -> B -> A)."""
-    if len(entry.edges) < 3:
+    loop = find_closed_loop(entry.edges)
+    if loop is None:
         return None
-    first_seen: dict[str, int] = {entry.edges[0].from_: 0}
-    for step, edge in enumerate(entry.edges, start=1):
-        node = edge.to_
-        previous = first_seen.get(node)
-        if previous is not None:
-            cycle_edges = step - previous
-            if cycle_edges >= 3:
-                return RouteAnomalyReason(
-                    code="closed_loop",
-                    message=f"存在闭合环路（经 {cycle_edges} 条边后回到节点 {node}）",
-                )
-        else:
-            first_seen[node] = step
-    return None
+    node, cycle_edges = loop
+    return RouteAnomalyReason(
+        code="closed_loop",
+        message=f"存在闭合环路（经 {cycle_edges} 条边后回到节点 {node}）",
+    )
 
 
 def detect_route_anomalies(

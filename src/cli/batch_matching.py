@@ -16,12 +16,9 @@ from flight.flight_repository import FlightDatabase, flight_source_name
 from path_map import (
     BatchStats,
     MatchConfig,
-    Matcher,
-    MatchOutcome,
     ParallelBatchMatcher,
     PathRecord,
     default_match_workers,
-    match_batch,
 )
 
 LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
@@ -66,7 +63,7 @@ class BatchMatchingRunner:
     def _run_batch(
         self,
         dataset: DatabaseDataset,
-        matcher: Matcher | ParallelBatchMatcher,
+        matcher: ParallelBatchMatcher,
         graph_identity: str,
         path_file: TextIO,
         match_file: TextIO,
@@ -75,12 +72,7 @@ class BatchMatchingRunner:
         started = time.perf_counter()
         stats = BatchStats()
         inputs = ((flight.flight_id, flight) for flight in dataset.iterate(limit=self.limit))
-        outcomes: Iterator[MatchOutcome] = (
-            matcher.match_iter(inputs)
-            if isinstance(matcher, ParallelBatchMatcher)
-            else match_batch(matcher, inputs)
-        )
-        for number, outcome in enumerate(outcomes, start=1):
+        for number, outcome in enumerate(matcher.match_iter(inputs), start=1):
             stats.add(outcome.status, outcome.failure_type, outcome.elapsed_seconds)
             result: dict[str, Any] = {
                 "flight_id": outcome.key,
@@ -157,35 +149,24 @@ class BatchMatchingRunner:
         stats = BatchStats()
         path_ids: dict[tuple[tuple[Any, Any, Any], ...], int] = {}
         started = time.perf_counter()
-        parallel_matcher = (
-            ParallelBatchMatcher(airport_graph, self.match_config, workers=self.workers)
-            if self.workers > 1
-            else None
-        )
-        matcher: Matcher | ParallelBatchMatcher = (
-            parallel_matcher
-            if parallel_matcher is not None
-            else Matcher(airport_graph, self.match_config)
-        )
-        try:
-            with (
-                (run_dir / "paths.jsonl").open("w", encoding="utf-8") as path_file,
-                (run_dir / "matches.jsonl").open("w", encoding="utf-8") as match_file,
-            ):
-                for dataset in self.datasets:
-                    summary, batch_stats = self._run_batch(
-                        dataset,
-                        matcher,
-                        graph_identity,
-                        path_file,
-                        match_file,
-                        path_ids,
-                    )
-                    summaries.append(summary)
-                    stats.merge(batch_stats)
-        finally:
-            if parallel_matcher is not None:
-                parallel_matcher.close()
+        with (
+            ParallelBatchMatcher(
+                airport_graph, self.match_config, workers=self.workers
+            ) as matcher,
+            (run_dir / "paths.jsonl").open("w", encoding="utf-8") as path_file,
+            (run_dir / "matches.jsonl").open("w", encoding="utf-8") as match_file,
+        ):
+            for dataset in self.datasets:
+                summary, batch_stats = self._run_batch(
+                    dataset,
+                    matcher,
+                    graph_identity,
+                    path_file,
+                    match_file,
+                    path_ids,
+                )
+                summaries.append(summary)
+                stats.merge(batch_stats)
 
         report = {
             "started_at": run_started_at.isoformat(),

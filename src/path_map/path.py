@@ -3,14 +3,71 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from itertools import pairwise
-from typing import Any, Iterator, Sequence, overload
+from typing import Any, Iterator, Literal, Sequence, overload
 
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph, EdgeId, EdgeKey, NodeId, graph_id
 
 type DirectedEdgeId = EdgeId
+
+
+def parse_runway_refs(raw_ref: Any) -> tuple[str, ...]:
+    """Split a raw runway ``ref`` attribute (e.g. ``'01/19'``) into uppercase labels."""
+    return tuple(part.strip() for part in str(raw_ref or "").upper().split("/") if part.strip())
+
+
+def find_closed_loop(edges: Sequence[DirectedEdge]) -> tuple[NodeId, int] | None:
+    """Detect a cycle of >= 3 edges (excludes 2-step pushback reversals ``A -> B -> A``).
+
+    Returns ``(node, cycle_edge_count)`` for the first detected closed loop, or ``None``.
+    """
+    if len(edges) < 3:
+        return None
+    first_seen: dict[NodeId, int] = {edges[0].from_: 0}
+    for step, edge in enumerate(edges, start=1):
+        node = edge.to_
+        previous = first_seen.get(node)
+        if previous is not None:
+            cycle_edges = step - previous
+            if cycle_edges >= 3:
+                return node, cycle_edges
+        else:
+            first_seen[node] = step
+    return None
+
+
+def find_reversals(edges: Sequence[DirectedEdge]) -> tuple[NodeId, ...]:
+    """Return pivot nodes of consecutive 2-step reversals (``u -> v`` then ``v -> u``)."""
+    return tuple(
+        left.to_
+        for left, right in pairwise(edges)
+        if left.from_ == right.to_ and left.to_ == right.from_ and left.key_ == right.key_
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PathOD:
+    """Topology-derived surface OD for a path connecting a stand and a runway interface."""
+
+    movement: Literal["departure", "arrival"]
+    stand_ref: str
+    runway_refs: frozenset[str]
+    interface_node: NodeId
+
+    @property
+    def runway_ref(self) -> str | None:
+        return "/".join(sorted(self.runway_refs)) if self.runway_refs else None
+
+    @property
+    def origin(self) -> str | None:
+        return self.stand_ref if self.movement == "departure" else self.runway_ref
+
+    @property
+    def destination(self) -> str | None:
+        return self.runway_ref if self.movement == "departure" else self.stand_ref
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +176,90 @@ class Path(Sequence[DirectedEdge]):
             )
             for e in self._edges
         )
+
+    def _resolve_runway_endpoint(
+        self, edge: DirectedEdge, *, is_departure: bool
+    ) -> tuple[NodeId, frozenset[str]] | None:
+        """Verify ``edge`` is a runway-interface taxiway oriented at an interface node."""
+        if self.airport_graph.runways_for_edge(edge.id) is None:
+            return None
+        interface_node = edge.to_ if is_departure else edge.from_
+        interface = self.airport_graph.runway_interfaces.get(interface_node)
+        if interface is None:
+            return None
+        # Check runways incident to the exact interface node (a taxiway may connect two).
+        node_runways = frozenset(
+            ref
+            for edge_id in interface["runway"]
+            for ref in parse_runway_refs(self.airport_graph.graph.edges[edge_id].get("ref"))
+        )
+        return interface_node, node_runways
+
+    @cached_property
+    def od(self) -> PathOD | None:
+        """根据路径首尾边与机场图拓扑推导 OD；未完整连接机位与跑道口时返回 ``None``。"""
+        if not self._edges:
+            return None
+        first_stand = self.airport_graph.stand_for_edge(self._edges[0].id)
+        if first_stand is not None:
+            dep_runway = self._resolve_runway_endpoint(self._edges[-1], is_departure=True)
+            if dep_runway is not None:
+                interface_node, node_runways = dep_runway
+                return PathOD("departure", first_stand, node_runways, interface_node)
+        last_stand = self.airport_graph.stand_for_edge(self._edges[-1].id)
+        if last_stand is not None:
+            arr_runway = self._resolve_runway_endpoint(self._edges[0], is_departure=False)
+            if arr_runway is not None:
+                interface_node, node_runways = arr_runway
+                return PathOD("arrival", last_stand, node_runways, interface_node)
+        return None
+
+    @property
+    def closed_loop(self) -> tuple[NodeId, int] | None:
+        """返回首个长度 >= 3 的闭合环路 ``(节点, 环边数)``；排除 2 步推出折返。"""
+        return find_closed_loop(self._edges)
+
+    @property
+    def has_closed_loop(self) -> bool:
+        """路径是否包含长度 >= 3 的闭合环路。"""
+        return self.closed_loop is not None
+
+    @property
+    def reversals(self) -> tuple[NodeId, ...]:
+        """返回路径中连续 2 步同边折返的拐点节点序列。"""
+        return find_reversals(self._edges)
+
+    def trim_runway_edges(
+        self,
+        *,
+        is_departure: bool,
+        runway_edges: frozenset[EdgeId] | None = None,
+    ) -> Path:
+        """裁剪跑道端的连续跑道滑跑边，返回新的 ``Path``（不修改原对象）。"""
+
+        def _is_runway(edge: DirectedEdge) -> bool:
+            if runway_edges is not None:
+                return edge.id in runway_edges
+            return (
+                self.airport_graph.graph.edges[edge.from_, edge.to_, edge.key_].get("aeroway")
+                == "runway"
+            )
+
+        if is_departure:
+            end = len(self._edges)
+            while end > 0 and _is_runway(self._edges[end - 1]):
+                end -= 1
+            trimmed = self._edges[:end]
+        else:
+            start = 0
+            while start < len(self._edges) and _is_runway(self._edges[start]):
+                start += 1
+            trimmed = self._edges[start:]
+        return Path(self.airport_graph, trimmed, validate=False)
+
+    def to_record(self) -> PathRecord:
+        """将路径转换为绑定当前图版本的最小持久化记录。"""
+        return PathRecord.from_path(self)
 
 
 class PathGraphMismatch(ValueError):

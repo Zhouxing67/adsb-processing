@@ -11,6 +11,7 @@ from path_map import (
     MapMatchingFailure,
     MatchConfig,
     Matcher,
+    MatchOutcome,
     Path,
     match_batch,
     match_batch_parallel,
@@ -212,3 +213,162 @@ def test_match_batch_parallel_matches_serial_results():
     assert parallel == serial
     assert parallel["dep-0"][0] == "success"
     assert parallel["bad-0"][1] == MapMatchingFailure.NO_CANDIDATES.value
+
+
+def test_path_od_resolves_departure_arrival_and_invalid_endpoints():
+    from tests.test_path_map import straight_od_graph
+
+    airport_graph, _ = straight_od_graph()
+    stand_edge = next(iter(airport_graph.stand_to_edges["009"]))
+    taxi_edge = next(iter(airport_graph.runway_to_edges["01"]))
+    interface_node = next(
+        node
+        for node, iface in airport_graph.runway_interfaces.items()
+        if taxi_edge in iface["taxiway"]
+    )
+    shared_node = next(node for node in taxi_edge[:2] if node != interface_node)
+    stand_outer = next(node for node in stand_edge[:2] if node != shared_node)
+
+    dep_path = Path(
+        airport_graph,
+        [
+            DirectedEdge(stand_outer, shared_node, stand_edge[2]),
+            DirectedEdge(shared_node, interface_node, taxi_edge[2]),
+        ],
+    )
+    assert dep_path.od is not None
+    assert dep_path.od.movement == "departure"
+    assert dep_path.od.stand_ref == "009"
+    assert dep_path.od.origin == "009"
+    assert "01" in dep_path.od.runway_refs
+    assert dep_path.od.destination == dep_path.od.runway_ref
+    assert dep_path.od.interface_node == interface_node
+
+    arr_path = Path(
+        airport_graph,
+        [
+            DirectedEdge(interface_node, shared_node, taxi_edge[2]),
+            DirectedEdge(shared_node, stand_outer, stand_edge[2]),
+        ],
+    )
+    assert arr_path.od is not None
+    assert arr_path.od.movement == "arrival"
+    assert arr_path.od.stand_ref == "009"
+    assert arr_path.od.origin == arr_path.od.runway_ref
+    assert arr_path.od.destination == "009"
+
+    # Empty or incomplete paths have no OD.
+    assert Path(airport_graph, []).od is None
+    assert Path(airport_graph, [DirectedEdge(stand_outer, shared_node, stand_edge[2])]).od is None
+    assert Path(airport_graph, [DirectedEdge(shared_node, interface_node, taxi_edge[2])]).od is None
+
+
+def test_path_trim_topology_features_and_to_record():
+    from tests.test_path_map import straight_od_graph
+
+    airport_graph, _ = straight_od_graph()
+    stand_edge = next(iter(airport_graph.stand_to_edges["009"]))
+    taxi_edge = next(iter(airport_graph.runway_to_edges["01"]))
+    interface_node = next(
+        node
+        for node, iface in airport_graph.runway_interfaces.items()
+        if taxi_edge in iface["taxiway"]
+    )
+    runway_edge = next(iter(airport_graph.runway_interfaces[interface_node]["runway"]))
+    runway_other = next(node for node in runway_edge[:2] if node != interface_node)
+    shared_node = next(node for node in taxi_edge[:2] if node != interface_node)
+    stand_outer = next(node for node in stand_edge[:2] if node != shared_node)
+
+    # trim_runway_edges without explicit runway_edges set
+    dep_with_roll = Path(
+        airport_graph,
+        [
+            DirectedEdge(stand_outer, shared_node, stand_edge[2]),
+            DirectedEdge(shared_node, interface_node, taxi_edge[2]),
+            DirectedEdge(interface_node, runway_other, runway_edge[2]),
+        ],
+    )
+    dep_trimmed = dep_with_roll.trim_runway_edges(is_departure=True)
+    assert len(dep_trimmed) == 2
+    assert dep_trimmed.od is not None and dep_trimmed.od.movement == "departure"
+
+    arr_with_roll = Path(
+        airport_graph,
+        [
+            DirectedEdge(runway_other, interface_node, runway_edge[2]),
+            DirectedEdge(interface_node, shared_node, taxi_edge[2]),
+            DirectedEdge(shared_node, stand_outer, stand_edge[2]),
+        ],
+    )
+    arr_trimmed = arr_with_roll.trim_runway_edges(is_departure=False)
+    assert len(arr_trimmed) == 2
+    assert arr_trimmed.od is not None and arr_trimmed.od.movement == "arrival"
+
+    # to_record round-trips back to an identical Path
+    record = dep_trimmed.to_record()
+    assert record.resolve(airport_graph).edge_ids == dep_trimmed.edge_ids
+
+    # 2-step reversal is reported in reversals and NOT flagged as closed_loop
+    reversal_path = Path(
+        airport_graph,
+        [
+            DirectedEdge(stand_outer, shared_node, stand_edge[2]),
+            DirectedEdge(shared_node, stand_outer, stand_edge[2]),
+            DirectedEdge(stand_outer, shared_node, stand_edge[2]),
+        ],
+        validate=False,
+    )
+    assert reversal_path.reversals == (shared_node, stand_outer)
+    assert not reversal_path.has_closed_loop
+    assert reversal_path.closed_loop is None
+
+    # 3-edge cycle is flagged as closed_loop
+    loop_path = Path(
+        airport_graph,
+        [
+            DirectedEdge("A", "B", 0),
+            DirectedEdge("B", "C", 0),
+            DirectedEdge("C", "A", 0),
+        ],
+        validate=False,
+    )
+    assert loop_path.has_closed_loop
+    assert loop_path.closed_loop == ("A", 3)
+    assert loop_path.reversals == ()
+
+
+def test_match_outcome_factories_and_match_batch_should_stop():
+    matching_err = MatchOutcome.from_matching_error(
+        "f1",
+        MapMatchingError(MapMatchingFailure.NO_LEGAL_PATH, "no route"),
+        observation_count=10,
+        elapsed_seconds=0.2,
+    )
+    assert matching_err.status == "failed"
+    assert matching_err.failure_type == "no_legal_path"
+    assert matching_err.error_kind == "matching"
+    assert matching_err.reason == "no route"
+
+    sys_err = MatchOutcome.from_system_error("f2", RuntimeError("boom"))
+    assert sys_err.status == "failed"
+    assert sys_err.failure_type == "system"
+    assert sys_err.error_kind == "system"
+    assert "RuntimeError: boom" in (sys_err.reason or "")
+
+    seen: list[str] = []
+
+    class FakeMatcher:
+        def map_flight(self, flight: Flight):
+            seen.append(flight.flight_id)
+            return object()
+
+    flights = list(flights_with_two_flights())
+    outcomes = list(
+        match_batch(
+            FakeMatcher(),  # type: ignore[arg-type]
+            [(item.flight_id, item) for item in flights],
+            should_stop=lambda: len(seen) >= 1,
+        )
+    )
+    assert len(outcomes) == 1
+    assert len(seen) == 1
