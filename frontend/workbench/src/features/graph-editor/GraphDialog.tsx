@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import type { GraphPostInput, GraphPostPath } from '@/api/client';
+import type { NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -9,10 +10,14 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { PAIR_PREVIEW_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/MapView';
+import { CollapseNodesDialog } from './CollapseNodesDialog';
 import type { GraphDialogState } from './types';
 
 interface Props {
   dialog: GraphDialogState;
+  collapsePickingHub?: boolean;
+  onToggleCollapsePickHub?(next: boolean): void;
+  onRepreviewCollapse?(nodeIds: NodeId[], hubNodeId: NodeId | null, hubPosition: [number, number] | null): Promise<void>;
   onClose(): void;
   onPreview(overlays: MapPreviewLine[]): void;
   onConfirm<P extends GraphPostPath>(path: P, body: GraphPostInput<P>): Promise<void>;
@@ -34,7 +39,15 @@ function recommendedPairIds(dialog: GraphDialogState): Set<string> {
   return selected;
 }
 
-export function GraphDialog({ dialog, onClose, onPreview, onConfirm }: Props) {
+export function GraphDialog({
+  dialog,
+  collapsePickingHub = false,
+  onToggleCollapsePickHub,
+  onRepreviewCollapse,
+  onClose,
+  onPreview,
+  onConfirm,
+}: Props) {
   const [choice, setChoice] = useState(0);
   const [pairsState, setPairsState] = useState<{ dialog: GraphDialogState; selected: Set<string> }>(() => ({
     dialog,
@@ -72,9 +85,7 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm }: Props) {
     setHoveredSplitIndex(null);
     setDiscard(false);
     setPairsState({ dialog, selected: recommendedPairIds(dialog) });
-    if (dialog.kind === 'snap') {
-      onPreview([{ geometry: dialog.preview.connector_geometry }]);
-    } else if (dialog.kind !== 'delete-node' && dialog.kind !== 'split') {
+    if (dialog.kind !== 'delete-node' && dialog.kind !== 'split' && dialog.kind !== 'collapse') {
       onPreview([]);
     }
     return () => onPreview([]);
@@ -168,16 +179,11 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm }: Props) {
         osm_node_id: choice >= 0 ? (dialog.preview.candidates[choice]?.id ?? null) : null,
         expected_revision: dialog.preview.revision,
       });
-    } else if (dialog.kind === 'snap') {
-      await onConfirm('/api/manual-snap-confirm', {
-        node: dialog.node,
-        edge: dialog.edge,
-        expected_revision: dialog.preview.revision,
-      });
     }
   }, [dialog, choice, pairs, discard, onConfirm]);
 
   useEffect(() => {
+    if (dialog.kind === 'collapse') return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === 'Escape') {
@@ -196,13 +202,34 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm }: Props) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmDisabled, confirm, onClose]);
+  }, [dialog.kind, confirmDisabled, confirm, onClose]);
 
-  const dialogTitles: Record<GraphDialogState['kind'], string> = {
+  if (dialog.kind === 'collapse') {
+    return (
+      <CollapseNodesDialog
+        preview={dialog.preview}
+        pickingHub={collapsePickingHub}
+        onTogglePickHub={next => onToggleCollapsePickHub?.(next)}
+        onSelectHubNode={nodeId => void onRepreviewCollapse?.(dialog.preview.node_ids, nodeId, null)}
+        onPreview={onPreview}
+        onConfirm={async () => {
+          await onConfirm('/api/collapse-nodes-confirm', {
+            node_ids: dialog.preview.node_ids,
+            hub_node_id: dialog.preview.is_new_hub ? null : dialog.preview.hub_node_id,
+            hub_position: dialog.preview.is_new_hub ? dialog.preview.hub_position : null,
+            max_turn_angle_deg: dialog.preview.max_turn_angle_deg,
+            expected_revision: dialog.preview.revision,
+          });
+        }}
+        onClose={onClose}
+      />
+    );
+  }
+
+  const dialogTitles: Record<Exclude<GraphDialogState['kind'], 'collapse'>, string> = {
     'delete-edge': '删除派生边',
     'delete-node': '半边配对',
     split: '补充图分割点',
-    snap: '人工吸附预览',
   };
 
   return (
@@ -354,32 +381,6 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm }: Props) {
                   {dialog.preview.candidates[choice].offset_m.toFixed(2)} m。
                 </p>
               )}
-            </>
-          )}
-
-          {dialog.kind === 'snap' && (
-            <>
-              <dl className="m-0 divide-y divide-border/70 text-xs tabular-nums">
-                <div className="flex justify-between py-1.5">
-                  <dt className="text-muted-foreground">节点</dt>
-                  <dd className="m-0 font-medium">{dialog.preview.node}</dd>
-                </div>
-                <div className="flex justify-between py-1.5">
-                  <dt className="text-muted-foreground">目标边</dt>
-                  <dd className="m-0 font-medium">{dialog.preview.edge}</dd>
-                </div>
-                <div className="flex justify-between py-1.5">
-                  <dt className="text-muted-foreground">移动距离</dt>
-                  <dd className="m-0 font-medium">{dialog.preview.distance_m.toFixed(3)} m</dd>
-                </div>
-                <div className="flex justify-between py-1.5">
-                  <dt className="text-muted-foreground">目标来源</dt>
-                  <dd className="m-0 font-medium">{dialog.preview.target_source_id}</dd>
-                </div>
-              </dl>
-              <p className="m-0 text-[11px] text-muted-foreground">
-                确认后将移动图节点、重建关联边，并切分目标来源区间。
-              </p>
             </>
           )}
         </div>

@@ -10,9 +10,11 @@ import { Toggle } from '@/components/ui/toggle';
 import { formatClusterLabel } from '@/domain/features';
 import { aerowayTypes } from '@/domain/properties';
 import type { Aeroway } from '@/domain/properties';
-import type { EdgeIdentity, StandCluster } from '@/api/types';
+import type { EdgeIdentity, NodeId, StandCluster } from '@/api/types';
 
 interface EditorToolOverlayProps {
+  collapseNodeIds: NodeId[];
+  collapseBoxSelect: boolean;
   clusterEdges: EdgeIdentity[];
   standClusters: StandCluster[];
   clusterBoxSelect: boolean;
@@ -21,6 +23,8 @@ interface EditorToolOverlayProps {
   drawRef: string;
   onDrawAerowayChange(value: Aeroway): void;
   onDrawRefChange(value: string): void;
+  onCollapseBoxSelectChange(value: boolean): void;
+  onPreviewCollapse(nodeIds: NodeId[]): Promise<void>;
   onClusterBoxSelectChange(value: boolean): void;
   onCreateCluster(name: string): Promise<boolean>;
   onAssignCluster(cId: number | null): Promise<boolean>;
@@ -29,6 +33,8 @@ interface EditorToolOverlayProps {
 }
 
 export function EditorToolOverlay({
+  collapseNodeIds,
+  collapseBoxSelect,
   clusterEdges,
   standClusters,
   clusterBoxSelect,
@@ -37,6 +43,8 @@ export function EditorToolOverlay({
   drawRef,
   onDrawAerowayChange,
   onDrawRefChange,
+  onCollapseBoxSelectChange,
+  onPreviewCollapse,
   onClusterBoxSelectChange,
   onCreateCluster,
   onAssignCluster,
@@ -57,7 +65,7 @@ export function EditorToolOverlay({
     }
   }, [targetClusterId, targetStillExists]);
 
-  if (wb.tool !== 'draw' && wb.tool !== 'cluster') return null;
+  if (wb.tool !== 'collapse' && wb.tool !== 'draw' && wb.tool !== 'cluster') return null;
 
   const handleCreateCluster = async () => {
     if (await onCreateCluster(newClusterName)) {
@@ -73,6 +81,36 @@ export function EditorToolOverlay({
 
   return (
     <div className="pointer-events-none absolute left-[224px] top-3.5 z-[700] flex max-w-[calc(100%-240px)] flex-wrap items-start gap-2">
+      {wb.tool === 'collapse' && (
+        <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
+          <Toggle
+            variant="outline"
+            size="default"
+            pressed={collapseBoxSelect}
+            aria-pressed={collapseBoxSelect}
+            onClick={() => onCollapseBoxSelectChange(!collapseBoxSelect)}
+            aria-label="框选节点"
+            title="开启后直接左键拖拽框选区域内节点；关闭时也可按住 Shift + 拖拽框选"
+          >
+            <SquareDashedMousePointer className="h-3.5 w-3.5" />
+            <span>框选节点</span>
+          </Toggle>
+          <Badge variant="secondary" className="h-7 px-2 text-xs tabular-nums">
+            已选 {collapseNodeIds.length} 个节点
+          </Badge>
+          <Button
+            variant="default"
+            size="sm"
+            disabled={collapseNodeIds.length < 2}
+            onClick={() => void onPreviewCollapse(collapseNodeIds)}
+          >
+            预览简化（{collapseNodeIds.length}）
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onReset}>
+            清空选择
+          </Button>
+        </Card>
+      )}
       {wb.tool === 'cluster' && (
         <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
           <Toggle

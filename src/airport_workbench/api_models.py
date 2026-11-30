@@ -260,6 +260,87 @@ class DeriveSourcePreviewResponse(ApiModel):
     block_reason: str | None = None
 
 
+class SharpTurnIssueResponse(ApiModel):
+    issue_id: str
+    node_id: NodeIdField
+    position: tuple[float, float]
+    edge_a: EdgeIdentity
+    edge_b: EdgeIdentity
+    turn_angle_deg: float
+    min_edge_length_m: float
+    involves_parking: bool
+    involves_short_edge: bool
+    suggested_nodes: list[NodeIdField]
+
+
+class ComplexJunctionClusterResponse(ApiModel):
+    cluster_id: str
+    node_ids: list[NodeIdField]
+    edge_count: int
+    cycle_count: int
+    diameter_m: float
+    center: tuple[float, float]
+    internal_sharp_turn_count: int
+
+
+class TopologyDiagnosticsResponse(ApiModel):
+    revision: int
+    max_turn_angle_deg: float
+    short_edge_m: float
+    sharp_turns: list[SharpTurnIssueResponse]
+    complex_junctions: list[ComplexJunctionClusterResponse]
+
+
+class CollapseNodeInfoResponse(ApiModel):
+    node_id: NodeIdField
+    position: tuple[float, float]
+    degree: int
+    manual: bool
+    is_runway_interface: bool
+    has_parking_edge: bool
+
+
+class CollapseInternalEdgeResponse(ApiModel):
+    edge: EdgeIdentity
+    aeroway: str | None = None
+    geometry: LineStringGeometry
+
+
+class CollapseReconnectedEdgeResponse(ApiModel):
+    original_edge: EdgeIdentity
+    outer_node: NodeIdField
+    inner_node: NodeIdField
+    aeroway: str | None = None
+    strategy: Literal["unchanged", "coincident", "source_extend", "manual_bridge"]
+    geometry: LineStringGeometry
+
+
+class CollapseTurnCheckResponse(ApiModel):
+    edge_a: EdgeIdentity
+    edge_b: EdgeIdentity
+    outer_a: NodeIdField
+    outer_b: NodeIdField
+    turn_angle_deg: float
+    passable: bool
+
+
+class CollapseNodesPreviewResponse(ApiModel):
+    revision: int
+    node_ids: list[NodeIdField]
+    hub_node_id: NodeIdField | None = None
+    hub_position: tuple[float, float]
+    is_new_hub: bool
+    nodes: list[CollapseNodeInfoResponse]
+    removed_node_ids: list[NodeIdField]
+    removed_internal_edges: list[CollapseInternalEdgeResponse]
+    reconnected_edges: list[CollapseReconnectedEdgeResponse]
+    turn_checks: list[CollapseTurnCheckResponse]
+    blocked_turn_count: int
+    max_turn_angle_deg: float
+    warnings: list[str]
+    source_records_unchanged: bool
+
+
 class DeleteEdgePreviewResponse(ApiModel):
     revision: int
     edge: str
@@ -316,21 +397,6 @@ class SplitSourcePreviewResponse(ApiModel):
     recommended_node: NodeIdField | None
     manual_position: tuple[float, float]
     manual_station_m: float
-
-
-class ManualSnapPreviewResponse(ApiModel):
-    revision: int
-    node: str
-    edge: str
-    original_position: tuple[float, float]
-    snapped_position: tuple[float, float]
-    distance_m: float
-    target_source_id: str
-    target_station_m: float
-    segment_index: int
-    target_geometry: LineStringGeometry
-    connector_geometry: LineStringGeometry
-    source_edge_unchanged: bool
 
 
 class FlightFilterRequest(ApiModel):

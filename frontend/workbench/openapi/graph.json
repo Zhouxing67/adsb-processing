@@ -34,6 +34,394 @@
         "title": "AssignStandClusterRequest",
         "type": "object"
       },
+      "CollapseInternalEdgeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "aeroway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aeroway"
+          },
+          "edge": {
+            "$ref": "#/components/schemas/EdgeIdentity"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/LineStringGeometry"
+          }
+        },
+        "required": [
+          "edge",
+          "geometry"
+        ],
+        "title": "CollapseInternalEdgeResponse",
+        "type": "object"
+      },
+      "CollapseNodeInfoResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "degree": {
+            "title": "Degree",
+            "type": "integer"
+          },
+          "has_parking_edge": {
+            "title": "Has Parking Edge",
+            "type": "boolean"
+          },
+          "is_runway_interface": {
+            "title": "Is Runway Interface",
+            "type": "boolean"
+          },
+          "manual": {
+            "title": "Manual",
+            "type": "boolean"
+          },
+          "node_id": {
+            "$ref": "#/components/schemas/NodeIdField"
+          },
+          "position": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          }
+        },
+        "required": [
+          "node_id",
+          "position",
+          "degree",
+          "manual",
+          "is_runway_interface",
+          "has_parking_edge"
+        ],
+        "title": "CollapseNodeInfoResponse",
+        "type": "object"
+      },
+      "CollapseNodesPreviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_turn_count": {
+            "title": "Blocked Turn Count",
+            "type": "integer"
+          },
+          "hub_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeIdField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hub_position": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Hub Position",
+            "type": "array"
+          },
+          "is_new_hub": {
+            "title": "Is New Hub",
+            "type": "boolean"
+          },
+          "max_turn_angle_deg": {
+            "title": "Max Turn Angle Deg",
+            "type": "number"
+          },
+          "node_ids": {
+            "items": {
+              "$ref": "#/components/schemas/NodeIdField"
+            },
+            "title": "Node Ids",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/CollapseNodeInfoResponse"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "reconnected_edges": {
+            "items": {
+              "$ref": "#/components/schemas/CollapseReconnectedEdgeResponse"
+            },
+            "title": "Reconnected Edges",
+            "type": "array"
+          },
+          "removed_internal_edges": {
+            "items": {
+              "$ref": "#/components/schemas/CollapseInternalEdgeResponse"
+            },
+            "title": "Removed Internal Edges",
+            "type": "array"
+          },
+          "removed_node_ids": {
+            "items": {
+              "$ref": "#/components/schemas/NodeIdField"
+            },
+            "title": "Removed Node Ids",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source_records_unchanged": {
+            "title": "Source Records Unchanged",
+            "type": "boolean"
+          },
+          "turn_checks": {
+            "items": {
+              "$ref": "#/components/schemas/CollapseTurnCheckResponse"
+            },
+            "title": "Turn Checks",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "node_ids",
+          "hub_position",
+          "is_new_hub",
+          "nodes",
+          "removed_node_ids",
+          "removed_internal_edges",
+          "reconnected_edges",
+          "turn_checks",
+          "blocked_turn_count",
+          "max_turn_angle_deg",
+          "warnings",
+          "source_records_unchanged"
+        ],
+        "title": "CollapseNodesPreviewResponse",
+        "type": "object"
+      },
+      "CollapseNodesRequest": {
+        "properties": {
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "hub_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeIdField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hub_position": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Position"
+          },
+          "max_turn_angle_deg": {
+            "default": 130.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 180.0,
+            "title": "Max Turn Angle Deg",
+            "type": "number"
+          },
+          "node_ids": {
+            "items": {
+              "$ref": "#/components/schemas/NodeIdField"
+            },
+            "title": "Node Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "CollapseNodesRequest",
+        "type": "object"
+      },
+      "CollapseReconnectedEdgeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "aeroway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aeroway"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/LineStringGeometry"
+          },
+          "inner_node": {
+            "$ref": "#/components/schemas/NodeIdField"
+          },
+          "original_edge": {
+            "$ref": "#/components/schemas/EdgeIdentity"
+          },
+          "outer_node": {
+            "$ref": "#/components/schemas/NodeIdField"
+          },
+          "strategy": {
+            "enum": [
+              "unchanged",
+              "coincident",
+              "source_extend",
+              "manual_bridge"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "original_edge",
+          "outer_node",
+          "inner_node",
+          "strategy",
+          "geometry"
+        ],
+        "title": "CollapseReconnectedEdgeResponse",
+        "type": "object"
+      },
+      "CollapseTurnCheckResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "edge_a": {
+            "$ref": "#/components/schemas/EdgeIdentity"
+          },
+          "edge_b": {
+            "$ref": "#/components/schemas/EdgeIdentity"
+          },
+          "outer_a": {
+            "$ref": "#/components/schemas/NodeIdField"
+          },
+          "outer_b": {
+            "$ref": "#/components/schemas/NodeIdField"
+          },
+          "passable": {
+            "title": "Passable",
+            "type": "boolean"
+          },
+          "turn_angle_deg": {
+            "title": "Turn Angle Deg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "edge_a",
+          "edge_b",
+          "outer_a",
+          "outer_b",
+          "turn_angle_deg",
+          "passable"
+        ],
+        "title": "CollapseTurnCheckResponse",
+        "type": "object"
+      },
+      "ComplexJunctionClusterResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "center": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Center",
+            "type": "array"
+          },
+          "cluster_id": {
+            "title": "Cluster Id",
+            "type": "string"
+          },
+          "cycle_count": {
+            "title": "Cycle Count",
+            "type": "integer"
+          },
+          "diameter_m": {
+            "title": "Diameter M",
+            "type": "number"
+          },
+          "edge_count": {
+            "title": "Edge Count",
+            "type": "integer"
+          },
+          "internal_sharp_turn_count": {
+            "title": "Internal Sharp Turn Count",
+            "type": "integer"
+          },
+          "node_ids": {
+            "items": {
+              "$ref": "#/components/schemas/NodeIdField"
+            },
+            "title": "Node Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cluster_id",
+          "node_ids",
+          "edge_count",
+          "cycle_count",
+          "diameter_m",
+          "center",
+          "internal_sharp_turn_count"
+        ],
+        "title": "ComplexJunctionClusterResponse",
+        "type": "object"
+      },
       "CreateStandClusterRequest": {
         "properties": {
           "edges": {
@@ -2004,114 +2392,6 @@
         "title": "LineStringGeometry",
         "type": "object"
       },
-      "ManualSnapPreviewResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "connector_geometry": {
-            "$ref": "#/components/schemas/LineStringGeometry"
-          },
-          "distance_m": {
-            "title": "Distance M",
-            "type": "number"
-          },
-          "edge": {
-            "title": "Edge",
-            "type": "string"
-          },
-          "node": {
-            "title": "Node",
-            "type": "string"
-          },
-          "original_position": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "number"
-              }
-            ],
-            "title": "Original Position",
-            "type": "array"
-          },
-          "revision": {
-            "title": "Revision",
-            "type": "integer"
-          },
-          "segment_index": {
-            "title": "Segment Index",
-            "type": "integer"
-          },
-          "snapped_position": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "number"
-              }
-            ],
-            "title": "Snapped Position",
-            "type": "array"
-          },
-          "source_edge_unchanged": {
-            "title": "Source Edge Unchanged",
-            "type": "boolean"
-          },
-          "target_geometry": {
-            "$ref": "#/components/schemas/LineStringGeometry"
-          },
-          "target_source_id": {
-            "title": "Target Source Id",
-            "type": "string"
-          },
-          "target_station_m": {
-            "title": "Target Station M",
-            "type": "number"
-          }
-        },
-        "required": [
-          "revision",
-          "node",
-          "edge",
-          "original_position",
-          "snapped_position",
-          "distance_m",
-          "target_source_id",
-          "target_station_m",
-          "segment_index",
-          "target_geometry",
-          "connector_geometry",
-          "source_edge_unchanged"
-        ],
-        "title": "ManualSnapPreviewResponse",
-        "type": "object"
-      },
-      "ManualSnapRequest": {
-        "properties": {
-          "edge": {
-            "$ref": "#/components/schemas/EdgeIdentity"
-          },
-          "expected_revision": {
-            "title": "Expected Revision",
-            "type": "integer"
-          },
-          "node": {
-            "$ref": "#/components/schemas/NodeIdField"
-          }
-        },
-        "required": [
-          "expected_revision",
-          "node",
-          "edge"
-        ],
-        "title": "ManualSnapRequest",
-        "type": "object"
-      },
       "NodeDeletionRequest": {
         "properties": {
           "discard_unpaired": {
@@ -2439,6 +2719,75 @@
           "c_id"
         ],
         "title": "RenameStandClusterRequest",
+        "type": "object"
+      },
+      "SharpTurnIssueResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "edge_a": {
+            "$ref": "#/components/schemas/EdgeIdentity"
+          },
+          "edge_b": {
+            "$ref": "#/components/schemas/EdgeIdentity"
+          },
+          "involves_parking": {
+            "title": "Involves Parking",
+            "type": "boolean"
+          },
+          "involves_short_edge": {
+            "title": "Involves Short Edge",
+            "type": "boolean"
+          },
+          "issue_id": {
+            "title": "Issue Id",
+            "type": "string"
+          },
+          "min_edge_length_m": {
+            "title": "Min Edge Length M",
+            "type": "number"
+          },
+          "node_id": {
+            "$ref": "#/components/schemas/NodeIdField"
+          },
+          "position": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "suggested_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/NodeIdField"
+            },
+            "title": "Suggested Nodes",
+            "type": "array"
+          },
+          "turn_angle_deg": {
+            "title": "Turn Angle Deg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "issue_id",
+          "node_id",
+          "position",
+          "edge_a",
+          "edge_b",
+          "turn_angle_deg",
+          "min_edge_length_m",
+          "involves_parking",
+          "involves_short_edge",
+          "suggested_nodes"
+        ],
+        "title": "SharpTurnIssueResponse",
         "type": "object"
       },
       "SourceEdgeFeature": {
@@ -2839,6 +3188,46 @@
         "title": "TopologyComponent",
         "type": "object"
       },
+      "TopologyDiagnosticsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "complex_junctions": {
+            "items": {
+              "$ref": "#/components/schemas/ComplexJunctionClusterResponse"
+            },
+            "title": "Complex Junctions",
+            "type": "array"
+          },
+          "max_turn_angle_deg": {
+            "title": "Max Turn Angle Deg",
+            "type": "number"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sharp_turns": {
+            "items": {
+              "$ref": "#/components/schemas/SharpTurnIssueResponse"
+            },
+            "title": "Sharp Turns",
+            "type": "array"
+          },
+          "short_edge_m": {
+            "title": "Short Edge M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "revision",
+          "max_turn_angle_deg",
+          "short_edge_m",
+          "sharp_turns",
+          "complex_junctions"
+        ],
+        "title": "TopologyDiagnosticsResponse",
+        "type": "object"
+      },
       "TopologySummary": {
         "additionalProperties": false,
         "properties": {
@@ -3157,6 +3546,102 @@
           }
         },
         "summary": "Demo Trace"
+      }
+    },
+    "/api/collapse-nodes-confirm": {
+      "post": {
+        "operationId": "collapse_nodes_confirm_api_collapse_nodes_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollapseNodesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphCommandResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Collapse Nodes Confirm"
+      }
+    },
+    "/api/collapse-nodes-preview": {
+      "post": {
+        "operationId": "collapse_nodes_preview_api_collapse_nodes_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollapseNodesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollapseNodesPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Collapse Nodes Preview"
       }
     },
     "/api/delete-edge-confirm": {
@@ -3541,102 +4026,6 @@
           }
         },
         "summary": "Finish"
-      }
-    },
-    "/api/manual-snap-confirm": {
-      "post": {
-        "operationId": "manual_snap_confirm_api_manual_snap_confirm_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ManualSnapRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GraphCommandResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error response"
-          }
-        },
-        "summary": "Manual Snap Confirm"
-      }
-    },
-    "/api/manual-snap-preview": {
-      "post": {
-        "operationId": "manual_snap_preview_api_manual_snap_preview_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ManualSnapRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ManualSnapPreviewResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error response"
-          }
-        },
-        "summary": "Manual Snap Preview"
       }
     },
     "/api/save": {
@@ -4049,6 +4438,70 @@
           }
         },
         "summary": "State"
+      }
+    },
+    "/api/topology-diagnostics": {
+      "get": {
+        "operationId": "topology_diagnostics_api_topology_diagnostics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_turn_angle_deg",
+            "required": false,
+            "schema": {
+              "default": 130.0,
+              "exclusiveMinimum": 0.0,
+              "maximum": 180.0,
+              "title": "Max Turn Angle Deg",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "short_edge_m",
+            "required": false,
+            "schema": {
+              "default": 60.0,
+              "exclusiveMinimum": 0.0,
+              "maximum": 500.0,
+              "title": "Short Edge M",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopologyDiagnosticsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Topology Diagnostics"
       }
     },
     "/api/undo": {

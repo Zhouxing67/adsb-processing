@@ -188,3 +188,40 @@ export function lineIntersectsBounds(
   }
   return false;
 }
+
+/** Project `point` onto the nearest location along `coordinates` using local Mercator-like scaling. */
+export function nearestPointOnPolyline(
+  point: LngLat,
+  coordinates: ReadonlyArray<LngLat>,
+): [number, number] {
+  if (coordinates.length === 0) return [point[0], point[1]];
+  if (coordinates.length === 1) return [coordinates[0][0], coordinates[0][1]];
+  const cosLat = Math.cos((point[1] * Math.PI) / 180);
+  let bestLng = coordinates[0][0];
+  let bestLat = coordinates[0][1];
+  let bestDistSq = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < coordinates.length - 1; i += 1) {
+    const [ax, ay] = coordinates[i];
+    const [bx, by] = coordinates[i + 1];
+    const dx = (bx - ax) * cosLat;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    let t = 0;
+    if (lenSq > 0) {
+      t = ((point[0] - ax) * cosLat * dx + (point[1] - ay) * dy) / lenSq;
+      t = Math.max(0, Math.min(1, t));
+    }
+    const px = ax + (bx - ax) * t;
+    const py = ay + (by - ay) * t;
+    const ddx = (point[0] - px) * cosLat;
+    const ddy = point[1] - py;
+    const distSq = ddx * ddx + ddy * ddy;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestLng = px;
+      bestLat = py;
+    }
+  }
+  return [bestLng, bestLat];
+}

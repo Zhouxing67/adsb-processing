@@ -51,6 +51,9 @@ export function WorkspaceRightRail({
     return (
       <GraphDialog
         dialog={editor.dialog}
+        collapsePickingHub={editor.collapsePickingHub}
+        onToggleCollapsePickHub={editor.setCollapsePickingHub}
+        onRepreviewCollapse={editor.previewCollapse}
         onClose={editor.reset}
         onPreview={editor.setPreviewOverlays}
         onConfirm={editor.confirmDialog}

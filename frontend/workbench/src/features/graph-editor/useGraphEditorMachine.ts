@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { GraphPostInput, GraphPostPath } from '../../api/client';
-import type { EdgeIdentity, EdgeProperties, GeoFeature, LineGeometry, NodeProperties, PointGeometry, SelectedFeature } from '../../api/types';
+import type { EdgeIdentity, EdgeProperties, GeoFeature, LineGeometry, NodeId, NodeProperties, PointGeometry, SelectedFeature } from '../../api/types';
 import { useWorkbench } from '../../app/WorkbenchContext';
 import type { EditorTool } from '../../app/WorkbenchContext';
 import { isNodeFeature as isNode, isParkingEdgeFeature, isSameEdge } from '../../domain/features';
+import { nearestPointOnPolyline } from '../../domain/geometry';
 import type { Aeroway } from '../../domain/properties';
 import type { MapPreviewLine } from '../map/MapView';
 import type { GraphDialogState } from './types';
@@ -41,16 +42,68 @@ export function useGraphEditorMachine() {
   const [drawAeroway, setDrawAeroway] = useState<Aeroway>('taxiway');
   const [drawRef, setDrawRef] = useState('');
   const [clusterBoxSelect, setClusterBoxSelect] = useState(false);
+  const [collapseBoxSelect, setCollapseBoxSelect] = useState(false);
+  const [collapsePickingHub, setCollapsePickingHub] = useState(false);
+  const pendingCollapseRef = useRef<{ nodeIds: NodeId[]; autoPreview: boolean } | null>(null);
+
+  const openDialog = useCallback((dialog: GraphDialogState) => send({ type: 'OPEN_DIALOG', dialog }), []);
+
+  const previewCollapse = useCallback(
+    async (
+      nodeIds: NodeId[],
+      hubNodeId: NodeId | null = null,
+      hubPosition: [number, number] | null = null,
+    ) => {
+      if (nodeIds.length < 2) {
+        wb.dispatch({ type: 'status', value: '简化拓扑 · 请至少选择 2 个节点' });
+        return;
+      }
+      const preview = await wb.previewGraphCommand('/api/collapse-nodes-preview', {
+        node_ids: nodeIds,
+        hub_node_id: hubNodeId,
+        hub_position: hubPosition,
+        max_turn_angle_deg: 130,
+      });
+      if (preview) {
+        setCollapsePickingHub(false);
+        openDialog({ kind: 'collapse', preview });
+      }
+    },
+    [wb, openDialog],
+  );
+
+  const nodesFeaturesRef = useRef(wb.state?.nodes.features);
+  const previewCollapseRef = useRef(previewCollapse);
+  useEffect(() => {
+    nodesFeaturesRef.current = wb.state?.nodes.features;
+    previewCollapseRef.current = previewCollapse;
+  }, [wb.state?.nodes.features, previewCollapse]);
+
   useEffect(() => {
     send({ type: 'RESET', tool: wb.tool });
     if (wb.tool !== 'cluster') setClusterBoxSelect(false);
+    if (wb.tool !== 'collapse') {
+      setCollapseBoxSelect(false);
+      setCollapsePickingHub(false);
+    } else if (pendingCollapseRef.current) {
+      const pending = pendingCollapseRef.current;
+      pendingCollapseRef.current = null;
+      const idSet = new Set(pending.nodeIds);
+      const matched = (nodesFeaturesRef.current ?? []).filter(node => idSet.has(node.properties.id));
+      if (matched.length > 0) {
+        send({ type: 'SELECT', selection: matched });
+        if (pending.autoPreview && matched.length >= 2) {
+          void previewCollapseRef.current(matched.map(item => item.properties.id));
+        }
+      }
+    }
   }, [wb.tool]);
 
   const reset = useCallback(() => {
+    setCollapsePickingHub(false);
     send({ type: 'RESET', tool: wb.tool });
     wb.dispatch({ type: 'selected', value: null });
   }, [wb]);
-  const openDialog = useCallback((dialog: GraphDialogState) => send({ type: 'OPEN_DIALOG', dialog }), []);
   const confirmDialog = useCallback(async <P extends GraphPostPath,>(path: P, body: GraphPostInput<P>) => {
     if (await wb.runGraphCommand(path, body) !== null) reset();
   }, [wb, reset]);
@@ -93,6 +146,37 @@ export function useGraphEditorMachine() {
       }
       return;
     }
+    if (wb.tool === 'collapse') {
+      if (collapsePickingHub && machine.dialog?.kind === 'collapse') {
+        const currentIds = machine.dialog.preview.node_ids;
+        if (isNode(feature)) {
+          if (currentIds.includes(feature.properties.id)) {
+            await previewCollapse(currentIds, feature.properties.id, null);
+          } else {
+            await previewCollapse(currentIds, null, feature.geometry.coordinates);
+          }
+          return;
+        }
+        if (clickPoint) {
+          const snapped = nearestPointOnPolyline(clickPoint, feature.geometry.coordinates);
+          await previewCollapse(currentIds, null, snapped);
+          return;
+        }
+      }
+      if (!isNode(feature)) return;
+      const exists = machine.selection.some(item => isNode(item) && item.properties.id === feature.properties.id);
+      const selection = exists
+        ? machine.selection.filter(item => !(isNode(item) && item.properties.id === feature.properties.id))
+        : [...machine.selection, feature];
+      send({ type: 'SELECT', selection });
+      wb.dispatch({
+        type: 'status',
+        value: selection.length
+          ? `已选择 ${selection.length} 个待塌缩节点 · 点击「预览简化」检查转角并确认`
+          : '简化拓扑 · 点击或按住 Shift 框选待塌缩节点',
+      });
+      return;
+    }
     if (wb.tool === 'draw') {
       if (!isNode(feature)) return;
       if (!machine.selection.length) { send({ type: 'SELECT', selection: [feature] }); wb.dispatch({ type: 'status', value: '已选择起点，请选择终点' }); return; }
@@ -125,17 +209,13 @@ export function useGraphEditorMachine() {
       });
       return;
     }
-    if (wb.tool === 'snap') {
-      if (!machine.selection.length && isNode(feature)) { send({ type: 'SELECT', selection: [feature] }); wb.dispatch({ type: 'status', value: '请选择目标边' }); return; }
-      if (machine.selection.length && !isNode(feature)) {
-        const node = machine.selection[0] as GeoFeature<PointGeometry, NodeProperties>;
-        const preview = await wb.previewGraphCommand('/api/manual-snap-preview', { node: node.properties.id, edge: feature.properties.id });
-        if (preview) openDialog({ kind: 'snap', preview, node: node.properties.id, edge: feature.properties.id });
-      }
-    }
-  }, [machine.phase, machine.selection, machine.drawPoints, drawAeroway, drawRef, wb, openDialog, reset]);
+  }, [machine.phase, machine.selection, machine.drawPoints, machine.dialog, collapsePickingHub, drawAeroway, drawRef, wb, openDialog, previewCollapse, reset]);
 
   const handleMapClick = useCallback(async (longitude: number, latitude: number) => {
+    if (wb.tool === 'collapse' && collapsePickingHub && machine.dialog?.kind === 'collapse') {
+      await previewCollapse(machine.dialog.preview.node_ids, null, [longitude, latitude]);
+      return;
+    }
     if (wb.tool === 'draw' && machine.phase === 'selecting') {
       send({ type: 'ADD_POINT', point: [longitude, latitude] });
       wb.dispatch({ type: 'status', value: `已添加 ${machine.drawPoints.length + 1} 个形状点，请选择终点` });
@@ -150,12 +230,55 @@ export function useGraphEditorMachine() {
       const preview = await wb.previewGraphCommand('/api/split-source-preview', { edge: edge.properties.id, longitude, latitude, osm_node_id: null });
       if (preview) openDialog({ kind: 'split', preview, edge: edge.properties.id, longitude, latitude });
     }
-  }, [machine, wb, openDialog]);
+  }, [machine, wb, collapsePickingHub, previewCollapse, openDialog]);
 
+  const collapseNodeIds = machine.selection.reduce<NodeId[]>((ids, item) => {
+    if (isNode(item)) ids.push(item.properties.id);
+    return ids;
+  }, []);
   const clusterEdges = machine.selection.reduce<EdgeIdentity[]>((edges, item) => {
     if (isParkingEdgeFeature(item)) edges.push(item.properties.id);
     return edges;
   }, []);
+  const addCollapseNodes = useCallback((incoming: SelectedFeature[]) => {
+    const nodeIncoming = incoming.filter(isNode);
+    if (!nodeIncoming.length) {
+      wb.dispatch({ type: 'status', value: '框选区域内未找到图节点' });
+      return;
+    }
+    const next = [...machine.selection];
+    let added = 0;
+    for (const candidate of nodeIncoming) {
+      const already = next.some(item => isNode(item) && item.properties.id === candidate.properties.id);
+      if (!already) {
+        next.push(candidate);
+        added += 1;
+      }
+    }
+    if (added > 0) send({ type: 'SELECT', selection: next });
+    wb.dispatch({
+      type: 'status',
+      value:
+        added > 0
+          ? `框选新增 ${added} 个节点，共已选 ${next.length} 个待塌缩节点`
+          : `框选区域内 ${nodeIncoming.length} 个节点均已在选择中（共 ${next.length} 个）`,
+    });
+  }, [machine.selection, wb]);
+  const loadNodesForCollapse = useCallback((nodeIds: NodeId[], autoPreview = true) => {
+    if (wb.tool !== 'collapse') {
+      pendingCollapseRef.current = { nodeIds, autoPreview };
+      wb.dispatch({ type: 'tool', value: 'collapse' });
+      return;
+    }
+    const idSet = new Set(nodeIds);
+    const matched = (wb.state?.nodes.features ?? []).filter(node => idSet.has(node.properties.id));
+    if (matched.length > 0) {
+      send({ type: 'SELECT', selection: matched });
+      if (autoPreview && matched.length >= 2) {
+        void previewCollapse(matched.map(item => item.properties.id));
+      }
+    }
+  }, [wb, previewCollapse]);
   const addClusterFeatures = useCallback((incoming: SelectedFeature[]) => {
     const parkingIncoming = incoming.filter(isParkingEdgeFeature);
     if (!parkingIncoming.length) {
@@ -210,11 +333,19 @@ export function useGraphEditorMachine() {
     setDrawRef,
     clusterBoxSelect,
     setClusterBoxSelect,
+    collapseBoxSelect,
+    setCollapseBoxSelect,
+    collapsePickingHub,
+    setCollapsePickingHub,
     dialog: machine.dialog,
     previewOverlays: machine.previewOverlays,
+    collapseNodeIds,
     clusterEdges,
     handleFeature,
     handleMapClick,
+    addCollapseNodes,
+    loadNodesForCollapse,
+    previewCollapse,
     addClusterFeatures,
     reset,
     createCluster,

@@ -87,6 +87,16 @@ export const api = {
   matchIssues: (signal?: AbortSignal) => request<MatchIssueList>('/api/match-issues', { signal }),
   addMatchIssues: (flight_keys: string[], reason?: string | null) => request<MatchIssueMutation>('/api/match-issues', json('POST', { flight_keys, reason: reason ?? null })),
   removeMatchIssues: (flight_keys: string[]) => request<MatchIssueMutation>('/api/match-issues/remove', json('POST', { flight_keys })),
+  topologyDiagnostics: (params?: { max_turn_angle_deg?: number; short_edge_m?: number }, signal?: AbortSignal) => {
+    const search = new URLSearchParams();
+    if (params?.max_turn_angle_deg !== undefined) search.set('max_turn_angle_deg', String(params.max_turn_angle_deg));
+    if (params?.short_edge_m !== undefined) search.set('short_edge_m', String(params.short_edge_m));
+    const qs = search.toString();
+    return request<GraphApi['schemas']['TopologyDiagnosticsResponse']>(
+      qs ? `/api/topology-diagnostics?${qs}` : '/api/topology-diagnostics',
+      { signal },
+    );
+  },
   sourceEdges: (signal?: AbortSignal) => request<GraphApi['schemas']['SourceEdgesResponse']>('/api/source-edges', { signal }),
   demoScenarios: (signal?: AbortSignal) => request<DemoScenariosResponse>('/api/algorithm-demo/scenarios', { signal }),
   demoTrace: (body: DemoTraceRequest, signal?: AbortSignal) =>

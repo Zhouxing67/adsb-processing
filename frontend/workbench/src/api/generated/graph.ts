@@ -38,6 +38,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collapse-nodes-confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Collapse Nodes Confirm */
+        post: operations["collapse_nodes_confirm_api_collapse_nodes_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collapse-nodes-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Collapse Nodes Preview */
+        post: operations["collapse_nodes_preview_api_collapse_nodes_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/delete-edge-confirm": {
         parameters: {
             query?: never;
@@ -168,40 +202,6 @@ export interface paths {
         put?: never;
         /** Finish */
         post: operations["finish_api_finish_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/manual-snap-confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Manual Snap Confirm */
-        post: operations["manual_snap_confirm_api_manual_snap_confirm_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/manual-snap-preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Manual Snap Preview */
-        post: operations["manual_snap_preview_api_manual_snap_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -361,6 +361,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/topology-diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Topology Diagnostics */
+        get: operations["topology_diagnostics_api_topology_diagnostics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/undo": {
         parameters: {
             query?: never;
@@ -424,6 +441,126 @@ export interface components {
             edges: components["schemas"]["EdgeIdentity"][];
             /** Expected Revision */
             expected_revision: number;
+        };
+        /** CollapseInternalEdgeResponse */
+        CollapseInternalEdgeResponse: {
+            /** Aeroway */
+            aeroway?: string | null;
+            edge: components["schemas"]["EdgeIdentity"];
+            geometry: components["schemas"]["LineStringGeometry"];
+        };
+        /** CollapseNodeInfoResponse */
+        CollapseNodeInfoResponse: {
+            /** Degree */
+            degree: number;
+            /** Has Parking Edge */
+            has_parking_edge: boolean;
+            /** Is Runway Interface */
+            is_runway_interface: boolean;
+            /** Manual */
+            manual: boolean;
+            node_id: components["schemas"]["NodeIdField"];
+            /** Position */
+            position: [
+                number,
+                number
+            ];
+        };
+        /** CollapseNodesPreviewResponse */
+        CollapseNodesPreviewResponse: {
+            /** Blocked Turn Count */
+            blocked_turn_count: number;
+            hub_node_id?: components["schemas"]["NodeIdField"] | null;
+            /** Hub Position */
+            hub_position: [
+                number,
+                number
+            ];
+            /** Is New Hub */
+            is_new_hub: boolean;
+            /** Max Turn Angle Deg */
+            max_turn_angle_deg: number;
+            /** Node Ids */
+            node_ids: components["schemas"]["NodeIdField"][];
+            /** Nodes */
+            nodes: components["schemas"]["CollapseNodeInfoResponse"][];
+            /** Reconnected Edges */
+            reconnected_edges: components["schemas"]["CollapseReconnectedEdgeResponse"][];
+            /** Removed Internal Edges */
+            removed_internal_edges: components["schemas"]["CollapseInternalEdgeResponse"][];
+            /** Removed Node Ids */
+            removed_node_ids: components["schemas"]["NodeIdField"][];
+            /** Revision */
+            revision: number;
+            /** Source Records Unchanged */
+            source_records_unchanged: boolean;
+            /** Turn Checks */
+            turn_checks: components["schemas"]["CollapseTurnCheckResponse"][];
+            /** Warnings */
+            warnings: string[];
+        };
+        /** CollapseNodesRequest */
+        CollapseNodesRequest: {
+            /** Expected Revision */
+            expected_revision: number;
+            hub_node_id?: components["schemas"]["NodeIdField"] | null;
+            /** Hub Position */
+            hub_position?: [
+                number,
+                number
+            ] | null;
+            /**
+             * Max Turn Angle Deg
+             * @default 130
+             */
+            max_turn_angle_deg: number;
+            /** Node Ids */
+            node_ids?: components["schemas"]["NodeIdField"][];
+        };
+        /** CollapseReconnectedEdgeResponse */
+        CollapseReconnectedEdgeResponse: {
+            /** Aeroway */
+            aeroway?: string | null;
+            geometry: components["schemas"]["LineStringGeometry"];
+            inner_node: components["schemas"]["NodeIdField"];
+            original_edge: components["schemas"]["EdgeIdentity"];
+            outer_node: components["schemas"]["NodeIdField"];
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "unchanged" | "coincident" | "source_extend" | "manual_bridge";
+        };
+        /** CollapseTurnCheckResponse */
+        CollapseTurnCheckResponse: {
+            edge_a: components["schemas"]["EdgeIdentity"];
+            edge_b: components["schemas"]["EdgeIdentity"];
+            outer_a: components["schemas"]["NodeIdField"];
+            outer_b: components["schemas"]["NodeIdField"];
+            /** Passable */
+            passable: boolean;
+            /** Turn Angle Deg */
+            turn_angle_deg: number;
+        };
+        /** ComplexJunctionClusterResponse */
+        ComplexJunctionClusterResponse: {
+            /** Center */
+            center: [
+                number,
+                number
+            ];
+            /** Cluster Id */
+            cluster_id: string;
+            /** Cycle Count */
+            cycle_count: number;
+            /** Diameter M */
+            diameter_m: number;
+            /** Edge Count */
+            edge_count: number;
+            /** Internal Sharp Turn Count */
+            internal_sharp_turn_count: number;
+            /** Node Ids */
+            node_ids: components["schemas"]["NodeIdField"][];
         };
         /** CreateStandClusterRequest */
         CreateStandClusterRequest: {
@@ -1070,44 +1207,6 @@ export interface components {
              */
             type: "LineString";
         };
-        /** ManualSnapPreviewResponse */
-        ManualSnapPreviewResponse: {
-            connector_geometry: components["schemas"]["LineStringGeometry"];
-            /** Distance M */
-            distance_m: number;
-            /** Edge */
-            edge: string;
-            /** Node */
-            node: string;
-            /** Original Position */
-            original_position: [
-                number,
-                number
-            ];
-            /** Revision */
-            revision: number;
-            /** Segment Index */
-            segment_index: number;
-            /** Snapped Position */
-            snapped_position: [
-                number,
-                number
-            ];
-            /** Source Edge Unchanged */
-            source_edge_unchanged: boolean;
-            target_geometry: components["schemas"]["LineStringGeometry"];
-            /** Target Source Id */
-            target_source_id: string;
-            /** Target Station M */
-            target_station_m: number;
-        };
-        /** ManualSnapRequest */
-        ManualSnapRequest: {
-            edge: components["schemas"]["EdgeIdentity"];
-            /** Expected Revision */
-            expected_revision: number;
-            node: components["schemas"]["NodeIdField"];
-        };
         /** NodeDeletionRequest */
         NodeDeletionRequest: {
             /**
@@ -1234,6 +1333,29 @@ export interface components {
             expected_revision: number;
             /** Name */
             name?: string | null;
+        };
+        /** SharpTurnIssueResponse */
+        SharpTurnIssueResponse: {
+            edge_a: components["schemas"]["EdgeIdentity"];
+            edge_b: components["schemas"]["EdgeIdentity"];
+            /** Involves Parking */
+            involves_parking: boolean;
+            /** Involves Short Edge */
+            involves_short_edge: boolean;
+            /** Issue Id */
+            issue_id: string;
+            /** Min Edge Length M */
+            min_edge_length_m: number;
+            node_id: components["schemas"]["NodeIdField"];
+            /** Position */
+            position: [
+                number,
+                number
+            ];
+            /** Suggested Nodes */
+            suggested_nodes: components["schemas"]["NodeIdField"][];
+            /** Turn Angle Deg */
+            turn_angle_deg: number;
         };
         /** SourceEdgeFeature */
         SourceEdgeFeature: {
@@ -1364,6 +1486,19 @@ export interface components {
             node_ids: components["schemas"]["NodeIdField"][];
             /** Size */
             size: number;
+        };
+        /** TopologyDiagnosticsResponse */
+        TopologyDiagnosticsResponse: {
+            /** Complex Junctions */
+            complex_junctions: components["schemas"]["ComplexJunctionClusterResponse"][];
+            /** Max Turn Angle Deg */
+            max_turn_angle_deg: number;
+            /** Revision */
+            revision: number;
+            /** Sharp Turns */
+            sharp_turns: components["schemas"]["SharpTurnIssueResponse"][];
+            /** Short Edge M */
+            short_edge_m: number;
         };
         /** TopologySummary */
         TopologySummary: {
@@ -1514,6 +1649,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DemoTraceResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    collapse_nodes_confirm_api_collapse_nodes_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollapseNodesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphCommandResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    collapse_nodes_preview_api_collapse_nodes_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollapseNodesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollapseNodesPreviewResponse"];
                 };
             };
             /** @description Request validation error */
@@ -1850,90 +2069,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GraphCommandResponse"];
-                };
-            };
-            /** @description Request validation error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error response */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    manual_snap_confirm_api_manual_snap_confirm_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ManualSnapRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GraphCommandResponse"];
-                };
-            };
-            /** @description Request validation error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error response */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    manual_snap_preview_api_manual_snap_preview_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ManualSnapRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ManualSnapPreviewResponse"];
                 };
             };
             /** @description Request validation error */
@@ -2304,6 +2439,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkbenchStateResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    topology_diagnostics_api_topology_diagnostics_get: {
+        parameters: {
+            query?: {
+                max_turn_angle_deg?: number;
+                short_edge_m?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopologyDiagnosticsResponse"];
                 };
             };
             /** @description Request validation error */

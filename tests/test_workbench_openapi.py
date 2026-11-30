@@ -31,10 +31,10 @@ def test_graph_command_endpoints_share_a_named_response_contract() -> None:
     command_paths = {
         "/api/draw-connection",
         "/api/derive-source-confirm",
+        "/api/collapse-nodes-confirm",
         "/api/delete-edge-confirm",
         "/api/delete-node-confirm",
         "/api/split-source-confirm",
-        "/api/manual-snap-confirm",
         "/api/update-node",
         "/api/update-edge",
         "/api/stand-clusters/create",
@@ -56,10 +56,11 @@ def test_graph_preview_endpoints_have_named_response_contracts() -> None:
     endpoints = {
         ("/api/source-edges", "get"): "SourceEdgesResponse",
         ("/api/derive-source-preview", "post"): "DeriveSourcePreviewResponse",
+        ("/api/topology-diagnostics", "get"): "TopologyDiagnosticsResponse",
+        ("/api/collapse-nodes-preview", "post"): "CollapseNodesPreviewResponse",
         ("/api/delete-edge-preview", "post"): "DeleteEdgePreviewResponse",
         ("/api/delete-node-preview", "post"): "DeleteNodePreviewResponse",
         ("/api/split-source-preview", "post"): "SplitSourcePreviewResponse",
-        ("/api/manual-snap-preview", "post"): "ManualSnapPreviewResponse",
     }
     for (path, method), model in endpoints.items():
         response = document["paths"][path][method]["responses"]["200"]

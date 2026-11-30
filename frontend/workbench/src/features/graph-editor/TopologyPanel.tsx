@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, RotateCcw, X } from 'lucide-react';
-import type { EdgeProperties, GeoFeature, LineGeometry, SelectedFeature } from '@/api/types';
+import type { EdgeProperties, GeoFeature, LineGeometry, NodeId, SelectedFeature } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -11,6 +11,7 @@ import { computeConnectedEdgesAngles } from '@/domain/geometry';
 import type { LngLat } from '@/domain/geometry';
 import { cn } from '@/lib/utils';
 import { SequentialReviewSection } from './SequentialReviewSection';
+import { TopologyDiagnosticsSection } from './TopologyDiagnosticsSection';
 
 export type AngleMeasureEdge = GeoFeature<LineGeometry, EdgeProperties>;
 
@@ -22,6 +23,7 @@ interface TopologyPanelProps {
   onToggleAngleMeasure(): void;
   onClearAngleEdges(): void;
   onHighlightClusterEdges(edges: AngleMeasureEdge[]): void;
+  onLoadCollapse(nodeIds: NodeId[], autoPreview: boolean): void;
 }
 
 type AnomalyKey = 'isolated' | 'parallel' | 'deadend' | 'islands';
@@ -41,6 +43,7 @@ export function TopologyPanel({
   onToggleAngleMeasure,
   onClearAngleEdges,
   onHighlightClusterEdges,
+  onLoadCollapse,
 }: TopologyPanelProps) {
   const wb = useWorkbench();
   const topology = wb.state?.topology;
@@ -359,6 +362,13 @@ export function TopologyPanel({
               })}
             </div>
           </section>
+
+          <TopologyDiagnosticsSection
+            nodes={nodes}
+            edges={edges}
+            onHighlightEdges={onHighlightClusterEdges}
+            onLoadCollapse={onLoadCollapse}
+          />
 
           <section className="flex items-center justify-between gap-3 py-3.5">
             <span className="text-xs font-medium text-foreground">相邻边辨色</span>

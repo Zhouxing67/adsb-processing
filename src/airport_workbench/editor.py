@@ -30,18 +30,29 @@ from airport_surface import (
     validate_edge_sources,
 )
 from airport_surface.source_chain import (
-    apply_source_segments,
     compact_source_segments,
     geometry_from_source_interval,
     reverse_source_segments,
     split_source_chain,
 )
 
+from .collapse import apply_collapse_nodes, plan_collapse_nodes
+from .edge_ops import (
+    PROTECTED_EDGE_ATTRIBUTES,
+    finalize_derived_edge_data,
+    remap_stand_clusters,
+    source_nodes_in_interval,
+)
+from .topology_diagnostics import (
+    DEFAULT_MAX_TURN_ANGLE_DEG,
+    DEFAULT_SHORT_EDGE_M,
+    compute_topology_diagnostics,
+)
+
 MANUAL_SOURCE_TOLERANCE_M = 0.5
 DERIVE_ENDPOINT_CANDIDATE_TOLERANCE_M = 0.5
 DERIVE_EXACT_MATCH_TOLERANCE_M = 1e-3
 BUSINESS_BOUNDARY_ERROR = "该节点连接不同业务类型的边，必须保留"
-MANUAL_NODE_TO_EDGE_MAX_DISTANCE_M = 10.0
 
 T = TypeVar("T")
 
@@ -96,7 +107,17 @@ class EditorSession:
             alive_stands = tuple(
                 edge
                 for edge in cluster.stands
-                if self.graph.has_edge(*edge) or self.graph.has_edge(edge[1], edge[0], edge[2])
+                if (
+                    (
+                        self.graph.has_edge(*edge)
+                        and self.graph.edges[edge].get("aeroway") == "parking_position"
+                    )
+                    or (
+                        self.graph.has_edge(edge[1], edge[0], edge[2])
+                        and self.graph.edges[edge[1], edge[0], edge[2]].get("aeroway")
+                        == "parking_position"
+                    )
+                )
             )
             cleaned_clusters[c_id] = StandCluster(
                 c_id=cluster.c_id,
@@ -145,44 +166,6 @@ class EditorSession:
             )
             updated[c_id] = StandCluster(c_id=cluster.c_id, stands=remaining, name=cluster.name)
         self.airport_graph.stand_clusters = updated
-
-    def _replace_edge_in_clusters(
-        self, old_edge: EdgeId, new_edges: Sequence[EdgeId]
-    ) -> None:
-        """Preserve StandCluster membership when an existing parking edge is split or rewired."""
-        old_canon = canonical_edge_id(old_edge)
-        replacement_edges = [
-            edge
-            for edge in new_edges
-            if self.graph.has_edge(*edge)
-            and self.graph.edges[edge].get("aeroway") == "parking_position"
-        ]
-        updated: dict[int, StandCluster] = {}
-        changed = False
-        for c_id, cluster in self.airport_graph.stand_clusters.items():
-            if not any(canonical_edge_id(edge) == old_canon for edge in cluster.stands):
-                updated[c_id] = cluster
-                continue
-            changed = True
-            next_stands: list[EdgeId] = []
-            seen: set[EdgeId] = set()
-            for edge in cluster.stands:
-                if canonical_edge_id(edge) == old_canon:
-                    for repl in replacement_edges:
-                        canon = canonical_edge_id(repl)
-                        if canon not in seen:
-                            seen.add(canon)
-                            next_stands.append(repl)
-                else:
-                    canon = canonical_edge_id(edge)
-                    if canon not in seen:
-                        seen.add(canon)
-                        next_stands.append(edge)
-            updated[c_id] = StandCluster(
-                c_id=cluster.c_id, stands=tuple(next_stands), name=cluster.name
-            )
-        if changed:
-            self.airport_graph.stand_clusters = updated
 
     def create_stand_cluster(
         self,
@@ -414,16 +397,15 @@ class EditorSession:
                 self.airport_graph.source_edges[source_id] = SourceEdge(
                     source_id, geometry, "manual", attributes=attributes
                 )
-                key = self.graph.add_edge(
+                edge_data = dict(attributes)
+                finalize_derived_edge_data(
+                    self.airport_graph,
+                    edge_data,
                     u,
                     v,
-                    geometry=geometry,
-                    first=u,
-                    last=v,
-                    source_type="manual",
-                    source_segments=(SourceSegment(source_id, 0.0, length),),
-                    **attributes,
+                    (SourceSegment(source_id, 0.0, length),),
                 )
+                key = self.graph.add_edge(u, v, **edge_data)
                 validate_edge_endpoints(self.airport_graph, edge_ids=[(u, v, key)])
                 validate_edge_sources(self.airport_graph, edge_ids=[(u, v, key)])
             return CommandResult(key, self.revision)
@@ -1038,23 +1020,10 @@ class EditorSession:
                 if start_node == end_node:
                     raise ValueError("新派生边的起点和终点不能为同一节点")
 
-                geometry = geometry_from_source_segments(
-                    self.airport_graph, (segment,), start_node, end_node
-                )
                 data = mutable_source_attributes(source.attributes)
-                data.update(
-                    geometry=geometry,
-                    first=start_node,
-                    last=end_node,
-                    source_type=source.source_type,
-                    osm_node_ids=self._source_nodes_in_interval(source_id, lo, hi),
+                finalize_derived_edge_data(
+                    self.airport_graph, data, start_node, end_node, (segment,)
                 )
-                apply_source_segments(data, (segment,))
-                length_m = self.airport_graph.length(geometry)
-                if "length" in data:
-                    data["length"] = length_m
-                if "length_m" in data:
-                    data["length_m"] = length_m
 
                 key = self.graph.add_edge(start_node, end_node, **data)
                 new_edge = (start_node, end_node, key)
@@ -1066,6 +1035,73 @@ class EditorSession:
                 validate_edge_endpoints(self.airport_graph, edge_ids=changed_edges)
                 validate_edge_sources(self.airport_graph, edge_ids=changed_edges)
             return CommandResult(new_edge, self.revision)
+
+    def topology_diagnostics(
+        self,
+        *,
+        max_turn_angle_deg: float = DEFAULT_MAX_TURN_ANGLE_DEG,
+        short_edge_m: float = DEFAULT_SHORT_EDGE_M,
+    ) -> dict[str, Any]:
+        """Compute full sharp-turn and complex-junction diagnostics for the current graph."""
+        with self.lock:
+            return compute_topology_diagnostics(
+                self.airport_graph,
+                max_turn_angle_deg=max_turn_angle_deg,
+                short_edge_m=short_edge_m,
+            )
+
+    def collapse_nodes_preview(
+        self,
+        node_ids: Sequence[Any],
+        hub_node_id: Any | None = None,
+        hub_position: Sequence[float] | None = None,
+        *,
+        max_turn_angle_deg: float = DEFAULT_MAX_TURN_ANGLE_DEG,
+        expected_revision: int,
+    ) -> CommandResult[dict[str, Any]]:
+        with self._checked(expected_revision):
+            try:
+                plan = plan_collapse_nodes(
+                    self.airport_graph,
+                    node_ids,
+                    hub_node_id,
+                    hub_position,
+                    max_turn_angle_deg=max_turn_angle_deg,
+                )
+            except KeyError as error:
+                raise GraphObjectNotFound(str(error.args[0])) from error
+            public_plan = {k: v for k, v in plan.items() if not k.startswith("_")}
+            return CommandResult(public_plan, self.revision)
+
+    def collapse_nodes(
+        self,
+        node_ids: Sequence[Any],
+        hub_node_id: Any | None = None,
+        hub_position: Sequence[float] | None = None,
+        *,
+        max_turn_angle_deg: float = DEFAULT_MAX_TURN_ANGLE_DEG,
+        expected_revision: int,
+    ) -> CommandResult[Any]:
+        with self._checked(expected_revision):
+            try:
+                plan = plan_collapse_nodes(
+                    self.airport_graph,
+                    node_ids,
+                    hub_node_id,
+                    hub_position,
+                    max_turn_angle_deg=max_turn_angle_deg,
+                )
+            except KeyError as error:
+                raise GraphObjectNotFound(str(error.args[0])) from error
+            with self._edit():
+                new_node_id = self._new_node_id() if plan["is_new_hub"] else None
+                hub_id, _added = apply_collapse_nodes(
+                    self.airport_graph,
+                    plan,
+                    revision=self.revision,
+                    new_node_id=new_node_id,
+                )
+            return CommandResult(hub_id, self.revision)
 
     def _incident_records(self, node: Any) -> list[dict[str, Any]]:
         records = []
@@ -1256,21 +1292,7 @@ class EditorSession:
                     f"仍有未配对半边 {sorted(unpaired)!r}；请取消删除或明确丢弃"
                 )
 
-            additions: list[tuple[Any, Any, dict[str, Any]]] = []
-            protected = {
-                "geometry",
-                "first",
-                "last",
-                "source_id",
-                "source_type",
-                "source_start_m",
-                "source_end_m",
-                "source_segments",
-                "osm_node_ids",
-                "split_from",
-                "length",
-                "length_m",
-            }
+            additions: list[tuple[Any, Any, dict[str, Any], tuple[EdgeId, EdgeId]]] = []
             for candidate in selected:
                 left, right = records[candidate["left"]], records[candidate["right"]]
                 first, last = left["outer"], right["outer"]
@@ -1278,36 +1300,29 @@ class EditorSession:
                 data = {
                     name: deepcopy(value)
                     for name, value in left["data"].items()
-                    if name not in protected
+                    if name not in PROTECTED_EDGE_ATTRIBUTES
                 }
-                data.update(
-                    geometry=geometry_from_source_segments(
-                        self.airport_graph, segments, first, last
-                    ),
-                    first=first,
-                    last=last,
-                )
-                length_m = self.airport_graph.length(data["geometry"])
                 if "length" in left["data"] or "length" in right["data"]:
-                    data["length"] = length_m
+                    data["length"] = 0.0
                 if "length_m" in left["data"] or "length_m" in right["data"]:
-                    data["length_m"] = length_m
-                apply_source_segments(data, segments)
-                if len(segments) == 1:
-                    source = self.airport_graph.get_source_edge(segments[0].source_id)
-                    data["source_type"] = source.source_type
-                    data["osm_node_ids"] = self._source_nodes_in_interval(
-                        segments[0].source_id,
-                        segments[0].source_start_m,
-                        segments[0].source_end_m,
-                    )
-                additions.append((first, last, data))
+                    data["length_m"] = 0.0
+                finalize_derived_edge_data(self.airport_graph, data, first, last, segments)
+                old_pair = (
+                    (left["u"], left["v"], left["key"]),
+                    (right["u"], right["v"], right["key"]),
+                )
+                additions.append((first, last, data, old_pair))
             with self._edit():
                 self.graph.remove_node(node)
                 added_edges = []
-                for first, last, data in additions:
+                cluster_replacements: dict[EdgeId, list[EdgeId]] = {}
+                for first, last, data, (old_left, old_right) in additions:
                     key = self.graph.add_edge(first, last, **data)
-                    added_edges.append((first, last, key))
+                    new_edge = (first, last, key)
+                    added_edges.append(new_edge)
+                    cluster_replacements[old_left] = [new_edge]
+                    cluster_replacements[old_right] = [new_edge]
+                remap_stand_clusters(self.airport_graph, cluster_replacements)
                 validate_edge_endpoints(self.airport_graph, edge_ids=added_edges)
                 validate_edge_sources(self.airport_graph, edge_ids=added_edges)
             return CommandResult(None, self.revision)
@@ -1331,22 +1346,17 @@ class EditorSession:
         with self._checked(expected_revision):
             u, v, key = self.require_edge(u, v, key)
             attributes = deepcopy(attributes)
-            with self._edit(topology_change=False):
+            existing = self.graph.edges[u, v, key]
+            semantic_change = (
+                existing.get("aeroway") != attributes.get("aeroway")
+                or existing.get("ref") != attributes.get("ref")
+            )
+            with self._edit(topology_change=semantic_change):
                 data = self.graph.edges[u, v, key]
-                protected_names = {
-                    "geometry",
-                    "first",
-                    "last",
-                    "source_id",
-                    "source_type",
-                    "source_start_m",
-                    "source_end_m",
-                    "source_segments",
-                    "osm_node_ids",
-                    "split_from",
+                protected = {
+                    name: data[name] for name in PROTECTED_EDGE_ATTRIBUTES if name in data
                 }
-                protected = {name: data[name] for name in protected_names if name in data}
-                for name in protected:
+                for name in PROTECTED_EDGE_ATTRIBUTES:
                     attributes.pop(name, None)
                 data.clear()
                 data.update(**protected, **attributes)
@@ -1431,46 +1441,6 @@ class EditorSession:
                 self._source_split_preview(u, v, key, longitude, latitude), self.revision
             )
 
-    def _manual_snap_preview(self, node: Any, u: Any, v: Any, key: Any) -> dict[str, Any]:
-        """Preview an explicit user-selected graph-node to source-edge snap."""
-        self.require_node(node)
-        u, v, key = self.require_edge(u, v, key)
-        if node in {u, v}:
-            raise ValueError("该节点已经是目标边的拓扑端点")
-        longitude, latitude = self.graph.nodes[node]["pos"][:2]
-        split = self._source_split_preview(u, v, key, longitude, latitude)
-        source = self.airport_graph.get_source_edge(split["source_id"])
-        projected_source = self.airport_graph.project_shape(source.geometry)
-        station = float(split["manual_station_m"])
-        snapped = projected_source.interpolate(station)
-        original = Point(self.airport_graph.project.transform(longitude, latitude))
-        distance_m = original.distance(snapped)
-        if distance_m > MANUAL_NODE_TO_EDGE_MAX_DISTANCE_M:
-            raise ValueError(
-                f"节点距离目标边 {distance_m:.3f} m，超过人工吸附上限 "
-                f"{MANUAL_NODE_TO_EDGE_MAX_DISTANCE_M:.3f} m"
-            )
-        snapped_position = tuple(self.airport_graph.to_wgs84.transform(*snapped.coords[0]))
-        return {
-            "node": repr(node),
-            "edge": repr((u, v, key)),
-            "original_position": (longitude, latitude),
-            "snapped_position": snapped_position,
-            "distance_m": distance_m,
-            "target_source_id": split["source_id"],
-            "target_station_m": station,
-            "segment_index": split["segment_index"],
-            "target_geometry": mapping(self.graph.edges[u, v, key]["geometry"]),
-            "connector_geometry": mapping(LineString([(longitude, latitude), snapped_position])),
-            "source_edge_unchanged": True,
-        }
-
-    def manual_snap_preview(
-        self, node: Any, u: Any, v: Any, key: Any, *, expected_revision: int
-    ) -> CommandResult[dict[str, Any]]:
-        with self._checked(expected_revision):
-            return CommandResult(self._manual_snap_preview(node, u, v, key), self.revision)
-
     def _split_source_chain_with_existing_node(
         self,
         u: Any,
@@ -1480,7 +1450,7 @@ class EditorSession:
         segment_index: int,
         station: float,
         *,
-        endpoint_error: str = "人工吸附位置不能与目标边端点重合",
+        endpoint_error: str = "切分位置不能与目标边端点重合",
     ) -> list[tuple[Any, Any, Any]]:
         data = deepcopy(self.graph.edges[u, v, key])
         segments = edge_source_segments(data)
@@ -1489,80 +1459,14 @@ class EditorSession:
             raise ValueError(endpoint_error)
         first, last = data.get("first", u), data.get("last", v)
         left_data, right_data = deepcopy(data), deepcopy(data)
-        left_data.update(
-            geometry=geometry_from_source_segments(self.airport_graph, left_segments, first, node),
-            first=first,
-            last=node,
-        )
-        right_data.update(
-            geometry=geometry_from_source_segments(self.airport_graph, right_segments, node, last),
-            first=node,
-            last=last,
-        )
-        apply_source_segments(left_data, left_segments)
-        apply_source_segments(right_data, right_segments)
-        for edge_data, chain in ((left_data, left_segments), (right_data, right_segments)):
-            if len(chain) == 1:
-                only = chain[0]
-                edge_data["source_type"] = self.airport_graph.get_source_edge(
-                    only.source_id
-                ).source_type
-                edge_data["osm_node_ids"] = self._source_nodes_in_interval(
-                    only.source_id, only.source_start_m, only.source_end_m
-                )
-            length_m = self.airport_graph.length(edge_data["geometry"])
-            if "length" in edge_data:
-                edge_data["length"] = length_m
-            if "length_m" in edge_data:
-                edge_data["length_m"] = length_m
+        finalize_derived_edge_data(self.airport_graph, left_data, first, node, left_segments)
+        finalize_derived_edge_data(self.airport_graph, right_data, node, last, right_segments)
         self.graph.remove_edge(u, v, key)
         left_key = self.graph.add_edge(first, node, **left_data)
         right_key = self.graph.add_edge(node, last, **right_data)
         created = [(first, node, left_key), (node, last, right_key)]
-        self._replace_edge_in_clusters((u, v, key), created)
+        remap_stand_clusters(self.airport_graph, {(u, v, key): created})
         return created
-
-    def manual_snap_node_to_edge(
-        self, node: Any, u: Any, v: Any, key: Any, *, expected_revision: int
-    ) -> CommandResult[None]:
-        with self._checked(expected_revision):
-            self.require_node(node)
-            u, v, key = self.require_edge(u, v, key)
-            preview = self._manual_snap_preview(node, u, v, key)
-            incident = [
-                (eu, ev, edge_key)
-                for eu, ev, edge_key in self.graph.edges(node, keys=True)
-                if (eu, ev, edge_key) != (u, v, key)
-            ]
-            with self._edit():
-                self.graph.nodes[node]["pos"] = tuple(preview["snapped_position"])
-                changed_edges = []
-                for eu, ev, edge_key in incident:
-                    data = self.graph.edges[eu, ev, edge_key]
-                    segments = edge_source_segments(data)
-                    first, last = data.get("first", eu), data.get("last", ev)
-                    data["geometry"] = geometry_from_source_segments(
-                        self.airport_graph, segments, first, last
-                    )
-                    length_m = self.airport_graph.length(data["geometry"])
-                    if "length" in data:
-                        data["length"] = length_m
-                    if "length_m" in data:
-                        data["length_m"] = length_m
-                    changed_edges.append((eu, ev, edge_key))
-                changed_edges.extend(
-                    self._split_source_chain_with_existing_node(
-                        u,
-                        v,
-                        key,
-                        node,
-                        int(preview["segment_index"]),
-                        float(preview["target_station_m"]),
-                    )
-                )
-                validate_edge_endpoints(self.airport_graph, edge_ids=changed_edges)
-                validate_edge_sources(self.airport_graph, edge_ids=changed_edges)
-            return CommandResult(None, self.revision)
 
     def split_source_edge(
         self,
@@ -1628,11 +1532,4 @@ class EditorSession:
     def _source_nodes_in_interval(
         self, source_id: str, start_m: float, end_m: float
     ) -> tuple[Any, ...]:
-        """Return the original OSM nodes covered by one source interval."""
-        source = self.airport_graph.get_source_edge(source_id)
-        stations = cumulative_distances(self.airport_graph, source.geometry)
-        result = []
-        for node_id, station in zip(source.osm_node_ids, stations):
-            if start_m - 1e-3 <= station <= end_m + 1e-3:
-                result.append(node_id)
-        return tuple(result)
+        return source_nodes_in_interval(self.airport_graph, source_id, start_m, end_m)

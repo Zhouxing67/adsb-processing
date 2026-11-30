@@ -172,6 +172,14 @@ function Workspace() {
   };
 
   const handleBoxSelect = (bounds: GeoBounds) => {
+    if (wb.tool === 'collapse') {
+      const matchedNodes = state.nodes.features.filter(node => {
+        const [lng, lat] = node.geometry.coordinates;
+        return lng >= bounds.minLng && lng <= bounds.maxLng && lat >= bounds.minLat && lat <= bounds.maxLat;
+      });
+      editor.addCollapseNodes(matchedNodes);
+      return;
+    }
     const matched = state.edges.features.filter(
       edge =>
         edge.properties.aeroway === 'parking_position' &&
@@ -221,8 +229,8 @@ function Workspace() {
           spreadRoutes={layers.spreadRoutes}
           colorByCluster={layers.colorByCluster || wb.tool === 'cluster'}
           zoomLocked={zoomLocked}
-          boxSelectEnabled={wb.tool === 'cluster'}
-          boxSelectSticky={editor.clusterBoxSelect}
+          boxSelectEnabled={wb.tool === 'cluster' || wb.tool === 'collapse'}
+          boxSelectSticky={wb.tool === 'cluster' ? editor.clusterBoxSelect : editor.collapseBoxSelect}
           selected={selectedFeatures}
           drawPoints={editor.drawPoints}
           previewOverlays={derive.preview ? derive.previewOverlays : editor.previewOverlays}
@@ -268,6 +276,8 @@ function Workspace() {
         )}
         <SourceOverlapPicker candidates={derive.overlapCandidates} onSelect={derive.selectOverlapCandidate} onClose={derive.clearOverlaps} />
         <EditorToolOverlay
+          collapseNodeIds={editor.collapseNodeIds}
+          collapseBoxSelect={editor.collapseBoxSelect}
           clusterEdges={editor.clusterEdges}
           standClusters={state.stand_clusters ?? []}
           clusterBoxSelect={editor.clusterBoxSelect}
@@ -276,6 +286,8 @@ function Workspace() {
           drawRef={editor.drawRef}
           onDrawAerowayChange={editor.setDrawAeroway}
           onDrawRefChange={editor.setDrawRef}
+          onCollapseBoxSelectChange={editor.setCollapseBoxSelect}
+          onPreviewCollapse={editor.previewCollapse}
           onClusterBoxSelectChange={editor.setClusterBoxSelect}
           onCreateCluster={editor.createCluster}
           onAssignCluster={editor.assignCluster}
@@ -340,6 +352,12 @@ function Workspace() {
           }}
           onClearAngleEdges={() => setAngleEdges([])}
           onHighlightClusterEdges={setInspectedClusterEdges}
+          onLoadCollapse={(nodeIds, autoPreview) => {
+            setInspectedClusterEdges([]);
+            if (!graphEditing) setGraphEditing(true);
+            setRightOpen(true);
+            editor.loadNodesForCollapse(nodeIds, autoPreview);
+          }}
         />
       ) : (
         flightLeft && (

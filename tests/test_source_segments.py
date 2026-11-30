@@ -525,53 +525,6 @@ def test_derive_source_scenario4_crossing_no_implicit_connect_and_explicit_attac
     assert "1" not in session.graph
 
 
-def test_manual_snap_moves_graph_node_splits_target_and_preserves_sources(tmp_path: Path):
-    graph = crossing_graph()
-    positions = {"6": position(10.2, -5), "7": position(20, -5)}
-    spur = source_edge("spur", ("7", "6"), ((20, -5), (10.2, -5)))
-    graph.source_edges[spur.source_id] = spur
-    graph.source_nodes.update(
-        {
-            node: SourceNode(node, node_position, (node,))
-            for node, node_position in positions.items()
-        }
-    )
-    for node, node_position in positions.items():
-        graph.graph.add_node(node, pos=node_position, source_type="osm")
-    add_derived_edge(graph.graph, spur, "7", "6", 0, graph.length(spur.geometry), spur.geometry)
-    session = EditorSession(graph)
-    original_sources = {
-        source_id: source.geometry.wkb
-        for source_id, source in session.airport_graph.source_edges.items()
-    }
-
-    preview = session.manual_snap_preview(
-        "6", "4", "2", 0, expected_revision=session.revision
-    ).value
-    session.manual_snap_node_to_edge("6", "4", "2", 0, expected_revision=session.revision)
-
-    assert preview["distance_m"] == pytest.approx(0.2, abs=1e-3)
-    assert session.graph.degree("6") == 3
-    assert session.graph.has_edge("4", "6")
-    assert session.graph.has_edge("6", "2")
-    assert {
-        source_id: source.geometry.wkb
-        for source_id, source in session.airport_graph.source_edges.items()
-    } == original_sources
-    validate_edge_endpoints(session.airport_graph)
-    validate_edge_sources(session.airport_graph)
-
-    path = tmp_path / "snapped.json"
-    save_graph(session.airport_graph, path)
-    loaded = load_graph(path)
-    assert loaded.graph.nodes["6"]["pos"] == pytest.approx(preview["snapped_position"])
-    assert loaded.graph.has_edge("4", "6")
-    assert loaded.graph.has_edge("6", "2")
-
-    session.undo(expected_revision=session.revision)
-    assert session.graph.nodes["6"]["pos"] == pytest.approx(positions["6"])
-
-
 def test_unpaired_half_edges_require_explicit_discard_confirmation():
     graph = crossing_graph()
     graph.graph.remove_edge("2", "5", 0)

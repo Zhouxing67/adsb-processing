@@ -5,19 +5,20 @@ from __future__ import annotations
 from pathlib import Path as FilePath
 from typing import Any, Callable
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, StrictInt
 
 from utils.json_value import to_json_value
 
 from .api_models import (
+    CollapseNodesPreviewResponse,
     DeleteEdgePreviewResponse,
     DeleteNodePreviewResponse,
     DeriveSourcePreviewResponse,
     GraphCommandResponse,
-    ManualSnapPreviewResponse,
     SourceEdgesResponse,
     SplitSourcePreviewResponse,
+    TopologyDiagnosticsResponse,
 )
 from .editor import EditorSession
 from .identifiers import EdgeIdentity, NodeIdField
@@ -62,6 +63,13 @@ class DeriveSourceRequest(VersionedRequest):
     end: DeriveEndpointSpecRequest | None = None
 
 
+class CollapseNodesRequest(VersionedRequest):
+    node_ids: list[NodeIdField] = Field(default_factory=list)
+    hub_node_id: NodeIdField | None = None
+    hub_position: tuple[float, float] | None = None
+    max_turn_angle_deg: float = Field(default=130.0, gt=0.0, le=180.0)
+
+
 class UpdatedNodeAttributes(VersionedRequest):
     node: NodeIdField
     attributes: dict[str, Any]
@@ -87,11 +95,6 @@ class SourceSplitRequest(VersionedRequest):
     longitude: float
     latitude: float
     osm_node_id: NodeIdField | None = None
-
-
-class ManualSnapRequest(VersionedRequest):
-    node: NodeIdField
-    edge: EdgeIdentity
 
 
 class CreateStandClusterRequest(VersionedRequest):
@@ -213,6 +216,53 @@ def build_graph_router(
             revision=result.revision,
         )
 
+    @router.get("/api/topology-diagnostics")
+    def topology_diagnostics(
+        max_turn_angle_deg: float = Query(default=130.0, gt=0.0, le=180.0),
+        short_edge_m: float = Query(default=60.0, gt=0.0, le=500.0),
+    ) -> TopologyDiagnosticsResponse:
+        with session.lock:
+            payload = session.topology_diagnostics(
+                max_turn_angle_deg=max_turn_angle_deg,
+                short_edge_m=short_edge_m,
+            )
+            return TopologyDiagnosticsResponse.model_validate(
+                {**to_json_value(payload), "revision": session.revision}
+            )
+
+    @router.post("/api/collapse-nodes-preview")
+    def collapse_nodes_preview(item: CollapseNodesRequest) -> CollapseNodesPreviewResponse:
+        try:
+            result = session.collapse_nodes_preview(
+                item.node_ids,
+                item.hub_node_id,
+                item.hub_position,
+                max_turn_angle_deg=item.max_turn_angle_deg,
+                expected_revision=item.expected_revision,
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        return CollapseNodesPreviewResponse.model_validate(
+            {**to_json_value(result.value), "revision": result.revision}
+        )
+
+    @router.post("/api/collapse-nodes-confirm")
+    def collapse_nodes_confirm(item: CollapseNodesRequest) -> GraphCommandResponse:
+        try:
+            result = session.collapse_nodes(
+                item.node_ids,
+                item.hub_node_id,
+                item.hub_position,
+                max_turn_angle_deg=item.max_turn_angle_deg,
+                expected_revision=item.expected_revision,
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        return GraphCommandResponse(
+            message=f"已塌缩简化 {len(item.node_ids)} 个节点，汇聚中心为 {result.value!r}",
+            revision=result.revision,
+        )
+
     @router.post("/api/delete-edge-preview")
     def delete_edge_preview(item: EdgeRequest) -> DeleteEdgePreviewResponse:
         result = session.derived_edge_removal_preview(
@@ -289,33 +339,6 @@ def build_graph_router(
         return GraphCommandResponse(
             message=f"已在 SourceEdge 上使用节点 {node.value!r} 切分",
             revision=node.revision,
-        )
-
-    @router.post("/api/manual-snap-preview")
-    def manual_snap_preview(item: ManualSnapRequest) -> ManualSnapPreviewResponse:
-        edge = item.edge.as_tuple()
-        try:
-            result = session.manual_snap_preview(
-                item.node, *edge, expected_revision=item.expected_revision
-            )
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-        return ManualSnapPreviewResponse.model_validate(
-            {**to_json_value(result.value), "revision": result.revision}
-        )
-
-    @router.post("/api/manual-snap-confirm")
-    def manual_snap_confirm(item: ManualSnapRequest) -> GraphCommandResponse:
-        edge = item.edge.as_tuple()
-        try:
-            result = session.manual_snap_node_to_edge(
-                item.node, *edge, expected_revision=item.expected_revision
-            )
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-        return GraphCommandResponse(
-            message=f"已将节点 {item.node!r} 人工接入目标边",
-            revision=result.revision,
         )
 
     @router.post("/api/update-node")
