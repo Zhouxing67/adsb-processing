@@ -149,6 +149,44 @@ class EditorSession:
             updated[c_id] = StandCluster(c_id=cluster.c_id, stands=remaining, name=cluster.name)
         self.airport_graph.stand_clusters = updated
 
+    def _replace_edge_in_clusters(
+        self, old_edge: EdgeId, new_edges: Sequence[EdgeId]
+    ) -> None:
+        """Preserve StandCluster membership when an existing parking edge is split or rewired."""
+        old_canon = canonical_edge_id(old_edge)
+        replacement_edges = [
+            edge
+            for edge in new_edges
+            if self.graph.has_edge(*edge)
+            and self.graph.edges[edge].get("aeroway") == "parking_position"
+        ]
+        updated: dict[int, StandCluster] = {}
+        changed = False
+        for c_id, cluster in self.airport_graph.stand_clusters.items():
+            if not any(canonical_edge_id(edge) == old_canon for edge in cluster.stands):
+                updated[c_id] = cluster
+                continue
+            changed = True
+            next_stands: list[EdgeId] = []
+            seen: set[EdgeId] = set()
+            for edge in cluster.stands:
+                if canonical_edge_id(edge) == old_canon:
+                    for repl in replacement_edges:
+                        canon = canonical_edge_id(repl)
+                        if canon not in seen:
+                            seen.add(canon)
+                            next_stands.append(repl)
+                else:
+                    canon = canonical_edge_id(edge)
+                    if canon not in seen:
+                        seen.add(canon)
+                        next_stands.append(edge)
+            updated[c_id] = StandCluster(
+                c_id=cluster.c_id, stands=tuple(next_stands), name=cluster.name
+            )
+        if changed:
+            self.airport_graph.stand_clusters = updated
+
     def create_stand_cluster(
         self,
         edges: Sequence[EdgeId],
@@ -1689,12 +1727,14 @@ class EditorSession:
         node: Any,
         segment_index: int,
         station: float,
+        *,
+        endpoint_error: str = "人工吸附位置不能与目标边端点重合",
     ) -> list[tuple[Any, Any, Any]]:
         data = deepcopy(self.graph.edges[u, v, key])
         segments = edge_source_segments(data)
         left_segments, right_segments = split_source_chain(segments, segment_index, station)
         if not left_segments or not right_segments:
-            raise ValueError("人工吸附位置不能与目标边端点重合")
+            raise ValueError(endpoint_error)
         first, last = data.get("first", u), data.get("last", v)
         left_data, right_data = deepcopy(data), deepcopy(data)
         left_data.update(
@@ -1726,7 +1766,9 @@ class EditorSession:
         self.graph.remove_edge(u, v, key)
         left_key = self.graph.add_edge(first, node, **left_data)
         right_key = self.graph.add_edge(node, last, **right_data)
-        return [(first, node, left_key), (node, last, right_key)]
+        created = [(first, node, left_key), (node, last, right_key)]
+        self._replace_edge_in_clusters((u, v, key), created)
+        return created
 
     def manual_snap_node_to_edge(
         self, node: Any, u: Any, v: Any, key: Any, *, expected_revision: int
@@ -1818,39 +1860,15 @@ class EditorSession:
             with self._edit():
                 if node not in self.graph:
                     self.graph.add_node(node, pos=position, **attributes)
-                first, last = data.get("first", u), data.get("last", v)
-                left_data, right_data = deepcopy(data), deepcopy(data)
-                left_data.update(
-                    geometry=geometry_from_source_segments(
-                        self.airport_graph, left_segments, first, node
-                    ),
-                    first=first,
-                    last=node,
+                self._split_source_chain_with_existing_node(
+                    u,
+                    v,
+                    key,
+                    node,
+                    segment_index,
+                    station,
+                    endpoint_error="切分位置不能与派生边端点重合",
                 )
-                right_data.update(
-                    geometry=geometry_from_source_segments(
-                        self.airport_graph, right_segments, node, last
-                    ),
-                    first=node,
-                    last=last,
-                )
-                apply_source_segments(left_data, left_segments)
-                apply_source_segments(right_data, right_segments)
-                for edge_data, chain in (
-                    (left_data, left_segments),
-                    (right_data, right_segments),
-                ):
-                    if len(chain) == 1:
-                        only = chain[0]
-                        edge_data["source_type"] = self.airport_graph.get_source_edge(
-                            only.source_id
-                        ).source_type
-                        edge_data["osm_node_ids"] = self._source_nodes_in_interval(
-                            only.source_id, only.source_start_m, only.source_end_m
-                        )
-                self.graph.remove_edge(u, v, key)
-                self.graph.add_edge(first, node, **left_data)
-                self.graph.add_edge(node, last, **right_data)
                 validate_edge_endpoints(self.airport_graph)
                 validate_edge_sources(self.airport_graph)
             return CommandResult(node, self.revision)

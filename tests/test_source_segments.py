@@ -836,3 +836,86 @@ def test_hmm_geometry_and_length_remain_stable_after_safe_manual_simplification(
         < 1e-6
     )
     assert len(after) < len(before)
+
+
+def test_split_source_edge_recalculates_length_attributes():
+    source = source_edge("way_len", ("1", "2"), ((0, 0), (171, 0)))
+    graph = nx.MultiGraph()
+    graph.add_node("1", pos=position(0, 0), source_type="osm")
+    graph.add_node("2", pos=position(171, 0), source_type="osm")
+    add_derived_edge(graph, source, "1", "2", 0.0, 171.0, source.geometry)
+    graph.edges["1", "2", 0]["length"] = 171.0
+    graph.edges["1", "2", 0]["length_m"] = 171.0
+    airport = AirportGraph(
+        graph,
+        PROJECTION,
+        source_nodes={
+            "1": SourceNode("1", position(0, 0), ("1",)),
+            "2": SourceNode("2", position(171, 0), ("2",)),
+        },
+        source_edges={"way_len": source},
+    )
+    session = EditorSession(airport)
+    mid = position(85.5, 0)
+
+    split_node = session.split_source_edge(
+        "1", "2", 0, mid[0], mid[1], osm_node_id=None, expected_revision=session.revision
+    ).value
+
+    edges = list(session.graph.edges(split_node, keys=True, data=True))
+    assert len(edges) == 2
+    lengths = [data["length_m"] for _u, _v, _k, data in edges]
+    for _u, _v, _k, data in edges:
+        geom_len = session.airport_graph.length(data["geometry"])
+        assert data["length_m"] == pytest.approx(geom_len, abs=1e-3)
+        assert data["length"] == pytest.approx(geom_len, abs=1e-3)
+    assert sum(lengths) == pytest.approx(171.0, abs=1e-2)
+
+
+def test_split_clustered_parking_edge_preserves_stand_cluster_and_undo(tmp_path: Path):
+    source = SourceEdge(
+        "stand_way",
+        LineString([position(0, 0), position(60, 0)]),
+        source_type="osm",
+        osm_way_id="9001",
+        osm_node_ids=("1", "2"),
+        attributes={"aeroway": "parking_position", "ref": "P1"},
+    )
+    graph = nx.MultiGraph()
+    graph.add_node("1", pos=position(0, 0), source_type="osm")
+    graph.add_node("2", pos=position(60, 0), source_type="osm")
+    add_derived_edge(graph, source, "1", "2", 0.0, 60.0, source.geometry)
+    graph.edges["1", "2", 0]["aeroway"] = "parking_position"
+    graph.edges["1", "2", 0]["ref"] = "P1"
+    airport = AirportGraph(
+        graph,
+        PROJECTION,
+        source_nodes={
+            "1": SourceNode("1", position(0, 0), ("1",)),
+            "2": SourceNode("2", position(60, 0), ("2",)),
+        },
+        source_edges={"stand_way": source},
+    )
+    session = EditorSession(airport)
+    cluster = session.create_stand_cluster(
+        [("1", "2", 0)], name="East", expected_revision=session.revision
+    ).value
+    mid = position(30, 0)
+
+    split_node = session.split_source_edge(
+        "1", "2", 0, mid[0], mid[1], osm_node_id=None, expected_revision=session.revision
+    ).value
+
+    updated_cluster = session.airport_graph.stand_clusters[cluster.c_id]
+    assert len(updated_cluster.stands) == 2
+    assert all(split_node in (u, v) for u, v, _k in updated_cluster.stands)
+
+    saved_path = tmp_path / "clustered_split.json"
+    session.save(saved_path, expected_revision=session.revision)
+    reloaded = load_graph(saved_path)
+    assert cluster.c_id in reloaded.stand_clusters
+    assert len(reloaded.stand_clusters[cluster.c_id].stands) == 2
+
+    session.undo(expected_revision=session.revision)
+    restored_cluster = session.airport_graph.stand_clusters[cluster.c_id]
+    assert restored_cluster.stands == (("1", "2", 0),)
