@@ -193,6 +193,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/route-selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Route Selection */
+        get: operations["route_selection_api_route_selection_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/routes": {
         parameters: {
             query?: never;
@@ -1392,6 +1409,13 @@ export interface components {
             /** Total Pages */
             total_pages: number;
         };
+        /** RouteSelectionResponse */
+        RouteSelectionResponse: {
+            /** Count */
+            count: number;
+            /** Route Ids */
+            route_ids: string[];
+        };
         /** SpatialStandCandidate */
         SpatialStandCandidate: {
             /** Consecutive Points */
@@ -1609,6 +1633,7 @@ export interface operations {
                 route_id?: string | null;
                 movement_type?: string | null;
                 match_status?: string | null;
+                failure_type?: string | null;
                 min_points?: number;
                 max_points?: number | null;
                 stands?: string[];
@@ -1658,6 +1683,7 @@ export interface operations {
                 route_id?: string | null;
                 movement_type?: string | null;
                 match_status?: string | null;
+                failure_type?: string | null;
                 min_points?: number;
                 max_points?: number | null;
                 stands?: string[];
@@ -2054,6 +2080,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatchSubmissionResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    route_selection_api_route_selection_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                movement?: string | null;
+                stand_ref?: string | null;
+                stand_refs?: string[];
+                runway_ref?: string | null;
+                status?: string | null;
+                all_graphs?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RouteSelectionResponse"];
                 };
             };
             /** @description Request validation error */

@@ -159,6 +159,39 @@ class RouteLibraryService:
             "page_size": page_size,
         }
 
+    def filtered_route_ids(
+        self,
+        *,
+        query: str = "",
+        movement: str | None = None,
+        stand_ref: str | None = None,
+        stand_refs: Sequence[str] | None = None,
+        runway_ref: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        """Return selectable (current-graph) route_ids matching active filters."""
+        normalized_movement = normalize_movement(movement) if movement else None
+        normalized_stand = stand_ref.strip() if stand_ref and stand_ref.strip() else None
+        normalized_stands = (
+            None
+            if stand_refs is None
+            else [item.strip() for item in stand_refs if item and item.strip()]
+        )
+        normalized_runway = (
+            normalize_runway_ref(runway_ref) if runway_ref and runway_ref.strip() else None
+        )
+        normalized_status = RouteStatus(status).value if status else None
+        route_ids = self.repository.query_route_ids(
+            graph_id=self.graph_id,
+            movement=normalized_movement,
+            stand_ref=normalized_stand,
+            stand_refs=normalized_stands,
+            runway_ref=normalized_runway,
+            status=normalized_status,
+            query=query,
+        )
+        return {"route_ids": route_ids, "count": len(route_ids)}
+
     def coverage(self) -> dict[str, Any]:
         """Compute fine-grained (stand) and coarse-grained (cluster) OD coverage."""
         all_stands = sorted(self.airport_graph.stand_to_edges.keys())

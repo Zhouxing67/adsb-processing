@@ -192,6 +192,13 @@ class FlightMatchTasks:
     def keys_with_status(self, status: str) -> list[str]:
         return [key for key, item in self.results.items() if item.status == status]
 
+    def keys_with_failure_type(self, failure_type: str) -> list[str]:
+        return [
+            key
+            for key, item in self.results.items()
+            if item.status == "failed" and item.failure_type == failure_type
+        ]
+
     def non_unmatched_keys(self) -> list[str]:
         return [key for key, item in self.results.items() if item.status != "unmatched"]
 

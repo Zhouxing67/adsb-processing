@@ -570,3 +570,32 @@ def test_route_and_flight_sorting_and_route_flights_traceability():
             "/api/routes", params={"stand_refs": ["999"]}
         ).json()
         assert by_stand_refs_empty["total"] == 0
+
+        selected_routes = client.get(
+            "/api/route-selection", params={"stand_refs": ["009"]}
+        ).json()
+        assert selected_routes["count"] == 2
+        assert set(selected_routes["route_ids"]) == {short_route.route_id, long_route.route_id}
+
+        bad_failure = client.get("/api/flights", params={"failure_type": "not_a_real_code"})
+        assert bad_failure.status_code == 400
+
+    workbench = FlightWorkbench(airport_graph, flight_database=store)
+    try:
+        all_items = workbench.catalogue()["items"]
+        f1_key = next(item["flight_key"] for item in all_items if item["flight_id"] == "F1")
+        f2_key = next(item["flight_key"] for item in all_items if item["flight_id"] == "F2")
+        workbench.results[f1_key].status = "failed"
+        workbench.results[f1_key].failure_type = "unknown_od"
+        workbench.results[f2_key].status = "failed"
+        workbench.results[f2_key].failure_type = "no_candidates"
+
+        unknown_od_page = workbench.catalogue(
+            FlightFilter(status="failed", failure_type="unknown_od")
+        )
+        assert [item["flight_id"] for item in unknown_od_page["items"]] == ["F1"]
+
+        unknown_od_sel = workbench.filtered_keys(FlightFilter(failure_type="unknown_od"))
+        assert unknown_od_sel["flight_keys"] == [f1_key]
+    finally:
+        workbench.close()

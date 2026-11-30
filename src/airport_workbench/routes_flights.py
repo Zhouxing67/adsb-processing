@@ -36,6 +36,7 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
         route_id=item.route_id,
         movement_type=item.movement_type,
         status=item.match_status,
+        failure_type=item.failure_type,
         min_points=item.min_points,
         max_points=item.max_points,
         stands=tuple(item.stands),

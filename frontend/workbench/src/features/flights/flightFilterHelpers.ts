@@ -2,7 +2,11 @@ import type { FlightCatalogueQuery } from '@/api/client';
 import type { FlightCatalogue, StandCluster } from '@/api/types';
 import type { TableSortState } from '@/components/ui/workbench-shell';
 import { formatClusterLabel } from '@/domain/features';
-import { MATCH_STATUS_LABELS as statusLabels, MOVEMENT_LABELS as movementLabels } from '@/domain/palette';
+import {
+  MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
+  MATCH_STATUS_LABELS as statusLabels,
+  MOVEMENT_LABELS as movementLabels,
+} from '@/domain/palette';
 import type { DraftFilters } from './FlightFilterBar';
 import type { FlightFilters, FlightSortColumn } from './storage';
 
@@ -33,6 +37,7 @@ export function buildFlightQueryParams(
     route_id: filters.routeId.trim() || undefined,
     movement_type: filters.movement || undefined,
     match_status: filters.status || undefined,
+    failure_type: filters.failureType || undefined,
     min_points: filters.minimum,
     max_points: filters.maximum,
     stands: effectiveStands,
@@ -108,7 +113,18 @@ export function buildFlightFilterChips(
     chips.push({ id: 'movement', label: `进出港: ${movementLabels[filters.movement] ?? filters.movement}`, clear: () => applyFilterPatch({ movement: '' }) });
   }
   if (filters.status) {
-    chips.push({ id: 'status', label: `状态: ${statusLabels[filters.status] ?? filters.status}`, clear: () => applyFilterPatch({ status: '' }) });
+    chips.push({
+      id: 'status',
+      label: `状态: ${statusLabels[filters.status] ?? filters.status}`,
+      clear: () => applyFilterPatch({ status: '', failureType: '' }),
+    });
+  }
+  if (filters.failureType) {
+    chips.push({
+      id: 'failureType',
+      label: `失败类型: ${failureTypeLabels[filters.failureType] ?? filters.failureType}`,
+      clear: () => applyFilterPatch({ failureType: '' }),
+    });
   }
   if (filters.clusterId !== null) {
     const cluster = standClusters.find(item => item.c_id === filters.clusterId);

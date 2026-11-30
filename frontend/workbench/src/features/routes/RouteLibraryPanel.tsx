@@ -89,13 +89,16 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
 
       {data?.has_route_library && (
         <RouteBulkBar
-          selectedCount={batch.selectedRoutes.size}
+          selectedCount={batch.selectedRouteIds.size}
           selectedOnMapCount={batch.selectedOnMapCount}
           selectablePageCount={batch.selectablePageItems.length}
+          totalFilteredCount={data.total}
           allPageSelected={batch.allPageSelected}
+          allResultsChecked={ctrl.allResultsChecked}
           addingProgress={batch.addingProgress}
           detectingAnomalies={ctrl.detectingAnomalies}
           onTogglePage={batch.toggleSelectPage}
+          onToggleAllResults={checked => void ctrl.toggleAllResults(checked)}
           onClearSelection={batch.clearSelection}
           onAddSelectedToMap={() => void batch.addSelectedToMap()}
           onReplacePageToMap={() => void batch.replaceItemsOnMap(batch.selectablePageItems, data.page || ctrl.page)}
@@ -160,7 +163,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
             <TableBody>
               {(data?.items ?? []).map(item => {
                 const onMap = mapRoutes.has(item.route_id);
-                const checked = batch.selectedRoutes.has(item.route_id);
+                const checked = batch.selectedRouteIds.has(item.route_id);
                 const busy = ctrl.busyRouteId === item.route_id || batch.addingProgress !== null;
                 const odKey = `${item.movement}\0${item.stand_ref}\0${item.runway_ref ?? ''}`;
                 const sameOdCount = ctrl.odCounts.get(odKey) ?? 1;

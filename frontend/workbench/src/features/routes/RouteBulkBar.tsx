@@ -8,10 +8,13 @@ interface RouteBulkBarProps {
   selectedCount: number;
   selectedOnMapCount: number;
   selectablePageCount: number;
+  totalFilteredCount: number;
   allPageSelected: boolean;
+  allResultsChecked: boolean;
   addingProgress: { done: number; total: number } | null;
   detectingAnomalies?: boolean;
   onTogglePage(): void;
+  onToggleAllResults(checked: boolean): void;
   onClearSelection(): void;
   onAddSelectedToMap(): void;
   onReplacePageToMap(): void;
@@ -24,10 +27,13 @@ export function RouteBulkBar({
   selectedCount,
   selectedOnMapCount,
   selectablePageCount,
+  totalFilteredCount,
   allPageSelected,
+  allResultsChecked,
   addingProgress,
   detectingAnomalies = false,
   onTogglePage,
+  onToggleAllResults,
   onClearSelection,
   onAddSelectedToMap,
   onReplacePageToMap,
@@ -46,6 +52,15 @@ export function RouteBulkBar({
             onCheckedChange={onTogglePage}
           />
           <span>选择本页</span>
+        </Label>
+        <Label className="inline-flex cursor-pointer items-center gap-1.5 font-normal text-foreground">
+          <Checkbox
+            aria-label="选择全部结果"
+            disabled={totalFilteredCount === 0}
+            checked={totalFilteredCount > 0 && allResultsChecked}
+            onCheckedChange={checked => onToggleAllResults(checked === true)}
+          />
+          <span>选择全部结果</span>
         </Label>
         <IconActionButton
           variant="ghost"

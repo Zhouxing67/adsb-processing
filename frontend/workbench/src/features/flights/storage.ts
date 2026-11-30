@@ -3,6 +3,7 @@ export interface FlightFilters {
   routeId: string;
   movement: string;
   status: string;
+  failureType: string;
   clusterId: number | null;
   minimum: number;
   maximum: number | null;
@@ -37,6 +38,7 @@ export const defaultFlightFilters: FlightFilters = {
   routeId: '',
   movement: '',
   status: '',
+  failureType: '',
   clusterId: null,
   minimum: 0,
   maximum: null,

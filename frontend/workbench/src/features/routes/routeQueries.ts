@@ -1,17 +1,14 @@
-import type { RouteListQuery } from '@/api/client';
+import type { RouteListQuery, RouteSelectionQuery } from '@/api/client';
 import type { StandCluster } from '@/api/types';
 import type { TableSortState } from '@/components/ui/workbench-shell';
 import type { RouteFilters } from './RouteFilterBar';
 
 export type RouteSortColumn = 'flight_count' | 'total_length_m' | 'edge_count';
 
-export function routeListParams(
+export function routeSelectionParams(
   filters: RouteFilters,
   standClusters: StandCluster[],
-  page: number,
-  pageSize: number,
-  sort?: TableSortState<RouteSortColumn>,
-): RouteListQuery {
+): RouteSelectionQuery {
   const cluster = filters.clusterId
     ? standClusters.find(item => String(item.c_id) === filters.clusterId)
     : undefined;
@@ -23,6 +20,18 @@ export function routeListParams(
     runway_ref: filters.runway || undefined,
     status: filters.status || undefined,
     all_graphs: filters.allGraphs || undefined,
+  };
+}
+
+export function routeListParams(
+  filters: RouteFilters,
+  standClusters: StandCluster[],
+  page: number,
+  pageSize: number,
+  sort?: TableSortState<RouteSortColumn>,
+): RouteListQuery {
+  return {
+    ...routeSelectionParams(filters, standClusters),
     sort_by: sort?.sortBy ?? undefined,
     sort_dir: sort?.sortBy ? sort.sortDir : undefined,
     page,

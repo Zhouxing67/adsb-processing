@@ -20,6 +20,7 @@ export type GraphPostInput<P extends GraphPostPath> = Omit<GraphPostRequest<P>, 
 };
 export type FlightSelectionQuery = NonNullable<FlightOperations['flight_selection_api_flight_selection_get']['parameters']['query']>;
 export type FlightCatalogueQuery = NonNullable<FlightOperations['flights_catalogue_api_flights_get']['parameters']['query']>;
+export type RouteSelectionQuery = NonNullable<FlightOperations['route_selection_api_route_selection_get']['parameters']['query']>;
 export type RouteListQuery = NonNullable<FlightOperations['routes_list_api_routes_get']['parameters']['query']>;
 export type MatchStatusQuery = NonNullable<FlightOperations['match_status_api_matches_get']['parameters']['query']>;
 
@@ -45,7 +46,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 function json(method: string, body: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
-function queryString(params: FlightCatalogueQuery | FlightSelectionQuery | RouteListQuery | MatchStatusQuery): string {
+function queryString(params: FlightCatalogueQuery | FlightSelectionQuery | RouteListQuery | RouteSelectionQuery | MatchStatusQuery): string {
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === '') continue;
@@ -70,6 +71,8 @@ export const api = {
     return request<MatchStatus>(qs ? `/api/matches?${qs}` : '/api/matches', { signal });
   },
   routes: (params: RouteListQuery, signal?: AbortSignal) => request<RouteList>(`/api/routes?${queryString(params)}`, { signal }),
+  filteredRoutes: (params: RouteSelectionQuery) =>
+    request<FlightApi['schemas']['RouteSelectionResponse']>(`/api/route-selection?${queryString(params)}`),
   routeCoverage: (signal?: AbortSignal) => request<RouteCoverage>('/api/routes/coverage', { signal }),
   routeGeometry: (routeId: string, signal?: AbortSignal) => request<RouteGeometry>(`/api/routes/${encodeURIComponent(routeId)}/geometry`, { signal }),
   routeFlights: (routeId: string, limit = 50, signal?: AbortSignal) =>

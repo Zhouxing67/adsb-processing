@@ -19,6 +19,8 @@ from .api_models import (
     RouteItemResponse,
     RouteListRequest,
     RouteListResponse,
+    RouteSelectionRequest,
+    RouteSelectionResponse,
     UpdateRouteReviewRequest,
 )
 from .flights import CataloguePageOutOfRange, FlightWorkbench
@@ -55,6 +57,23 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
                     "total_pages": error.total_pages,
                 },
             ) from error
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+
+    @router.get("/api/route-selection")
+    def route_selection(
+        filters: Annotated[RouteSelectionRequest, Query()],
+    ) -> RouteSelectionResponse:
+        try:
+            value = flight_workbench.filtered_route_ids(
+                query=filters.q,
+                movement=filters.movement,
+                stand_ref=filters.stand_ref,
+                stand_refs=filters.stand_refs or None,
+                runway_ref=filters.runway_ref,
+                status=filters.status,
+            )
+            return RouteSelectionResponse.model_validate(value)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 

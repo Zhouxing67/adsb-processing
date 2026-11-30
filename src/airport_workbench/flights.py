@@ -15,7 +15,7 @@ from flight import Flight
 from flight.flight_catalogue_repository import STAND_COLUMNS
 from flight.flight_repository import FlightDatabase, database_flight_key, flight_source_name
 from flight.models import FlightSummary
-from path_map import MatchConfig
+from path_map import MapMatchingFailure, MatchConfig
 from utils.json_value import to_json_value
 
 from .api_models import HistoricalStandCandidate, StandRecommendations
@@ -26,6 +26,7 @@ from .serializers import flight_geojson, path_geojson
 from .stand_recommendations import StandGeometryIndex
 
 MATCH_STATUSES = {"unmatched", "queued", "matching", "success", "failed"}
+MATCH_FAILURE_TYPES = {member.value for member in MapMatchingFailure} | {"system"}
 
 
 class CataloguePageOutOfRange(ValueError):
@@ -58,6 +59,7 @@ class FlightFilter:
     route_id: str | None = None
     movement_type: str | None = None
     status: str | None = None
+    failure_type: str | None = None
     min_points: int = 0
     max_points: int | None = None
     stands: tuple[str, ...] = ()
@@ -71,6 +73,8 @@ class FlightFilter:
     ) -> FlightFilter:
         if self.status and self.status not in MATCH_STATUSES:
             raise ValueError("unknown match status")
+        if self.failure_type and self.failure_type not in MATCH_FAILURE_TYPES:
+            raise ValueError("unknown match failure_type")
         if self.min_points < 0:
             raise ValueError("min_points must be a non-negative integer")
         maximum = dataset_max_points if self.max_points is None else self.max_points
@@ -344,8 +348,15 @@ class FlightWorkbench:
             self._stand_options = list(stats["stand_options"])
 
     def _status_key_constraints(
-        self, status: str | None
+        self,
+        status: str | None,
+        failure_type: str | None = None,
     ) -> tuple[list[str] | None, list[str] | None]:
+        if failure_type:
+            if status and status != "failed":
+                return [], None
+            with self.lock:
+                return self.match_tasks.keys_with_failure_type(failure_type), None
         if not status:
             return None, None
         with self.lock:
@@ -365,7 +376,9 @@ class FlightWorkbench:
         if page < 1 or page_size < 1 or page_size > 100:
             raise ValueError("page must be >= 1 and page_size must be between 1 and 100")
         filters = filters.validate(self.dataset_max_points)
-        include_keys, exclude_keys = self._status_key_constraints(filters.status)
+        include_keys, exclude_keys = self._status_key_constraints(
+            filters.status, filters.failure_type
+        )
         start = (page - 1) * page_size
         page_pairs, total = self.flight_database.catalogue.query_page(
             movement=filters.movement_type,
@@ -433,7 +446,9 @@ class FlightWorkbench:
     ) -> dict[str, Any]:
         """Return the fixed key set matching the currently committed filters."""
         filters = filters.validate(self.dataset_max_points)
-        include_keys, exclude_keys = self._status_key_constraints(filters.status)
+        include_keys, exclude_keys = self._status_key_constraints(
+            filters.status, filters.failure_type
+        )
         keys = self.flight_database.catalogue.query_flight_keys(
             movement=filters.movement_type,
             query=filters.query,
@@ -533,6 +548,9 @@ class FlightWorkbench:
 
     def routes_list(self, **kwargs: Any) -> dict[str, Any]:
         return self.routes_service.list_routes(**kwargs)
+
+    def filtered_route_ids(self, **kwargs: Any) -> dict[str, Any]:
+        return self.routes_service.filtered_route_ids(**kwargs)
 
     def route_coverage(self) -> dict[str, Any]:
         return self.routes_service.coverage()

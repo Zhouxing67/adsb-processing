@@ -371,6 +371,7 @@ class FlightFilterRequest(ApiModel):
     route_id: str | None = None
     movement_type: str | None = None
     match_status: str | None = None
+    failure_type: str | None = None
     min_points: int = Field(default=0, ge=0)
     max_points: int | None = Field(default=None, ge=0)
     stands: list[str] = Field(default_factory=list)
@@ -470,7 +471,7 @@ class StandRecommendations(ApiModel):
     medium: list[HistoricalStandCandidate]
 
 
-class RouteListRequest(ApiModel):
+class RouteSelectionRequest(ApiModel):
     q: str = ""
     movement: str | None = None
     stand_ref: str | None = None
@@ -478,6 +479,14 @@ class RouteListRequest(ApiModel):
     runway_ref: str | None = None
     status: str | None = None
     all_graphs: bool = False
+
+
+class RouteSelectionResponse(ApiModel):
+    route_ids: list[str]
+    count: int
+
+
+class RouteListRequest(RouteSelectionRequest):
     sort_by: RouteSortBy | None = None
     sort_dir: SortDir | None = None
     page: int = Field(default=1, ge=1)

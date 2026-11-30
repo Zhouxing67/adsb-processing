@@ -16,7 +16,10 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { FilterBar, PopoverFooter } from '@/components/ui/workbench-shell';
-import { MATCH_STATUS_LABELS as statusLabels } from '@/domain/palette';
+import {
+  MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
+  MATCH_STATUS_LABELS as statusLabels,
+} from '@/domain/palette';
 
 const ALL_VALUE = '__all__';
 
@@ -35,6 +38,7 @@ export interface DraftFilters {
   routeId: string;
   movement: string;
   status: string;
+  failureType: string;
   clusterId: number | null;
   minimum: string;
   maximum: string;
@@ -131,7 +135,14 @@ export function FlightFilterBar({
 
         <Select
           value={draft.status || ALL_VALUE}
-          onValueChange={value => onDraftChange({ ...draft, status: value === ALL_VALUE ? '' : value })}
+          onValueChange={value => {
+            const nextStatus = value === ALL_VALUE ? '' : value;
+            onDraftChange({
+              ...draft,
+              status: nextStatus,
+              failureType: nextStatus === 'failed' ? draft.failureType : '',
+            });
+          }}
         >
           <SelectTrigger aria-label="匹配状态" className="w-[104px] shrink-0">
             <SelectValue placeholder="匹配状态" />
@@ -145,6 +156,31 @@ export function FlightFilterBar({
             ))}
           </SelectContent>
         </Select>
+
+        {(draft.status === 'failed' || Boolean(draft.failureType)) && (
+          <Select
+            value={draft.failureType || ALL_VALUE}
+            onValueChange={value =>
+              onDraftChange({
+                ...draft,
+                status: 'failed',
+                failureType: value === ALL_VALUE ? '' : value,
+              })
+            }
+          >
+            <SelectTrigger aria-label="失败类型" className="w-[126px] shrink-0">
+              <SelectValue placeholder="失败类型" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_VALUE}>全部失败</SelectItem>
+              {Object.entries(failureTypeLabels).map(([key, label]) => (
+                <SelectItem key={key} value={key}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
 
         {standClusters.length > 0 && (
           <Select

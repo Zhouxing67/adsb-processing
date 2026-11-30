@@ -12,7 +12,7 @@ import { ROUTE_STATUS_LABELS as statusLabels } from '@/domain/palette';
 import { copyToClipboard } from '@/lib/clipboard';
 import { defaultRouteFilters } from './RouteFilterBar';
 import type { RouteFilters } from './RouteFilterBar';
-import { routeListParams, routeQueryKeys } from './routeQueries';
+import { routeListParams, routeQueryKeys, routeSelectionParams } from './routeQueries';
 import type { RouteSortColumn } from './routeQueries';
 import { useRouteBatchSelection } from './useRouteBatchSelection';
 
@@ -28,7 +28,10 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const [sort, setSort] = useState<TableSortState<RouteSortColumn>>({ sortBy: null, sortDir: 'desc' });
   const [busyRouteId, setBusyRouteId] = useState<string | null>(null);
   const [detectingAnomalies, setDetectingAnomalies] = useState(false);
+  const [allResultsIntent, setAllResultsIntent] = useState<boolean | null>(null);
+  const [filteredIds, setFilteredIds] = useState<{ data: RouteList; ids: string[] } | null>(null);
   const mountedRef = useRef(true);
+  const toggleFilteredSeqRef = useRef(0);
   const queryParams = useMemo(
     () => routeListParams(filters, standClusters, page, pageSize, sort),
     [filters, standClusters, page, pageSize, sort],
@@ -80,6 +83,11 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     setPage(Math.max(1, Number(routesQuery.error.detail?.context?.total_pages)));
   }, [pageError, routesQuery.error]);
 
+  useEffect(() => {
+    toggleFilteredSeqRef.current += 1;
+    setAllResultsIntent(null);
+  }, [filters, standClusters]);
+
   const reviewMutation = useMutation({
     mutationFn: ({ routeId, status, note }: { routeId: string; status: string; note: string | null }) =>
       api.updateRouteReview(routeId, { status, note }),
@@ -117,8 +125,42 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   });
 
   const dispatch = wb.dispatch;
+  const toggleAllResults = useCallback(async (checked: boolean) => {
+    const seq = ++toggleFilteredSeqRef.current;
+    setAllResultsIntent(checked);
+    try {
+      const result = await api.filteredRoutes(routeSelectionParams(filters, standClusters));
+      if (seq !== toggleFilteredSeqRef.current || !mountedRef.current) return;
+      if (data) setFilteredIds({ data, ids: result.route_ids });
+      if (checked) batch.mergeSelectedIds(result.route_ids);
+      else batch.removeSelectedIds(result.route_ids);
+      dispatch({
+        type: 'status',
+        value: checked
+          ? `已选择当前筛选的 ${result.count} 条路径`
+          : `已取消当前筛选的 ${result.count} 条路径`,
+      });
+    } catch (failure) {
+      if (seq === toggleFilteredSeqRef.current && mountedRef.current) {
+        dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '选择失败' });
+      }
+    } finally {
+      if (seq === toggleFilteredSeqRef.current && mountedRef.current) {
+        setAllResultsIntent(null);
+      }
+    }
+  }, [filters, standClusters, data, batch, dispatch]);
+
+  const allResultsSelected =
+    batch.allPageSelected &&
+    Boolean(data) &&
+    (data!.total === batch.selectablePageItems.length ||
+      (filteredIds?.data === data &&
+        filteredIds.ids.length > 0 &&
+        filteredIds.ids.every(id => batch.selectedRouteIds.has(id))));
+
   const detectSelectedAnomalies = useCallback(async () => {
-    const routeIds = [...batch.selectedRoutes.keys()];
+    const routeIds = [...batch.selectedRouteIds];
     if (!routeIds.length) return;
     setDetectingAnomalies(true);
     try {
@@ -144,7 +186,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     } finally {
       if (mountedRef.current) setDetectingAnomalies(false);
     }
-  }, [batch.selectedRoutes, dispatch]);
+  }, [batch.selectedRouteIds, dispatch]);
 
   const toggleOnMap = useCallback(async (item: RouteItem, focus = false) => {
     if (useMapLayerStore.getState().routesLayer.entries.has(item.route_id)) {
@@ -251,6 +293,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   return {
     wb, mapRoutes, standClusters, draft, setDraft, filters, page, setPage, pageSize, setPageSize,
     sort, toggleSort, busyRouteId, data, loading, error, batch,
+    allResultsChecked: allResultsIntent ?? allResultsSelected, toggleAllResults,
     detectingAnomalies, detectSelectedAnomalies, anomalousIdSet,
     savingReview: reviewMutation.isPending, odCounts, totalAllStatuses,
     invalidateRoutes, toggleOnMap, overlaySameOd, applyReview,

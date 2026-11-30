@@ -507,6 +507,60 @@ class RouteLibraryRepository:
             "status_counts": status_counts,
         }
 
+    def query_route_ids(
+        self,
+        *,
+        graph_id: str | None = None,
+        movement: str | None = None,
+        stand_ref: str | None = None,
+        stand_refs: Sequence[str] | None = None,
+        runway_ref: str | None = None,
+        status: RouteStatus | str | None = None,
+        query: str = "",
+    ) -> list[str]:
+        """Return ordered route_ids matching filters directly from PostgreSQL."""
+        filter_clauses: list[str] = []
+        filter_params: dict[str, Any] = {}
+        if graph_id is not None:
+            filter_clauses.append("graph_id = :graph_id")
+            filter_params["graph_id"] = graph_id
+        if movement is not None:
+            filter_clauses.append("movement = :movement")
+            filter_params["movement"] = normalize_movement(movement)
+        if stand_ref is not None:
+            filter_clauses.append("stand_ref = :stand_ref")
+            filter_params["stand_ref"] = normalize_stand_ref(stand_ref)
+        if stand_refs is not None:
+            normalized_stands = [normalize_stand_ref(item) for item in stand_refs]
+            filter_clauses.append("stand_ref = ANY(CAST(:stand_refs AS TEXT[]))")
+            filter_params["stand_refs"] = normalized_stands
+        if runway_ref is not None:
+            filter_clauses.append("runway_ref = :runway_ref")
+            filter_params["runway_ref"] = normalize_runway_ref(runway_ref)
+        if status is not None:
+            filter_clauses.append("status = :status")
+            filter_params["status"] = RouteStatus(status).value
+        search = query.strip().casefold()
+        if search:
+            filter_clauses.append(
+                "("
+                "strpos(lower(route_id), :search) > 0 "
+                "OR strpos(lower(stand_ref), :search) > 0 "
+                "OR strpos(lower(runway_ref), :search) > 0 "
+                "OR strpos(lower(runway_interface_node), :search) > 0 "
+                "OR strpos(lower(COALESCE(note, '')), :search) > 0"
+                ")"
+            )
+            filter_params["search"] = search
+        filter_where = f" WHERE {' AND '.join(filter_clauses)}" if filter_clauses else ""
+        with self._database.connection() as connection:
+            rows = connection.execute(
+                f"SELECT route_id FROM {ROUTE_LIBRARY_TABLE}{filter_where} "
+                f"ORDER BY {DEFAULT_ROUTE_ORDER_BY}",
+                filter_params,
+            ).fetchall()
+            return [str(row[0]) for row in rows]
+
     def update_status(
         self,
         route_id: str,

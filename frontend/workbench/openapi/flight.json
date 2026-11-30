@@ -2964,6 +2964,28 @@
         "title": "RouteListResponse",
         "type": "object"
       },
+      "RouteSelectionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "route_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Route Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "route_ids",
+          "count"
+        ],
+        "title": "RouteSelectionResponse",
+        "type": "object"
+      },
       "SpatialStandCandidate": {
         "additionalProperties": false,
         "properties": {
@@ -3505,6 +3527,22 @@
           },
           {
             "in": "query",
+            "name": "failure_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Failure Type"
+            }
+          },
+          {
+            "in": "query",
             "name": "min_points",
             "required": false,
             "schema": {
@@ -3683,6 +3721,22 @@
                 }
               ],
               "title": "Match Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "failure_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Failure Type"
             }
           },
           {
@@ -4360,6 +4414,142 @@
           }
         },
         "summary": "Match Flights"
+      }
+    },
+    "/api/route-selection": {
+      "get": {
+        "operationId": "route_selection_api_route_selection_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "movement",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Movement"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stand_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stand Ref"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stand_refs",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Stand Refs",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runway_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runway Ref"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "all_graphs",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "All Graphs",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteSelectionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Route Selection"
       }
     },
     "/api/routes": {
