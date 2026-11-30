@@ -1,4 +1,4 @@
-import { Crosshair, Eye, X } from 'lucide-react';
+import { Crosshair, Eye, Plane, X } from 'lucide-react';
 import type { MapRouteEntry } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
 import { useMapLayerStore } from '@/app/useMapLayerStore';
@@ -32,7 +32,14 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
 
   return (
     <>
-      <KeyboardShortcuts bindings={inspection.bindings} />
+      <KeyboardShortcuts
+        enabled={
+          (splitView || wb.view === 'map' || wb.view === 'route-map') &&
+          routesLayer.visible &&
+          sortedRoutes.length > 0
+        }
+        bindings={inspection.bindings}
+      />
       <InspectionStepper
         total={sortedRoutes.length}
         currentIndex={inspection.currentIndex}
@@ -103,18 +110,33 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                 </div>
                 <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
                   <span className="truncate tabular-nums">
-                    {Math.round(route.total_length_m)} m · {routeStatusLabels[route.status] ?? route.status}
+                    {Math.round(route.total_length_m)} m · {route.flight_count ?? 0} 架次 · {routeStatusLabels[route.status] ?? route.status}
                   </span>
-                  <IconActionButton
-                    size="icon-xs"
-                    reveal="rail"
-                    className="h-5 w-5 [&_svg]:size-3"
-                    label="定位"
-                    tooltip="在地图中定位"
-                    onClick={() => wb.dispatch({ type: 'focus-route', routeId, preserveView: splitView })}
-                  >
-                    <Crosshair />
-                  </IconActionButton>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {(route.flight_count ?? 0) > 0 && (
+                      <IconActionButton
+                        size="icon-xs"
+                        variant={wb.inspectedRouteId === routeId ? 'secondary' : 'ghost'}
+                        reveal={wb.inspectedRouteId === routeId ? undefined : 'rail'}
+                        className="h-5 w-5 [&_svg]:size-3"
+                        label="支撑航班"
+                        tooltip={`查看 ${route.flight_count} 架次支撑航班并叠加轨迹`}
+                        onClick={() => wb.dispatch({ type: 'inspect-route-flights', routeId })}
+                      >
+                        <Plane />
+                      </IconActionButton>
+                    )}
+                    <IconActionButton
+                      size="icon-xs"
+                      reveal="rail"
+                      className="h-5 w-5 [&_svg]:size-3"
+                      label="定位"
+                      tooltip="在地图中定位"
+                      onClick={() => wb.dispatch({ type: 'focus-route', routeId, preserveView: splitView })}
+                    >
+                      <Crosshair />
+                    </IconActionButton>
+                  </div>
                 </div>
               </div>
             );

@@ -1,10 +1,12 @@
 import * as React from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
 import type { ButtonProps } from './button';
 import { Input } from './input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select';
 import { Spinner } from './spinner';
+import { TableHead } from './table';
 import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
 
 /** Standard 56px (h-14) top header shared by center views and rails to keep horizontal hairlines aligned. */
@@ -276,3 +278,68 @@ export const IconActionButton = React.forwardRef<HTMLButtonElement, IconActionBu
   ),
 );
 IconActionButton.displayName = 'IconActionButton';
+
+export type SortDirection = 'asc' | 'desc';
+
+export interface TableSortState<T extends string> {
+  sortBy: T | null;
+  sortDir: SortDirection;
+}
+
+export function cycleTableSort<T extends string>(
+  current: TableSortState<T>,
+  column: T,
+): TableSortState<T> {
+  if (current.sortBy !== column) return { sortBy: column, sortDir: 'desc' };
+  if (current.sortDir === 'desc') return { sortBy: column, sortDir: 'asc' };
+  return { sortBy: null, sortDir: 'desc' };
+}
+
+interface SortableTableHeadProps {
+  label: string;
+  active: boolean;
+  direction: SortDirection;
+  disabled?: boolean;
+  className?: string;
+  onToggle(): void;
+}
+
+/** Sortable table header cell cycling desc -> asc -> default with accessible aria-sort state. */
+export function SortableTableHead({
+  label,
+  active,
+  direction,
+  disabled = false,
+  className,
+  onToggle,
+}: SortableTableHeadProps) {
+  const ariaSort = active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none';
+  const nextHint = !active ? '降序排列' : direction === 'desc' ? '升序排列' : '恢复默认排序';
+  return (
+    <TableHead aria-sort={ariaSort} className={className}>
+      <Button
+        variant="ghost"
+        size="xs"
+        disabled={disabled}
+        title={`按${label}${nextHint}`}
+        aria-label={`按${label}排序`}
+        className={cn(
+          '-ml-1.5 h-6 gap-1 px-1.5 text-xs font-medium',
+          active ? 'text-primary hover:text-primary' : 'text-muted-foreground hover:text-foreground',
+        )}
+        onClick={onToggle}
+      >
+        <span>{label}</span>
+        {active ? (
+          direction === 'asc' ? (
+            <ArrowUp className="h-3 w-3" />
+          ) : (
+            <ArrowDown className="h-3 w-3" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 opacity-50" />
+        )}
+      </Button>
+    </TableHead>
+  );
+}

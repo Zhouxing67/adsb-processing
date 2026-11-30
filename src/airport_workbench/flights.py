@@ -55,6 +55,7 @@ class FlightCatalogItem:
 @dataclass(frozen=True, slots=True)
 class FlightFilter:
     query: str = ""
+    route_id: str | None = None
     movement_type: str | None = None
     status: str | None = None
     min_points: int = 0
@@ -62,14 +63,11 @@ class FlightFilter:
     stands: tuple[str, ...] = ()
     start_date: date | None = None
     end_date: date | None = None
-    validation_only: bool = False
     issues_only: bool = False
 
     def validate(
         self,
         dataset_max_points: int,
-        *,
-        supports_validation: bool,
     ) -> FlightFilter:
         if self.status and self.status not in MATCH_STATUSES:
             raise ValueError("unknown match status")
@@ -84,11 +82,10 @@ class FlightFilter:
             raise ValueError(f"max_points must not exceed dataset maximum {dataset_max_points}")
         if self.start_date and self.end_date and self.start_date > self.end_date:
             raise ValueError("起始日期不得晚于终止日期")
-        if self.validation_only and not supports_validation:
-            raise ValueError("验证航班筛选需要数据库")
         return replace(
             self,
             query=self.query.strip(),
+            route_id=self.route_id.strip() if self.route_id and self.route_id.strip() else None,
             max_points=maximum,
             stands=tuple(self.stands),
         )
@@ -156,7 +153,10 @@ class FlightWorkbench:
         self.flight_database = flight_database
         self._item_cache: dict[str, FlightCatalogItem] = {}
 
-        stats = flight_database.catalogue.dataset_stats(display_timezone=display_timezone)
+        try:
+            stats = flight_database.catalogue.dataset_stats(display_timezone=display_timezone)
+        except flight_database.database_error as error:
+            raise RuntimeError("航班数据集统计读取失败") from error
         self.dataset_total_flights: int = stats["total_flights"]
         self.dataset_max_points: int = stats["dataset_max_points"]
         self.dataset_min_date: str | None = stats["dataset_min_date"]
@@ -222,8 +222,7 @@ class FlightWorkbench:
             return None
         item = self._summary_to_item(flight_key, summary)
         with self.lock:
-            self._item_cache[flight_key] = item
-        return item
+            return self._item_cache.setdefault(flight_key, item)
 
     def _resolve_items_batch(self, flight_keys: Sequence[str]) -> dict[str, FlightCatalogItem]:
         resolved: dict[str, FlightCatalogItem] = {}
@@ -240,8 +239,7 @@ class FlightWorkbench:
             with self.lock:
                 for key, summary in fetched.items():
                     item = self._summary_to_item(key, summary)
-                    self._item_cache[key] = item
-                    resolved[key] = item
+                    resolved[key] = self._item_cache.setdefault(key, item)
         return resolved
 
     def _validate_keys(self, flight_keys: Sequence[str]) -> set[str]:
@@ -254,7 +252,8 @@ class FlightWorkbench:
             item = self._summary_to_item(key, summary)
             snapshot[key] = item
         with self.lock:
-            self._item_cache.update(snapshot)
+            for key, item in snapshot.items():
+                snapshot[key] = self._item_cache.setdefault(key, item)
         return snapshot
 
     @property
@@ -322,16 +321,26 @@ class FlightWorkbench:
         movement_type = item.movement_type
         flight_id = item.flight_id
         _, column = STAND_COLUMNS[movement_type]
-        self.flight_database.stands.update(movement_type, flight_id, stand)
-        stats = self.flight_database.catalogue.dataset_stats(display_timezone=self.display_timezone)
         with self.lock:
+            current = self._item_cache.get(key, item)
+            self.flight_database.stands.update(movement_type, flight_id, stand)
             self._item_cache[key] = replace(
-                item,
+                current,
                 stand_position=stand,
                 inconsistent_fields=tuple(
-                    name for name in item.inconsistent_fields if name != column
+                    name for name in current.inconsistent_fields if name != column
                 ),
             )
+            match_result = dict.get(self.match_tasks.results, key)
+            if match_result is not None and match_result.status not in {"queued", "matching"}:
+                del self.match_tasks.results[key]
+        try:
+            stats = self.flight_database.catalogue.dataset_stats(
+                display_timezone=self.display_timezone
+            )
+        except self.flight_database.database_error as error:
+            raise RuntimeError("航班数据集统计读取失败") from error
+        with self.lock:
             self._stand_options = list(stats["stand_options"])
 
     def _status_key_constraints(
@@ -350,28 +359,29 @@ class FlightWorkbench:
         *,
         page: int = 1,
         page_size: int = 20,
+        sort_by: str | None = None,
+        sort_dir: str | None = None,
     ) -> dict[str, Any]:
         if page < 1 or page_size < 1 or page_size > 100:
             raise ValueError("page must be >= 1 and page_size must be between 1 and 100")
-        filters = filters.validate(
-            self.dataset_max_points,
-            supports_validation=True,
-        )
+        filters = filters.validate(self.dataset_max_points)
         include_keys, exclude_keys = self._status_key_constraints(filters.status)
         start = (page - 1) * page_size
         page_pairs, total = self.flight_database.catalogue.query_page(
             movement=filters.movement_type,
             query=filters.query,
+            route_id=filters.route_id,
             min_points=filters.min_points,
             max_points=filters.max_points,
             stands=filters.stands,
             start_date=filters.start_date,
             end_date=filters.end_date,
-            validation_only=filters.validation_only,
             issues_only=filters.issues_only,
             include_keys=include_keys,
             exclude_keys=exclude_keys,
             display_timezone=self.display_timezone,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
             offset=start,
             limit=page_size,
         )
@@ -399,7 +409,6 @@ class FlightWorkbench:
         return {
             "items": rows,
             "stand_options": stand_options,
-            "supports_validation_filter": True,
             "issue_count": len(issue_map),
             "can_edit_issues": not self.flight_database.read_only,
             "total": total,
@@ -423,20 +432,17 @@ class FlightWorkbench:
         filters: FlightFilter = FlightFilter(),
     ) -> dict[str, Any]:
         """Return the fixed key set matching the currently committed filters."""
-        filters = filters.validate(
-            self.dataset_max_points,
-            supports_validation=True,
-        )
+        filters = filters.validate(self.dataset_max_points)
         include_keys, exclude_keys = self._status_key_constraints(filters.status)
         keys = self.flight_database.catalogue.query_flight_keys(
             movement=filters.movement_type,
             query=filters.query,
+            route_id=filters.route_id,
             min_points=filters.min_points,
             max_points=filters.max_points,
             stands=filters.stands,
             start_date=filters.start_date,
             end_date=filters.end_date,
-            validation_only=filters.validation_only,
             issues_only=filters.issues_only,
             include_keys=include_keys,
             exclude_keys=exclude_keys,
@@ -533,6 +539,38 @@ class FlightWorkbench:
 
     def route_geometry(self, route_id: str) -> dict[str, Any]:
         return self.routes_service.geometry(route_id)
+
+    def route_flights(self, route_id: str, *, limit: int = 50) -> dict[str, Any]:
+        if not 1 <= limit <= 200:
+            raise ValueError("limit must be between 1 and 200")
+        entry = self.routes_service.repository.get(route_id)
+        if entry is None:
+            raise KeyError(f"Unknown route_id: {route_id!r}")
+        matches = self.routes_service.repository.list_flight_matches(route_id)
+        keys = [database_flight_key(movement, flight_id) for movement, flight_id in matches]
+        summaries_by_key = self.flight_database.catalogue.get_by_keys(keys)
+        ordered = sorted(
+            summaries_by_key.items(),
+            key=lambda pair: (pair[1].start_time, pair[1].flight_id),
+            reverse=True,
+        )
+        issue_map = self._issue_map()
+        rows = []
+        with self.lock:
+            for key, summary in ordered[:limit]:
+                item = self._summary_to_item(key, summary)
+                self._item_cache[key] = item
+                row = asdict(item)
+                row["start_time"] = summary.start_time.astimezone(self._display_tz).isoformat()
+                row["end_time"] = summary.end_time.astimezone(self._display_tz).isoformat()
+                row["is_issue"] = key in issue_map
+                row["issue_reason"] = issue_map.get(key)
+                rows.append({**row, "match": self.match_tasks.result_public(key)})
+        return {
+            "route": self.routes_service._serialize(entry),
+            "total": len(ordered),
+            "items": rows,
+        }
 
     def update_route_review(
         self,

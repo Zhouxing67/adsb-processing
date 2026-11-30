@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import type { GraphPostInput, GraphPostPath } from '@/api/client';
 import type { NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { PAIR_PREVIEW_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/MapView';
+import { MergeCandidatesDialog } from './MergeCandidatesDialog';
 import type { GraphDialogState } from './types';
 
 interface Props {
@@ -19,6 +19,7 @@ interface Props {
   onPreview(overlays: MapPreviewLine[]): void;
   onConfirm<P extends GraphPostPath>(path: P, body: GraphPostInput<P>): Promise<void>;
   onMergeCandidate(nodeIds: NodeId[], revision: number): Promise<void>;
+  onFocusNodes?(nodeIds: NodeId[]): void;
 }
 
 function recommendedPairIds(dialog: GraphDialogState): Set<string> {
@@ -37,13 +38,14 @@ function recommendedPairIds(dialog: GraphDialogState): Set<string> {
   return selected;
 }
 
-export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCandidate }: Props) {
+export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCandidate, onFocusNodes }: Props) {
   const [choice, setChoice] = useState(0);
   const [pairsState, setPairsState] = useState<{ dialog: GraphDialogState; selected: Set<string> }>(() => ({
     dialog,
     selected: recommendedPairIds(dialog),
   }));
   const [hoveredPairId, setHoveredPairId] = useState<string | null>(null);
+  const [hoveredSplitIndex, setHoveredSplitIndex] = useState<number | null>(null);
   const [discard, setDiscard] = useState(false);
 
   const pairs = useMemo(
@@ -76,6 +78,7 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
           : 0;
     setChoice(Math.max(0, preferred));
     setHoveredPairId(null);
+    setHoveredSplitIndex(null);
     setDiscard(false);
     setPairsState({ dialog, selected: recommendedPairIds(dialog) });
     if (dialog.kind === 'restore') {
@@ -83,11 +86,44 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
       onPreview(first ? [{ geometry: first }] : []);
     } else if (dialog.kind === 'snap') {
       onPreview([{ geometry: dialog.preview.connector_geometry }]);
-    } else if (dialog.kind !== 'delete-node') {
+    } else if (dialog.kind !== 'delete-node' && dialog.kind !== 'split') {
       onPreview([]);
     }
     return () => onPreview([]);
   }, [dialog, onPreview]);
+
+  useEffect(() => {
+    if (dialog.kind !== 'split') return;
+    const overlays: MapPreviewLine[] = [];
+    if (dialog.preview.candidates.length === 0) {
+      overlays.push({
+        geometry: { type: 'Point', coordinates: dialog.preview.manual_position },
+        color: '#db2777',
+        emphasis: true,
+      });
+    } else {
+      const selectedCandidate = dialog.preview.candidates[choice];
+      if (selectedCandidate) {
+        overlays.push({
+          geometry: { type: 'Point', coordinates: selectedCandidate.position },
+          color: '#1d5fa7',
+          emphasis: hoveredSplitIndex === null || hoveredSplitIndex === choice,
+        });
+      }
+      if (hoveredSplitIndex !== null && hoveredSplitIndex !== choice) {
+        const hoveredCandidate = dialog.preview.candidates[hoveredSplitIndex];
+        if (hoveredCandidate) {
+          overlays.push({
+            geometry: { type: 'Point', coordinates: hoveredCandidate.position },
+            color: '#c86428',
+            emphasis: true,
+            dashed: true,
+          });
+        }
+      }
+    }
+    onPreview(overlays);
+  }, [dialog, choice, hoveredSplitIndex, onPreview]);
 
   useEffect(() => {
     if (dialog.kind !== 'delete-node') return;
@@ -118,7 +154,9 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
     return dialog.preview.half_edges.filter(item => !used.has(item.half_id)).map(item => item.half_id);
   }, [dialog, pairs]);
 
-  const confirm = async () => {
+  const confirmDisabled = dialog.kind === 'delete-node' && unpaired.length > 0 && !discard;
+
+  const confirm = useCallback(async () => {
     if (dialog.kind === 'restore') {
       const candidate = dialog.preview.candidates[choice];
       await onConfirm('/api/restore-confirm', {
@@ -160,42 +198,37 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
         expected_revision: dialog.preview.revision,
       });
     }
-  };
+  }, [dialog, choice, pairs, discard, onConfirm]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key === 'Enter' && dialog.kind !== 'merge-candidates' && !confirmDisabled) {
+        const target = event.target;
+        if (target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)) {
+          return;
+        }
+        event.preventDefault();
+        void confirm();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dialog.kind, confirmDisabled, confirm, onClose]);
 
   if (dialog.kind === 'merge-candidates') {
     return (
-      <aside className="details relative flex h-full w-full flex-col bg-background">
-        <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-5">
-          <div>
-            <h2 className="m-0 text-[15px] leading-tight font-semibold text-foreground">疑似重复图节点</h2>
-            <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground">候选距离 ≤ 0.5 m</p>
-          </div>
-          <Button variant="ghost" size="icon-xs" aria-label="关闭" onClick={onClose}>
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="space-y-2.5 p-4">
-            {dialog.preview.candidates.map((candidate, index) => (
-              <Card key={index} className="space-y-2 bg-muted/40 p-3 text-xs shadow-none">
-                <strong className="block font-medium text-foreground tabular-nums">
-                  候选 {index + 1} · 最大距离 {candidate.max_distance_m.toFixed(3)} m
-                </strong>
-                <p className="m-0 break-words text-muted-foreground">
-                  {candidate.nodes.map(node => node.node_id).join('、')}
-                </p>
-                <Button
-                  variant="default"
-                  size="sm"
-                  onClick={() => void onMergeCandidate(candidate.node_ids, dialog.preview.revision)}
-                >
-                  检查并合并
-                </Button>
-              </Card>
-            ))}
-          </div>
-        </ScrollArea>
-      </aside>
+      <MergeCandidatesDialog
+        dialog={dialog}
+        onClose={onClose}
+        onMergeCandidate={onMergeCandidate}
+        onFocusNodes={onFocusNodes}
+      />
     );
   }
 
@@ -397,6 +430,8 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
                     <Label
                       key={candidate.id}
                       className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-muted/40 p-2.5 font-normal hover:bg-accent/50"
+                      onMouseEnter={() => setHoveredSplitIndex(index)}
+                      onMouseLeave={() => setHoveredSplitIndex(current => (current === index ? null : current))}
                     >
                       <RadioGroupItem value={String(index)} className="mt-0.5" />
                       <span className="leading-normal tabular-nums">
@@ -446,7 +481,7 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
         <Button
           variant="default"
           size="sm"
-          disabled={dialog.kind === 'delete-node' && unpaired.length > 0 && !discard}
+          disabled={confirmDisabled}
           onClick={() => void confirm()}
         >
           确认

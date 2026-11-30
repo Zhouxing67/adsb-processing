@@ -11,7 +11,9 @@ import { FlightPanel } from '@/features/flights/FlightPanel';
 import { MapSelectionRail } from '@/features/flights/MapSelectionRail';
 import { ObservationView } from '@/features/flights/ObservationView';
 import { useFlightSession } from '@/features/flights/useFlightSession';
+import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
 import { RouteCoveragePanel } from '@/features/routes/RouteCoveragePanel';
+import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
 import { RouteLibraryPanel } from '@/features/routes/RouteLibraryPanel';
 import { EditorToolOverlay } from '@/features/graph-editor/EditorToolOverlay';
 import { FeatureDetails } from '@/features/graph-editor/FeatureDetails';
@@ -47,7 +49,13 @@ function Workspace() {
   const session = useFlightSession(flightMode);
   const editor = useGraphEditorMachine();
   const dispatch = wb.dispatch;
-  const hasRightContext = Boolean(editor.dialog || (wb.selected && wb.detailsOpen) || wb.coverageOpen);
+  const hasRightContext = Boolean(
+    editor.dialog ||
+      (wb.selected && wb.detailsOpen) ||
+      wb.coverageOpen ||
+      (wb.anomaliesOpen && wb.routeAnomalyResult) ||
+      wb.inspectedRouteId,
+  );
   const layout = useWorkspaceLayout({
     flightMode, currentView: wb.view, topologyOpen: wb.topologyOpen, hasRightContext,
     hasMapFlights, hasMapRoutes, dispatch,
@@ -105,6 +113,15 @@ function Workspace() {
     );
   };
 
+  const handleFocusNodes = (nodeIds: string[]) => {
+    const idSet = new Set(nodeIds);
+    const matched = state.nodes.features.filter(node => idSet.has(node.properties.id));
+    if (matched.length > 0) {
+      wb.dispatch({ type: 'selected', value: matched[0], focus: true });
+      wb.dispatch({ type: 'status', value: `已定位候选节点 ${nodeIds.join('、')}` });
+    }
+  };
+
   const rightContent = editor.dialog ? (
     <GraphDialog
       dialog={editor.dialog}
@@ -112,6 +129,24 @@ function Workspace() {
       onPreview={editor.setPreviewOverlays}
       onConfirm={editor.confirmDialog}
       onMergeCandidate={editor.previewMerge}
+      onFocusNodes={handleFocusNodes}
+    />
+  ) : wb.inspectedRouteId ? (
+    <RouteFlightsPanel
+      routeId={wb.inspectedRouteId}
+      splitView={splitView}
+      onOpenDetail={session.openFlightDetail}
+      onEnsureOverlay={() => {
+        setRouteMapOverlayFlights(true);
+        setFlightMapOverlayRoutes(true);
+      }}
+      onClose={() => wb.dispatch({ type: 'inspect-route-flights', routeId: null })}
+    />
+  ) : wb.anomaliesOpen && wb.routeAnomalyResult ? (
+    <RouteAnomaliesPanel
+      result={wb.routeAnomalyResult}
+      splitView={splitView}
+      onClose={() => wb.dispatch({ type: 'panel', panel: 'anomaliesOpen', value: false })}
     />
   ) : wb.coverageOpen ? (
     <RouteCoveragePanel
@@ -125,7 +160,7 @@ function Workspace() {
   ) : wb.selected && wb.detailsOpen ? (
     <FeatureDetails />
   ) : (
-    <Inspector state={state} layers={layers} onLayers={setLayers} />
+    <Inspector state={state} layers={layers} onLayers={setLayers} onFocusCluster={handleFocusCluster} />
   );
 
   const toggleEditing = () => {
@@ -244,7 +279,9 @@ function Workspace() {
           spreadRoutes={layers.spreadRoutes}
           onToggleSpreadRoutes={() => setLayers(current => ({ ...current, spreadRoutes: !current.spreadRoutes }))}
         />
-        {!state.flight_mode && graphEditing && <ToolDock />}
+        {!state.flight_mode && graphEditing && (
+          <ToolDock hasDialog={Boolean(editor.dialog)} onResetSelection={editor.reset} />
+        )}
         <EditorToolOverlay
           revision={state.revision}
           mergeNodeIds={editor.mergeNodeIds}
@@ -331,6 +368,7 @@ function Workspace() {
             onLayers={setLayers}
             splitView={splitView}
             onOpenDetail={session.openFlightDetail}
+            onFocusCluster={handleFocusCluster}
             submitMatches={session.submitMatches}
           />
         )

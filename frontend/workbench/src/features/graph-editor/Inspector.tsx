@@ -21,10 +21,11 @@ interface InspectorProps {
   state: WorkbenchState;
   layers: LayerSettings;
   onLayers(value: LayerSettings): void;
+  onFocusCluster?(clusterId: number): void;
   embedded?: boolean;
 }
 
-export function Inspector({ state, layers, onLayers, embedded = false }: InspectorProps) {
+export function Inspector({ state, layers, onLayers, onFocusCluster, embedded = false }: InspectorProps) {
   const parkingEdges = state.edges.features.filter(item => item.properties.aeroway === 'parking_position');
   const parking = parkingEdges.length;
   const clusteredParking = parkingEdges.filter(item => item.properties.cluster_id != null).length;
@@ -156,6 +157,7 @@ export function Inspector({ state, layers, onLayers, embedded = false }: Inspect
             totalParkingEdges={parking}
             clusteredParkingEdges={clusteredParking}
             canEdit={state.capabilities.can_edit_graph}
+            onFocusCluster={onFocusCluster}
           />
         )}
 

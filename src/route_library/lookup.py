@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from airport_surface import AirportGraph, graph_id
-from path_map import MatchConfig, Path, get_od
+from path_map import MatchConfig, Matcher, Path, get_od
 
 from .models import RouteEntry, normalize_movement, normalize_runway_ref, normalize_stand_ref
 from .repository import RouteLibraryRepository
@@ -147,6 +147,7 @@ class HistoricalRouteQuery:
         self.include_rejected = include_rejected
         self._by_stand: dict[tuple[str, str], list[RouteEntry]] = defaultdict(list)
         self._path_cache: dict[str, Path] = {}
+        self._matcher_cache: dict[MatchConfig, Matcher] = {}
         self.reload()
 
     def reload(self) -> None:
@@ -243,5 +244,9 @@ class HistoricalRouteQuery:
         config: MatchConfig = MatchConfig(),
     ) -> list[Path]:
         """Resolve OD from ``flight`` and return ordered historical Path list."""
-        od = get_od(self.airport_graph, flight, movetype=movetype, config=config)
+        matcher = self._matcher_cache.get(config)
+        if matcher is None:
+            matcher = Matcher(self.airport_graph, config)
+            self._matcher_cache[config] = matcher
+        od = matcher.get_od(flight, movetype=movetype)
         return self.get_paths_by_od(od.movement.value, od.stand_ref, od.runway_ref)

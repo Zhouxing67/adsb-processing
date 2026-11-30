@@ -55,6 +55,24 @@ ROUTE_LIBRARY_SUMMARY_COLUMNS = (
     "updated_at",
 )
 BATCH_INSERT_SIZE = 1000
+ROUTE_SORT_COLUMNS: dict[str, str] = {
+    "flight_count": "flight_count",
+    "total_length_m": "total_length_m",
+    "edge_count": "edge_count",
+}
+DEFAULT_ROUTE_ORDER_BY = "movement, stand_ref, runway_ref, total_length_m, route_id"
+
+
+def _route_order_by(sort_by: str | None, sort_dir: str | None) -> str:
+    if sort_by is None:
+        return DEFAULT_ROUTE_ORDER_BY
+    column = ROUTE_SORT_COLUMNS.get(sort_by)
+    if column is None:
+        raise ValueError(f"Unsupported route sort_by: {sort_by!r}")
+    direction = (sort_dir or "desc").lower()
+    if direction not in {"asc", "desc"}:
+        raise ValueError(f"Unsupported sort_dir: {sort_dir!r}")
+    return f"{column} {direction.upper()}, {DEFAULT_ROUTE_ORDER_BY}"
 
 
 def _row_to_entry(row: Mapping[str, Any]) -> RouteEntry:
@@ -270,6 +288,16 @@ class RouteLibraryRepository:
             ).fetchall()
             return [str(row[0]) for row in rows]
 
+    def list_flight_matches(self, route_id: str) -> list[tuple[str, str]]:
+        """Return all deduplicated ``(movement, flight_id)`` pairs matching ``route_id``."""
+        with self._database.connection() as connection:
+            rows = connection.execute(
+                f"SELECT movement, flight_id FROM {ROUTE_FLIGHT_MATCHES_TABLE} "
+                "WHERE route_id = :route_id ORDER BY movement, flight_id",
+                {"route_id": route_id},
+            ).fetchall()
+            return [(str(row[0]), str(row[1])) for row in rows]
+
     def list_active_od_keys(
         self,
         graph_id: str,
@@ -382,13 +410,17 @@ class RouteLibraryRepository:
         graph_id: str | None = None,
         movement: str | None = None,
         stand_ref: str | None = None,
+        stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
         status: RouteStatus | str | None = None,
         query: str = "",
+        sort_by: str | None = None,
+        sort_dir: str | None = None,
         offset: int = 0,
         limit: int = 20,
     ) -> dict[str, Any]:
         """Filter, paginate, and summarize route metadata directly in PostgreSQL."""
+        order_by = _route_order_by(sort_by, sort_dir)
         scope_clauses: list[str] = []
         scope_params: dict[str, Any] = {}
         if graph_id is not None:
@@ -404,6 +436,10 @@ class RouteLibraryRepository:
         if stand_ref is not None:
             filter_clauses.append("stand_ref = :stand_ref")
             filter_params["stand_ref"] = normalize_stand_ref(stand_ref)
+        if stand_refs is not None:
+            normalized_stands = [normalize_stand_ref(item) for item in stand_refs]
+            filter_clauses.append("stand_ref = ANY(CAST(:stand_refs AS TEXT[]))")
+            filter_params["stand_refs"] = normalized_stands
         if runway_ref is not None:
             filter_clauses.append("runway_ref = :runway_ref")
             filter_params["runway_ref"] = normalize_runway_ref(runway_ref)
@@ -457,7 +493,7 @@ class RouteLibraryRepository:
 
             page_rows = connection.execute(
                 f"SELECT {columns} FROM {ROUTE_LIBRARY_TABLE}{filter_where} "
-                "ORDER BY movement, stand_ref, runway_ref, total_length_m, route_id "
+                f"ORDER BY {order_by} "
                 "LIMIT :limit OFFSET :offset",
                 {**filter_params, "limit": limit, "offset": offset},
             ).mappings()

@@ -30,6 +30,7 @@ export type RouteAnomalyResult = FlightApi['schemas']['DetectRouteAnomaliesRespo
 export type RouteAnomalyItem = FlightApi['schemas']['RouteAnomalyItemResponse'];
 export type BatchRouteReviewResponse = FlightApi['schemas']['BatchUpdateRouteReviewResponse'];
 export type RouteGeometry = FlightApi['schemas']['RouteGeometryResponse'];
+export type RouteFlights = FlightApi['schemas']['RouteFlightsResponse'];
 export type RouteReviewUpdate = FlightApi['schemas']['UpdateRouteReviewRequest'];
 export type ImportRoutesRequest = FlightApi['schemas']['ImportMatchesToRouteLibraryRequest'];
 export type ImportRoutesSummary = FlightApi['schemas']['ImportRoutesSummaryResponse'];

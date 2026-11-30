@@ -279,6 +279,7 @@ class ManualSnapPreviewResponse(ApiModel):
 
 class FlightFilterRequest(ApiModel):
     q: str = ""
+    route_id: str | None = None
     movement_type: str | None = None
     match_status: str | None = None
     min_points: int = Field(default=0, ge=0)
@@ -286,13 +287,19 @@ class FlightFilterRequest(ApiModel):
     stands: list[str] = Field(default_factory=list)
     start_date: date | None = None
     end_date: date | None = None
-    validation_only: bool = False
     issues_only: bool = False
+
+
+SortDir = Literal["asc", "desc"]
+FlightSortBy = Literal["point_count", "start_time"]
+RouteSortBy = Literal["flight_count", "total_length_m", "edge_count"]
 
 
 class FlightCatalogueRequest(FlightFilterRequest):
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1)
+    sort_by: FlightSortBy | None = None
+    sort_dir: SortDir | None = None
 
 
 class MatchResultResponse(ApiModel):
@@ -337,7 +344,6 @@ class TimeDisplayResponse(ApiModel):
 class FlightCatalogueResponse(ApiModel):
     items: list[FlightCatalogueItemResponse]
     stand_options: list[str]
-    supports_validation_filter: bool
     issue_count: int = 0
     can_edit_issues: bool = True
     total: int
@@ -379,9 +385,12 @@ class RouteListRequest(ApiModel):
     q: str = ""
     movement: str | None = None
     stand_ref: str | None = None
+    stand_refs: list[str] = Field(default_factory=list)
     runway_ref: str | None = None
     status: str | None = None
     all_graphs: bool = False
+    sort_by: RouteSortBy | None = None
+    sort_dir: SortDir | None = None
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=200)
 
@@ -458,6 +467,12 @@ class RouteCoverageResponse(ApiModel):
 class RouteGeometryResponse(ApiModel):
     route: RouteItemResponse
     path: GeoJsonFeatureCollection
+
+
+class RouteFlightsResponse(ApiModel):
+    route: RouteItemResponse
+    total: int
+    items: list[FlightCatalogueItemResponse]
 
 
 class UpdateRouteReviewRequest(ApiModel):

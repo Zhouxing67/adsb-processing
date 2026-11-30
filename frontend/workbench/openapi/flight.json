@@ -1412,10 +1412,6 @@
             "title": "Stand Options",
             "type": "array"
           },
-          "supports_validation_filter": {
-            "title": "Supports Validation Filter",
-            "type": "boolean"
-          },
           "time": {
             "$ref": "#/components/schemas/TimeDisplayResponse"
           },
@@ -1431,7 +1427,6 @@
         "required": [
           "items",
           "stand_options",
-          "supports_validation_filter",
           "total",
           "total_pages",
           "page",
@@ -2745,6 +2740,32 @@
         "title": "RouteCoverageResponse",
         "type": "object"
       },
+      "RouteFlightsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FlightCatalogueItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "route": {
+            "$ref": "#/components/schemas/RouteItemResponse"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "route",
+          "total",
+          "items"
+        ],
+        "title": "RouteFlightsResponse",
+        "type": "object"
+      },
       "RouteGeometryResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3436,6 +3457,22 @@
           },
           {
             "in": "query",
+            "name": "route_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Route Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "movement_type",
             "required": false,
             "schema": {
@@ -3538,16 +3575,6 @@
                 }
               ],
               "title": "End Date"
-            }
-          },
-          {
-            "in": "query",
-            "name": "validation_only",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Validation Only",
-              "type": "boolean"
             }
           },
           {
@@ -3612,6 +3639,22 @@
           },
           {
             "in": "query",
+            "name": "route_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Route Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "movement_type",
             "required": false,
             "schema": {
@@ -3718,16 +3761,6 @@
           },
           {
             "in": "query",
-            "name": "validation_only",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Validation Only",
-              "type": "boolean"
-            }
-          },
-          {
-            "in": "query",
             "name": "issues_only",
             "required": false,
             "schema": {
@@ -3756,6 +3789,46 @@
               "minimum": 1,
               "title": "Page Size",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "point_count",
+                    "start_time"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort By"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_dir",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort Dir"
             }
           }
         ],
@@ -4337,6 +4410,18 @@
           },
           {
             "in": "query",
+            "name": "stand_refs",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Stand Refs",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
             "name": "runway_ref",
             "required": false,
             "schema": {
@@ -4375,6 +4460,47 @@
               "default": false,
               "title": "All Graphs",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "flight_count",
+                    "total_length_m",
+                    "edge_count"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort By"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_dir",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort Dir"
             }
           },
           {
@@ -4675,6 +4801,67 @@
           }
         },
         "summary": "Update Route Review"
+      }
+    },
+    "/api/routes/{route_id}/flights": {
+      "get": {
+        "operationId": "route_flights_api_routes__route_id__flights_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "route_id",
+            "required": true,
+            "schema": {
+              "title": "Route Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteFlightsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Route Flights"
       }
     },
     "/api/routes/{route_id}/geometry": {

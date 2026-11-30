@@ -84,12 +84,9 @@ export function useRailInspection<TEntry>({
     { key: 'ArrowLeft', onTrigger: () => step(-1) },
     { key: 'ArrowDown', onTrigger: () => step(1) },
     { key: 'ArrowRight', onTrigger: () => step(1) },
-    {
-      key: 'Escape',
-      onTrigger: () => {
-        if (isolatedKey) showAll();
-      },
-    },
+    ...(isolatedKey !== null
+      ? [{ key: 'Escape', onTrigger: showAll }]
+      : []),
     { key: 'PageUp', onTrigger: () => void wb.stepPage(kind, -1) },
     { key: 'PageDown', onTrigger: () => void wb.stepPage(kind, 1) },
     ...extraBindings,

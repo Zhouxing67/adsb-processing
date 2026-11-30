@@ -33,6 +33,7 @@ class MatchFlightsRequest(BaseModel):
 def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
     return FlightFilter(
         query=item.q,
+        route_id=item.route_id,
         movement_type=item.movement_type,
         status=item.match_status,
         min_points=item.min_points,
@@ -40,7 +41,6 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
         stands=tuple(item.stands),
         start_date=item.start_date,
         end_date=item.end_date,
-        validation_only=item.validation_only,
         issues_only=item.issues_only,
     )
 
@@ -57,6 +57,8 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
                 _flight_filter(filters),
                 page=filters.page,
                 page_size=filters.page_size,
+                sort_by=filters.sort_by,
+                sort_dir=filters.sort_dir,
             )
             return FlightCatalogueResponse.model_validate(value)
         except CataloguePageOutOfRange as error:

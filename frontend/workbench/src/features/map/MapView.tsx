@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import L from 'leaflet';
 import type { LeafletMouseEvent, Map as LeafletMap } from 'leaflet';
-import type { LineGeometry, MapFlightEntry, MapRouteEntry, SelectedFeature, WorkbenchState } from '../../api/types';
+import type { LineGeometry, MapFlightEntry, MapRouteEntry, PointGeometry, SelectedFeature, WorkbenchState } from '../../api/types';
 import type { FocusFeatureRequest, FocusFlightRequest } from '../../app/WorkbenchContext';
 import { formatEdgeId } from '../../domain/features';
 import type { GeoBounds } from '../../domain/geometry';
@@ -24,7 +24,7 @@ import {
 } from './pathOverlay';
 
 export interface MapPreviewLine {
-  geometry: LineGeometry;
+  geometry: LineGeometry | PointGeometry;
   color?: string;
   emphasis?: boolean;
   dashed?: boolean;
@@ -174,7 +174,7 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
     const routeLayers = routeLayersRef.current;
     const map = L.map(element.current, {
       preferCanvas: true,
-      renderer: L.canvas({ padding: 0.5 }),
+      renderer: L.canvas({ padding: 1.0, tolerance: 8 }),
       zoomControl: false,
       minZoom: 3,
       maxZoom: 26,
@@ -191,8 +191,8 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
     const previewPane = map.createPane('previewPane');
     previewPane.style.zIndex = '630';
     previewPane.style.pointerEvents = 'none';
-    nodesRendererRef.current = L.svg({ padding: 0.5, pane: 'nodesPane' });
-    previewRendererRef.current = L.svg({ padding: 0.5, pane: 'previewPane' });
+    nodesRendererRef.current = L.svg({ padding: 1.0, pane: 'nodesPane' });
+    previewRendererRef.current = L.svg({ padding: 1.0, pane: 'previewPane' });
     const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 26, attribution: '© OpenStreetMap contributors' });
     const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 26, attribution: 'Esri, Maxar, Earthstar Geographics' });
     baseLayers.current = { osm, satellite };
@@ -593,6 +593,20 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
     );
     orderedPreviews.forEach(item => {
       const color = item.color ?? '#db2777';
+      if (item.geometry.type === 'Point') {
+        const [lng, lat] = item.geometry.coordinates;
+        L.circleMarker([lat, lng], {
+          pane,
+          renderer,
+          interactive: false,
+          radius: item.emphasis ? 10 : 8,
+          color: '#fff',
+          weight: 3,
+          fillColor: color,
+          fillOpacity: item.dashed ? 0.45 : 0.92,
+        }).addTo(group);
+        return;
+      }
       const weight = item.emphasis ? 7 : 5;
       L.geoJSON({ type: 'Feature', geometry: item.geometry, properties: {} } as never, {
         style: { color: '#fff', weight: weight + 3.5, opacity: item.dashed ? 0.65 : 0.9, pane, renderer },

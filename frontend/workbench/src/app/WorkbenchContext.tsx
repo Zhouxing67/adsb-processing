@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import type { Dispatch, ReactNode } from 'react';
 import { ApiError, api } from '../api/client';
 import type { GraphPostInput, GraphPostPath, GraphPostRequest, GraphPostResponse } from '../api/client';
-import type { SelectedFeature, WorkbenchState } from '../api/types';
+import type { RouteAnomalyResult, SelectedFeature, WorkbenchState } from '../api/types';
 import type { FocusRequest } from './mapLayerCollection';
 import { isMapLayerAction, useMapLayerStore } from './useMapLayerStore';
 import type { MapLayerAction } from './useMapLayerStore';
@@ -23,7 +23,11 @@ interface UiState {
   hasUnsavedChanges: boolean;
   observationLocation: [number, number] | null;
   issueKeys: Set<string>;
+  issuesLoaded: boolean;
   topologyOpen: boolean; searchOpen: boolean; detailsOpen: boolean; coverageOpen: boolean;
+  anomaliesOpen: boolean;
+  routeAnomalyResult: RouteAnomalyResult | null;
+  inspectedRouteId: string | null;
 }
 type UiAction =
   | { type: 'loaded'; value: WorkbenchState }
@@ -38,7 +42,9 @@ type UiAction =
   | { type: 'selected'; value: SelectedFeature | null; focus?: boolean }
   | { type: 'set-issue-keys'; keys: string[] }
   | { type: 'observation-location'; value: [number, number] | null; preserveView?: boolean }
-  | { type: 'panel'; panel: 'topologyOpen' | 'searchOpen' | 'detailsOpen' | 'coverageOpen'; value: boolean };
+  | { type: 'inspect-route-flights'; routeId: string | null }
+  | { type: 'set-route-anomalies'; result: RouteAnomalyResult | null; open?: boolean }
+  | { type: 'panel'; panel: 'topologyOpen' | 'searchOpen' | 'detailsOpen' | 'coverageOpen' | 'anomaliesOpen'; value: boolean };
 
 type Action = UiAction | MapLayerAction | MatchSelectionAction;
 
@@ -47,7 +53,11 @@ const initial: UiState = {
   view: 'map', selected: null, focusFeatureRequest: null, hasUnsavedChanges: false,
   observationLocation: null,
   issueKeys: new Set(),
+  issuesLoaded: false,
   topologyOpen: false, searchOpen: false, detailsOpen: false, coverageOpen: false,
+  anomaliesOpen: false,
+  routeAnomalyResult: null,
+  inspectedRouteId: null,
 };
 function reducer(state: UiState, action: UiAction): UiState {
   switch (action.type) {
@@ -72,13 +82,33 @@ function reducer(state: UiState, action: UiAction): UiState {
     case 'set-issue-keys': return {
       ...state,
       issueKeys: new Set(action.keys),
+      issuesLoaded: true,
     };
     case 'observation-location': return {
       ...state,
       observationLocation: action.value,
       view: action.value && !action.preserveView ? 'map' : state.view,
     };
-    case 'panel': return { ...state, [action.panel]: action.value };
+    case 'inspect-route-flights': return {
+      ...state,
+      inspectedRouteId: action.routeId,
+      coverageOpen: action.routeId ? false : state.coverageOpen,
+      anomaliesOpen: action.routeId ? false : state.anomaliesOpen,
+    };
+    case 'set-route-anomalies': return {
+      ...state,
+      routeAnomalyResult: action.result,
+      anomaliesOpen: action.result === null ? false : (action.open ?? state.anomaliesOpen),
+      coverageOpen: action.open ? false : state.coverageOpen,
+      inspectedRouteId: action.open ? null : state.inspectedRouteId,
+    };
+    case 'panel': return {
+      ...state,
+      [action.panel]: action.value,
+      coverageOpen: action.panel === 'anomaliesOpen' && action.value ? false : action.panel === 'coverageOpen' ? action.value : state.coverageOpen,
+      anomaliesOpen: action.panel === 'coverageOpen' && action.value ? false : action.panel === 'anomaliesOpen' ? action.value : state.anomaliesOpen,
+      inspectedRouteId: (action.panel === 'coverageOpen' || action.panel === 'anomaliesOpen') && action.value ? null : state.inspectedRouteId,
+    };
   }
 }
 export type PageStepperKind = 'flights' | 'routes';

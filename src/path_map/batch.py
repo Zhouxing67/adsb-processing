@@ -234,6 +234,7 @@ class ParallelBatchMatcher:
         self.workers = resolved_workers
         self.chunk_size = chunk_size
         self._pool: ProcessPoolExecutor | None = None
+        self._serial_matcher: Matcher | None = None
 
     def _ensure_pool(self) -> ProcessPoolExecutor:
         if self._pool is None:
@@ -254,8 +255,16 @@ class ParallelBatchMatcher:
     ) -> Iterator[MatchOutcome]:
         """Stream flights through the worker pool with bounded in-flight chunks."""
         if self.workers == 1:
-            matcher = Matcher(self.airport_graph, self.config)
-            yield from match_batch(matcher, flights, capture_system_errors=capture_system_errors)
+            if self._serial_matcher is None:
+                self._serial_matcher = Matcher(self.airport_graph, self.config)
+            for item in flights:
+                if should_stop is not None and should_stop():
+                    break
+                yield from match_batch(
+                    self._serial_matcher,
+                    (item,),
+                    capture_system_errors=capture_system_errors,
+                )
             return
 
         pool = self._ensure_pool()
@@ -277,21 +286,27 @@ class ParallelBatchMatcher:
                 for raw in future.result():
                     yield _materialize_outcome(self.airport_graph, raw)
 
-        for key, flight in flights:
+        try:
+            for key, flight in flights:
+                if should_stop is not None and should_stop():
+                    return
+                chunk.append((key, flight))
+                if len(chunk) >= self.chunk_size:
+                    in_flight.add(pool.submit(_match_worker_chunk, chunk, capture_system_errors))
+                    chunk = []
+                    if len(in_flight) >= max_in_flight:
+                        yield from _drain_ready(block_for_one=True)
+
             if should_stop is not None and should_stop():
-                break
-            chunk.append((key, flight))
-            if len(chunk) >= self.chunk_size:
+                return
+            if chunk:
                 in_flight.add(pool.submit(_match_worker_chunk, chunk, capture_system_errors))
-                chunk = []
-                if len(in_flight) >= max_in_flight:
-                    yield from _drain_ready(block_for_one=True)
 
-        if chunk and (should_stop is None or not should_stop()):
-            in_flight.add(pool.submit(_match_worker_chunk, chunk, capture_system_errors))
-
-        while in_flight:
-            yield from _drain_ready(block_for_one=True)
+            while in_flight:
+                yield from _drain_ready(block_for_one=True)
+        finally:
+            for future in in_flight:
+                future.cancel()
 
     def match_chunk(
         self,

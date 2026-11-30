@@ -8,7 +8,6 @@ interface RouteBulkBarProps {
   selectedCount: number;
   selectedOnMapCount: number;
   selectablePageCount: number;
-  totalFilteredCount: number;
   allPageSelected: boolean;
   addingProgress: { done: number; total: number } | null;
   detectingAnomalies?: boolean;
@@ -19,14 +18,12 @@ interface RouteBulkBarProps {
   onRemoveSelectedFromMap(): void;
   onCancelAddToMap(): void;
   onDetectSelectedAnomalies(): void;
-  onDetectAllAnomalies(): void;
 }
 
 export function RouteBulkBar({
   selectedCount,
   selectedOnMapCount,
   selectablePageCount,
-  totalFilteredCount,
   allPageSelected,
   addingProgress,
   detectingAnomalies = false,
@@ -37,7 +34,6 @@ export function RouteBulkBar({
   onRemoveSelectedFromMap,
   onCancelAddToMap,
   onDetectSelectedAnomalies,
-  onDetectAllAnomalies,
 }: RouteBulkBarProps) {
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
@@ -104,18 +100,6 @@ export function RouteBulkBar({
         >
           <ShieldAlert className="h-3.5 w-3.5" />
           <span>{detectingAnomalies ? '检测中…' : '检测已选'}</span>
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!totalFilteredCount || Boolean(addingProgress) || detectingAnomalies}
-          title="对当前筛选条件下的全部路径检测明显闭合环路"
-          onClick={onDetectAllAnomalies}
-        >
-          <ShieldAlert className="h-3.5 w-3.5" />
-          <span className="tabular-nums">
-            {detectingAnomalies ? '检测中…' : `检测全部（${totalFilteredCount}）`}
-          </span>
         </Button>
         <Button
           variant="outline"

@@ -385,3 +385,188 @@ def test_postgres_connection_uses_queue_pool():
         assert isinstance(store.postgres._engine.pool, QueuePool)
     finally:
         store.close()
+
+
+def test_route_and_flight_sorting_and_route_flights_traceability():
+    from route_library.models import RouteFlightMatch
+
+    graph = nx.MultiGraph()
+    graph.add_node("1", pos=(116.59, 40.07))
+    graph.add_node("2", pos=(116.595, 40.07))
+    graph.add_node("3", pos=(116.60, 40.07))
+    graph.add_node("4", pos=(116.61, 40.07))
+    graph.add_edge(
+        "1",
+        "2",
+        key=0,
+        geometry=LineString([(116.59, 40.07), (116.595, 40.07)]),
+        aeroway="parking_position",
+        ref="009",
+    )
+    graph.add_edge(
+        "2",
+        "3",
+        key=0,
+        geometry=LineString([(116.595, 40.07), (116.60, 40.07)]),
+        aeroway="taxiway",
+    )
+    graph.add_edge(
+        "3",
+        "4",
+        key=0,
+        geometry=LineString([(116.60, 40.07), (116.61, 40.07)]),
+        aeroway="taxiway",
+    )
+    airport_graph = AirportGraph(graph, Proj("EPSG:32650"))
+
+    f_early_dense = Flight(
+        pd.DataFrame(
+            {
+                "flight_id": ["F1", "F1", "F1"],
+                "number": ["CA101", "CA101", "CA101"],
+                "timestamp": [
+                    "2024-06-15 08:00:00+08:00",
+                    "2024-06-15 08:01:00+08:00",
+                    "2024-06-15 08:02:00+08:00",
+                ],
+                "longitude": [116.59, 116.595, 116.60],
+                "latitude": [40.07, 40.07, 40.07],
+                "dep_stand_position": ["009", "009", "009"],
+                "org_runway": ["01", "01", "01"],
+            }
+        ),
+        movement="departure",
+    )
+    f_late_sparse = Flight(
+        pd.DataFrame(
+            {
+                "flight_id": ["F2"],
+                "number": ["CA202"],
+                "timestamp": ["2024-06-15 10:00:00+08:00"],
+                "longitude": [116.59],
+                "latitude": [40.07],
+                "dep_stand_position": ["009"],
+                "org_runway": ["01"],
+            }
+        ),
+        movement="departure",
+    )
+    f_mid = Flight(
+        pd.DataFrame(
+            {
+                "flight_id": ["F3", "F3"],
+                "number": ["CA303", "CA303"],
+                "timestamp": [
+                    "2024-06-15 09:00:00+08:00",
+                    "2024-06-15 09:01:00+08:00",
+                ],
+                "longitude": [116.59, 116.595],
+                "latitude": [40.07, 40.07],
+                "dep_stand_position": ["009", "009"],
+                "org_runway": ["01", "01"],
+            }
+        ),
+        movement="departure",
+    )
+    store = create_flight_database(
+        [f_early_dense, f_late_sparse, f_mid],
+        movement_types=["departure", "departure", "departure"],
+    )
+    routes = RouteLibraryRepository(store.postgres)
+    short_route = RouteEntry.from_path(
+        airport_graph,
+        Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
+        movement="departure",
+        stand_ref="009",
+        runway_ref="01",
+    )
+    long_route = RouteEntry.from_path(
+        airport_graph,
+        Path(airport_graph, [("1", "2", 0), ("2", "3", 0), ("3", "4", 0)]),
+        movement="departure",
+        stand_ref="009",
+        runway_ref="01",
+    )
+    routes.upsert_routes(
+        [short_route, long_route],
+        flight_matches=[
+            RouteFlightMatch(route_id=short_route.route_id, movement="departure", flight_id="F1"),
+            RouteFlightMatch(route_id=short_route.route_id, movement="departure", flight_id="F2"),
+            RouteFlightMatch(route_id=long_route.route_id, movement="departure", flight_id="F3"),
+        ],
+    )
+
+    app = create_app(EditorSession(airport_graph), flight_database=store)
+    with TestClient(app) as client:
+        by_points_desc = client.get(
+            "/api/flights", params={"sort_by": "point_count", "sort_dir": "desc"}
+        ).json()
+        assert [item["flight_id"] for item in by_points_desc["items"]] == ["F1", "F3", "F2"]
+
+        by_points_asc = client.get(
+            "/api/flights", params={"sort_by": "point_count", "sort_dir": "asc"}
+        ).json()
+        assert [item["flight_id"] for item in by_points_asc["items"]] == ["F2", "F3", "F1"]
+
+        by_time_desc = client.get(
+            "/api/flights", params={"sort_by": "start_time", "sort_dir": "desc"}
+        ).json()
+        assert [item["flight_id"] for item in by_time_desc["items"]] == ["F2", "F3", "F1"]
+
+        by_count_desc = client.get(
+            "/api/routes", params={"sort_by": "flight_count", "sort_dir": "desc"}
+        ).json()
+        assert [item["route_id"] for item in by_count_desc["items"]] == [
+            short_route.route_id,
+            long_route.route_id,
+        ]
+
+        by_length_desc = client.get(
+            "/api/routes", params={"sort_by": "total_length_m", "sort_dir": "desc"}
+        ).json()
+        assert [item["route_id"] for item in by_length_desc["items"]] == [
+            long_route.route_id,
+            short_route.route_id,
+        ]
+
+        by_edges_asc = client.get(
+            "/api/routes", params={"sort_by": "edge_count", "sort_dir": "asc"}
+        ).json()
+        assert [item["route_id"] for item in by_edges_asc["items"]] == [
+            short_route.route_id,
+            long_route.route_id,
+        ]
+
+        supporting = client.get(f"/api/routes/{short_route.route_id}/flights").json()
+        assert supporting["route"]["route_id"] == short_route.route_id
+        assert supporting["total"] == 2
+        assert [item["flight_id"] for item in supporting["items"]] == ["F2", "F1"]
+
+        limited = client.get(
+            f"/api/routes/{short_route.route_id}/flights", params={"limit": 1}
+        ).json()
+        assert limited["total"] == 2
+        assert [item["flight_id"] for item in limited["items"]] == ["F2"]
+
+        missing = client.get("/api/routes/does-not-exist/flights")
+        assert missing.status_code == 404
+
+        by_route_id = client.get(
+            "/api/flights", params={"route_id": short_route.route_id}
+        ).json()
+        assert {item["flight_id"] for item in by_route_id["items"]} == {"F1", "F2"}
+
+        by_route_id_prefix = client.get(
+            "/api/flights", params={"route_id": short_route.route_id[:6]}
+        ).json()
+        assert by_route_id_prefix["total"] == 0
+
+        by_stand_refs = client.get(
+            "/api/routes", params={"stand_refs": ["009", "999"]}
+        ).json()
+        assert by_stand_refs["total"] == 2
+
+        by_stand_refs_empty = client.get(
+            "/api/routes", params={"stand_refs": ["999"]}
+        ).json()
+        assert by_stand_refs_empty["total"] == 0

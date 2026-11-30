@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -25,6 +26,7 @@ from path_map import (
 _DEFAULT_MATCHER_CLS = Matcher
 PARALLEL_MIN_FLIGHTS = 64
 PARALLEL_WARM_MIN_FLIGHTS = 16
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -271,12 +273,26 @@ class FlightMatchTasks:
         return self._parallel_matcher
 
     def _run(self, task_id: str, keys: tuple[str, ...]) -> None:
-        if self._use_parallel(len(keys)):
-            self._run_parallel(task_id, keys)
-            return
-        inputs = self._batch_inputs(task_id, keys)
-        for outcome in match_batch(self.matcher, inputs, capture_system_errors=True):
-            self._complete(task_id, outcome)
+        failure_message = "匹配任务异常终止"
+        try:
+            if self._use_parallel(len(keys)):
+                self._run_parallel(task_id, keys)
+                return
+            inputs = self._batch_inputs(task_id, keys)
+            for outcome in match_batch(self.matcher, inputs, capture_system_errors=True):
+                self._complete(task_id, outcome)
+        except Exception as error:
+            failure_message = f"系统异常（匹配任务终止）：{type(error).__name__}: {error}"
+            logger.exception("Flight match task %s failed", task_id)
+            parallel_matcher = self._parallel_matcher
+            self._parallel_matcher = None
+            if parallel_matcher is not None:
+                try:
+                    parallel_matcher.close(cancel_futures=True)
+                except Exception:
+                    logger.exception("Failed to close broken parallel matcher")
+        finally:
+            self._fail_pending(keys, task_id, failure_message)
 
     def _run_parallel(self, task_id: str, keys: tuple[str, ...]) -> None:
         assert self.load_flights_batch is not None

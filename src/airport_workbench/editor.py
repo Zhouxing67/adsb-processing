@@ -296,8 +296,15 @@ class EditorSession:
         with self._checked(expected_revision):
             validate_edge_endpoints(self.airport_graph)
             validate_edge_sources(self.airport_graph)
-            self.airport_graph.prune_empty_clusters()
-            output = save_graph(self.airport_graph, path)
+            backup = self.airport_graph.copy()
+            pruned = self.airport_graph.prune_empty_clusters()
+            try:
+                output = save_graph(self.airport_graph, path)
+            except Exception:
+                self.airport_graph = backup
+                raise
+            if pruned:
+                self.revision += 1
             return CommandResult(output, self.revision)
 
     def finish(
@@ -311,8 +318,15 @@ class EditorSession:
         with self._checked(expected_revision):
             validate_edge_endpoints(self.airport_graph)
             validate_edge_sources(self.airport_graph)
-            self.airport_graph.prune_empty_clusters()
-            output = save_graph(self.airport_graph, path)
+            backup = self.airport_graph.copy()
+            pruned = self.airport_graph.prune_empty_clusters()
+            try:
+                output = save_graph(self.airport_graph, path)
+            except Exception:
+                self.airport_graph = backup
+                raise
+            if pruned:
+                self.revision += 1
             on_finish()
             return CommandResult(output, self.revision)
 

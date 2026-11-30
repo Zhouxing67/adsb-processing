@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Crosshair, GitMerge, Layers, Magnet, PenLine, Route, Scissors, Trash2 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { useWorkbench } from '@/app/WorkbenchContext';
@@ -6,15 +7,15 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
-const tools: Array<{ key: EditorTool; label: string; icon: ComponentType<{ className?: string }> }> = [
-  { key: 'inspect', label: '查看', icon: Crosshair },
-  { key: 'split', label: '补充分割点', icon: Scissors },
-  { key: 'draw', label: '直接绘制连接', icon: PenLine },
-  { key: 'restore', label: '恢复来源连接', icon: Route },
-  { key: 'merge', label: '合并重合节点', icon: GitMerge },
-  { key: 'snap', label: '人工吸附到边', icon: Magnet },
-  { key: 'cluster', label: '机位聚类', icon: Layers },
-  { key: 'delete', label: '删除 / 简化', icon: Trash2 },
+const tools: Array<{ key: EditorTool; shortcut: string; label: string; icon: ComponentType<{ className?: string }> }> = [
+  { key: 'inspect', shortcut: '1', label: '查看', icon: Crosshair },
+  { key: 'split', shortcut: '2', label: '补充分割点', icon: Scissors },
+  { key: 'draw', shortcut: '3', label: '直接绘制连接', icon: PenLine },
+  { key: 'restore', shortcut: '4', label: '恢复来源连接', icon: Route },
+  { key: 'merge', shortcut: '5', label: '合并重合节点', icon: GitMerge },
+  { key: 'snap', shortcut: '6', label: '人工吸附到边', icon: Magnet },
+  { key: 'cluster', shortcut: '7', label: '机位聚类', icon: Layers },
+  { key: 'delete', shortcut: '8', label: '删除 / 简化', icon: Trash2 },
 ];
 
 const toolMessages: Record<EditorTool, string> = {
@@ -28,12 +29,71 @@ const toolMessages: Record<EditorTool, string> = {
   delete: '删除 / 简化 · 点击节点或边',
 };
 
-export function ToolDock() {
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+interface ToolDockProps {
+  hasDialog?: boolean;
+  onResetSelection?(): void;
+}
+
+export function ToolDock({ hasDialog = false, onResetSelection }: ToolDockProps) {
   const wb = useWorkbench();
-  if (!wb.state?.capabilities.can_edit_graph) return null;
+  const canEdit = Boolean(wb.state?.capabilities.can_edit_graph);
+  const canUndo = Boolean(wb.state?.can_undo);
+  const { busy, tool: activeTool, dispatch, runGraphCommand } = wb;
+
+  useEffect(() => {
+    if (!canEdit) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || isTypingTarget(event.target)) return;
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && !event.altKey) {
+        if (hasDialog) return;
+        const lower = event.key.toLowerCase();
+        if (lower === 'z' && !event.shiftKey) {
+          if (canUndo && !busy) {
+            event.preventDefault();
+            void runGraphCommand('/api/undo');
+          }
+          return;
+        }
+        if (lower === 's') {
+          event.preventDefault();
+          if (!busy) void runGraphCommand('/api/save');
+          return;
+        }
+        return;
+      }
+      if (event.altKey || event.shiftKey) return;
+      if (hasDialog) return;
+      if (event.key === 'Escape' && !hasDialog) {
+        if (activeTool !== 'inspect') {
+          event.preventDefault();
+          dispatch({ type: 'tool', value: 'inspect' });
+          dispatch({ type: 'status', value: toolMessages.inspect });
+          onResetSelection?.();
+        }
+        return;
+      }
+      const matched = tools.find(item => item.shortcut === event.key);
+      if (matched) {
+        event.preventDefault();
+        dispatch({ type: 'tool', value: matched.key });
+        dispatch({ type: 'status', value: toolMessages[matched.key] });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canEdit, canUndo, busy, activeTool, hasDialog, dispatch, runGraphCommand, onResetSelection]);
+
+  if (!canEdit) return null;
 
   return (
-    <Card className="absolute left-3.5 top-[62px] z-[800] w-[156px] bg-background/95 p-1.5 shadow-sm backdrop-blur-xs">
+    <Card className="absolute left-3.5 top-[62px] z-[800] w-[168px] bg-background/95 p-1.5 shadow-sm backdrop-blur-xs">
       <nav className="flex flex-col gap-0.5" aria-label="编辑工具">
         {tools.map(tool => {
           const Icon = tool.icon;
@@ -44,6 +104,7 @@ export function ToolDock() {
               key={tool.key}
               variant={active && !danger ? 'default' : 'ghost'}
               size="sm"
+              title={`${tool.label}（快捷键 ${tool.shortcut}）`}
               className={cn(
                 'h-8 w-full justify-start gap-2 px-2.5 text-left text-xs font-normal',
                 active && !danger && 'font-medium',
@@ -58,7 +119,10 @@ export function ToolDock() {
               }}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{tool.label}</span>
+              <span className="min-w-0 flex-1 truncate">{tool.label}</span>
+              <span className={cn('shrink-0 font-mono text-[11px]', active && !danger ? 'opacity-80' : 'opacity-45')}>
+                {tool.shortcut}
+              </span>
             </Button>
           );
         })}

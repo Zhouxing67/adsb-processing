@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Calendar as CalendarIcon, Filter, RotateCcw, Search, X } from 'lucide-react';
 import { format, isValid, parseISO } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
-import type { FlightCatalogue } from '@/api/types';
+import type { FlightCatalogue, StandCluster } from '@/api/types';
+import { formatClusterLabel } from '@/domain/features';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,14 +32,15 @@ function toIsoDate(value?: Date): string {
 
 export interface DraftFilters {
   query: string;
+  routeId: string;
   movement: string;
   status: string;
+  clusterId: number | null;
   minimum: string;
   maximum: string;
   stands: string[];
   start: string;
   end: string;
-  validation: boolean;
   issues: boolean;
 }
 
@@ -51,6 +53,7 @@ export interface ActiveFilterChip {
 interface FlightFilterBarProps {
   draft: DraftFilters;
   catalogue: FlightCatalogue | null;
+  standClusters: StandCluster[];
   issueCount: number;
   advancedActiveCount: number;
   activeChips: ActiveFilterChip[];
@@ -63,6 +66,7 @@ interface FlightFilterBarProps {
 export function FlightFilterBar({
   draft,
   catalogue,
+  standClusters,
   issueCount,
   advancedActiveCount,
   activeChips,
@@ -86,7 +90,7 @@ export function FlightFilterBar({
   return (
     <FilterBar>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[140px] max-w-[240px] flex-1">
+        <div className="relative min-w-[140px] max-w-[200px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={draft.query}
@@ -98,6 +102,17 @@ export function FlightFilterBar({
             }}
           />
         </div>
+
+        <Input
+          aria-label="路径 ID 精确搜索"
+          value={draft.routeId}
+          placeholder="路径 ID（精确）"
+          className="w-[152px] shrink-0 font-mono text-xs"
+          onChange={event => onDraftChange({ ...draft, routeId: event.target.value })}
+          onKeyDown={event => {
+            if (event.key === 'Enter') onValidateAndApply();
+          }}
+        />
 
         <Select
           value={draft.movement || ALL_VALUE}
@@ -130,6 +145,27 @@ export function FlightFilterBar({
             ))}
           </SelectContent>
         </Select>
+
+        {standClusters.length > 0 && (
+          <Select
+            value={draft.clusterId !== null ? String(draft.clusterId) : ALL_VALUE}
+            onValueChange={value =>
+              onDraftChange({ ...draft, clusterId: value === ALL_VALUE ? null : Number(value) })
+            }
+          >
+            <SelectTrigger aria-label="机位类" className="w-[120px] shrink-0">
+              <SelectValue placeholder="机位类" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_VALUE}>全部机位类</SelectItem>
+              {standClusters.map(cluster => (
+                <SelectItem key={cluster.c_id} value={String(cluster.c_id)}>
+                  {formatClusterLabel(cluster)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
 
         <Popover open={advancedOpen} onOpenChange={setAdvancedOpen}>
           <PopoverTrigger asChild>
@@ -273,16 +309,6 @@ export function FlightFilterBar({
                 </PopoverContent>
               </Popover>
             </div>
-
-            {catalogue?.supports_validation_filter && (
-              <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
-                <Checkbox
-                  checked={draft.validation}
-                  onCheckedChange={checked => onDraftChange({ ...draft, validation: checked === true })}
-                />
-                <span>验证航班（≥30 点）</span>
-              </Label>
-            )}
 
             {catalogue && (
               <Label

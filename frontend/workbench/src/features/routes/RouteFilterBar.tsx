@@ -1,5 +1,6 @@
 import { RefreshCw, RotateCcw, Search } from 'lucide-react';
-import type { RouteList } from '@/api/types';
+import type { RouteList, StandCluster } from '@/api/types';
+import { formatClusterLabel } from '@/domain/features';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -17,6 +18,7 @@ export const STATUS_ORDER = ['candidate', 'verified', 'rejected', 'manual'] as c
 export interface RouteFilters {
   query: string;
   movement: string;
+  clusterId: string;
   stand: string;
   runway: string;
   status: string;
@@ -26,6 +28,7 @@ export interface RouteFilters {
 export const defaultRouteFilters: RouteFilters = {
   query: '',
   movement: '',
+  clusterId: '',
   stand: '',
   runway: '',
   status: '',
@@ -36,6 +39,7 @@ interface RouteFilterBarProps {
   draft: RouteFilters;
   filters: RouteFilters;
   data: RouteList | null;
+  standClusters: StandCluster[];
   totalAllStatuses: number;
   loading: boolean;
   error: string;
@@ -50,6 +54,7 @@ export function RouteFilterBar({
   draft,
   filters,
   data,
+  standClusters,
   totalAllStatuses,
   loading,
   error,
@@ -89,6 +94,25 @@ export function RouteFilterBar({
             <SelectItem value="arrival">进港</SelectItem>
           </SelectContent>
         </Select>
+
+        {standClusters.length > 0 && (
+          <Select
+            value={draft.clusterId || ALL_VALUE}
+            onValueChange={value => onImmediatePatch({ clusterId: value === ALL_VALUE ? '' : value })}
+          >
+            <SelectTrigger aria-label="路径机位类" className="w-[120px] shrink-0">
+              <SelectValue placeholder="机位类" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_VALUE}>全部机位类</SelectItem>
+              {standClusters.map(cluster => (
+                <SelectItem key={cluster.c_id} value={String(cluster.c_id)}>
+                  {formatClusterLabel(cluster)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
 
         <Select
           value={draft.stand || ALL_VALUE}

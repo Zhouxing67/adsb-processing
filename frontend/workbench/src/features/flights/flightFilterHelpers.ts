@@ -1,8 +1,10 @@
 import type { FlightCatalogueQuery } from '@/api/client';
-import type { FlightCatalogue } from '@/api/types';
+import type { FlightCatalogue, StandCluster } from '@/api/types';
+import type { TableSortState } from '@/components/ui/workbench-shell';
+import { formatClusterLabel } from '@/domain/features';
 import { MATCH_STATUS_LABELS as statusLabels, MOVEMENT_LABELS as movementLabels } from '@/domain/palette';
 import type { DraftFilters } from './FlightFilterBar';
-import type { FlightFilters } from './storage';
+import type { FlightFilters, FlightSortColumn } from './storage';
 
 export function toFlightDraft(value: FlightFilters): DraftFilters {
   return {
@@ -14,20 +16,31 @@ export function toFlightDraft(value: FlightFilters): DraftFilters {
 
 export function buildFlightQueryParams(
   filters: FlightFilters,
+  standClusters: StandCluster[],
   page?: number,
   pageSize = 20,
+  sort?: TableSortState<FlightSortColumn>,
 ): FlightCatalogueQuery {
+  const cluster =
+    filters.clusterId !== null
+      ? standClusters.find(item => item.c_id === filters.clusterId)
+      : undefined;
+  const effectiveStands = cluster
+    ? [...new Set([...filters.stands, ...cluster.stand_refs])]
+    : filters.stands;
   return {
     q: filters.query || undefined,
+    route_id: filters.routeId.trim() || undefined,
     movement_type: filters.movement || undefined,
     match_status: filters.status || undefined,
     min_points: filters.minimum,
     max_points: filters.maximum,
-    stands: filters.stands,
+    stands: effectiveStands,
     start_date: filters.start || undefined,
     end_date: filters.end || undefined,
-    validation_only: filters.validation || undefined,
     issues_only: filters.issues || undefined,
+    sort_by: page !== undefined ? (sort?.sortBy ?? undefined) : undefined,
+    sort_dir: page !== undefined && sort?.sortBy ? sort.sortDir : undefined,
     page,
     page_size: page === undefined ? undefined : pageSize,
   };
@@ -63,6 +76,7 @@ export function validateFlightDraft(
   return {
     filters: {
       ...draft,
+      routeId: draft.routeId.trim(),
       minimum,
       maximum,
       start: isFullDateRange ? '' : draft.start,
@@ -77,7 +91,6 @@ export function countAdvancedFlightFilters(filters: FlightFilters, datasetMax: n
   if (filters.minimum > 0) count += 1;
   if (filters.maximum !== null && datasetMax !== null && filters.maximum < datasetMax) count += 1;
   if (filters.start || filters.end) count += 1;
-  if (filters.validation) count += 1;
   if (filters.issues) count += 1;
   return count;
 }
@@ -85,15 +98,25 @@ export function countAdvancedFlightFilters(filters: FlightFilters, datasetMax: n
 export function buildFlightFilterChips(
   filters: FlightFilters,
   datasetMax: number | null,
+  standClusters: StandCluster[],
   applyFilterPatch: (patch: Partial<FlightFilters>) => void,
 ): Array<{ id: string; label: string; clear: () => void }> {
   const chips: Array<{ id: string; label: string; clear: () => void }> = [];
   if (filters.query) chips.push({ id: 'q', label: `搜索: ${filters.query}`, clear: () => applyFilterPatch({ query: '' }) });
+  if (filters.routeId) chips.push({ id: 'routeId', label: `路径 ID: ${filters.routeId}`, clear: () => applyFilterPatch({ routeId: '' }) });
   if (filters.movement) {
     chips.push({ id: 'movement', label: `进出港: ${movementLabels[filters.movement] ?? filters.movement}`, clear: () => applyFilterPatch({ movement: '' }) });
   }
   if (filters.status) {
     chips.push({ id: 'status', label: `状态: ${statusLabels[filters.status] ?? filters.status}`, clear: () => applyFilterPatch({ status: '' }) });
+  }
+  if (filters.clusterId !== null) {
+    const cluster = standClusters.find(item => item.c_id === filters.clusterId);
+    chips.push({
+      id: 'cluster',
+      label: `机位类: ${cluster ? formatClusterLabel(cluster) : `#${filters.clusterId}`}`,
+      clear: () => applyFilterPatch({ clusterId: null }),
+    });
   }
   if (filters.stands.length) {
     chips.push({ id: 'stands', label: `机位: ${filters.stands.map(s => s || '空机位').join(', ')}`, clear: () => applyFilterPatch({ stands: [] }) });
@@ -105,7 +128,6 @@ export function buildFlightFilterChips(
   if (filters.start || filters.end) {
     chips.push({ id: 'date', label: `日期: ${filters.start || '不限'} ~ ${filters.end || '不限'}`, clear: () => applyFilterPatch({ start: '', end: '' }) });
   }
-  if (filters.validation) chips.push({ id: 'validation', label: '仅验证航班', clear: () => applyFilterPatch({ validation: false }) });
   if (filters.issues) chips.push({ id: 'issues', label: '仅异常归档航班', clear: () => applyFilterPatch({ issues: false }) });
   return chips;
 }

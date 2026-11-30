@@ -1,35 +1,30 @@
 import type { RouteListQuery } from '@/api/client';
-import type { RouteAnomalyItem, RouteItem } from '@/api/types';
+import type { StandCluster } from '@/api/types';
+import type { TableSortState } from '@/components/ui/workbench-shell';
 import type { RouteFilters } from './RouteFilterBar';
 
-export function anomalyToRouteItem(item: RouteAnomalyItem, currentGraphId: string): RouteItem {
-  return {
-    route_id: item.route_id,
-    graph_id: currentGraphId,
-    matches_current_graph: true,
-    movement: item.movement,
-    stand_ref: item.stand_ref,
-    runway_ref: item.runway_ref,
-    runway_interface_node: '',
-    edge_count: 0,
-    total_length_m: item.total_length_m,
-    flight_count: item.flight_count,
-    status: item.status,
-    source: 'matched',
-    note: null,
-    created_at: null,
-    updated_at: null,
-  };
-}
+export type RouteSortColumn = 'flight_count' | 'total_length_m' | 'edge_count';
 
-export function routeListParams(filters: RouteFilters, page: number, pageSize: number): RouteListQuery {
+export function routeListParams(
+  filters: RouteFilters,
+  standClusters: StandCluster[],
+  page: number,
+  pageSize: number,
+  sort?: TableSortState<RouteSortColumn>,
+): RouteListQuery {
+  const cluster = filters.clusterId
+    ? standClusters.find(item => String(item.c_id) === filters.clusterId)
+    : undefined;
   return {
     q: filters.query.trim() || undefined,
     movement: filters.movement || undefined,
     stand_ref: filters.stand || undefined,
+    stand_refs: cluster?.stand_refs.length ? cluster.stand_refs : undefined,
     runway_ref: filters.runway || undefined,
     status: filters.status || undefined,
     all_graphs: filters.allGraphs || undefined,
+    sort_by: sort?.sortBy ?? undefined,
+    sort_dir: sort?.sortBy ? sort.sortDir : undefined,
     page,
     page_size: pageSize,
   };
@@ -40,4 +35,5 @@ export const routeQueryKeys = {
   libraries: () => [...routeQueryKeys.all, 'library'] as const,
   library: (params: RouteListQuery) => [...routeQueryKeys.libraries(), params] as const,
   coverage: () => [...routeQueryKeys.all, 'coverage'] as const,
+  flights: (routeId: string) => [...routeQueryKeys.all, 'flights', routeId] as const,
 };

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import asdict
 
 import networkx as nx
@@ -14,6 +15,7 @@ from shapely.geometry import LineString
 from airport_surface import AirportGraph
 from airport_workbench.app import create_app
 from airport_workbench.editor import EditorSession
+from airport_workbench.flight_match_tasks import FlightMatchTasks
 from airport_workbench.flights import (
     CataloguePageOutOfRange,
     FlightFilter,
@@ -23,7 +25,7 @@ from airport_workbench.flights import (
 )
 from flight import Flight
 from flight.flight_repository import database_flight_key
-from path_map import MapMatchingError, MapMatchingFailure, Path
+from path_map import MapMatchingError, MapMatchingFailure, MatchConfig, Path
 
 
 class SmallGraph(AirportGraph):
@@ -239,6 +241,53 @@ def test_partial_match_failure_keeps_other_success(monkeypatch: pytest.MonkeyPat
     assert status["progress"]["summary"] == progress["summary"]
     assert progress["summary"]["success_rate"] == 0.5
     assert progress["summary"]["failure_counts"] == {"no_candidates": 1}
+
+
+def test_background_match_failure_marks_pending_and_resets_parallel_matcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class BrokenRunner:
+        closed = False
+
+        def close(self, *, cancel_futures: bool = True) -> None:
+            assert cancel_futures is True
+            self.closed = True
+
+    runner = BrokenRunner()
+
+    def fail_parallel(tasks, _task_id: str, _keys: tuple[str, ...]) -> None:
+        tasks._parallel_matcher = runner
+        raise OSError("worker pool unavailable")
+
+    monkeypatch.setattr(
+        "airport_workbench.flight_match_tasks.FlightMatchTasks._use_parallel",
+        lambda _tasks, _count: True,
+    )
+    monkeypatch.setattr(
+        "airport_workbench.flight_match_tasks.FlightMatchTasks._run_parallel",
+        fail_parallel,
+    )
+    flights = {key: flight(key) for key in ("one", "two")}
+    tasks = FlightMatchTasks(
+        flights.__getitem__,
+        airport_graph=SmallGraph(),
+        lock=threading.RLock(),
+        config=MatchConfig(),
+        validate_keys=lambda keys: set(keys) & flights.keys(),
+        workers=2,
+    )
+    keys = list(flights)
+
+    submitted = tasks.submit(keys)
+    tasks.executor.shutdown(wait=True)
+
+    assert runner.closed is True
+    assert tasks._parallel_matcher is None
+    assert all(tasks.results[key].status == "failed" for key in keys)
+    assert all(
+        "OSError: worker pool unavailable" in (tasks.results[key].error or "") for key in keys
+    )
+    assert tasks.task_status([submitted["task_id"]])["progress"]["complete"] is True
 
 
 def test_retry_does_not_rewrite_completed_task_progress(
@@ -475,73 +524,6 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
             assert (
                 client.get(f"/api/flights/{arrival}").json()["fields"]["arr_stand_position"] is None
             )
-    finally:
-        store.close()
-
-
-def test_validation_flights_filter_counts_only_eligible_observations():
-    import psycopg
-
-    from flight.flight_repository import FlightDatabase, database_flight_key
-    from tests.flight_database_fixture import reset_test_database
-
-    dsn = reset_test_database()
-    pg_dsn = dsn.replace("postgresql+psycopg://", "postgresql://")
-    with psycopg.connect(pg_dsn) as connection:
-        with connection.cursor() as cur:
-            for movement in ("departure", "arrival"):
-                for fid, stand, runway, points in (
-                    ("eligible", "009", "01", 30),
-                    ("too-few", "009", "01", 29),
-                    ("no-runway", "009", None, 40),
-                    ("excluded", "952L", "01", 40),
-                ):
-                    cur.execute(
-                        """
-                        INSERT INTO public.flights (
-                            movement, flight_id, number, number_count,
-                            raw_stand_position, stand_count,
-                            org_runway, dst_runway,
-                            start_time, end_time, point_count
-                        ) VALUES (
-                            %s, %s, %s, 1,
-                            %s, 1,
-                            %s, %s,
-                            TIMESTAMPTZ '2024-06-15 00:05:00+08',
-                            TIMESTAMPTZ '2024-06-15 00:15:00+08',
-                            %s
-                        )
-                        """,
-                        (
-                            movement,
-                            fid,
-                            fid,
-                            stand,
-                            runway if movement == "departure" else None,
-                            runway if movement == "arrival" else None,
-                            points,
-                        ),
-                    )
-        connection.commit()
-
-    store = FlightDatabase(dsn)
-    try:
-        assert store.catalogue.validation_flights() == [
-            dict(
-                flight_id="eligible",
-                movement=movement,
-                stand="009",
-                flight_points=30,
-                total_flights=2,
-            )
-            for movement in ("arr", "dep")
-        ]
-        assert store.catalogue.validation_flights(31) == []
-        workbench = FlightWorkbench(SmallGraph(), flight_database=store)
-        assert workbench.catalogue(FlightFilter(validation_only=True))["total"] == 2
-        assert workbench.filtered_keys(
-            FlightFilter(validation_only=True, movement_type="departure")
-        )["flight_keys"] == [database_flight_key("departure", "eligible")]
     finally:
         store.close()
 

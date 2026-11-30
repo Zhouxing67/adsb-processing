@@ -135,11 +135,13 @@ export function useMapBatchLoader<TItem, TEntry>({
           });
         }
       } finally {
-        if (abortRef.current === controller) abortRef.current = null;
-        if (mountedRef.current) {
-          setAddingProgress(null);
-          if (controller.signal.aborted) {
-            wb.dispatch({ type: 'status', value: `已取消加载${unitLabel}` });
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          if (mountedRef.current) {
+            setAddingProgress(null);
+            if (controller.signal.aborted) {
+              wb.dispatch({ type: 'status', value: `已取消加载${unitLabel}` });
+            }
           }
         }
       }

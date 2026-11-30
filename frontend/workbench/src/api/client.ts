@@ -1,4 +1,4 @@
-import type { BatchRouteReviewResponse, DemoScenariosResponse, DemoTraceRequest, DemoTraceResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
+import type { BatchRouteReviewResponse, DemoScenariosResponse, DemoTraceRequest, DemoTraceResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteFlights, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
 import type { components as GraphApi } from './generated/graph';
 import type { paths as GraphPaths } from './generated/graph';
 import type { components as FlightApi } from './generated/flight';
@@ -72,6 +72,8 @@ export const api = {
   routes: (params: RouteListQuery, signal?: AbortSignal) => request<RouteList>(`/api/routes?${queryString(params)}`, { signal }),
   routeCoverage: (signal?: AbortSignal) => request<RouteCoverage>('/api/routes/coverage', { signal }),
   routeGeometry: (routeId: string, signal?: AbortSignal) => request<RouteGeometry>(`/api/routes/${encodeURIComponent(routeId)}/geometry`, { signal }),
+  routeFlights: (routeId: string, limit = 50, signal?: AbortSignal) =>
+    request<RouteFlights>(`/api/routes/${encodeURIComponent(routeId)}/flights?limit=${limit}`, { signal }),
   updateRouteReview: (routeId: string, body: RouteReviewUpdate) => request<RouteItem>(`/api/routes/${encodeURIComponent(routeId)}`, json('PATCH', body)),
   detectRouteAnomalies: (body: DetectRouteAnomaliesRequest) =>
     request<RouteAnomalyResult>('/api/routes/detect-anomalies', json('POST', body)),

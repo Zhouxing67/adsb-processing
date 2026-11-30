@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Iterator
+from zoneinfo import ZoneInfo
 
 from db import PostgresConnection
 
@@ -15,7 +16,6 @@ STAND_COLUMNS = {
     "arrival": ("flights", "arr_stand_position"),
 }
 BEIJING = "Asia/Shanghai"
-EXCLUDED_VALIDATION_STANDS = ("952L", "14", "504", "506", "951L", "952R")
 
 _EFFECTIVE_STAND_SQL = (
     "CASE WHEN f.stand_is_overridden THEN f.stand_override ELSE f.raw_stand_position END"
@@ -26,6 +26,23 @@ _EFFECTIVE_STAND_COUNT_SQL = (
     "ELSE f.stand_count END"
 )
 _FLIGHT_KEY_SQL = "public.flight_key_for(f.movement, f.flight_id)"
+FLIGHT_SORT_COLUMNS: dict[str, str] = {
+    "point_count": "f.point_count",
+    "start_time": "f.start_time",
+}
+DEFAULT_FLIGHT_ORDER_BY = "f.movement, f.flight_id"
+
+
+def _flight_order_by(sort_by: str | None, sort_dir: str | None) -> str:
+    if sort_by is None:
+        return DEFAULT_FLIGHT_ORDER_BY
+    column = FLIGHT_SORT_COLUMNS.get(sort_by)
+    if column is None:
+        raise ValueError(f"Unsupported flight sort_by: {sort_by!r}")
+    direction = (sort_dir or "desc").lower()
+    if direction not in {"asc", "desc"}:
+        raise ValueError(f"Unsupported sort_dir: {sort_dir!r}")
+    return f"{column} {direction.upper()}, {DEFAULT_FLIGHT_ORDER_BY}"
 
 
 def _row_to_summary(row: tuple[Any, ...]) -> FlightSummary:
@@ -47,12 +64,12 @@ def _build_filter_where(
     *,
     movement: str | None = None,
     query: str = "",
+    route_id: str | None = None,
     min_points: int = 0,
     max_points: int | None = None,
     stands: tuple[str, ...] = (),
     start_date: date | None = None,
     end_date: date | None = None,
-    validation_only: bool = False,
     issues_only: bool = False,
     include_keys: Sequence[str] | None = None,
     exclude_keys: Sequence[str] | None = None,
@@ -65,7 +82,6 @@ def _build_filter_where(
     ]
     params: dict[str, Any] = {
         "min_points": min_points,
-        "display_zone": display_timezone,
     }
     if movement:
         clauses.append("f.movement = :movement")
@@ -88,20 +104,23 @@ def _build_filter_where(
         )
         params["stands"] = list(stands)
     if start_date is not None:
-        clauses.append("(f.start_time AT TIME ZONE :display_zone)::date >= :start_date")
-        params["start_date"] = start_date
+        start_ts = datetime.combine(start_date, time.min, ZoneInfo(display_timezone))
+        clauses.append("f.start_time >= :start_ts")
+        params["start_ts"] = start_ts.astimezone(timezone.utc)
     if end_date is not None:
-        clauses.append("(f.start_time AT TIME ZONE :display_zone)::date <= :end_date")
-        params["end_date"] = end_date
-    if validation_only:
-        clauses.append("f.point_count >= 30")
-        clauses.append(
-            "((f.movement = 'departure' AND f.org_runway IS NOT NULL) "
-            "OR (f.movement = 'arrival' AND f.dst_runway IS NOT NULL))"
+        end_ts_exclusive = datetime.combine(
+            end_date + timedelta(days=1), time.min, ZoneInfo(display_timezone)
         )
-        clauses.append(f"({_EFFECTIVE_STAND_SQL}) IS NOT NULL")
-        clauses.append(f"({_EFFECTIVE_STAND_SQL}) <> ALL(:excluded_stands)")
-        params["excluded_stands"] = list(EXCLUDED_VALIDATION_STANDS)
+        clauses.append("f.start_time < :end_ts_exclusive")
+        params["end_ts_exclusive"] = end_ts_exclusive.astimezone(timezone.utc)
+    cleaned_route_id = route_id.strip() if route_id else ""
+    if cleaned_route_id:
+        clauses.append(
+            "EXISTS (SELECT 1 FROM public.route_flight_matches m "
+            "WHERE m.route_id = :route_id "
+            "AND m.movement = f.movement AND m.flight_id = f.flight_id)"
+        )
+        params["route_id"] = cleaned_route_id
     if issues_only:
         clauses.append(
             "EXISTS (SELECT 1 FROM public.match_issues mi "
@@ -191,31 +210,34 @@ class FlightCatalogueRepository:
         *,
         movement: str | None = None,
         query: str = "",
+        route_id: str | None = None,
         min_points: int = 0,
         max_points: int | None = None,
         stands: tuple[str, ...] = (),
         start_date: date | None = None,
         end_date: date | None = None,
-        validation_only: bool = False,
         issues_only: bool = False,
         include_keys: Sequence[str] | None = None,
         exclude_keys: Sequence[str] | None = None,
         display_timezone: str = BEIJING,
+        sort_by: str | None = None,
+        sort_dir: str | None = None,
         offset: int = 0,
         limit: int = 20,
     ) -> tuple[list[tuple[str, FlightSummary]], int]:
         """Filter and paginate flights directly in PostgreSQL."""
+        order_by = _flight_order_by(sort_by, sort_dir)
         if include_keys is not None and len(include_keys) == 0:
             return [], 0
         where_sql, params = _build_filter_where(
             movement=movement,
             query=query,
+            route_id=route_id,
             min_points=min_points,
             max_points=max_points,
             stands=stands,
             start_date=start_date,
             end_date=end_date,
-            validation_only=validation_only,
             issues_only=issues_only,
             include_keys=include_keys,
             exclude_keys=exclude_keys,
@@ -244,7 +266,7 @@ class FlightCatalogueRepository:
                     {_EFFECTIVE_STAND_COUNT_SQL} AS effective_stand_count
                 FROM public.flights f
                 WHERE {where_sql}
-                ORDER BY f.movement, f.flight_id
+                ORDER BY {order_by}
                 LIMIT :limit OFFSET :offset
                 """,
                 {**params, "limit": limit, "offset": offset},
@@ -256,12 +278,12 @@ class FlightCatalogueRepository:
         *,
         movement: str | None = None,
         query: str = "",
+        route_id: str | None = None,
         min_points: int = 0,
         max_points: int | None = None,
         stands: tuple[str, ...] = (),
         start_date: date | None = None,
         end_date: date | None = None,
-        validation_only: bool = False,
         issues_only: bool = False,
         include_keys: Sequence[str] | None = None,
         exclude_keys: Sequence[str] | None = None,
@@ -273,12 +295,12 @@ class FlightCatalogueRepository:
         where_sql, params = _build_filter_where(
             movement=movement,
             query=query,
+            route_id=route_id,
             min_points=min_points,
             max_points=max_points,
             stands=stands,
             start_date=start_date,
             end_date=end_date,
-            validation_only=validation_only,
             issues_only=issues_only,
             include_keys=include_keys,
             exclude_keys=exclude_keys,
@@ -340,40 +362,3 @@ class FlightCatalogueRepository:
 
         for row in rows:
             yield _row_to_summary(row)
-
-    def validation_flights(self, lower_threshold: int = 30) -> list[dict[str, Any]]:
-        if lower_threshold < 1:
-            raise ValueError("lower_threshold must be positive")
-        with self._database.connection() as connection:
-            rows = connection.execute(
-                f"""
-                WITH cohort AS (
-                    SELECT
-                        f.flight_id,
-                        CASE WHEN f.movement = 'departure' THEN 'dep' ELSE 'arr' END AS movement,
-                        {_EFFECTIVE_STAND_SQL} AS stand,
-                        f.point_count AS flight_points
-                    FROM public.flights f
-                    WHERE f.point_count >= :threshold
-                      AND (
-                          (f.movement = 'departure' AND f.org_runway IS NOT NULL)
-                          OR (f.movement = 'arrival' AND f.dst_runway IS NOT NULL)
-                      )
-                )
-                SELECT
-                    flight_id,
-                    movement,
-                    stand,
-                    flight_points,
-                    COUNT(*) OVER () AS total_flights
-                FROM cohort
-                WHERE stand IS NOT NULL
-                  AND stand <> ALL(:excluded_stands)
-                ORDER BY movement, flight_id, stand
-                """,
-                {
-                    "threshold": lower_threshold,
-                    "excluded_stands": list(EXCLUDED_VALIDATION_STANDS),
-                },
-            )
-            return [dict(row) for row in rows.mappings()]

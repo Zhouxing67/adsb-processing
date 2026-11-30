@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Crosshair,
   Eye,
@@ -27,7 +28,9 @@ import { Inspector } from '@/features/graph-editor/Inspector';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import { useRailInspection } from '@/features/map/useRailInspection';
 import { cn } from '@/lib/utils';
+import { routeQueryKeys } from '@/features/routes/routeQueries';
 import { MapRouteList } from './MapRouteList';
+import { flightQueryKeys } from './flightQueries';
 
 type RailTab = 'flights' | 'routes' | 'layers';
 
@@ -38,6 +41,7 @@ interface MapSelectionRailProps {
   submitMatches(keys: string[], force: boolean): Promise<void>;
   splitView: boolean;
   onOpenDetail(flightKey: string): Promise<void>;
+  onFocusCluster?(clusterId: number): void;
 }
 
 export function MapSelectionRail({
@@ -46,9 +50,11 @@ export function MapSelectionRail({
   onLayers,
   splitView,
   onOpenDetail,
+  onFocusCluster,
   submitMatches,
 }: MapSelectionRailProps) {
   const wb = useWorkbench();
+  const queryClient = useQueryClient();
   const flightsLayer = useMapLayerStore(store => store.flightsLayer);
   const routesLayer = useMapLayerStore(store => store.routesLayer);
   const [tab, setTab] = useState<RailTab>('flights');
@@ -64,6 +70,10 @@ export function MapSelectionRail({
         ? await api.removeMatchIssues([key])
         : await api.addMatchIssues([key], reason ?? null);
       wb.dispatch({ type: 'set-issue-keys', keys: res.issue_flight_keys });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
+        queryClient.invalidateQueries({ queryKey: routeQueryKeys.all }),
+      ]);
       wb.dispatch({
         type: 'status',
         value: archived ? `已将 ${label} 移出异常航班归档` : `已将 ${label} 加入异常航班归档`,
@@ -192,7 +202,15 @@ export function MapSelectionRail({
 
       {tab === 'flights' && (
         <>
-          <KeyboardShortcuts enabled={tab === 'flights'} bindings={flightInspection.bindings} />
+          <KeyboardShortcuts
+            enabled={
+              tab === 'flights' &&
+              (splitView || wb.view === 'map' || wb.view === 'route-map') &&
+              flightsLayer.visible &&
+              sortedFlights.length > 0
+            }
+            bindings={flightInspection.bindings}
+          />
           <InspectionStepper
             total={sortedFlights.length}
             currentIndex={flightInspection.currentIndex}
@@ -378,7 +396,7 @@ export function MapSelectionRail({
 
       {tab === 'layers' && (
         <div className="min-h-0 flex-1 overflow-hidden bg-background/60">
-          <Inspector state={state} layers={layers} onLayers={onLayers} embedded />
+          <Inspector state={state} layers={layers} onLayers={onLayers} onFocusCluster={onFocusCluster} embedded />
         </div>
       )}
 

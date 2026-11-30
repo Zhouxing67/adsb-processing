@@ -8,6 +8,7 @@ import { useMapLayerStore } from '@/app/useMapLayerStore';
 import { useMatchSelectionStore } from '@/app/useMatchSelectionStore';
 import type { MapFlightInput } from '@/app/WorkbenchContext';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -15,12 +16,17 @@ import {
   DataTableContainer,
   IconActionButton,
   PaginationFooter,
+  SortableTableHead,
   TablePagination,
   ViewHeader,
+  cycleTableSort,
 } from '@/components/ui/workbench-shell';
+import type { TableSortState } from '@/components/ui/workbench-shell';
 import { MATCH_STATUS_LABELS as statusLabels, MOVEMENT_LABELS as movementLabels } from '@/domain/palette';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
 import { useMapBatchLoader } from '@/features/map/useMapBatchLoader';
+import { routeQueryKeys } from '@/features/routes/routeQueries';
+import { copyToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { FlightBulkBar } from './FlightBulkBar';
 import { FlightConfirmDialog } from './FlightConfirmDialog';
@@ -37,7 +43,7 @@ import {
 import { StandEditorCell } from './StandEditorCell';
 import { flightQueryKeys } from './flightQueries';
 import { defaultFlightFilters, patchStoredFlightState, readStoredFlightState } from './storage';
-import type { FlightFilters } from './storage';
+import type { FlightFilters, FlightSortColumn } from './storage';
 
 function statusBadgeVariant(status: string) {
   if (status === 'success') return 'success' as const;
@@ -69,6 +75,7 @@ interface FlightRowProps {
   onToggleMap(item: FlightItem): void;
   onFocusFlight(flightKey: string): void;
   onRetryMatch(flightKey: string): void;
+  onCopyFlightId(flightId: string): void;
 }
 
 const FlightRow = memo(function FlightRow({
@@ -84,6 +91,7 @@ const FlightRow = memo(function FlightRow({
   onToggleMap,
   onFocusFlight,
   onRetryMatch,
+  onCopyFlightId,
 }: FlightRowProps) {
   return (
     <TableRow
@@ -101,12 +109,17 @@ const FlightRow = memo(function FlightRow({
         <div className="flex items-center gap-1.5">
           <Tooltip>
             <TooltipTrigger asChild>
-              <strong className="cursor-default font-medium text-foreground">
+              <Button
+                variant="ghost"
+                size="xs"
+                className="h-auto px-0 py-0 font-medium text-foreground hover:bg-transparent hover:text-primary"
+                onClick={() => onCopyFlightId(item.flight_id)}
+              >
                 {item.flight_number || item.flight_id}
-              </strong>
+              </Button>
             </TooltipTrigger>
             <TooltipContent side="right" className="font-mono text-[11px]">
-              {item.flight_id}
+              点击复制 {item.flight_id}
             </TooltipContent>
           </Tooltip>
           {isIssue && (
@@ -208,6 +221,10 @@ export const FlightPanel = memo(function FlightPanel({
   const [pageSize, setPageSize] = useState(
     Number.isInteger(saved.pageSize) && saved.pageSize! > 0 ? saved.pageSize! : 20,
   );
+  const [sort, setSort] = useState<TableSortState<FlightSortColumn>>(() => ({
+    sortBy: saved.sortBy === 'point_count' || saved.sortBy === 'start_time' ? saved.sortBy : null,
+    sortDir: saved.sortDir === 'asc' ? 'asc' : 'desc',
+  }));
   const [error, setError] = useState('');
   const [allResultsIntent, setAllResultsIntent] = useState<boolean | null>(null);
   const [filteredKeys, setFilteredKeys] = useState<{ catalogue: FlightCatalogue; keys: string[] } | null>(null);
@@ -216,7 +233,11 @@ export const FlightPanel = memo(function FlightPanel({
 
   const mounted = useRef(true);
   const toggleFilteredSeqRef = useRef(0);
-  const queryParams = useMemo(() => paramsFor(filters, page, pageSize), [filters, page, pageSize]);
+  const standClusters = useMemo(() => wb.state?.stand_clusters ?? [], [wb.state?.stand_clusters]);
+  const queryParams = useMemo(
+    () => paramsFor(filters, standClusters, page, pageSize, sort),
+    [filters, standClusters, page, pageSize, sort],
+  );
   const catalogueQuery = useQuery({
     queryKey: flightQueryKeys.catalogue(queryParams),
     queryFn: ({ signal }) => api.catalogue(queryParams, signal),
@@ -268,8 +289,13 @@ export const FlightPanel = memo(function FlightPanel({
   }, [filters]);
 
   useEffect(() => {
-    patchStoredFlightState({ filters, page, pageSize });
-  }, [filters, page, pageSize]);
+    patchStoredFlightState({ filters, page, pageSize, sortBy: sort.sortBy, sortDir: sort.sortDir });
+  }, [filters, page, pageSize, sort]);
+
+  const toggleSort = useCallback((column: FlightSortColumn) => {
+    setSort(current => cycleTableSort(current, column));
+    setPage(1);
+  }, []);
 
   const mutateIssues = async (mode: 'add' | 'remove') => {
     const keys = [...matchSelection];
@@ -286,6 +312,7 @@ export const FlightPanel = memo(function FlightPanel({
             : `已从异常归档移出 ${res.deleted} 条航班`,
       });
       await invalidateCatalogues();
+      await queryClient.invalidateQueries({ queryKey: routeQueryKeys.all });
     } catch (failure) {
       dispatch({
         type: 'error',
@@ -385,7 +412,7 @@ export const FlightPanel = memo(function FlightPanel({
         preserveView: splitView,
       }),
     fetchPage: async targetPage => {
-      const targetParams = paramsFor(filters, targetPage, pageSize);
+      const targetParams = paramsFor(filters, standClusters, targetPage, pageSize, sort);
       const nextCatalogue = await queryClient.fetchQuery({
         queryKey: flightQueryKeys.catalogue(targetParams),
         queryFn: ({ signal }) => api.catalogue(targetParams, signal),
@@ -427,7 +454,7 @@ export const FlightPanel = memo(function FlightPanel({
   const toggleFiltered = async (checked: boolean) => {
     const seq = ++toggleFilteredSeqRef.current;
     try {
-      const result = await api.filteredFlights(paramsFor(filters));
+      const result = await api.filteredFlights(paramsFor(filters, standClusters));
       if (seq !== toggleFilteredSeqRef.current) return;
       if (catalogue) setFilteredKeys({ catalogue, keys: result.flight_keys });
       dispatch({
@@ -470,6 +497,13 @@ export const FlightPanel = memo(function FlightPanel({
     requestSubmit([flightKey], true);
   }, [requestSubmit]);
 
+  const handleCopyFlightId = useCallback((flightId: string) => {
+    void copyToClipboard(flightId).then(
+      () => dispatch({ type: 'status', value: `已复制航班 ID：${flightId}` }),
+      () => dispatch({ type: 'error', value: '复制到剪贴板失败' }),
+    );
+  }, [dispatch]);
+
   const executeConfirm = async () => {
     const dialog = confirmDialog;
     setConfirmDialog(null);
@@ -494,7 +528,7 @@ export const FlightPanel = memo(function FlightPanel({
     if (!needsFilteredKeys || !catalogue || filteredKeys?.catalogue === catalogue) return;
     let live = true;
     api
-      .filteredFlights(paramsFor(filters))
+      .filteredFlights(paramsFor(filters, standClusters))
       .then(result => {
         if (live) setFilteredKeys({ catalogue, keys: result.flight_keys });
       })
@@ -504,7 +538,7 @@ export const FlightPanel = memo(function FlightPanel({
     return () => {
       live = false;
     };
-  }, [needsFilteredKeys, filters, catalogue, filteredKeys]);
+  }, [needsFilteredKeys, filters, standClusters, catalogue, filteredKeys]);
 
   const allResultsSelected =
     allPageSelected &&
@@ -519,8 +553,8 @@ export const FlightPanel = memo(function FlightPanel({
     [filters, datasetMax],
   );
   const activeChips = useMemo(
-    () => buildFlightFilterChips(filters, datasetMax, applyFilterPatch),
-    [filters, datasetMax, applyFilterPatch],
+    () => buildFlightFilterChips(filters, datasetMax, standClusters, applyFilterPatch),
+    [filters, datasetMax, standClusters, applyFilterPatch],
   );
 
   return (
@@ -538,7 +572,8 @@ export const FlightPanel = memo(function FlightPanel({
       <FlightFilterBar
         draft={draft}
         catalogue={catalogue}
-        issueCount={wb.issueKeys.size || catalogue?.issue_count || 0}
+        standClusters={standClusters}
+        issueCount={wb.issuesLoaded ? wb.issueKeys.size : (catalogue?.issue_count ?? 0)}
         advancedActiveCount={advancedActiveCount}
         activeChips={activeChips}
         error={error || catalogueError}
@@ -592,8 +627,20 @@ export const FlightPanel = memo(function FlightPanel({
               <TableHead>进出港</TableHead>
               <TableHead>机位</TableHead>
               <TableHead>状态</TableHead>
-              <TableHead>观测点</TableHead>
-              <TableHead>开始时间</TableHead>
+              <SortableTableHead
+                label="观测点"
+                active={sort.sortBy === 'point_count'}
+                direction={sort.sortDir}
+                disabled={loading}
+                onToggle={() => toggleSort('point_count')}
+              />
+              <SortableTableHead
+                label="开始时间"
+                active={sort.sortBy === 'start_time'}
+                direction={sort.sortDir}
+                disabled={loading}
+                onToggle={() => toggleSort('start_time')}
+              />
               <TableHead>操作</TableHead>
             </TableRow>
           </TableHeader>
@@ -604,7 +651,7 @@ export const FlightPanel = memo(function FlightPanel({
                 item={item}
                 checked={matchSelection.has(item.flight_key)}
                 onMap={mapFlights.has(item.flight_key)}
-                isIssue={wb.issueKeys.has(item.flight_key) || Boolean(item.is_issue)}
+                isIssue={wb.issuesLoaded ? wb.issueKeys.has(item.flight_key) : Boolean(item.is_issue)}
                 isInspecting={activeDetailKey === item.flight_key}
                 standOptions={catalogue.stand_options}
                 onToggleMatch={handleToggleMatch}
@@ -613,6 +660,7 @@ export const FlightPanel = memo(function FlightPanel({
                 onToggleMap={handleToggleMapRow}
                 onFocusFlight={handleFocusFlightRow}
                 onRetryMatch={handleRetryMatchRow}
+                onCopyFlightId={handleCopyFlightId}
               />
             ))}
           </TableBody>

@@ -14,6 +14,7 @@ from .api_models import (
     ImportMatchesToRouteLibraryRequest,
     ImportRoutesSummaryResponse,
     RouteCoverageResponse,
+    RouteFlightsResponse,
     RouteGeometryResponse,
     RouteItemResponse,
     RouteListRequest,
@@ -35,9 +36,12 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
                 query=filters.q,
                 movement=filters.movement,
                 stand_ref=filters.stand_ref,
+                stand_refs=filters.stand_refs or None,
                 runway_ref=filters.runway_ref,
                 status=filters.status,
                 all_graphs=filters.all_graphs,
+                sort_by=filters.sort_by,
+                sort_dir=filters.sort_dir,
                 page=filters.page,
                 page_size=filters.page_size,
             )
@@ -62,6 +66,20 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
     def route_geometry(route_id: str) -> RouteGeometryResponse:
         try:
             return RouteGeometryResponse.model_validate(flight_workbench.route_geometry(route_id))
+        except KeyError as error:
+            raise HTTPException(404, "未知 route_id") from error
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+
+    @router.get("/api/routes/{route_id}/flights")
+    def route_flights(
+        route_id: str,
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> RouteFlightsResponse:
+        try:
+            return RouteFlightsResponse.model_validate(
+                flight_workbench.route_flights(route_id, limit=limit)
+            )
         except KeyError as error:
             raise HTTPException(404, "未知 route_id") from error
         except ValueError as error:

@@ -156,6 +156,7 @@ export function fitLayerCollection<TEntry extends { slot: number }>(
   return {
     ...collection,
     visible: true,
+    focusRequest: null,
     fitVersion: collection.fitVersion + 1,
   };
 }

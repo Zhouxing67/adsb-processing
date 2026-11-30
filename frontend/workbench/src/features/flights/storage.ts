@@ -1,13 +1,14 @@
 export interface FlightFilters {
   query: string;
+  routeId: string;
   movement: string;
   status: string;
+  clusterId: number | null;
   minimum: number;
   maximum: number | null;
   stands: string[];
   start: string;
   end: string;
-  validation: boolean;
   issues: boolean;
 }
 
@@ -19,24 +20,29 @@ export interface StoredDisplay {
   pathVisible: boolean;
 }
 
+export type FlightSortColumn = 'point_count' | 'start_time';
+
 export interface StoredFlightState {
   filters?: Partial<FlightFilters>;
   page?: number;
   pageSize?: number;
+  sortBy?: FlightSortColumn | null;
+  sortDir?: 'asc' | 'desc';
   matchSelection?: string[];
   displayed?: StoredDisplay[];
 }
 
 export const defaultFlightFilters: FlightFilters = {
   query: '',
+  routeId: '',
   movement: '',
   status: '',
+  clusterId: null,
   minimum: 0,
   maximum: null,
   stands: [],
   start: '',
   end: '',
-  validation: false,
   issues: false,
 };
 

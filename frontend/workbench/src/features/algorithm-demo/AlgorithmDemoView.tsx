@@ -209,7 +209,7 @@ export function AlgorithmDemoView({ onClose }: AlgorithmDemoViewProps) {
           : 'Phase 1 状态转移';
 
   return (
-    <div className="fixed inset-0 z-[1600] flex flex-col bg-background">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[1600] flex flex-col bg-background">
       <header className="flex h-[46px] shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-3">
         <div className="flex items-center gap-2">
           <IconActionButton

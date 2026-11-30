@@ -42,6 +42,8 @@ FLIGHT_SELECT_SQL = """
         sche_arr,
         actual_dep,
         actual_arr,
+        start_time,
+        end_time,
         point_count,
         number_count,
         CASE WHEN stand_is_overridden THEN
@@ -164,15 +166,23 @@ class FlightObservationRepository:
             ).mappings().fetchone()
             if flight_row is None:
                 raise ValueError(f"Flight not found: {movement}/{identifier}")
+            min_ts = flight_row["start_time"]
+            max_ts = flight_row["end_time"]
+            has_bounds = min_ts is not None and max_ts is not None
+            ts_clause = " AND ts >= :min_ts AND ts <= :max_ts" if has_bounds else ""
+            params: dict[str, Any] = {"flight_pk": flight_row["flight_pk"]}
+            if ts_clause:
+                params["min_ts"] = min_ts
+                params["max_ts"] = max_ts
             obs_rows = connection.execute(
-                """
+                f"""
                 SELECT ts, longitude, latitude, altitude, groundspeed,
                        vertical_rate, track, source_month
                 FROM public.adsb_observations
-                WHERE flight_pk = :flight_pk
+                WHERE flight_pk = :flight_pk{ts_clause}
                 ORDER BY ts, ctid
                 """,
-                {"flight_pk": flight_row["flight_pk"]},
+                params,
             ).mappings()
             return _build_flight_from_db(flight_row, obs_rows)
 
@@ -192,15 +202,25 @@ class FlightObservationRepository:
             pk_to_row: dict[int, Mapping[str, Any]] = {
                 int(row["flight_pk"]): row for row in flight_rows
             }
+            start_times = [row["start_time"] for row in flight_rows]
+            end_times = [row["end_time"] for row in flight_rows]
+            has_bounds = all(ts is not None for ts in start_times) and all(
+                ts is not None for ts in end_times
+            )
+            ts_clause = " AND ts >= :min_ts AND ts <= :max_ts" if has_bounds else ""
+            obs_params: dict[str, Any] = {"flight_pks": list(pk_to_row.keys())}
+            if has_bounds:
+                obs_params["min_ts"] = min(start_times)
+                obs_params["max_ts"] = max(end_times)
             obs_rows = connection.execute(
-                """
+                f"""
                 SELECT flight_pk, ts, longitude, latitude, altitude, groundspeed,
                        vertical_rate, track, source_month
                 FROM public.adsb_observations
-                WHERE flight_pk = ANY(:flight_pks)
+                WHERE flight_pk = ANY(:flight_pks){ts_clause}
                 ORDER BY flight_pk, ts, ctid
                 """,
-                {"flight_pks": list(pk_to_row.keys())},
+                obs_params,
             ).mappings()
             result: dict[str, Flight] = {}
             for fpk, group in groupby(obs_rows, key=lambda r: int(r["flight_pk"])):
@@ -228,22 +248,30 @@ class FlightObservationRepository:
             fields = _flight_base_fields(flight_row)
             fields["source_month"] = flight_row["source_month"]
 
-            total_row = connection.execute(
-                "SELECT COUNT(*) FROM public.adsb_observations WHERE flight_pk = :flight_pk",
-                {"flight_pk": flight_row["flight_pk"]},
-            ).fetchone()
-            total = int(total_row[0]) if total_row is not None else 0
+            total = int(flight_row["point_count"])
 
+            min_ts = flight_row["start_time"]
+            max_ts = flight_row["end_time"]
+            has_bounds = min_ts is not None and max_ts is not None
+            ts_clause = " AND ts >= :min_ts AND ts <= :max_ts" if has_bounds else ""
+            detail_params: dict[str, Any] = {
+                "flight_pk": flight_row["flight_pk"],
+                "limit": limit,
+                "offset": offset,
+            }
+            if ts_clause:
+                detail_params["min_ts"] = min_ts
+                detail_params["max_ts"] = max_ts
             obs_rows = connection.execute(
-                """
+                f"""
                 SELECT ts, longitude, latitude, altitude, groundspeed,
                        vertical_rate, track, source_month
                 FROM public.adsb_observations
-                WHERE flight_pk = :flight_pk
+                WHERE flight_pk = :flight_pk{ts_clause}
                 ORDER BY ts, ctid
                 LIMIT :limit OFFSET :offset
                 """,
-                {"flight_pk": flight_row["flight_pk"], "limit": limit, "offset": offset},
+                detail_params,
             ).mappings()
             observations = [
                 {

@@ -101,9 +101,12 @@ class RouteLibraryService:
         query: str = "",
         movement: str | None = None,
         stand_ref: str | None = None,
+        stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
         status: str | None = None,
         all_graphs: bool = False,
+        sort_by: str | None = None,
+        sort_dir: str | None = None,
         page: int = 1,
         page_size: int = 20,
     ) -> dict[str, Any]:
@@ -111,6 +114,11 @@ class RouteLibraryService:
             raise ValueError("page must be >= 1 and page_size must be between 1 and 200")
         normalized_movement = normalize_movement(movement) if movement else None
         normalized_stand = stand_ref.strip() if stand_ref and stand_ref.strip() else None
+        normalized_stands = (
+            None
+            if stand_refs is None
+            else [item.strip() for item in stand_refs if item and item.strip()]
+        )
         normalized_runway = (
             normalize_runway_ref(runway_ref) if runway_ref and runway_ref.strip() else None
         )
@@ -121,9 +129,12 @@ class RouteLibraryService:
             graph_id=None if all_graphs else self.graph_id,
             movement=normalized_movement,
             stand_ref=normalized_stand,
+            stand_refs=normalized_stands,
             runway_ref=normalized_runway,
             status=normalized_status,
             query=query,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
             offset=start,
             limit=page_size,
         )
@@ -335,6 +346,7 @@ class RouteLibraryService:
         query: str = "",
         movement: str | None = None,
         stand_ref: str | None = None,
+        stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
         status: str | None = None,
         all_graphs: bool = False,
@@ -344,6 +356,11 @@ class RouteLibraryService:
         else:
             normalized_movement = normalize_movement(movement) if movement else None
             normalized_stand = stand_ref.strip() if stand_ref and stand_ref.strip() else None
+            normalized_stands = (
+                None
+                if stand_refs is None
+                else [item.strip() for item in stand_refs if item and item.strip()]
+            )
             normalized_runway = (
                 normalize_runway_ref(runway_ref) if runway_ref and runway_ref.strip() else None
             )
@@ -352,6 +369,7 @@ class RouteLibraryService:
                 graph_id=None if all_graphs else self.graph_id,
                 movement=normalized_movement,
                 stand_ref=normalized_stand,
+                stand_refs=normalized_stands,
                 runway_ref=normalized_runway,
                 status=normalized_status,
                 query=query,

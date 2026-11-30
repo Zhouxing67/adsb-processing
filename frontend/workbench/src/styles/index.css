@@ -133,6 +133,7 @@
 }
 
 .business-node-icon {
+  pointer-events: auto;
   display: grid !important;
   place-items: center;
   border: 1.5px solid #ffffff;
