@@ -110,7 +110,7 @@ export function useGraphEditorMachine() {
       wb.dispatch({ type: 'status', value: `已选择 ${selection.length} 个待合并节点` });
       return;
     }
-    if (wb.tool === 'draw' || wb.tool === 'restore') {
+    if (wb.tool === 'draw') {
       if (!isNode(feature)) return;
       if (!machine.selection.length) { send({ type: 'SELECT', selection: [feature] }); wb.dispatch({ type: 'status', value: '已选择起点，请选择终点' }); return; }
       const start = machine.selection[0] as GeoFeature<PointGeometry, NodeProperties>;
@@ -118,15 +118,9 @@ export function useGraphEditorMachine() {
         wb.dispatch({ type: 'status', value: '起点和终点不能相同' });
         return;
       }
-      if (wb.tool === 'draw') {
-        const ref = drawRef.trim() || null;
-        const result = await wb.runGraphCommand('/api/draw-connection', { start: start.properties.id, end: feature.properties.id, intermediate_points: machine.drawPoints, aeroway: drawAeroway, ref });
-        if (result !== null) { setDrawRef(''); reset(); }
-      } else {
-        const preview = await wb.previewGraphCommand('/api/restore-options', { start: start.properties.id, end: feature.properties.id, candidate_id: null });
-        if (preview?.candidates.length) openDialog({ kind: 'restore', preview, start: start.properties.id, end: feature.properties.id });
-        else wb.dispatch({ type: 'status', value: '原始来源网络中没有可靠路径候选' });
-      }
+      const ref = drawRef.trim() || null;
+      const result = await wb.runGraphCommand('/api/draw-connection', { start: start.properties.id, end: feature.properties.id, intermediate_points: machine.drawPoints, aeroway: drawAeroway, ref });
+      if (result !== null) { setDrawRef(''); reset(); }
       return;
     }
     if (wb.tool === 'cluster') {

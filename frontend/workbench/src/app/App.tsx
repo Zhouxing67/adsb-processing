@@ -11,18 +11,14 @@ import { FlightPanel } from '@/features/flights/FlightPanel';
 import { MapSelectionRail } from '@/features/flights/MapSelectionRail';
 import { ObservationView } from '@/features/flights/ObservationView';
 import { useFlightSession } from '@/features/flights/useFlightSession';
-import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
-import { RouteCoveragePanel } from '@/features/routes/RouteCoveragePanel';
-import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
 import { RouteLibraryPanel } from '@/features/routes/RouteLibraryPanel';
 import { EditorToolOverlay } from '@/features/graph-editor/EditorToolOverlay';
-import { FeatureDetails } from '@/features/graph-editor/FeatureDetails';
-import { GraphDialog } from '@/features/graph-editor/GraphDialog';
-import { Inspector } from '@/features/graph-editor/Inspector';
 import { SearchPanel } from '@/features/graph-editor/SearchPanel';
+import { SourceOverlapPicker } from '@/features/graph-editor/SourceOverlapPicker';
 import { ToolDock } from '@/features/graph-editor/ToolDock';
 import { TopologyPanel } from '@/features/graph-editor/TopologyPanel';
 import type { AngleMeasureEdge } from '@/features/graph-editor/TopologyPanel';
+import { useDeriveSourceController, useSourceEdgesLayer } from '@/features/graph-editor/useDeriveSourceController';
 import { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMachine';
 import { Header } from '@/features/layout/Header';
 import { MapToolbar } from '@/features/layout/MapToolbar';
@@ -32,6 +28,7 @@ import { MapView } from '@/features/map/MapView';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './ErrorBoundary';
 import { WorkbenchProvider, useWorkbench, type MainView } from './WorkbenchContext';
+import { WorkspaceRightRail } from './WorkspaceRightRail';
 import { useWorkspaceMapLayers } from './useMapLayerStore';
 import { useWorkspaceLayout } from './useWorkspaceLayout';
 
@@ -48,9 +45,12 @@ function Workspace() {
   const flightMode = Boolean(state?.flight_mode);
   const session = useFlightSession(flightMode);
   const editor = useGraphEditorMachine();
+  const derive = useDeriveSourceController();
   const dispatch = wb.dispatch;
   const hasRightContext = Boolean(
     editor.dialog ||
+      derive.preview ||
+      derive.inspectedSourceId ||
       (wb.selected && wb.detailsOpen) ||
       wb.coverageOpen ||
       (wb.anomaliesOpen && wb.routeAnomalyResult) ||
@@ -71,6 +71,10 @@ function Workspace() {
     routeMapOverlayFlights, setRouteMapOverlayFlights, workspaceRef,
     dualMap, showRightRail, topologyLeft, flightLeft, shellLeft, gridTemplateColumns,
   } = layout;
+  const showSourceEdges = layers.sourceEdges || wb.tool === 'derive';
+  const { sourceEdges: sourceEdgesCollection, inspectedSourceEdge } = useSourceEdgesLayer(
+    state?.revision, showSourceEdges, derive.inspectedSourceId, derive.clearInspectedSource, derive.clearOverlaps,
+  );
 
   const selectedFeatures = useMemo(() => {
     const base = wb.selected ? [...editor.selection, wb.selected] : [...editor.selection];
@@ -122,45 +126,27 @@ function Workspace() {
     }
   };
 
-  const rightContent = editor.dialog ? (
-    <GraphDialog
-      dialog={editor.dialog}
-      onClose={editor.reset}
-      onPreview={editor.setPreviewOverlays}
-      onConfirm={editor.confirmDialog}
-      onMergeCandidate={editor.previewMerge}
-      onFocusNodes={handleFocusNodes}
-    />
-  ) : wb.inspectedRouteId ? (
-    <RouteFlightsPanel
-      routeId={wb.inspectedRouteId}
+  const rightContent = (
+    <WorkspaceRightRail
+      state={state}
+      editor={editor}
+      derive={derive}
+      inspectedSourceEdge={inspectedSourceEdge}
+      sourceEdgeCount={sourceEdgesCollection?.features.length}
+      graphEditing={graphEditing}
       splitView={splitView}
-      onOpenDetail={session.openFlightDetail}
-      onEnsureOverlay={() => {
+      layers={layers}
+      onLayers={setLayers}
+      onFocusNodes={handleFocusNodes}
+      onFocusStand={handleFocusStand}
+      onFocusCluster={handleFocusCluster}
+      onOpenFlightDetail={session.openFlightDetail}
+      onEnsureDualOverlay={() => {
         setRouteMapOverlayFlights(true);
         setFlightMapOverlayRoutes(true);
       }}
-      onClose={() => wb.dispatch({ type: 'inspect-route-flights', routeId: null })}
+      onClearInspectedClusterEdges={() => setInspectedClusterEdges([])}
     />
-  ) : wb.anomaliesOpen && wb.routeAnomalyResult ? (
-    <RouteAnomaliesPanel
-      result={wb.routeAnomalyResult}
-      splitView={splitView}
-      onClose={() => wb.dispatch({ type: 'panel', panel: 'anomaliesOpen', value: false })}
-    />
-  ) : wb.coverageOpen ? (
-    <RouteCoveragePanel
-      onFocusStand={handleFocusStand}
-      onFocusCluster={handleFocusCluster}
-      onClose={() => {
-        setInspectedClusterEdges([]);
-        wb.dispatch({ type: 'panel', panel: 'coverageOpen', value: false });
-      }}
-    />
-  ) : wb.selected && wb.detailsOpen ? (
-    <FeatureDetails />
-  ) : (
-    <Inspector state={state} layers={layers} onLayers={setLayers} onFocusCluster={handleFocusCluster} />
   );
 
   const toggleEditing = () => {
@@ -173,6 +159,7 @@ function Workspace() {
   };
 
   const handleMapFeature = (feature: SelectedFeature, clickPoint?: [number, number]) => {
+    derive.clearInspectedSource();
     if (wb.topologyOpen && angleMeasureActive) {
       if (!isNodeFeature(feature)) {
         setAngleEdges(current => {
@@ -235,6 +222,10 @@ function Workspace() {
           splitValidation={splitValidation}
           baseLayer={layers.base}
           showEdges={layers.edges}
+          showSourceEdges={showSourceEdges}
+          sourceEdges={sourceEdgesCollection}
+          sourceEdgesInteractive={wb.tool === 'derive' || wb.tool === 'inspect'}
+          selectedSourceEdgeId={derive.activeSourceId}
           showParking={layers.parking || wb.tool === 'cluster'}
           showNodes={layers.nodes || wb.topologyOpen || graphEditing}
           spreadRoutes={layers.spreadRoutes}
@@ -244,7 +235,7 @@ function Workspace() {
           boxSelectSticky={editor.clusterBoxSelect}
           selected={selectedFeatures}
           drawPoints={editor.drawPoints}
-          previewOverlays={editor.previewOverlays}
+          previewOverlays={derive.preview ? derive.previewOverlays : editor.previewOverlays}
           focusFlightRequest={!dualMap || !isRouteMap || routeMapOverlayFlights ? flightFocusRequest : null}
           focusRouteRequest={!dualMap || isRouteMap || flightMapOverlayRoutes ? routeFocusRequest : null}
           focusFeatureRequest={wb.focusFeatureRequest}
@@ -252,7 +243,10 @@ function Workspace() {
           fitRoutesVersion={!dualMap || isRouteMap || flightMapOverlayRoutes ? routeFitVersion : 0}
           observationLocation={!isRouteMap ? wb.observationLocation : null}
           onFeature={handleMapFeature}
-          onMapClick={editor.handleMapClick}
+          onSourceEdgeClick={derive.handleSourceEdgeClick}
+          onMapClick={(lng, lat) => {
+            if (!derive.handleMapClick(lng, lat)) void editor.handleMapClick(lng, lat);
+          }}
           onBoxSelect={handleBoxSelect}
           onFlightClick={key => {
             setLeftOpen(true);
@@ -280,8 +274,9 @@ function Workspace() {
           onToggleSpreadRoutes={() => setLayers(current => ({ ...current, spreadRoutes: !current.spreadRoutes }))}
         />
         {!state.flight_mode && graphEditing && (
-          <ToolDock hasDialog={Boolean(editor.dialog)} onResetSelection={editor.reset} />
+          <ToolDock hasDialog={Boolean(editor.dialog || derive.preview)} onResetSelection={() => { editor.reset(); derive.cancel(); }} />
         )}
+        <SourceOverlapPicker candidates={derive.overlapCandidates} onSelect={derive.selectOverlapCandidate} onClose={derive.clearOverlaps} />
         <EditorToolOverlay
           revision={state.revision}
           mergeNodeIds={editor.mergeNodeIds}

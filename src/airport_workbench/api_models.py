@@ -154,22 +154,110 @@ class SourceSegmentResponse(ApiModel):
     reversed: bool
 
 
-class RestoreCandidateResponse(ApiModel):
-    candidate_id: str
-    source_ids: list[str]
-    osm_way_ids: list[str]
-    refs: list[JsonValue]
+class SourceEdgeProperties(ApiModel):
+    source_id: str
+    source_type: str
+    osm_way_id: str | None = None
+    aeroway: str | None = None
+    ref: str | None = None
+    name: str | None = None
     length_m: float
-    first: NodeIdField
-    last: NodeIdField
-    segments: list[SourceSegmentResponse]
+    derived_edge_count: int = Field(ge=0)
+
+
+class SourceEdgeFeature(ApiModel):
+    type: Literal["Feature"] = "Feature"
     geometry: LineStringGeometry
+    properties: SourceEdgeProperties
 
 
-class RestoreOptionsResponse(ApiModel):
+class SourceEdgeFeatureCollection(ApiModel):
+    type: Literal["FeatureCollection"] = "FeatureCollection"
+    features: list[SourceEdgeFeature]
+
+
+class SourceEdgesResponse(ApiModel):
     revision: int
-    current_endpoints: list[NodeIdField]
-    candidates: list[RestoreCandidateResponse]
+    source_edges: SourceEdgeFeatureCollection
+
+
+class DeriveSourceSummaryResponse(ApiModel):
+    source_id: str
+    source_type: str
+    osm_way_id: str | None = None
+    aeroway: str | None = None
+    ref: str | None = None
+    name: str | None = None
+    length_m: float
+
+
+class DeriveSnapCandidateResponse(ApiModel):
+    osm_node_id: NodeIdField
+    id: NodeIdField
+    source_index: int
+    source_station_m: float
+    offset_m: float
+    position: tuple[float, float]
+
+
+class DeriveReusableNodeResponse(ApiModel):
+    node_id: NodeIdField
+    position: tuple[float, float]
+    distance_m: float
+    degree: int
+    exact_match: bool
+
+
+class DeriveAttachableEdgeResponse(ApiModel):
+    edge: EdgeIdentity
+    aeroway: str | None = None
+    ref: str | None = None
+    distance_m: float
+    segment_index: int
+    split_station_m: float
+
+
+class DeriveEndpointPreviewResponse(ApiModel):
+    exact_station_m: float
+    exact_position: tuple[float, float]
+    active_station_m: float
+    active_position: tuple[float, float]
+    snap_candidates: list[DeriveSnapCandidateResponse]
+    selected_snap_osm_node_id: NodeIdField | None = None
+    snap_offset_m: float | None = None
+    reusable_nodes: list[DeriveReusableNodeResponse]
+    selected_reuse_node_id: NodeIdField | None = None
+    attachable_edges: list[DeriveAttachableEdgeResponse]
+    selected_attach_edge: EdgeIdentity | None = None
+    action: Literal["reuse_node", "create_node", "split_edge"]
+    planned_node_id: NodeIdField | None = None
+    planned_node_source: Literal["existing", "osm", "manual"]
+    needs_disambiguation: bool
+
+
+class DeriveCoverageResponse(ApiModel):
+    status: Literal["uncovered", "partial", "covered"]
+    all_covered_intervals: list[tuple[float, float]]
+    covered_intervals: list[tuple[float, float]]
+    missing_intervals: list[tuple[float, float]]
+    all_covered_geometries: list[LineStringGeometry]
+    covered_geometries: list[LineStringGeometry]
+    missing_geometries: list[LineStringGeometry]
+
+
+class DeriveSourcePreviewResponse(ApiModel):
+    revision: int
+    source: DeriveSourceSummaryResponse
+    start: DeriveEndpointPreviewResponse
+    end: DeriveEndpointPreviewResponse
+    source_start_m: float
+    source_end_m: float
+    length_m: float
+    reversed: bool
+    coverage: DeriveCoverageResponse
+    preview_geometry: LineStringGeometry | None = None
+    can_submit: bool
+    block_reason: str | None = None
 
 
 class MergeNodeResponse(ApiModel):
@@ -246,6 +334,7 @@ class SplitCandidateResponse(ApiModel):
     id: NodeIdField
     source_index: int
     distance_m: float
+    offset_m: float
     source_station_m: float
     position: tuple[float, float]
 

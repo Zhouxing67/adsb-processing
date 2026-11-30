@@ -149,7 +149,6 @@ def test_business_boundary_blocks_node_simplification_and_mixed_source_restore()
 
     assert session.revision == 0
     assert session.graph.degree("2") == 4
-    assert session.connection_candidates("1", "3", expected_revision=0).value == []
     assert set(session.airport_graph.runway_interfaces) == {"2"}
 
     # Updating the derived edge's aeroway to match incident edges allows simplification
@@ -252,22 +251,279 @@ def test_composite_source_chain_survives_save_and_load(tmp_path: Path):
     validate_edge_sources(loaded)
 
 
-def test_connection_can_be_restored_across_multiple_source_edges():
-    graph = crossing_graph()
-    graph.graph.remove_node("2")
-    session = EditorSession(graph)
-
-    candidates = session.connection_candidates("1", "3", expected_revision=session.revision).value
-    candidate = candidates[0]
-    session.restore_source_connection(
-        "1", "3", candidate["candidate_id"], expected_revision=session.revision
+def test_derive_source_scenario1_deleted_node_and_edge_with_atomic_undo():
+    """Scenario 1: A-B-C source where only B-C remains and A was deleted."""
+    source = source_edge(
+        "way_abc",
+        ("101", "102", "103"),
+        ((0, 0), (100, 0), (200, 0)),
     )
+    graph = nx.MultiGraph()
+    graph.add_node("102", pos=position(100, 0), source_type="osm")
+    graph.add_node("103", pos=position(200, 0), source_type="osm")
+    add_derived_edge(
+        graph,
+        source,
+        "102",
+        "103",
+        100.0,
+        200.0,
+        LineString([position(100, 0), position(200, 0)]),
+    )
+    airport = AirportGraph(
+        graph,
+        PROJECTION,
+        source_nodes={
+            "101": SourceNode("101", position(0, 0), ("101",)),
+            "102": SourceNode("102", position(100, 0), ("102",)),
+            "103": SourceNode("103", position(200, 0), ("103",)),
+        },
+        source_edges={"way_abc": source},
+    )
+    session = EditorSession(airport)
 
-    data = next(iter(session.graph["1"]["3"].values()))
-    assert [segment.source_id for segment in edge_source_segments(data)] == ["left", "right"]
-    assert session.airport_graph.length(data["geometry"]) == pytest.approx(20, abs=1e-3)
+    collection = session.source_edges_feature_collection()
+    assert [f["properties"]["source_id"] for f in collection["features"]] == ["way_abc"]
+
+    preview = session.derive_source_preview(
+        "way_abc",
+        {"station_m": 0.0},
+        {"station_m": 100.0},
+        expected_revision=session.revision,
+    ).value
+    assert preview["can_submit"] is True
+    assert preview["start"]["action"] == "create_node"
+    assert preview["start"]["planned_node_id"] == "101"
+    assert preview["end"]["action"] == "reuse_node"
+    assert preview["end"]["selected_reuse_node_id"] == "102"
+
+    created = session.derive_source_edge(
+        "way_abc",
+        {"station_m": 0.0},
+        {"station_m": 100.0},
+        expected_revision=session.revision,
+    ).value
+    assert "101" in session.graph
+    assert session.graph.has_edge("101", "102")
+    assert session.graph.has_edge("102", "103")
+    assert edge_source_segments(session.graph.edges[created]) == (
+        SourceSegment("way_abc", 0.0, 100.0),
+    )
     validate_edge_endpoints(session.airport_graph)
     validate_edge_sources(session.airport_graph)
+
+    session.undo(expected_revision=session.revision)
+    assert "101" not in session.graph
+    assert not session.graph.has_edge("101", "102")
+    assert session.graph.has_edge("102", "103")
+
+
+def test_derive_source_scenario2_exact_position_vs_explicit_osm_snap_and_split():
+    """Scenario 2: Exact 100m position with nearby OSM node at 104m (derive & split)."""
+    source = source_edge(
+        "way_snap",
+        ("1", "2", "3"),
+        ((0, 0), (104, 0), (200, 0)),
+    )
+    graph = nx.MultiGraph()
+    airport = AirportGraph(
+        graph,
+        PROJECTION,
+        source_nodes={
+            "1": SourceNode("1", position(0, 0), ("1",)),
+            "2": SourceNode("2", position(104, 0), ("2",)),
+            "3": SourceNode("3", position(200, 0), ("3",)),
+        },
+        source_edges={"way_snap": source},
+    )
+    session = EditorSession(airport)
+    p100 = position(100, 0)
+
+    # Exact position without snap stays at 100m even though OSM node "2" is at 104m.
+    exact_preview = session.derive_source_preview(
+        "way_snap",
+        {"station_m": 0.0},
+        {"longitude": p100[0], "latitude": p100[1]},
+        expected_revision=session.revision,
+    ).value
+    assert exact_preview["end"]["active_station_m"] == pytest.approx(100.0, abs=1e-2)
+    assert exact_preview["end"]["selected_snap_osm_node_id"] is None
+    assert any(
+        c["id"] == "2" and c["offset_m"] == pytest.approx(4.0, abs=1e-2)
+        for c in exact_preview["end"]["snap_candidates"]
+    )
+
+    # Explicit snap moves endpoint to 104m and reports offset distance.
+    snapped_preview = session.derive_source_preview(
+        "way_snap",
+        {"station_m": 0.0},
+        {"longitude": p100[0], "latitude": p100[1], "snap_osm_node_id": "2"},
+        expected_revision=session.revision,
+    ).value
+    assert snapped_preview["end"]["active_station_m"] == pytest.approx(104.0, abs=1e-2)
+    assert snapped_preview["end"]["selected_snap_osm_node_id"] == "2"
+    assert snapped_preview["end"]["snap_offset_m"] == pytest.approx(4.0, abs=1e-2)
+
+    # Create full [0, 200] edge, then split at exact 100m without snapping to OSM node "2".
+    full_edge = session.derive_source_edge(
+        "way_snap",
+        expected_revision=session.revision,
+    ).value
+    split_preview = session.source_split_preview(
+        *full_edge, p100[0], p100[1], expected_revision=session.revision
+    ).value
+    assert split_preview["manual_station_m"] == pytest.approx(100.0, abs=1e-2)
+    assert any(
+        c["canonical_node_id"] == "2" and c["offset_m"] == pytest.approx(4.0, abs=1e-2)
+        for c in split_preview["candidates"]
+    )
+
+    split_node = session.split_source_edge(
+        *full_edge,
+        p100[0],
+        p100[1],
+        osm_node_id=None,
+        expected_revision=session.revision,
+    ).value
+    assert split_node != "2"
+    segments = [
+        edge_source_segments(data)[0]
+        for _u, _v, _k, data in session.graph.edges(split_node, keys=True, data=True)
+    ]
+    stations = sorted((round(s.source_start_m, 1), round(s.source_end_m, 1)) for s in segments)
+    assert stations == [(0.0, 100.0), (100.0, 200.0)]
+
+
+def test_derive_source_scenario3_coverage_partial_and_reversed_blocking():
+    """Scenario 3: [80, 200] exists -> [0, 200] partial, [0, 80] allowed, [80, 0] blocked."""
+    source = source_edge("way_cov", ("1", "2"), ((0, 0), (200, 0)))
+    graph = nx.MultiGraph()
+    graph.add_node("-1", pos=position(80, 0), source_type="manual")
+    graph.add_node("2", pos=position(200, 0), source_type="osm")
+    add_derived_edge(
+        graph,
+        source,
+        "-1",
+        "2",
+        80.0,
+        200.0,
+        LineString([position(80, 0), position(200, 0)]),
+    )
+    airport = AirportGraph(
+        graph,
+        PROJECTION,
+        source_nodes={
+            "1": SourceNode("1", position(0, 0), ("1",)),
+            "2": SourceNode("2", position(200, 0), ("2",)),
+        },
+        source_edges={"way_cov": source},
+    )
+    session = EditorSession(airport)
+
+    partial = session.derive_source_preview(
+        "way_cov",
+        {"station_m": 0.0},
+        {"station_m": 200.0},
+        expected_revision=session.revision,
+    ).value
+    assert partial["coverage"]["status"] == "partial"
+    assert partial["can_submit"] is False
+    assert partial["coverage"]["covered_intervals"][0] == pytest.approx([80.0, 200.0], abs=1e-2)
+    assert partial["coverage"]["missing_intervals"][0] == pytest.approx([0.0, 80.0], abs=1e-2)
+
+    session.derive_source_edge(
+        "way_cov",
+        {"station_m": 0.0},
+        {"station_m": 80.0},
+        expected_revision=session.revision,
+    )
+
+    reversed_preview = session.derive_source_preview(
+        "way_cov",
+        {"station_m": 80.0},
+        {"station_m": 0.0},
+        expected_revision=session.revision,
+    ).value
+    assert reversed_preview["coverage"]["status"] == "covered"
+    assert reversed_preview["can_submit"] is False
+    with pytest.raises(ValueError, match="完全覆盖"):
+        session.derive_source_edge(
+            "way_cov",
+            {"station_m": 80.0},
+            {"station_m": 0.0},
+            expected_revision=session.revision,
+        )
+
+
+def test_derive_source_scenario4_crossing_no_implicit_connect_and_explicit_attach():
+    """Scenario 4: Geometric crossing does not auto-connect; explicit attach splits target edge."""
+    horizontal = source_edge("horiz", ("1", "2"), ((0, 0), (100, 0)))
+    vertical = source_edge("vert", ("3", "4"), ((50, -50), (50, 50)))
+    graph = nx.MultiGraph()
+    graph.add_node("3", pos=position(50, -50), source_type="osm")
+    graph.add_node("4", pos=position(50, 50), source_type="osm")
+    add_derived_edge(
+        graph,
+        vertical,
+        "3",
+        "4",
+        0.0,
+        100.0,
+        LineString([position(50, -50), position(50, 50)]),
+    )
+    airport = AirportGraph(
+        graph,
+        PROJECTION,
+        source_nodes={
+            "1": SourceNode("1", position(0, 0), ("1",)),
+            "2": SourceNode("2", position(100, 0), ("2",)),
+            "3": SourceNode("3", position(50, -50), ("3",)),
+            "4": SourceNode("4", position(50, 50), ("4",)),
+        },
+        source_edges={"horiz": horizontal, "vert": vertical},
+    )
+    session = EditorSession(airport)
+
+    # Full horizontal line crosses vertical line at (50, 0) without connecting.
+    session.derive_source_edge("horiz", expected_revision=session.revision)
+    assert not nx.has_path(session.graph, "1", "3")
+    assert session.graph.number_of_edges() == 2
+
+    # Undo and instead derive [0, 50] ending right on the interior of vertical edge (3, 4, 0).
+    session.undo(expected_revision=session.revision)
+    preview_independent = session.derive_source_preview(
+        "horiz",
+        {"station_m": 0.0},
+        {"station_m": 50.0},
+        expected_revision=session.revision,
+    ).value
+    assert preview_independent["end"]["action"] == "create_node"
+    assert len(preview_independent["end"]["attachable_edges"]) == 1
+    target_edge = preview_independent["end"]["attachable_edges"][0]["edge"]
+
+    # Explicit attach splits target edge and shares endpoint.
+    preview_attach = session.derive_source_preview(
+        "horiz",
+        {"station_m": 0.0},
+        {"station_m": 50.0, "attach_edge": target_edge},
+        expected_revision=session.revision,
+    ).value
+    assert preview_attach["end"]["action"] == "split_edge"
+
+    session.derive_source_edge(
+        "horiz",
+        {"station_m": 0.0},
+        {"station_m": 50.0, "attach_edge": target_edge},
+        expected_revision=session.revision,
+    )
+    assert nx.has_path(session.graph, "1", "3")
+    assert nx.has_path(session.graph, "1", "4")
+    assert session.graph.number_of_edges() == 3
+
+    # Single undo restores the pre-operation state.
+    session.undo(expected_revision=session.revision)
+    assert session.graph.number_of_edges() == 1
+    assert "1" not in session.graph
 
 
 def test_nearby_source_nodes_are_candidates_and_manual_merge_rewires_edges(tmp_path: Path):

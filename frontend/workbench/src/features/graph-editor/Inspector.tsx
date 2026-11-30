@@ -11,6 +11,7 @@ import { StandClusterPanel } from './StandClusterPanel';
 export interface LayerSettings {
   base: 'none' | 'osm' | 'satellite';
   edges: boolean;
+  sourceEdges: boolean;
   parking: boolean;
   nodes: boolean;
   spreadRoutes: boolean;
@@ -21,11 +22,12 @@ interface InspectorProps {
   state: WorkbenchState;
   layers: LayerSettings;
   onLayers(value: LayerSettings): void;
+  sourceEdgeCount?: number;
   onFocusCluster?(clusterId: number): void;
   embedded?: boolean;
 }
 
-export function Inspector({ state, layers, onLayers, onFocusCluster, embedded = false }: InspectorProps) {
+export function Inspector({ state, layers, onLayers, sourceEdgeCount, onFocusCluster, embedded = false }: InspectorProps) {
   const parkingEdges = state.edges.features.filter(item => item.properties.aeroway === 'parking_position');
   const parking = parkingEdges.length;
   const clusteredParking = parkingEdges.filter(item => item.properties.cluster_id != null).length;
@@ -88,6 +90,15 @@ export function Inspector({ state, layers, onLayers, onFocusCluster, embedded = 
             </Label>
             <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
               <Checkbox
+                checked={layers.sourceEdges}
+                onCheckedChange={checked => onLayers({ ...layers, sourceEdges: checked === true })}
+              />
+              <span>
+                原始来源线{sourceEdgeCount !== undefined ? `（${sourceEdgeCount}）` : ''}
+              </span>
+            </Label>
+            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
+              <Checkbox
                 checked={layers.parking}
                 onCheckedChange={checked => onLayers({ ...layers, parking: checked === true })}
               />
@@ -139,6 +150,10 @@ export function Inspector({ state, layers, onLayers, onFocusCluster, embedded = 
             <span className="flex items-center gap-2.5">
               <i className="h-[3px] w-4 rounded-full bg-[#9a684d]" />
               派生边
+            </span>
+            <span className="flex items-center gap-2.5">
+              <i className="h-0 w-4 border-t-[3px] border-dashed border-accent-teal" />
+              虚线＝原始来源线（只读参考）
             </span>
             <span className="flex items-center gap-2.5">
               <i className="h-0 w-4 border-t-[3px] border-dashed border-[#0072b2]" />

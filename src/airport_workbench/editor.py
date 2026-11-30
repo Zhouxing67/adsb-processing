@@ -9,7 +9,7 @@ from itertools import combinations
 from math import acos, degrees, isfinite
 from pathlib import Path as FilePath
 from threading import RLock
-from typing import Any, Callable, Generator, Generic, Sequence, TypedDict, TypeVar
+from typing import Any, Callable, Generator, Generic, Mapping, Sequence, TypedDict, TypeVar
 
 import networkx as nx
 from shapely.geometry import LineString, Point, mapping
@@ -40,11 +40,11 @@ from airport_surface.source_chain import (
 
 MANUAL_SOURCE_TOLERANCE_M = 0.5
 MERGE_CANDIDATE_TOLERANCE_M = 0.5
+DERIVE_ENDPOINT_CANDIDATE_TOLERANCE_M = 0.5
+DERIVE_EXACT_MATCH_TOLERANCE_M = 1e-3
 MANUAL_MERGE_MAX_DISTANCE_M = 2.0
 BUSINESS_BOUNDARY_ERROR = "该节点连接不同业务类型的边，必须保留"
 MANUAL_NODE_TO_EDGE_MAX_DISTANCE_M = 10.0
-RESTORE_CANDIDATE_LIMIT = 5
-RESTORE_MAX_SOURCE_EDGES = 8
 
 T = TypeVar("T")
 
@@ -87,7 +87,6 @@ class EditorSession:
         self.revision = 0
         self.topology_revision = 0
         self.lock = RLock()
-        self._source_path_graph = self._build_source_path_graph()
 
     @property
     def graph(self) -> nx.MultiGraph:
@@ -255,13 +254,11 @@ class EditorSession:
     def _edit(self, *, topology_change: bool = True) -> Any:
         """Make one graph edit atomic and record it only after success."""
         backup = self.airport_graph.copy()
-        source_path_backup = self._source_path_graph
         try:
             yield
             self._refresh()
         except Exception:
             self.airport_graph = backup
-            self._source_path_graph = source_path_backup
             raise
         self._history.append((backup, topology_change))
         self.revision += 1
@@ -274,18 +271,8 @@ class EditorSession:
         with self._checked(expected_revision):
             if not self._history:
                 raise ValueError("没有可以撤销的操作")
-            current_graph = self.airport_graph
-            current_source_path_graph = self._source_path_graph
-            restored_graph, topology_change = self._history[-1]
-            try:
-                self.airport_graph = restored_graph
-                restored_source_path_graph = self._build_source_path_graph()
-            except Exception:
-                self.airport_graph = current_graph
-                self._source_path_graph = current_source_path_graph
-                raise
-            self._history.pop()
-            self._source_path_graph = restored_source_path_graph
+            restored_graph, topology_change = self._history.pop()
+            self.airport_graph = restored_graph
             self.revision += 1
             if topology_change:
                 self.topology_revision += 1
@@ -454,153 +441,596 @@ class EditorSession:
                 self.revision,
             )
 
-    def _build_source_path_graph(self) -> nx.Graph:
-        """Build an immutable-OSM routing index used only for manual restoration."""
-        graph = nx.Graph()
-        for source_id, source in self.airport_graph.source_edges.items():
-            projected = self.airport_graph.project_shape(source.geometry)
-            distances = [0.0]
-            for left, right in zip(projected.coords, projected.coords[1:]):
-                distances.append(distances[-1] + Point(left).distance(Point(right)))
-            canonical = [self.airport_graph.canonical_node_id(node) for node in source.osm_node_ids]
-            for index, (left, right) in enumerate(zip(canonical, canonical[1:])):
-                length = distances[index + 1] - distances[index]
-                if left == right or length <= 1e-3:
-                    continue
-                option = {
-                    "source_id": source_id,
-                    "left": left,
-                    "right": right,
-                    "source_start_m": distances[index],
-                    "source_end_m": distances[index + 1],
-                    "length_m": length,
-                }
-                if graph.has_edge(left, right):
-                    graph[left][right]["options"].append(option)
-                    graph[left][right]["weight"] = min(graph[left][right]["weight"], length)
-                else:
-                    graph.add_edge(left, right, weight=length, options=[option])
-        return graph
+    def source_edges_feature_collection(self) -> dict[str, Any]:
+        """Return all immutable SourceEdges as a read-only GeoJSON FeatureCollection."""
+        derived_counts: dict[str, int] = {
+            source_id: 0 for source_id in self.airport_graph.source_edges
+        }
+        for _u, _v, _key, data in self.graph.edges(keys=True, data=True):
+            for source_id in {segment.source_id for segment in edge_source_segments(data)}:
+                if source_id in derived_counts:
+                    derived_counts[source_id] += 1
 
-    def _segments_for_source_path(self, nodes: list[Any]) -> tuple[SourceSegment, ...]:
-        segments = []
-        for left, right in zip(nodes, nodes[1:]):
-            options = self._source_path_graph[left][right]["options"]
-            option = min(options, key=lambda item: item["length_m"])
-            segments.append(
-                SourceSegment(
-                    option["source_id"],
-                    option["source_start_m"],
-                    option["source_end_m"],
-                    option["left"] != left,
-                )
-            )
-        return compact_source_segments(segments)
-
-    def _connection_candidates(self, u: Any, v: Any) -> list[dict[str, Any]]:
-        self.require_node(u)
-        self.require_node(v)
-        """Find short continuous paths through one or more immutable SourceEdges."""
-        canonical_u = self.airport_graph.canonical_node_id(u)
-        canonical_v = self.airport_graph.canonical_node_id(v)
-        if canonical_u not in self._source_path_graph or canonical_v not in self._source_path_graph:
-            return []
-        start_point = Point(self.airport_graph.project.transform(*self.graph.nodes[u]["pos"][:2]))
-        end_point = Point(self.airport_graph.project.transform(*self.graph.nodes[v]["pos"][:2]))
-        maximum_length = max(100.0, start_point.distance(end_point) * 4)
-        candidates: list[dict[str, Any]] = []
-        try:
-            paths = nx.shortest_simple_paths(
-                self._source_path_graph,
-                canonical_u,
-                canonical_v,
-                weight="weight",
-            )
-            for path in paths:
-                segments = self._segments_for_source_path(path)
-                source_ids = tuple(dict.fromkeys(segment.source_id for segment in segments))
-                length_m = sum(
-                    segment.source_end_m - segment.source_start_m for segment in segments
-                )
-                if length_m > maximum_length:
-                    break
-                if len(self._source_aeroways(segments)) > 1:
-                    continue
-                if len(source_ids) > RESTORE_MAX_SOURCE_EDGES:
-                    continue
-                geometry = geometry_from_source_segments(self.airport_graph, segments, u, v)
-                candidates.append(
-                    {
-                        "candidate_id": f"r{len(candidates)}",
-                        "source_ids": source_ids,
-                        "osm_way_ids": tuple(
-                            self.airport_graph.get_source_edge(source_id).osm_way_id
-                            for source_id in source_ids
-                        ),
-                        "refs": tuple(
-                            self.airport_graph.get_source_edge(source_id).attributes.get("ref")
-                            for source_id in source_ids
-                        ),
+        features: list[dict[str, Any]] = []
+        for source_id in sorted(self.airport_graph.source_edges):
+            source = self.airport_graph.source_edges[source_id]
+            length_m = float(self.airport_graph.project_shape(source.geometry).length)
+            aeroway = source.attributes.get("aeroway")
+            ref = source.attributes.get("ref")
+            name = source.attributes.get("name")
+            features.append(
+                {
+                    "type": "Feature",
+                    "geometry": mapping(source.geometry),
+                    "properties": {
+                        "source_id": source.source_id,
+                        "source_type": source.source_type,
+                        "osm_way_id": source.osm_way_id,
+                        "aeroway": str(aeroway) if aeroway is not None else None,
+                        "ref": str(ref) if ref is not None else None,
+                        "name": str(name) if name is not None else None,
                         "length_m": length_m,
-                        "first": u,
-                        "last": v,
-                        "segments": segments,
-                        "geometry": geometry,
+                        "derived_edge_count": derived_counts[source_id],
+                    },
+                }
+            )
+        return {"type": "FeatureCollection", "features": features}
+
+    @staticmethod
+    def _merge_intervals(
+        intervals: Sequence[tuple[float, float]], *, eps: float = 1e-3
+    ) -> list[tuple[float, float]]:
+        valid = sorted(
+            (float(lo), float(hi))
+            for lo, hi in intervals
+            if isfinite(lo) and isfinite(hi) and hi - lo > eps
+        )
+        if not valid:
+            return []
+        merged: list[tuple[float, float]] = [valid[0]]
+        for lo, hi in valid[1:]:
+            prev_lo, prev_hi = merged[-1]
+            if lo <= prev_hi + eps:
+                merged[-1] = (prev_lo, max(prev_hi, hi))
+            else:
+                merged.append((lo, hi))
+        return merged
+
+    def _source_coverage(
+        self, source_id: str, start_m: float, end_m: float
+    ) -> dict[str, Any]:
+        eps = 1e-3
+        lo, hi = (start_m, end_m) if start_m <= end_m else (end_m, start_m)
+        raw_intervals: list[tuple[float, float]] = []
+        for _u, _v, _key, data in self.graph.edges(keys=True, data=True):
+            for segment in edge_source_segments(data):
+                if segment.source_id == source_id:
+                    raw_intervals.append((segment.source_start_m, segment.source_end_m))
+        all_covered = self._merge_intervals(raw_intervals, eps=eps)
+
+        selected_covered: list[tuple[float, float]] = []
+        selected_missing: list[tuple[float, float]] = []
+        if hi - lo > eps:
+            cursor = lo
+            for cov_lo, cov_hi in all_covered:
+                if cov_hi <= lo + eps:
+                    continue
+                if cov_lo >= hi - eps:
+                    break
+                clip_lo = max(lo, cov_lo)
+                clip_hi = min(hi, cov_hi)
+                if clip_lo > cursor + eps:
+                    selected_missing.append((cursor, clip_lo))
+                if clip_hi > clip_lo + eps:
+                    selected_covered.append((clip_lo, clip_hi))
+                cursor = max(cursor, clip_hi)
+            if hi > cursor + eps:
+                selected_missing.append((cursor, hi))
+
+        if hi - lo <= eps:
+            status = "uncovered"
+        elif not selected_covered:
+            status = "uncovered"
+        elif not selected_missing:
+            status = "covered"
+        else:
+            status = "partial"
+
+        def _geoms(intervals: Sequence[tuple[float, float]]) -> list[dict[str, Any]]:
+            return [
+                mapping(
+                    geometry_from_source_interval(self.airport_graph, source_id, seg_lo, seg_hi)
+                )
+                for seg_lo, seg_hi in intervals
+            ]
+
+        return {
+            "status": status,
+            "all_covered_intervals": [[a, b] for a, b in all_covered],
+            "covered_intervals": [[a, b] for a, b in selected_covered],
+            "missing_intervals": [[a, b] for a, b in selected_missing],
+            "all_covered_geometries": _geoms(all_covered),
+            "covered_geometries": _geoms(selected_covered),
+            "missing_geometries": _geoms(selected_missing),
+        }
+
+    def _locate_split_on_edge(
+        self, u: Any, v: Any, key: Any, point_proj: Point
+    ) -> tuple[int, float] | None:
+        data = self.graph.edges[u, v, key]
+        segments = edge_source_segments(data)
+        if not segments:
+            return None
+        candidates: list[tuple[float, int, SourceSegment, LineString]] = []
+        for segment_index, segment in enumerate(segments):
+            piece = self.airport_graph.project_shape(
+                geometry_from_source_interval(
+                    self.airport_graph,
+                    segment.source_id,
+                    segment.source_start_m,
+                    segment.source_end_m,
+                )
+            )
+            candidates.append((piece.distance(point_proj), segment_index, segment, piece))
+        _dist, segment_index, segment, piece = min(candidates)
+        station = max(
+            segment.source_start_m,
+            min(segment.source_end_m, segment.source_start_m + piece.project(point_proj)),
+        )
+        left_segments, right_segments = split_source_chain(segments, segment_index, station)
+        if not left_segments or not right_segments:
+            return None
+        return segment_index, station
+
+    def _resolve_derive_endpoint(
+        self,
+        source: SourceEdge,
+        projected_source: LineString,
+        source_stations: list[float],
+        spec: Mapping[str, Any] | None,
+        default_station_m: float,
+    ) -> dict[str, Any]:
+        total_length = float(projected_source.length)
+        spec_dict = dict(spec or {})
+
+        if spec_dict.get("station_m") is not None:
+            exact_station_m = max(0.0, min(total_length, float(spec_dict["station_m"])))
+        elif spec_dict.get("longitude") is not None and spec_dict.get("latitude") is not None:
+            click = Point(
+                self.airport_graph.project.transform(
+                    float(spec_dict["longitude"]), float(spec_dict["latitude"])
+                )
+            )
+            exact_station_m = max(0.0, min(total_length, float(projected_source.project(click))))
+        else:
+            exact_station_m = max(0.0, min(total_length, float(default_station_m)))
+
+        exact_point_proj = projected_source.interpolate(exact_station_m)
+        exact_position = tuple(self.airport_graph.to_wgs84.transform(*exact_point_proj.coords[0]))
+
+        # Collect nearby OSM nodes along this SourceEdge for optional explicit snapping.
+        all_source_osm_nodes: list[dict[str, Any]] = []
+        snap_candidates: list[dict[str, Any]] = []
+        for index, (osm_node_id, coordinate, node_station) in enumerate(
+            zip(source.osm_node_ids, projected_source.coords, source_stations)
+        ):
+            canonical_id = self.airport_graph.canonical_node_id(osm_node_id)
+            offset_m = abs(float(node_station) - exact_station_m)
+            euclidean_m = Point(coordinate).distance(exact_point_proj)
+            item = {
+                "osm_node_id": osm_node_id,
+                "id": canonical_id,
+                "source_index": index,
+                "source_station_m": float(node_station),
+                "offset_m": offset_m,
+                "position": tuple(source.geometry.coords[index][:2]),
+            }
+            all_source_osm_nodes.append(item)
+            if euclidean_m <= self.tolerance_m:
+                snap_candidates.append(item)
+        snap_candidates.sort(key=lambda item: (item["offset_m"], item["source_index"]))
+
+        requested_snap = spec_dict.get("snap_osm_node_id")
+        selected_snap: dict[str, Any] | None = None
+        if requested_snap is not None:
+            canonical_req = self.airport_graph.canonical_node_id(requested_snap)
+            matched = [
+                item
+                for item in all_source_osm_nodes
+                if item["id"] == canonical_req or item["osm_node_id"] == requested_snap
+            ]
+            if not matched:
+                raise ValueError(f"所选 OSM 节点 {requested_snap!r} 不属于当前 SourceEdge")
+            selected_snap = min(matched, key=lambda item: item["offset_m"])
+            active_station_m = float(selected_snap["source_station_m"])
+            active_position = tuple(selected_snap["position"][:2])
+            snap_offset_m: float | None = float(selected_snap["offset_m"])
+        else:
+            active_station_m = exact_station_m
+            active_position = exact_position
+            snap_offset_m = None
+
+        active_point_proj = Point(self.airport_graph.project.transform(*active_position[:2]))
+
+        # Identify an exact OSM node at active_station_m (if snapped or coinciding within 1e-3m).
+        exact_osm_node: dict[str, Any] | None = selected_snap
+        if exact_osm_node is None and all_source_osm_nodes:
+            nearest_osm = min(
+                all_source_osm_nodes,
+                key=lambda item: abs(item["source_station_m"] - active_station_m),
+            )
+            if (
+                abs(nearest_osm["source_station_m"] - active_station_m)
+                <= DERIVE_EXACT_MATCH_TOLERANCE_M
+            ):
+                exact_osm_node = nearest_osm
+
+        # Discover existing graph nodes within candidate tolerance (never auto-bind nearby nodes).
+        reusable_nodes: list[dict[str, Any]] = []
+        for node_id, node_data in self.graph.nodes(data=True):
+            pos = node_data["pos"]
+            node_proj = Point(self.airport_graph.project.transform(*pos[:2]))
+            dist_m = float(node_proj.distance(active_point_proj))
+            if dist_m <= DERIVE_ENDPOINT_CANDIDATE_TOLERANCE_M:
+                reusable_nodes.append(
+                    {
+                        "node_id": node_id,
+                        "position": tuple(pos[:2]),
+                        "distance_m": dist_m,
+                        "degree": int(self.graph.degree(node_id)),
+                        "exact_match": dist_m <= DERIVE_EXACT_MATCH_TOLERANCE_M
+                        or (exact_osm_node is not None and node_id == exact_osm_node["id"]),
                     }
                 )
-                if len(candidates) >= RESTORE_CANDIDATE_LIMIT:
-                    break
-        except (nx.NetworkXNoPath, nx.NodeNotFound):
-            return []
-        return candidates
+        reusable_nodes.sort(key=lambda item: (item["distance_m"], repr(item["node_id"])))
 
-    def connection_candidates(
-        self, u: Any, v: Any, *, expected_revision: int
-    ) -> CommandResult[list[dict[str, Any]]]:
-        with self._checked(expected_revision):
-            return CommandResult(self._connection_candidates(u, v), self.revision)
+        requested_reuse = spec_dict.get("reuse_node_id")
+        requested_attach = spec_dict.get("attach_edge")
+        create_new_node = bool(spec_dict.get("create_new_node", False))
 
-    def restore_source_connection(
-        self, u: Any, v: Any, candidate_id: str, *, expected_revision: int
-    ) -> CommandResult[Any]:
-        with self._checked(expected_revision):
-            self.require_node(u)
-            self.require_node(v)
-            candidates = [
-                candidate
-                for candidate in self._connection_candidates(u, v)
-                if candidate["candidate_id"] == candidate_id
-            ]
-            if len(candidates) != 1:
-                raise ValueError("恢复候选已失效，请重新预览")
-            candidate = candidates[0]
-            if any(
-                edge_source_segments(data) == candidate["segments"]
-                for _eu, _ev, _key, data in self.graph.edges(keys=True, data=True)
-            ):
-                raise ValueError("该来源路径已经存在于图中")
-            first_source = self.airport_graph.get_source_edge(candidate["source_ids"][0])
-            data = mutable_source_attributes(first_source.attributes)
-            data.update(
-                geometry=candidate["geometry"],
-                first=candidate["first"],
-                last=candidate["last"],
-                source_type="composite",
+        if requested_reuse is not None and requested_attach is not None:
+            raise ValueError("端点不能同时复用既有节点和接入现有边")
+        if create_new_node and (requested_reuse is not None or requested_attach is not None):
+            raise ValueError("独立建点模式不能同时指定复用节点或接入现有边")
+
+        # Determine reuse vs create vs split_edge.
+        selected_reuse_node_id: Any | None = None
+        needs_disambiguation = False
+        if requested_reuse is not None:
+            matched_reuse = next(
+                (item for item in reusable_nodes if item["node_id"] == requested_reuse), None
             )
-            apply_source_segments(data, candidate["segments"])
-            if len(candidate["segments"]) == 1:
-                data["source_type"] = first_source.source_type
-                data["osm_node_ids"] = self._source_nodes_in_interval(
-                    candidate["segments"][0].source_id,
-                    candidate["segments"][0].source_start_m,
-                    candidate["segments"][0].source_end_m,
+            if matched_reuse is None:
+                raise ValueError(f"节点 {requested_reuse!r} 不在当前端点可复用候选范围内")
+            selected_reuse_node_id = matched_reuse["node_id"]
+        elif not create_new_node and requested_attach is None:
+            exact_matches = [item for item in reusable_nodes if item["exact_match"]]
+            if len(reusable_nodes) > 1 and len(exact_matches) != 1:
+                needs_disambiguation = True
+            elif len(exact_matches) == 1 and len(reusable_nodes) == 1:
+                selected_reuse_node_id = exact_matches[0]["node_id"]
+            elif len(exact_matches) > 1:
+                needs_disambiguation = True
+            elif len(exact_matches) == 1 and len(reusable_nodes) > 1:
+                needs_disambiguation = True
+
+        # Discover existing derived edges whose interior contains active_position.
+        attachable_edges: list[dict[str, Any]] = []
+        for eu, ev, ekey, edata in self.graph.edges(keys=True, data=True):
+            if selected_reuse_node_id is not None and selected_reuse_node_id in (eu, ev):
+                continue
+            projected_edge = self.airport_graph.project_shape(edata["geometry"])
+            dist_m = float(projected_edge.distance(active_point_proj))
+            if dist_m > DERIVE_ENDPOINT_CANDIDATE_TOLERANCE_M:
+                continue
+            edge_station = float(projected_edge.project(active_point_proj))
+            if not 0.05 < edge_station < projected_edge.length - 0.05:
+                continue
+            located = self._locate_split_on_edge(eu, ev, ekey, active_point_proj)
+            if located is None:
+                continue
+            seg_idx, split_station = located
+            aeroway = edata.get("aeroway")
+            ref = edata.get("ref")
+            attachable_edges.append(
+                {
+                    "edge": (eu, ev, ekey),
+                    "aeroway": str(aeroway) if aeroway is not None else None,
+                    "ref": str(ref) if ref is not None else None,
+                    "distance_m": dist_m,
+                    "segment_index": seg_idx,
+                    "split_station_m": split_station,
+                }
+            )
+        attachable_edges.sort(key=lambda item: (item["distance_m"], repr(item["edge"])))
+
+        selected_attach_edge: tuple[Any, Any, Any] | None = None
+        selected_attach_info: dict[str, Any] | None = None
+        if requested_attach is not None:
+            req_edge = self.require_edge(*requested_attach)
+            req_canon = canonical_edge_id(req_edge)
+            matched_attach = next(
+                (item for item in attachable_edges if canonical_edge_id(item["edge"]) == req_canon),
+                None,
+            )
+            if matched_attach is None:
+                raise ValueError(f"所选边 {req_edge!r} 不在当前端点可接入切分范围内")
+            selected_attach_edge = matched_attach["edge"]
+            selected_attach_info = matched_attach
+
+        if selected_reuse_node_id is not None:
+            action = "reuse_node"
+            planned_node_id: Any | None = selected_reuse_node_id
+            planned_node_source = "existing"
+        elif selected_attach_edge is not None:
+            action = "split_edge"
+            if exact_osm_node is not None and exact_osm_node["id"] not in self.graph:
+                planned_node_id = exact_osm_node["id"]
+                planned_node_source = "osm"
+            else:
+                planned_node_id = None
+                planned_node_source = "manual"
+        else:
+            action = "create_node"
+            if exact_osm_node is not None and exact_osm_node["id"] not in self.graph:
+                planned_node_id = exact_osm_node["id"]
+                planned_node_source = "osm"
+            else:
+                planned_node_id = None
+                planned_node_source = "manual"
+
+        return {
+            "exact_station_m": exact_station_m,
+            "exact_position": exact_position,
+            "active_station_m": active_station_m,
+            "active_position": active_position,
+            "snap_candidates": snap_candidates,
+            "selected_snap_osm_node_id": selected_snap["id"] if selected_snap is not None else None,
+            "snap_offset_m": snap_offset_m,
+            "reusable_nodes": reusable_nodes,
+            "selected_reuse_node_id": selected_reuse_node_id,
+            "attachable_edges": attachable_edges,
+            "selected_attach_edge": selected_attach_edge,
+            "_selected_attach_info": selected_attach_info,
+            "_exact_osm_node": exact_osm_node,
+            "action": action,
+            "planned_node_id": planned_node_id,
+            "planned_node_source": planned_node_source,
+            "needs_disambiguation": needs_disambiguation,
+        }
+
+    def _derive_source_preview(
+        self,
+        source_id: str,
+        start: Mapping[str, Any] | None = None,
+        end: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if source_id not in self.airport_graph.source_edges:
+            raise GraphObjectNotFound(f"SourceEdge 不存在: {source_id!r}")
+        source = self.airport_graph.source_edges[source_id]
+        projected_source = self.airport_graph.project_shape(source.geometry)
+        total_length = float(projected_source.length)
+        source_stations = cumulative_distances(self.airport_graph, source.geometry)
+
+        resolved_start = self._resolve_derive_endpoint(
+            source, projected_source, source_stations, start, 0.0
+        )
+        resolved_end = self._resolve_derive_endpoint(
+            source, projected_source, source_stations, end, total_length
+        )
+
+        start_m = float(resolved_start["active_station_m"])
+        end_m = float(resolved_end["active_station_m"])
+        lo, hi = (start_m, end_m) if start_m <= end_m else (end_m, start_m)
+        reversed_flag = start_m > end_m
+
+        coverage = self._source_coverage(source_id, start_m, end_m)
+
+        preview_geometry: dict[str, Any] | None = None
+        if hi - lo > 1e-3:
+            sliced = geometry_from_source_interval(self.airport_graph, source_id, lo, hi)
+            if reversed_flag:
+                sliced = LineString(list(sliced.coords)[::-1])
+            preview_geometry = mapping(sliced)
+
+        block_reason: str | None = None
+        if hi - lo <= 1e-3:
+            block_reason = "起点和终点位置必须不同"
+        elif resolved_start["needs_disambiguation"] or resolved_end["needs_disambiguation"]:
+            block_reason = "端点位置存在多个可复用节点，请明确选择其一或选择独立建点"
+        elif (
+            resolved_start["selected_reuse_node_id"] is not None
+            and resolved_start["selected_reuse_node_id"] == resolved_end["selected_reuse_node_id"]
+        ):
+            block_reason = "起点和终点不能复用同一个节点"
+        elif coverage["status"] == "covered":
+            block_reason = "该来源区间已被当前图中的派生边完全覆盖"
+        elif coverage["status"] == "partial":
+            block_reason = "所选区间部分已被覆盖，请调整端点至未覆盖区间后再提交"
+
+        aeroway = source.attributes.get("aeroway")
+        ref = source.attributes.get("ref")
+        name = source.attributes.get("name")
+
+        return {
+            "source": {
+                "source_id": source.source_id,
+                "source_type": source.source_type,
+                "osm_way_id": source.osm_way_id,
+                "aeroway": str(aeroway) if aeroway is not None else None,
+                "ref": str(ref) if ref is not None else None,
+                "name": str(name) if name is not None else None,
+                "length_m": total_length,
+            },
+            "start": resolved_start,
+            "end": resolved_end,
+            "source_start_m": lo,
+            "source_end_m": hi,
+            "length_m": max(0.0, hi - lo),
+            "reversed": reversed_flag,
+            "coverage": coverage,
+            "preview_geometry": preview_geometry,
+            "can_submit": block_reason is None,
+            "block_reason": block_reason,
+        }
+
+    def derive_source_preview(
+        self,
+        source_id: str,
+        start: Mapping[str, Any] | None = None,
+        end: Mapping[str, Any] | None = None,
+        *,
+        expected_revision: int,
+    ) -> CommandResult[dict[str, Any]]:
+        with self._checked(expected_revision):
+            return CommandResult(
+                self._derive_source_preview(source_id, start, end), self.revision
+            )
+
+    def _materialize_derive_endpoint(
+        self,
+        endpoint: Mapping[str, Any],
+        split_replacements: dict[EdgeId, list[tuple[Any, Any, Any]]],
+    ) -> tuple[Any, list[tuple[Any, Any, Any]]]:
+        action = endpoint["action"]
+        if action == "reuse_node":
+            return endpoint["selected_reuse_node_id"], []
+
+        position = tuple(endpoint["active_position"][:2])
+        exact_osm = endpoint["_exact_osm_node"]
+        if exact_osm is not None and exact_osm["id"] not in self.graph:
+            node_id = exact_osm["id"]
+            if node_id in self.airport_graph.source_nodes:
+                osm_ids = self.airport_graph.get_source_node(node_id).osm_node_ids
+            else:
+                osm_ids = (exact_osm["osm_node_id"],)
+            self.graph.add_node(
+                node_id,
+                pos=position,
+                source_type="osm",
+                osm_node_ids=osm_ids,
+            )
+        else:
+            node_id = self._new_node_id()
+            self.graph.add_node(
+                node_id,
+                pos=position,
+                source_type="manual",
+                source="manual",
+            )
+
+        changed_edges: list[tuple[Any, Any, Any]] = []
+        if action == "split_edge":
+            target_edge = endpoint["selected_attach_edge"]
+            assert target_edge is not None
+            target_canon = canonical_edge_id(target_edge)
+            if self.graph.has_edge(*target_edge):
+                info = endpoint["_selected_attach_info"]
+                assert info is not None
+                split_edges = self._split_source_chain_with_existing_node(
+                    target_edge[0],
+                    target_edge[1],
+                    target_edge[2],
+                    node_id,
+                    int(info["segment_index"]),
+                    float(info["split_station_m"]),
                 )
+                split_replacements[target_canon] = split_edges
+                changed_edges.extend(split_edges)
+            elif target_canon in split_replacements:
+                active_proj = Point(self.airport_graph.project.transform(*position))
+                chosen_sub: tuple[Any, Any, Any] | None = None
+                chosen_loc: tuple[int, float] | None = None
+                best_dist = float("inf")
+                for sub_edge in split_replacements[target_canon]:
+                    if not self.graph.has_edge(*sub_edge):
+                        continue
+                    sub_geom = self.airport_graph.project_shape(
+                        self.graph.edges[sub_edge]["geometry"]
+                    )
+                    dist = float(sub_geom.distance(active_proj))
+                    loc = self._locate_split_on_edge(*sub_edge, active_proj)
+                    if loc is not None and dist < best_dist:
+                        best_dist = dist
+                        chosen_sub = sub_edge
+                        chosen_loc = loc
+                if chosen_sub is None or chosen_loc is None:
+                    raise ValueError("无法在已被切分的现有边上定位第二个接入点")
+                split_edges = self._split_source_chain_with_existing_node(
+                    chosen_sub[0],
+                    chosen_sub[1],
+                    chosen_sub[2],
+                    node_id,
+                    chosen_loc[0],
+                    chosen_loc[1],
+                )
+                split_replacements[target_canon] = [
+                    e for e in split_replacements[target_canon] if e != chosen_sub
+                ] + split_edges
+                changed_edges.extend(split_edges)
+            else:
+                raise ValueError(f"待接入切分的边 {target_edge!r} 不存在")
+
+        return node_id, changed_edges
+
+    def derive_source_edge(
+        self,
+        source_id: str,
+        start: Mapping[str, Any] | None = None,
+        end: Mapping[str, Any] | None = None,
+        *,
+        expected_revision: int,
+    ) -> CommandResult[tuple[Any, Any, Any]]:
+        with self._checked(expected_revision):
+            preview = self._derive_source_preview(source_id, start, end)
+            if not preview["can_submit"]:
+                raise ValueError(preview["block_reason"] or "无法从所选区间构造派生边")
+
+            source = self.airport_graph.get_source_edge(source_id)
+            lo = float(preview["source_start_m"])
+            hi = float(preview["source_end_m"])
+            reversed_flag = bool(preview["reversed"])
+            segment = SourceSegment(source_id, lo, hi, reversed=reversed_flag)
+
             with self._edit():
-                key = self.graph.add_edge(candidate["first"], candidate["last"], **data)
-                edge_ids = [(candidate["first"], candidate["last"], key)]
-                validate_edge_endpoints(self.airport_graph, edge_ids=edge_ids)
-                validate_edge_sources(self.airport_graph, edge_ids=edge_ids)
-            return CommandResult(key, self.revision)
+                split_replacements: dict[EdgeId, list[tuple[Any, Any, Any]]] = {}
+                start_node, changed_start = self._materialize_derive_endpoint(
+                    preview["start"], split_replacements
+                )
+                end_node, changed_end = self._materialize_derive_endpoint(
+                    preview["end"], split_replacements
+                )
+                if start_node == end_node:
+                    raise ValueError("新派生边的起点和终点不能为同一节点")
+
+                geometry = geometry_from_source_segments(
+                    self.airport_graph, (segment,), start_node, end_node
+                )
+                data = mutable_source_attributes(source.attributes)
+                data.update(
+                    geometry=geometry,
+                    first=start_node,
+                    last=end_node,
+                    source_type=source.source_type,
+                    osm_node_ids=self._source_nodes_in_interval(source_id, lo, hi),
+                )
+                apply_source_segments(data, (segment,))
+                length_m = self.airport_graph.length(geometry)
+                if "length" in data:
+                    data["length"] = length_m
+                if "length_m" in data:
+                    data["length_m"] = length_m
+
+                key = self.graph.add_edge(start_node, end_node, **data)
+                new_edge = (start_node, end_node, key)
+                changed_edges = [
+                    edge
+                    for edge in (*changed_start, *changed_end, new_edge)
+                    if self.graph.has_edge(*edge)
+                ]
+                validate_edge_endpoints(self.airport_graph, edge_ids=changed_edges)
+                validate_edge_sources(self.airport_graph, edge_ids=changed_edges)
+            return CommandResult(new_edge, self.revision)
 
     def merge_candidates(
         self, tolerance_m: float = MERGE_CANDIDATE_TOLERANCE_M
@@ -845,7 +1275,6 @@ class EditorSession:
                         self.airport_graph.node_aliases[member] = canonical
                 validate_edge_endpoints(self.airport_graph, edge_ids=added_edges)
                 validate_edge_sources(self.airport_graph, edge_ids=added_edges)
-                self._source_path_graph = self._build_source_path_graph()
             return CommandResult(canonical, self.revision)
 
     def _incident_records(self, node: Any) -> list[dict[str, Any]]:
@@ -1178,11 +1607,12 @@ class EditorSession:
                         "canonical_node_id": self.airport_graph.canonical_node_id(osm_node_id),
                         "source_index": index,
                         "distance_m": distance,
+                        "offset_m": abs(float(node_station) - station),
                         "source_station_m": node_station,
                         "position": source.geometry.coords[index],
                     }
                 )
-        candidates.sort(key=lambda item: item["distance_m"])
+        candidates.sort(key=lambda item: (item["offset_m"], item["distance_m"]))
         snapped = projected_source.interpolate(station)
         manual_position = self.airport_graph.to_wgs84.transform(*snapped.coords[0])
         return {
@@ -1376,8 +1806,6 @@ class EditorSession:
                     "osm_node_ids": self.airport_graph.get_source_node(node).osm_node_ids,
                 }
             else:
-                if preview["candidates"]:
-                    raise ValueError("当前位置已有可用 OSM Node，必须优先使用它切分")
                 node = self._new_node_id()
                 position = tuple(preview["manual_position"][:2])
                 split_station = float(preview["manual_station_m"])

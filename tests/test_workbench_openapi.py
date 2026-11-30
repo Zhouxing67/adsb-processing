@@ -30,7 +30,7 @@ def test_graph_command_endpoints_share_a_named_response_contract() -> None:
     document = workbench_openapi_documents()["graph.json"]
     command_paths = {
         "/api/draw-connection",
-        "/api/restore-confirm",
+        "/api/derive-source-confirm",
         "/api/merge-nodes-confirm",
         "/api/delete-edge-confirm",
         "/api/delete-node-confirm",
@@ -55,7 +55,8 @@ def test_graph_command_endpoints_share_a_named_response_contract() -> None:
 def test_graph_preview_endpoints_have_named_response_contracts() -> None:
     document = workbench_openapi_documents()["graph.json"]
     endpoints = {
-        ("/api/restore-options", "post"): "RestoreOptionsResponse",
+        ("/api/source-edges", "get"): "SourceEdgesResponse",
+        ("/api/derive-source-preview", "post"): "DeriveSourcePreviewResponse",
         ("/api/merge-candidates", "get"): "MergeCandidatesResponse",
         ("/api/merge-nodes-preview", "post"): "MergeNodesPreviewResponse",
         ("/api/delete-edge-preview", "post"): "DeleteEdgePreviewResponse",

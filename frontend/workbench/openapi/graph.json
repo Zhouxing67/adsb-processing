@@ -1026,6 +1026,648 @@
         "title": "DemoTrellisState",
         "type": "object"
       },
+      "DeriveAttachableEdgeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "aeroway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aeroway"
+          },
+          "distance_m": {
+            "title": "Distance M",
+            "type": "number"
+          },
+          "edge": {
+            "$ref": "#/components/schemas/EdgeIdentity"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "segment_index": {
+            "title": "Segment Index",
+            "type": "integer"
+          },
+          "split_station_m": {
+            "title": "Split Station M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "edge",
+          "distance_m",
+          "segment_index",
+          "split_station_m"
+        ],
+        "title": "DeriveAttachableEdgeResponse",
+        "type": "object"
+      },
+      "DeriveCoverageResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "all_covered_geometries": {
+            "items": {
+              "$ref": "#/components/schemas/LineStringGeometry"
+            },
+            "title": "All Covered Geometries",
+            "type": "array"
+          },
+          "all_covered_intervals": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "All Covered Intervals",
+            "type": "array"
+          },
+          "covered_geometries": {
+            "items": {
+              "$ref": "#/components/schemas/LineStringGeometry"
+            },
+            "title": "Covered Geometries",
+            "type": "array"
+          },
+          "covered_intervals": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Covered Intervals",
+            "type": "array"
+          },
+          "missing_geometries": {
+            "items": {
+              "$ref": "#/components/schemas/LineStringGeometry"
+            },
+            "title": "Missing Geometries",
+            "type": "array"
+          },
+          "missing_intervals": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Missing Intervals",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "uncovered",
+              "partial",
+              "covered"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "all_covered_intervals",
+          "covered_intervals",
+          "missing_intervals",
+          "all_covered_geometries",
+          "covered_geometries",
+          "missing_geometries"
+        ],
+        "title": "DeriveCoverageResponse",
+        "type": "object"
+      },
+      "DeriveEndpointPreviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "reuse_node",
+              "create_node",
+              "split_edge"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "active_position": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Active Position",
+            "type": "array"
+          },
+          "active_station_m": {
+            "title": "Active Station M",
+            "type": "number"
+          },
+          "attachable_edges": {
+            "items": {
+              "$ref": "#/components/schemas/DeriveAttachableEdgeResponse"
+            },
+            "title": "Attachable Edges",
+            "type": "array"
+          },
+          "exact_position": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Exact Position",
+            "type": "array"
+          },
+          "exact_station_m": {
+            "title": "Exact Station M",
+            "type": "number"
+          },
+          "needs_disambiguation": {
+            "title": "Needs Disambiguation",
+            "type": "boolean"
+          },
+          "planned_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeIdField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planned_node_source": {
+            "enum": [
+              "existing",
+              "osm",
+              "manual"
+            ],
+            "title": "Planned Node Source",
+            "type": "string"
+          },
+          "reusable_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/DeriveReusableNodeResponse"
+            },
+            "title": "Reusable Nodes",
+            "type": "array"
+          },
+          "selected_attach_edge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EdgeIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selected_reuse_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeIdField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selected_snap_osm_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeIdField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snap_candidates": {
+            "items": {
+              "$ref": "#/components/schemas/DeriveSnapCandidateResponse"
+            },
+            "title": "Snap Candidates",
+            "type": "array"
+          },
+          "snap_offset_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snap Offset M"
+          }
+        },
+        "required": [
+          "exact_station_m",
+          "exact_position",
+          "active_station_m",
+          "active_position",
+          "snap_candidates",
+          "reusable_nodes",
+          "attachable_edges",
+          "action",
+          "planned_node_source",
+          "needs_disambiguation"
+        ],
+        "title": "DeriveEndpointPreviewResponse",
+        "type": "object"
+      },
+      "DeriveEndpointSpecRequest": {
+        "properties": {
+          "attach_edge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EdgeIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "create_new_node": {
+            "default": false,
+            "title": "Create New Node",
+            "type": "boolean"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "reuse_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeIdField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snap_osm_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeIdField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "station_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Station M"
+          }
+        },
+        "title": "DeriveEndpointSpecRequest",
+        "type": "object"
+      },
+      "DeriveReusableNodeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "degree": {
+            "title": "Degree",
+            "type": "integer"
+          },
+          "distance_m": {
+            "title": "Distance M",
+            "type": "number"
+          },
+          "exact_match": {
+            "title": "Exact Match",
+            "type": "boolean"
+          },
+          "node_id": {
+            "$ref": "#/components/schemas/NodeIdField"
+          },
+          "position": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          }
+        },
+        "required": [
+          "node_id",
+          "position",
+          "distance_m",
+          "degree",
+          "exact_match"
+        ],
+        "title": "DeriveReusableNodeResponse",
+        "type": "object"
+      },
+      "DeriveSnapCandidateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/NodeIdField"
+          },
+          "offset_m": {
+            "title": "Offset M",
+            "type": "number"
+          },
+          "osm_node_id": {
+            "$ref": "#/components/schemas/NodeIdField"
+          },
+          "position": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "source_index": {
+            "title": "Source Index",
+            "type": "integer"
+          },
+          "source_station_m": {
+            "title": "Source Station M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "osm_node_id",
+          "id",
+          "source_index",
+          "source_station_m",
+          "offset_m",
+          "position"
+        ],
+        "title": "DeriveSnapCandidateResponse",
+        "type": "object"
+      },
+      "DeriveSourcePreviewResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "block_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Reason"
+          },
+          "can_submit": {
+            "title": "Can Submit",
+            "type": "boolean"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/DeriveCoverageResponse"
+          },
+          "end": {
+            "$ref": "#/components/schemas/DeriveEndpointPreviewResponse"
+          },
+          "length_m": {
+            "title": "Length M",
+            "type": "number"
+          },
+          "preview_geometry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineStringGeometry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversed": {
+            "title": "Reversed",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DeriveSourceSummaryResponse"
+          },
+          "source_end_m": {
+            "title": "Source End M",
+            "type": "number"
+          },
+          "source_start_m": {
+            "title": "Source Start M",
+            "type": "number"
+          },
+          "start": {
+            "$ref": "#/components/schemas/DeriveEndpointPreviewResponse"
+          }
+        },
+        "required": [
+          "revision",
+          "source",
+          "start",
+          "end",
+          "source_start_m",
+          "source_end_m",
+          "length_m",
+          "reversed",
+          "coverage",
+          "can_submit"
+        ],
+        "title": "DeriveSourcePreviewResponse",
+        "type": "object"
+      },
+      "DeriveSourceRequest": {
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeriveEndpointSpecRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeriveEndpointSpecRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_revision",
+          "source_id"
+        ],
+        "title": "DeriveSourceRequest",
+        "type": "object"
+      },
+      "DeriveSourceSummaryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "aeroway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aeroway"
+          },
+          "length_m": {
+            "title": "Length M",
+            "type": "number"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "osm_way_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Osm Way Id"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_type": {
+            "title": "Source Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "source_type",
+          "length_m"
+        ],
+        "title": "DeriveSourceSummaryResponse",
+        "type": "object"
+      },
       "DrawConnectionRequest": {
         "properties": {
           "aeroway": {
@@ -2004,102 +2646,56 @@
         "title": "RenameStandClusterRequest",
         "type": "object"
       },
-      "RestoreCandidateResponse": {
+      "SourceEdgeFeature": {
         "additionalProperties": false,
         "properties": {
-          "candidate_id": {
-            "title": "Candidate Id",
-            "type": "string"
-          },
-          "first": {
-            "$ref": "#/components/schemas/NodeIdField"
-          },
           "geometry": {
             "$ref": "#/components/schemas/LineStringGeometry"
           },
-          "last": {
-            "$ref": "#/components/schemas/NodeIdField"
+          "properties": {
+            "$ref": "#/components/schemas/SourceEdgeProperties"
           },
-          "length_m": {
-            "title": "Length M",
-            "type": "number"
-          },
-          "osm_way_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Osm Way Ids",
-            "type": "array"
-          },
-          "refs": {
-            "items": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "title": "Refs",
-            "type": "array"
-          },
-          "segments": {
-            "items": {
-              "$ref": "#/components/schemas/SourceSegmentResponse"
-            },
-            "title": "Segments",
-            "type": "array"
-          },
-          "source_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Source Ids",
-            "type": "array"
+          "type": {
+            "const": "Feature",
+            "default": "Feature",
+            "title": "Type",
+            "type": "string"
           }
         },
         "required": [
-          "candidate_id",
-          "source_ids",
-          "osm_way_ids",
-          "refs",
-          "length_m",
-          "first",
-          "last",
-          "segments",
-          "geometry"
+          "geometry",
+          "properties"
         ],
-        "title": "RestoreCandidateResponse",
+        "title": "SourceEdgeFeature",
         "type": "object"
       },
-      "RestoreOptionsResponse": {
+      "SourceEdgeFeatureCollection": {
         "additionalProperties": false,
         "properties": {
-          "candidates": {
+          "features": {
             "items": {
-              "$ref": "#/components/schemas/RestoreCandidateResponse"
+              "$ref": "#/components/schemas/SourceEdgeFeature"
             },
-            "title": "Candidates",
+            "title": "Features",
             "type": "array"
           },
-          "current_endpoints": {
-            "items": {
-              "$ref": "#/components/schemas/NodeIdField"
-            },
-            "title": "Current Endpoints",
-            "type": "array"
-          },
-          "revision": {
-            "title": "Revision",
-            "type": "integer"
+          "type": {
+            "const": "FeatureCollection",
+            "default": "FeatureCollection",
+            "title": "Type",
+            "type": "string"
           }
         },
         "required": [
-          "revision",
-          "current_endpoints",
-          "candidates"
+          "features"
         ],
-        "title": "RestoreOptionsResponse",
+        "title": "SourceEdgeFeatureCollection",
         "type": "object"
       },
-      "RestoreRequest": {
+      "SourceEdgeProperties": {
+        "additionalProperties": false,
         "properties": {
-          "candidate_id": {
+          "aeroway": {
             "anyOf": [
               {
                 "type": "string"
@@ -2108,25 +2704,84 @@
                 "type": "null"
               }
             ],
-            "title": "Candidate Id"
+            "title": "Aeroway"
           },
-          "end": {
-            "$ref": "#/components/schemas/NodeIdField"
-          },
-          "expected_revision": {
-            "title": "Expected Revision",
+          "derived_edge_count": {
+            "minimum": 0.0,
+            "title": "Derived Edge Count",
             "type": "integer"
           },
-          "start": {
-            "$ref": "#/components/schemas/NodeIdField"
+          "length_m": {
+            "title": "Length M",
+            "type": "number"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "osm_way_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Osm Way Id"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_type": {
+            "title": "Source Type",
+            "type": "string"
           }
         },
         "required": [
-          "expected_revision",
-          "start",
-          "end"
+          "source_id",
+          "source_type",
+          "length_m",
+          "derived_edge_count"
         ],
-        "title": "RestoreRequest",
+        "title": "SourceEdgeProperties",
+        "type": "object"
+      },
+      "SourceEdgesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source_edges": {
+            "$ref": "#/components/schemas/SourceEdgeFeatureCollection"
+          }
+        },
+        "required": [
+          "revision",
+          "source_edges"
+        ],
+        "title": "SourceEdgesResponse",
         "type": "object"
       },
       "SourceSegmentResponse": {
@@ -2205,6 +2860,10 @@
           "id": {
             "$ref": "#/components/schemas/NodeIdField"
           },
+          "offset_m": {
+            "title": "Offset M",
+            "type": "number"
+          },
           "osm_node_id": {
             "$ref": "#/components/schemas/NodeIdField"
           },
@@ -2236,6 +2895,7 @@
           "id",
           "source_index",
           "distance_m",
+          "offset_m",
           "source_station_m",
           "position"
         ],
@@ -2896,6 +3556,102 @@
         "summary": "Delete Node Preview"
       }
     },
+    "/api/derive-source-confirm": {
+      "post": {
+        "operationId": "derive_source_confirm_api_derive_source_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeriveSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphCommandResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Derive Source Confirm"
+      }
+    },
+    "/api/derive-source-preview": {
+      "post": {
+        "operationId": "derive_source_preview_api_derive_source_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeriveSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeriveSourcePreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Derive Source Preview"
+      }
+    },
     "/api/draw-connection": {
       "post": {
         "operationId": "draw_connection_api_draw_connection_post",
@@ -3222,102 +3978,6 @@
         "summary": "Merge Nodes Preview"
       }
     },
-    "/api/restore-confirm": {
-      "post": {
-        "operationId": "restore_confirm_api_restore_confirm_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RestoreRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GraphCommandResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error response"
-          }
-        },
-        "summary": "Restore Confirm"
-      }
-    },
-    "/api/restore-options": {
-      "post": {
-        "operationId": "restore_options_api_restore_options_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RestoreRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RestoreOptionsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error response"
-          }
-        },
-        "summary": "Restore Options"
-      }
-    },
     "/api/save": {
       "post": {
         "operationId": "save_api_save_post",
@@ -3364,6 +4024,44 @@
           }
         },
         "summary": "Save"
+      }
+    },
+    "/api/source-edges": {
+      "get": {
+        "operationId": "source_edges_api_source_edges_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceEdgesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Source Edges"
       }
     },
     "/api/split-source-confirm": {

@@ -51,6 +51,7 @@ export function useWorkspaceLayout({
   const [layers, setLayers] = useState<LayerSettings>({
     base: 'none',
     edges: true,
+    sourceEdges: false,
     parking: true,
     nodes: false,
     spreadRoutes: true,

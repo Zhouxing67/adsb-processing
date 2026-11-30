@@ -7,18 +7,18 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StrictInt
-from shapely.geometry import mapping
 
 from utils.json_value import to_json_value
 
 from .api_models import (
     DeleteEdgePreviewResponse,
     DeleteNodePreviewResponse,
+    DeriveSourcePreviewResponse,
     GraphCommandResponse,
     ManualSnapPreviewResponse,
     MergeCandidatesResponse,
     MergeNodesPreviewResponse,
-    RestoreOptionsResponse,
+    SourceEdgesResponse,
     SplitSourcePreviewResponse,
 )
 from .editor import EditorSession
@@ -37,10 +37,31 @@ class DrawConnectionRequest(VersionedRequest):
     ref: str | None = None
 
 
-class RestoreRequest(VersionedRequest):
-    start: NodeIdField
-    end: NodeIdField
-    candidate_id: str | None = None
+class DeriveEndpointSpecRequest(BaseModel):
+    station_m: float | None = None
+    longitude: float | None = None
+    latitude: float | None = None
+    snap_osm_node_id: NodeIdField | None = None
+    reuse_node_id: NodeIdField | None = None
+    attach_edge: EdgeIdentity | None = None
+    create_new_node: bool = False
+
+    def to_session_dict(self) -> dict[str, Any]:
+        return {
+            "station_m": self.station_m,
+            "longitude": self.longitude,
+            "latitude": self.latitude,
+            "snap_osm_node_id": self.snap_osm_node_id,
+            "reuse_node_id": self.reuse_node_id,
+            "attach_edge": self.attach_edge.as_tuple() if self.attach_edge is not None else None,
+            "create_new_node": self.create_new_node,
+        }
+
+
+class DeriveSourceRequest(VersionedRequest):
+    source_id: str
+    start: DeriveEndpointSpecRequest | None = None
+    end: DeriveEndpointSpecRequest | None = None
 
 
 class MergeNodesRequest(VersionedRequest):
@@ -124,46 +145,78 @@ def build_graph_router(
             revision=result.revision,
         )
 
-    @router.post("/api/restore-options")
-    def restore_options(item: RestoreRequest) -> RestoreOptionsResponse:
-        if item.start == item.end:
-            raise HTTPException(400, "起点和终点不能相同")
-        result = session.connection_candidates(
-            item.start, item.end, expected_revision=item.expected_revision
-        )
-        return RestoreOptionsResponse.model_validate(
+    def _serialize_derive_endpoint(endpoint: dict[str, Any]) -> dict[str, Any]:
+        payload = {
+            name: to_json_value(value)
+            for name, value in endpoint.items()
+            if not name.startswith("_") and name not in {"attachable_edges", "selected_attach_edge"}
+        }
+        payload["attachable_edges"] = [
             {
-                "revision": result.revision,
-                "current_endpoints": [item.start, item.end],
-                "candidates": [
-                    {
-                        **{
-                            name: to_json_value(value)
-                            for name, value in candidate.items()
-                            if name != "geometry"
-                        },
-                        "geometry": mapping(candidate["geometry"]),
-                    }
-                    for candidate in result.value
-                ],
+                **{k: to_json_value(v) for k, v in item.items() if k != "edge"},
+                "edge": {"u": item["edge"][0], "v": item["edge"][1], "key": item["edge"][2]},
             }
+            for item in endpoint["attachable_edges"]
+        ]
+        selected_attach = endpoint["selected_attach_edge"]
+        payload["selected_attach_edge"] = (
+            {"u": selected_attach[0], "v": selected_attach[1], "key": selected_attach[2]}
+            if selected_attach is not None
+            else None
         )
+        return payload
 
-    @router.post("/api/restore-confirm")
-    def restore_confirm(item: RestoreRequest) -> GraphCommandResponse:
-        if item.candidate_id is None:
-            raise HTTPException(400, "必须选择一个来源路径")
+    @router.get("/api/source-edges")
+    def source_edges() -> SourceEdgesResponse:
+        with session.lock:
+            return SourceEdgesResponse.model_validate(
+                {
+                    "revision": session.revision,
+                    "source_edges": to_json_value(session.source_edges_feature_collection()),
+                }
+            )
+
+    @router.post("/api/derive-source-preview")
+    def derive_source_preview(item: DeriveSourceRequest) -> DeriveSourcePreviewResponse:
         try:
-            result = session.restore_source_connection(
-                item.start,
-                item.end,
-                item.candidate_id,
+            result = session.derive_source_preview(
+                item.source_id,
+                item.start.to_session_dict() if item.start is not None else None,
+                item.end.to_session_dict() if item.end is not None else None,
+                expected_revision=item.expected_revision,
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        raw = result.value
+        payload = {
+            "revision": result.revision,
+            "source": to_json_value(raw["source"]),
+            "start": _serialize_derive_endpoint(raw["start"]),
+            "end": _serialize_derive_endpoint(raw["end"]),
+            "source_start_m": raw["source_start_m"],
+            "source_end_m": raw["source_end_m"],
+            "length_m": raw["length_m"],
+            "reversed": raw["reversed"],
+            "coverage": to_json_value(raw["coverage"]),
+            "preview_geometry": to_json_value(raw["preview_geometry"]),
+            "can_submit": raw["can_submit"],
+            "block_reason": raw["block_reason"],
+        }
+        return DeriveSourcePreviewResponse.model_validate(payload)
+
+    @router.post("/api/derive-source-confirm")
+    def derive_source_confirm(item: DeriveSourceRequest) -> GraphCommandResponse:
+        try:
+            result = session.derive_source_edge(
+                item.source_id,
+                item.start.to_session_dict() if item.start is not None else None,
+                item.end.to_session_dict() if item.end is not None else None,
                 expected_revision=item.expected_revision,
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         return GraphCommandResponse(
-            message=f"已从原始来源路径恢复派生边，key={result.value!r}",
+            message=f"已从来源线 {item.source_id!r} 构造派生边 {result.value!r}",
             revision=result.revision,
         )
 

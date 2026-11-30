@@ -72,19 +72,16 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
   useEffect(() => {
     const preferred =
       dialog.kind === 'merge'
-        ? dialog.preview.nodes.findIndex(node => node.node_id === dialog.preview.canonical_node_id)
-        : dialog.kind === 'split' && dialog.preview.recommended_node
-          ? dialog.preview.candidates.findIndex(candidate => candidate.id === dialog.preview.recommended_node)
+        ? Math.max(0, dialog.preview.nodes.findIndex(node => node.node_id === dialog.preview.canonical_node_id))
+        : dialog.kind === 'split'
+          ? -1
           : 0;
-    setChoice(Math.max(0, preferred));
+    setChoice(preferred);
     setHoveredPairId(null);
     setHoveredSplitIndex(null);
     setDiscard(false);
     setPairsState({ dialog, selected: recommendedPairIds(dialog) });
-    if (dialog.kind === 'restore') {
-      const first = dialog.preview.candidates[0]?.geometry;
-      onPreview(first ? [{ geometry: first }] : []);
-    } else if (dialog.kind === 'snap') {
+    if (dialog.kind === 'snap') {
       onPreview([{ geometry: dialog.preview.connector_geometry }]);
     } else if (dialog.kind !== 'delete-node' && dialog.kind !== 'split') {
       onPreview([]);
@@ -95,11 +92,11 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
   useEffect(() => {
     if (dialog.kind !== 'split') return;
     const overlays: MapPreviewLine[] = [];
-    if (dialog.preview.candidates.length === 0) {
+    if (choice < 0) {
       overlays.push({
         geometry: { type: 'Point', coordinates: dialog.preview.manual_position },
-        color: '#db2777',
-        emphasis: true,
+        color: '#1d5fa7',
+        emphasis: hoveredSplitIndex === null || hoveredSplitIndex < 0,
       });
     } else {
       const selectedCandidate = dialog.preview.candidates[choice];
@@ -110,16 +107,19 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
           emphasis: hoveredSplitIndex === null || hoveredSplitIndex === choice,
         });
       }
-      if (hoveredSplitIndex !== null && hoveredSplitIndex !== choice) {
-        const hoveredCandidate = dialog.preview.candidates[hoveredSplitIndex];
-        if (hoveredCandidate) {
-          overlays.push({
-            geometry: { type: 'Point', coordinates: hoveredCandidate.position },
-            color: '#c86428',
-            emphasis: true,
-            dashed: true,
-          });
-        }
+    }
+    if (hoveredSplitIndex !== null && hoveredSplitIndex !== choice) {
+      const hoveredPoint =
+        hoveredSplitIndex < 0
+          ? dialog.preview.manual_position
+          : dialog.preview.candidates[hoveredSplitIndex]?.position;
+      if (hoveredPoint) {
+        overlays.push({
+          geometry: { type: 'Point', coordinates: hoveredPoint },
+          color: '#c86428',
+          emphasis: true,
+          dashed: true,
+        });
       }
     }
     onPreview(overlays);
@@ -157,15 +157,7 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
   const confirmDisabled = dialog.kind === 'delete-node' && unpaired.length > 0 && !discard;
 
   const confirm = useCallback(async () => {
-    if (dialog.kind === 'restore') {
-      const candidate = dialog.preview.candidates[choice];
-      await onConfirm('/api/restore-confirm', {
-        start: dialog.start,
-        end: dialog.end,
-        candidate_id: candidate.candidate_id,
-        expected_revision: dialog.preview.revision,
-      });
-    } else if (dialog.kind === 'merge') {
+    if (dialog.kind === 'merge') {
       await onConfirm('/api/merge-nodes-confirm', {
         node_ids: dialog.preview.node_ids,
         canonical_node_id: dialog.preview.nodes[choice].node_id,
@@ -188,7 +180,7 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
         edge: dialog.edge,
         longitude: dialog.longitude,
         latitude: dialog.latitude,
-        osm_node_id: dialog.preview.candidates[choice]?.id ?? null,
+        osm_node_id: choice >= 0 ? (dialog.preview.candidates[choice]?.id ?? null) : null,
         expected_revision: dialog.preview.revision,
       });
     } else if (dialog.kind === 'snap') {
@@ -233,7 +225,6 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
   }
 
   const dialogTitles: Record<Exclude<GraphDialogState['kind'], 'merge-candidates'>, string> = {
-    restore: '从 OSM 恢复连接',
     merge: '合并节点预览',
     'delete-edge': '删除派生边',
     'delete-node': '半边配对',
@@ -252,38 +243,6 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-3 p-5 text-[13px]">
-          {dialog.kind === 'restore' && (
-            <>
-              <p className="m-0 text-xs text-muted-foreground">{dialog.preview.current_endpoints.join(' — ')}</p>
-              <RadioGroup
-                value={String(choice)}
-                onValueChange={value => {
-                  const index = Number(value);
-                  setChoice(index);
-                  const geometry = dialog.preview.candidates[index]?.geometry;
-                  onPreview(geometry ? [{ geometry }] : []);
-                }}
-                className="gap-2"
-              >
-                {dialog.preview.candidates.map((candidate, index) => (
-                  <Label
-                    key={candidate.candidate_id}
-                    className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-muted/40 p-2.5 font-normal hover:bg-accent/50"
-                    onMouseEnter={() => onPreview([{ geometry: candidate.geometry }])}
-                  >
-                    <RadioGroupItem value={String(index)} className="mt-0.5" />
-                    <span className="min-w-0 break-words leading-normal text-foreground tabular-nums">
-                      {candidate.source_ids.join(' + ')}
-                      <br />
-                      <span className="text-muted-foreground">
-                        OSM way {candidate.osm_way_ids.join(' + ')} · {candidate.length_m.toFixed(2)} m
-                      </span>
-                    </span>
-                  </Label>
-                ))}
-              </RadioGroup>
-            </>
-          )}
 
           {dialog.kind === 'merge' && (
             <>
@@ -424,24 +383,37 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
           {dialog.kind === 'split' && (
             <>
               <p className="m-0 text-xs text-muted-foreground">命中来源：{dialog.preview.source_id}</p>
-              {dialog.preview.candidates.length ? (
-                <RadioGroup value={String(choice)} onValueChange={value => setChoice(Number(value))} className="gap-2">
-                  {dialog.preview.candidates.map((candidate, index) => (
-                    <Label
-                      key={candidate.id}
-                      className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-muted/40 p-2.5 font-normal hover:bg-accent/50"
-                      onMouseEnter={() => setHoveredSplitIndex(index)}
-                      onMouseLeave={() => setHoveredSplitIndex(current => (current === index ? null : current))}
-                    >
-                      <RadioGroupItem value={String(index)} className="mt-0.5" />
-                      <span className="leading-normal tabular-nums">
-                        OSM Node {candidate.id} · 距离 {candidate.distance_m.toFixed(2)} m
-                      </span>
-                    </Label>
-                  ))}
-                </RadioGroup>
-              ) : (
-                <p className="m-0 text-xs text-muted-foreground">没有合适 OSM Node，将创建人工节点。</p>
+              <RadioGroup value={String(choice)} onValueChange={value => setChoice(Number(value))} className="gap-2">
+                <Label
+                  className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-muted/40 p-2.5 font-normal hover:bg-accent/50"
+                  onMouseEnter={() => setHoveredSplitIndex(-1)}
+                  onMouseLeave={() => setHoveredSplitIndex(current => (current === -1 ? null : current))}
+                >
+                  <RadioGroupItem value="-1" className="mt-0.5" />
+                  <span className="leading-normal tabular-nums">
+                    精确投影位置 · 沿线 {dialog.preview.manual_station_m.toFixed(1)} m（新建人工节点）
+                  </span>
+                </Label>
+                {dialog.preview.candidates.map((candidate, index) => (
+                  <Label
+                    key={candidate.id}
+                    className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-muted/40 p-2.5 font-normal hover:bg-accent/50"
+                    onMouseEnter={() => setHoveredSplitIndex(index)}
+                    onMouseLeave={() => setHoveredSplitIndex(current => (current === index ? null : current))}
+                  >
+                    <RadioGroupItem value={String(index)} className="mt-0.5" />
+                    <span className="leading-normal tabular-nums">
+                      吸附到 OSM {candidate.id} · 沿线 {candidate.source_station_m.toFixed(1)} m（偏移{' '}
+                      {candidate.offset_m.toFixed(1)} m）
+                    </span>
+                  </Label>
+                ))}
+              </RadioGroup>
+              {choice >= 0 && dialog.preview.candidates[choice] && (
+                <p className="m-0 text-xs text-accent-amber tabular-nums">
+                  已选择吸附到 OSM {dialog.preview.candidates[choice].id}，相对精确位置偏移{' '}
+                  {dialog.preview.candidates[choice].offset_m.toFixed(2)} m。
+                </p>
               )}
             </>
           )}

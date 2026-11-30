@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import L from 'leaflet';
 import type { LeafletMouseEvent, Map as LeafletMap } from 'leaflet';
-import type { LineGeometry, MapFlightEntry, MapRouteEntry, PointGeometry, SelectedFeature, WorkbenchState } from '../../api/types';
+import type { LineGeometry, MapFlightEntry, MapRouteEntry, PointGeometry, SelectedFeature, SourceEdgeFeature, SourceEdgeFeatureCollection, WorkbenchState } from '../../api/types';
 import type { FocusFeatureRequest, FocusFlightRequest } from '../../app/WorkbenchContext';
 import { formatEdgeId } from '../../domain/features';
 import type { GeoBounds } from '../../domain/geometry';
@@ -22,6 +22,11 @@ import {
   computeSpreadSignature,
   fitGeoJsonEntries,
 } from './pathOverlay';
+import {
+  findOverlappingSourceEdges,
+  sourceEdgeStyle,
+  sourceEdgeTooltip,
+} from './sourceEdgeLayer';
 
 export interface MapPreviewLine {
   geometry: LineGeometry | PointGeometry;
@@ -52,6 +57,10 @@ interface Props {
   splitValidation: boolean;
   baseLayer?: 'none' | 'osm' | 'satellite';
   showEdges?: boolean;
+  showSourceEdges?: boolean;
+  sourceEdges?: SourceEdgeFeatureCollection | null;
+  sourceEdgesInteractive?: boolean;
+  selectedSourceEdgeId?: string | null;
   showParking?: boolean;
   showNodes?: boolean;
   spreadRoutes?: boolean;
@@ -70,6 +79,7 @@ interface Props {
   fitRoutesVersion?: number;
   observationLocation?: [number, number] | null;
   onFeature(feature: SelectedFeature, clickPoint?: [number, number]): void;
+  onSourceEdgeClick?(matches: SourceEdgeFeature[], clickPoint: [number, number]): void;
   onMapClick(longitude: number, latitude: number): void;
   onBoxSelect?(bounds: GeoBounds): void;
   onFlightClick?(flightKey: string): void;
@@ -110,13 +120,16 @@ function resolveEdgeWeight(
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 const EMPTY_PREVIEWS: MapPreviewLine[] = [];
 
-export const MapView = memo(function MapView({ state, flights, routes = EMPTY_ROUTES, splitValidation, baseLayer = 'none', showEdges = true, showParking = true, showNodes = true, spreadRoutes = true, colorByCluster = false, zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map', selected = [], drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest, focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation, onFeature, onMapClick, onBoxSelect, onFlightClick, onRouteClick }: Props) {
+export const MapView = memo(function MapView({ state, flights, routes = EMPTY_ROUTES, splitValidation, baseLayer = 'none', showEdges = true, showSourceEdges = false, sourceEdges = null, sourceEdgesInteractive = false, selectedSourceEdgeId = null, showParking = true, showNodes = true, spreadRoutes = true, colorByCluster = false, zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map', selected = [], drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest, focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation, onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick }: Props) {
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
+  const sourceEdgesRendererRef = useRef<L.Renderer | null>(null);
   const nodesRendererRef = useRef<L.Renderer | null>(null);
   const previewRendererRef = useRef<L.Renderer | null>(null);
   const initialBoundsRef = useRef<L.LatLngBounds | null>(null);
   const edgesGroup = useRef<L.LayerGroup | null>(null);
+  const sourceEdgesGroup = useRef<L.LayerGroup | null>(null);
+  const sourceEdgesLayerRef = useRef<L.GeoJSON | null>(null);
   const parkingGroup = useRef<L.LayerGroup | null>(null);
   const nodesGroup = useRef<L.LayerGroup | null>(null);
   const edgesLayerRef = useRef<L.GeoJSON | null>(null);
@@ -133,7 +146,9 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
   const splitValidationRef = useRef(splitValidation);
   const colorByClusterRef = useRef(colorByCluster);
   const zoomLockedRef = useRef(zoomLocked);
+  const selectedSourceEdgeIdRef = useRef(selectedSourceEdgeId);
   const featureHandler = useRef(onFeature);
+  const sourceEdgeClickHandler = useRef(onSourceEdgeClick);
   const mapClickHandler = useRef(onMapClick);
   const boxSelectHandler = useRef(onBoxSelect);
   const flightClickHandler = useRef(onFlightClick);
@@ -143,7 +158,9 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
   splitValidationRef.current = splitValidation;
   colorByClusterRef.current = colorByCluster;
   zoomLockedRef.current = zoomLocked;
+  selectedSourceEdgeIdRef.current = selectedSourceEdgeId;
   featureHandler.current = onFeature;
+  sourceEdgeClickHandler.current = onSourceEdgeClick;
   mapClickHandler.current = onMapClick;
   boxSelectHandler.current = onBoxSelect;
   flightClickHandler.current = onFlightClick;
@@ -185,18 +202,23 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
       easeLinearity: .1,
     });
     L.control.zoom({ position: 'bottomright' }).addTo(map);
+    const sourceEdgesPane = map.createPane('sourceEdgesPane');
+    sourceEdgesPane.style.zIndex = '450';
+    sourceEdgesPane.style.pointerEvents = 'auto';
     const nodesPane = map.createPane('nodesPane');
     nodesPane.style.zIndex = '620';
     nodesPane.style.pointerEvents = 'none';
     const previewPane = map.createPane('previewPane');
     previewPane.style.zIndex = '630';
     previewPane.style.pointerEvents = 'none';
+    sourceEdgesRendererRef.current = L.svg({ padding: 1.0, pane: 'sourceEdgesPane' });
     nodesRendererRef.current = L.svg({ padding: 1.0, pane: 'nodesPane' });
     previewRendererRef.current = L.svg({ padding: 1.0, pane: 'previewPane' });
     const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 26, attribution: '© OpenStreetMap contributors' });
     const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 26, attribution: 'Esri, Maxar, Earthstar Geographics' });
     baseLayers.current = { osm, satellite };
     edgesGroup.current = L.layerGroup();
+    sourceEdgesGroup.current = L.layerGroup();
     parkingGroup.current = L.layerGroup();
     nodesGroup.current = L.layerGroup();
     flightGroup.current = L.layerGroup().addTo(map);
@@ -227,11 +249,14 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
       window.cancelAnimationFrame(resizeFrame);
       map.remove();
       mapRef.current = null;
+      sourceEdgesRendererRef.current = null;
       nodesRendererRef.current = null;
       previewRendererRef.current = null;
       initialBoundsRef.current = null;
       fitted.current = false;
       edgesGroup.current = null;
+      sourceEdgesGroup.current = null;
+      sourceEdgesLayerRef.current = null;
       parkingGroup.current = null;
       nodesGroup.current = null;
       edgesLayerRef.current = null;
@@ -333,10 +358,57 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
       else if (!visible && map.hasLayer(group)) map.removeLayer(group);
     };
     sync(edgesGroup.current, showEdges);
+    sync(sourceEdgesGroup.current, showSourceEdges);
     sync(parkingGroup.current, showParking);
     sync(nodesGroup.current, showNodes);
+    const pane = map.getPane('sourceEdgesPane');
+    if (pane) {
+      pane.style.zIndex = sourceEdgesInteractive ? '450' : '390';
+      pane.style.pointerEvents = sourceEdgesInteractive ? 'auto' : 'none';
+    }
     flightGroup.current?.eachLayer(() => {});
-  }, [showEdges, showParking, showNodes]);
+  }, [showEdges, showSourceEdges, sourceEdgesInteractive, showParking, showNodes]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const sGroup = sourceEdgesGroup.current;
+    if (!map || !sGroup) return;
+    sGroup.clearLayers();
+    sourceEdgesLayerRef.current = null;
+    if (!sourceEdges?.features.length) return;
+
+    const geo = L.geoJSON(sourceEdges as never, {
+      pane: 'sourceEdgesPane',
+      style: feature => ({
+        ...sourceEdgeStyle(feature as unknown as SourceEdgeFeature, selectedSourceEdgeIdRef.current),
+        pane: 'sourceEdgesPane',
+        renderer: sourceEdgesRendererRef.current ?? undefined,
+      }),
+      onEachFeature: (feature, layer) => {
+        const sourceFeature = feature as unknown as SourceEdgeFeature;
+        layer.bindTooltip(sourceEdgeTooltip(sourceFeature), { sticky: true, direction: 'top', offset: [0, -8] });
+        layer.on('click', event => {
+          L.DomEvent.stopPropagation(event);
+          const matches = findOverlappingSourceEdges(map, sourceEdges.features, event.latlng);
+          sourceEdgeClickHandler.current?.(
+            matches.length ? matches : [sourceFeature],
+            [event.latlng.lng, event.latlng.lat],
+          );
+        });
+        if (layer instanceof L.Path) {
+          layer.on('mouseover', () => layer.setStyle({ weight: 5, opacity: 1 }));
+          layer.on('mouseout', () => geo.resetStyle(layer));
+        }
+      },
+    }).addTo(sGroup);
+    sourceEdgesLayerRef.current = geo;
+  }, [sourceEdges]);
+
+  useEffect(() => {
+    sourceEdgesLayerRef.current?.setStyle(feature =>
+      sourceEdgeStyle(feature as unknown as SourceEdgeFeature, selectedSourceEdgeId),
+    );
+  }, [selectedSourceEdgeId]);
 
   useEffect(() => {
     edgesLayerRef.current?.setStyle(edgeStyle);

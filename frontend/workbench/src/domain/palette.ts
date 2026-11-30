@@ -38,6 +38,16 @@ export const MATCH_STATUS_LABELS: Record<string, string> = {
   failed: '失败',
 };
 
+export const MATCH_FAILURE_TYPE_LABELS: Record<string, string> = {
+  unknown_od: '未知 OD',
+  missing_od: '缺失 OD',
+  invalid_od: '无效 OD',
+  no_candidates: '无候选边',
+  no_legal_path: '无合法路径',
+  no_movement: '无进出港',
+  system: '系统异常',
+};
+
 export const ROUTE_STATUS_LABELS: Record<string, string> = {
   candidate: '待审校',
   verified: '已通过',
@@ -87,6 +97,24 @@ export const STAND_CLUSTER_COLORS = [
 
 export const UNCLUSTERED_STAND_COLOR = '#94a3b8';
 export const MAP_SELECTION_COLOR = '#1d5fa7';
+
+export const SOURCE_EDGE_COLORS = {
+  osm: '#147a6e',
+  manual: '#c86428',
+  unreferenced: '#0f766e',
+  selected: '#1d5fa7',
+  covered: '#64748b',
+  missing: '#147a6e',
+  preview: '#1d5fa7',
+  endpointReuse: '#147a6e',
+  endpointCreate: '#c86428',
+  endpointSplit: '#1d5fa7',
+} as const;
+
+export const SOURCE_TYPE_LABELS: Record<string, string> = {
+  osm: 'OSM 原始线',
+  manual: '手绘来源线',
+};
 
 export function standClusterColor(cId: number): string {
   const index = Math.abs(cId - 1) % STAND_CLUSTER_COLORS.length;

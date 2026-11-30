@@ -106,6 +106,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/derive-source-confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Derive Source Confirm */
+        post: operations["derive_source_confirm_api_derive_source_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/derive-source-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Derive Source Preview */
+        post: operations["derive_source_preview_api_derive_source_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/draw-connection": {
         parameters: {
             query?: never;
@@ -225,40 +259,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/restore-confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Restore Confirm */
-        post: operations["restore_confirm_api_restore_confirm_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/restore-options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Restore Options */
-        post: operations["restore_options_api_restore_options_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/save": {
         parameters: {
             query?: never;
@@ -270,6 +270,23 @@ export interface paths {
         put?: never;
         /** Save */
         post: operations["save_api_save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/source-edges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Source Edges */
+        get: operations["source_edges_api_source_edges_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -804,6 +821,186 @@ export interface components {
             /** V */
             v: string;
         };
+        /** DeriveAttachableEdgeResponse */
+        DeriveAttachableEdgeResponse: {
+            /** Aeroway */
+            aeroway?: string | null;
+            /** Distance M */
+            distance_m: number;
+            edge: components["schemas"]["EdgeIdentity"];
+            /** Ref */
+            ref?: string | null;
+            /** Segment Index */
+            segment_index: number;
+            /** Split Station M */
+            split_station_m: number;
+        };
+        /** DeriveCoverageResponse */
+        DeriveCoverageResponse: {
+            /** All Covered Geometries */
+            all_covered_geometries: components["schemas"]["LineStringGeometry"][];
+            /** All Covered Intervals */
+            all_covered_intervals: [
+                number,
+                number
+            ][];
+            /** Covered Geometries */
+            covered_geometries: components["schemas"]["LineStringGeometry"][];
+            /** Covered Intervals */
+            covered_intervals: [
+                number,
+                number
+            ][];
+            /** Missing Geometries */
+            missing_geometries: components["schemas"]["LineStringGeometry"][];
+            /** Missing Intervals */
+            missing_intervals: [
+                number,
+                number
+            ][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "uncovered" | "partial" | "covered";
+        };
+        /** DeriveEndpointPreviewResponse */
+        DeriveEndpointPreviewResponse: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "reuse_node" | "create_node" | "split_edge";
+            /** Active Position */
+            active_position: [
+                number,
+                number
+            ];
+            /** Active Station M */
+            active_station_m: number;
+            /** Attachable Edges */
+            attachable_edges: components["schemas"]["DeriveAttachableEdgeResponse"][];
+            /** Exact Position */
+            exact_position: [
+                number,
+                number
+            ];
+            /** Exact Station M */
+            exact_station_m: number;
+            /** Needs Disambiguation */
+            needs_disambiguation: boolean;
+            planned_node_id?: components["schemas"]["NodeIdField"] | null;
+            /**
+             * Planned Node Source
+             * @enum {string}
+             */
+            planned_node_source: "existing" | "osm" | "manual";
+            /** Reusable Nodes */
+            reusable_nodes: components["schemas"]["DeriveReusableNodeResponse"][];
+            selected_attach_edge?: components["schemas"]["EdgeIdentity"] | null;
+            selected_reuse_node_id?: components["schemas"]["NodeIdField"] | null;
+            selected_snap_osm_node_id?: components["schemas"]["NodeIdField"] | null;
+            /** Snap Candidates */
+            snap_candidates: components["schemas"]["DeriveSnapCandidateResponse"][];
+            /** Snap Offset M */
+            snap_offset_m?: number | null;
+        };
+        /** DeriveEndpointSpecRequest */
+        DeriveEndpointSpecRequest: {
+            attach_edge?: components["schemas"]["EdgeIdentity"] | null;
+            /**
+             * Create New Node
+             * @default false
+             */
+            create_new_node: boolean;
+            /** Latitude */
+            latitude?: number | null;
+            /** Longitude */
+            longitude?: number | null;
+            reuse_node_id?: components["schemas"]["NodeIdField"] | null;
+            snap_osm_node_id?: components["schemas"]["NodeIdField"] | null;
+            /** Station M */
+            station_m?: number | null;
+        };
+        /** DeriveReusableNodeResponse */
+        DeriveReusableNodeResponse: {
+            /** Degree */
+            degree: number;
+            /** Distance M */
+            distance_m: number;
+            /** Exact Match */
+            exact_match: boolean;
+            node_id: components["schemas"]["NodeIdField"];
+            /** Position */
+            position: [
+                number,
+                number
+            ];
+        };
+        /** DeriveSnapCandidateResponse */
+        DeriveSnapCandidateResponse: {
+            id: components["schemas"]["NodeIdField"];
+            /** Offset M */
+            offset_m: number;
+            osm_node_id: components["schemas"]["NodeIdField"];
+            /** Position */
+            position: [
+                number,
+                number
+            ];
+            /** Source Index */
+            source_index: number;
+            /** Source Station M */
+            source_station_m: number;
+        };
+        /** DeriveSourcePreviewResponse */
+        DeriveSourcePreviewResponse: {
+            /** Block Reason */
+            block_reason?: string | null;
+            /** Can Submit */
+            can_submit: boolean;
+            coverage: components["schemas"]["DeriveCoverageResponse"];
+            end: components["schemas"]["DeriveEndpointPreviewResponse"];
+            /** Length M */
+            length_m: number;
+            preview_geometry?: components["schemas"]["LineStringGeometry"] | null;
+            /** Reversed */
+            reversed: boolean;
+            /** Revision */
+            revision: number;
+            source: components["schemas"]["DeriveSourceSummaryResponse"];
+            /** Source End M */
+            source_end_m: number;
+            /** Source Start M */
+            source_start_m: number;
+            start: components["schemas"]["DeriveEndpointPreviewResponse"];
+        };
+        /** DeriveSourceRequest */
+        DeriveSourceRequest: {
+            end?: components["schemas"]["DeriveEndpointSpecRequest"] | null;
+            /** Expected Revision */
+            expected_revision: number;
+            /** Source Id */
+            source_id: string;
+            start?: components["schemas"]["DeriveEndpointSpecRequest"] | null;
+        };
+        /** DeriveSourceSummaryResponse */
+        DeriveSourceSummaryResponse: {
+            /** Aeroway */
+            aeroway?: string | null;
+            /** Length M */
+            length_m: number;
+            /** Name */
+            name?: string | null;
+            /** Osm Way Id */
+            osm_way_id?: string | null;
+            /** Ref */
+            ref?: string | null;
+            /** Source Id */
+            source_id: string;
+            /** Source Type */
+            source_type: string;
+        };
         /** DrawConnectionRequest */
         DrawConnectionRequest: {
             /**
@@ -1152,41 +1349,52 @@ export interface components {
             /** Name */
             name?: string | null;
         };
-        /** RestoreCandidateResponse */
-        RestoreCandidateResponse: {
-            /** Candidate Id */
-            candidate_id: string;
-            first: components["schemas"]["NodeIdField"];
+        /** SourceEdgeFeature */
+        SourceEdgeFeature: {
             geometry: components["schemas"]["LineStringGeometry"];
-            last: components["schemas"]["NodeIdField"];
+            properties: components["schemas"]["SourceEdgeProperties"];
+            /**
+             * Type
+             * @default Feature
+             * @constant
+             */
+            type: "Feature";
+        };
+        /** SourceEdgeFeatureCollection */
+        SourceEdgeFeatureCollection: {
+            /** Features */
+            features: components["schemas"]["SourceEdgeFeature"][];
+            /**
+             * Type
+             * @default FeatureCollection
+             * @constant
+             */
+            type: "FeatureCollection";
+        };
+        /** SourceEdgeProperties */
+        SourceEdgeProperties: {
+            /** Aeroway */
+            aeroway?: string | null;
+            /** Derived Edge Count */
+            derived_edge_count: number;
             /** Length M */
             length_m: number;
-            /** Osm Way Ids */
-            osm_way_ids: string[];
-            /** Refs */
-            refs: components["schemas"]["JsonValue"][];
-            /** Segments */
-            segments: components["schemas"]["SourceSegmentResponse"][];
-            /** Source Ids */
-            source_ids: string[];
+            /** Name */
+            name?: string | null;
+            /** Osm Way Id */
+            osm_way_id?: string | null;
+            /** Ref */
+            ref?: string | null;
+            /** Source Id */
+            source_id: string;
+            /** Source Type */
+            source_type: string;
         };
-        /** RestoreOptionsResponse */
-        RestoreOptionsResponse: {
-            /** Candidates */
-            candidates: components["schemas"]["RestoreCandidateResponse"][];
-            /** Current Endpoints */
-            current_endpoints: components["schemas"]["NodeIdField"][];
+        /** SourceEdgesResponse */
+        SourceEdgesResponse: {
             /** Revision */
             revision: number;
-        };
-        /** RestoreRequest */
-        RestoreRequest: {
-            /** Candidate Id */
-            candidate_id?: string | null;
-            end: components["schemas"]["NodeIdField"];
-            /** Expected Revision */
-            expected_revision: number;
-            start: components["schemas"]["NodeIdField"];
+            source_edges: components["schemas"]["SourceEdgeFeatureCollection"];
         };
         /** SourceSegmentResponse */
         SourceSegmentResponse: {
@@ -1215,6 +1423,8 @@ export interface components {
             /** Distance M */
             distance_m: number;
             id: components["schemas"]["NodeIdField"];
+            /** Offset M */
+            offset_m: number;
             osm_node_id: components["schemas"]["NodeIdField"];
             /** Position */
             position: [
@@ -1608,6 +1818,90 @@ export interface operations {
             };
         };
     };
+    derive_source_confirm_api_derive_source_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeriveSourceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphCommandResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    derive_source_preview_api_derive_source_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeriveSourceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeriveSourcePreviewResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     draw_connection_api_draw_connection_post: {
         parameters: {
             query?: never;
@@ -1898,90 +2192,6 @@ export interface operations {
             };
         };
     };
-    restore_confirm_api_restore_confirm_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RestoreRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GraphCommandResponse"];
-                };
-            };
-            /** @description Request validation error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error response */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    restore_options_api_restore_options_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RestoreRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RestoreOptionsResponse"];
-                };
-            };
-            /** @description Request validation error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error response */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     save_api_save_post: {
         parameters: {
             query?: never;
@@ -2002,6 +2212,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GraphCommandResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    source_edges_api_source_edges_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceEdgesResponse"];
                 };
             };
             /** @description Request validation error */
