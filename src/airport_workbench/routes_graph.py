@@ -16,8 +16,6 @@ from .api_models import (
     DeriveSourcePreviewResponse,
     GraphCommandResponse,
     ManualSnapPreviewResponse,
-    MergeCandidatesResponse,
-    MergeNodesPreviewResponse,
     SourceEdgesResponse,
     SplitSourcePreviewResponse,
 )
@@ -62,11 +60,6 @@ class DeriveSourceRequest(VersionedRequest):
     source_id: str
     start: DeriveEndpointSpecRequest | None = None
     end: DeriveEndpointSpecRequest | None = None
-
-
-class MergeNodesRequest(VersionedRequest):
-    node_ids: list[NodeIdField] = Field(default_factory=list)
-    canonical_node_id: NodeIdField | None = None
 
 
 class UpdatedNodeAttributes(VersionedRequest):
@@ -217,46 +210,6 @@ def build_graph_router(
             raise HTTPException(400, str(error)) from error
         return GraphCommandResponse(
             message=f"已从来源线 {item.source_id!r} 构造派生边 {result.value!r}",
-            revision=result.revision,
-        )
-
-    @router.get("/api/merge-candidates")
-    def merge_candidates() -> MergeCandidatesResponse:
-        with session.lock:
-            candidates = session.merge_candidates()
-            return MergeCandidatesResponse.model_validate(
-                {
-                    "revision": session.revision,
-                    "candidates": to_json_value(candidates),
-                }
-            )
-
-    @router.post("/api/merge-nodes-preview")
-    def merge_nodes_preview(item: MergeNodesRequest) -> MergeNodesPreviewResponse:
-        try:
-            result = session.merge_nodes_preview(
-                item.node_ids,
-                item.canonical_node_id,
-                expected_revision=item.expected_revision,
-            )
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-        value = to_json_value(result.value)
-        value["revision"] = result.revision
-        return MergeNodesPreviewResponse.model_validate(value)
-
-    @router.post("/api/merge-nodes-confirm")
-    def merge_nodes_confirm(item: MergeNodesRequest) -> GraphCommandResponse:
-        try:
-            result = session.merge_nodes(
-                item.node_ids,
-                item.canonical_node_id,
-                expected_revision=item.expected_revision,
-            )
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-        return GraphCommandResponse(
-            message=f"已合并节点，规范节点为 {result.value!r}",
             revision=result.revision,
         )
 

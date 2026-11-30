@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Crosshair, GitMerge, Layers, Magnet, PenLine, Route, Scissors, Trash2 } from 'lucide-react';
+import { Crosshair, Layers, Magnet, PenLine, Route, Scissors, Trash2 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { useWorkbench } from '@/app/WorkbenchContext';
 import type { EditorTool } from '@/app/WorkbenchContext';
@@ -12,10 +12,9 @@ const tools: Array<{ key: EditorTool; shortcut: string; label: string; icon: Com
   { key: 'split', shortcut: '2', label: '补充分割点', icon: Scissors },
   { key: 'draw', shortcut: '3', label: '直接绘制连接', icon: PenLine },
   { key: 'derive', shortcut: '4', label: '从来源构造', icon: Route },
-  { key: 'merge', shortcut: '5', label: '合并重合节点', icon: GitMerge },
-  { key: 'snap', shortcut: '6', label: '人工吸附到边', icon: Magnet },
-  { key: 'cluster', shortcut: '7', label: '机位聚类', icon: Layers },
-  { key: 'delete', shortcut: '8', label: '删除 / 简化', icon: Trash2 },
+  { key: 'snap', shortcut: '5', label: '人工吸附到边', icon: Magnet },
+  { key: 'cluster', shortcut: '6', label: '机位聚类', icon: Layers },
+  { key: 'delete', shortcut: '7', label: '删除 / 简化', icon: Trash2 },
 ];
 
 const toolMessages: Record<EditorTool, string> = {
@@ -23,7 +22,6 @@ const toolMessages: Record<EditorTool, string> = {
   split: '补充分割点 · 选择边后点击边上或附近切分位置',
   draw: '直接绘制连接 · 选择起点、点击地图添加形状点、再选择终点',
   derive: '从来源构造 · 点击原始来源线（默认整线），可再点选起止区间',
-  merge: '合并节点 · 依次选择两个节点',
   snap: '人工吸附 · 先选择节点，再选择目标边',
   cluster: '机位聚类 · 点击多选机位边，或按住 Shift + 拖拽（/开启框选）批量选择',
   delete: '删除 / 简化 · 点击节点或边',

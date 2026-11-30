@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useReducer, useState } from 'react';
-import { api } from '../../api/client';
 import type { GraphPostInput, GraphPostPath } from '../../api/client';
-import type { EdgeIdentity, EdgeProperties, GeoFeature, LineGeometry, NodeId, NodeProperties, PointGeometry, SelectedFeature } from '../../api/types';
+import type { EdgeIdentity, EdgeProperties, GeoFeature, LineGeometry, NodeProperties, PointGeometry, SelectedFeature } from '../../api/types';
 import { useWorkbench } from '../../app/WorkbenchContext';
 import type { EditorTool } from '../../app/WorkbenchContext';
 import { isNodeFeature as isNode, isParkingEdgeFeature, isSameEdge } from '../../domain/features';
@@ -52,14 +51,6 @@ export function useGraphEditorMachine() {
     wb.dispatch({ type: 'selected', value: null });
   }, [wb]);
   const openDialog = useCallback((dialog: GraphDialogState) => send({ type: 'OPEN_DIALOG', dialog }), []);
-  const previewMerge = useCallback(async (nodeIds: NodeId[], revision: number) => {
-    const preview = await wb.previewGraphCommand('/api/merge-nodes-preview', { node_ids: nodeIds, canonical_node_id: null, expected_revision: revision });
-    if (preview) openDialog({ kind: 'merge', preview });
-  }, [wb, openDialog]);
-  const openMergeCandidates = useCallback(async () => {
-    try { openDialog({ kind: 'merge-candidates', preview: await api.mergeCandidates() }); }
-    catch (error) { wb.dispatch({ type: 'error', value: error instanceof Error ? error.message : '候选节点读取失败' }); }
-  }, [wb, openDialog]);
   const confirmDialog = useCallback(async <P extends GraphPostPath,>(path: P, body: GraphPostInput<P>) => {
     if (await wb.runGraphCommand(path, body) !== null) reset();
   }, [wb, reset]);
@@ -100,14 +91,6 @@ export function useGraphEditorMachine() {
         send({ type: 'SELECT', selection: [feature] });
         wb.dispatch({ type: 'status', value: '已选择目标边，请点击边上或附近切分位置' });
       }
-      return;
-    }
-    if (wb.tool === 'merge') {
-      if (!isNode(feature)) return;
-      const duplicate = machine.selection.some(item => isNode(item) && item.properties.id === feature.properties.id);
-      const selection = duplicate ? machine.selection : [...machine.selection, feature];
-      if (!duplicate) send({ type: 'SELECT', selection });
-      wb.dispatch({ type: 'status', value: `已选择 ${selection.length} 个待合并节点` });
       return;
     }
     if (wb.tool === 'draw') {
@@ -169,7 +152,6 @@ export function useGraphEditorMachine() {
     }
   }, [machine, wb, openDialog]);
 
-  const mergeNodeIds = machine.selection.reduce<NodeId[]>((ids, item) => { if (isNode(item)) ids.push(item.properties.id); return ids; }, []);
   const clusterEdges = machine.selection.reduce<EdgeIdentity[]>((edges, item) => {
     if (isParkingEdgeFeature(item)) edges.push(item.properties.id);
     return edges;
@@ -230,14 +212,11 @@ export function useGraphEditorMachine() {
     setClusterBoxSelect,
     dialog: machine.dialog,
     previewOverlays: machine.previewOverlays,
-    mergeNodeIds,
     clusterEdges,
     handleFeature,
     handleMapClick,
     addClusterFeatures,
     reset,
-    openMergeCandidates,
-    previewMerge,
     createCluster,
     assignCluster,
     confirmDialog,

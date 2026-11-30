@@ -10,7 +10,7 @@ import { isMatchSelectionAction, useMatchSelectionStore } from './useMatchSelect
 import type { MatchSelectionAction } from './useMatchSelectionStore';
 import { useStatusStore } from './useStatusStore';
 
-export type EditorTool = 'inspect' | 'split' | 'draw' | 'derive' | 'merge' | 'snap' | 'cluster' | 'delete';
+export type EditorTool = 'inspect' | 'split' | 'draw' | 'derive' | 'snap' | 'cluster' | 'delete';
 export type MainView = 'map' | 'route-map' | 'flights' | 'observations' | 'routes';
 export type FocusFlightRequest = FocusRequest;
 export interface FocusFeatureRequest { feature: SelectedFeature; seq: number }

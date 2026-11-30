@@ -19,7 +19,6 @@ from airport_surface import (
     validate_edge_sources,
 )
 from airport_workbench import EditorSession
-from airport_workbench.editor import GraphObjectNotFound
 from flight import Flight
 from path_map import MatchConfig, Matcher
 
@@ -524,100 +523,6 @@ def test_derive_source_scenario4_crossing_no_implicit_connect_and_explicit_attac
     session.undo(expected_revision=session.revision)
     assert session.graph.number_of_edges() == 1
     assert "1" not in session.graph
-
-
-def test_nearby_source_nodes_are_candidates_and_manual_merge_rewires_edges(tmp_path: Path):
-    session = EditorSession(near_duplicate_crossing_graph())
-    candidate = next(
-        item for item in session.merge_candidates() if set(item["node_ids"]) == {"2", "6"}
-    )
-    assert candidate["max_distance_m"] == pytest.approx(0.04, abs=1e-3)
-
-    session.merge_nodes(["2", "6"], canonical_node="2", expected_revision=session.revision)
-
-    assert "6" not in session.graph
-    assert session.graph.degree("2") == 4
-    assert session.airport_graph.node_aliases["6"] == "2"
-    assert session.airport_graph.source_edges["vertical"].geometry.wkb == (
-        near_duplicate_crossing_graph().source_edges["vertical"].geometry.wkb
-    )
-    validate_edge_endpoints(session.airport_graph, 2)
-    validate_edge_sources(session.airport_graph, 2)
-
-    path = tmp_path / "merged.json"
-    save_graph(session.airport_graph, path)
-    loaded = load_graph(path)
-    assert loaded.node_aliases["6"] == "2"
-    assert "6" not in loaded.graph
-    assert loaded.graph.degree("2") == 4
-
-    session.undo(expected_revision=session.revision)
-    assert "6" in session.graph
-    assert "6" not in session.airport_graph.node_aliases
-
-
-def test_internal_osm_node_is_excluded_from_merge_candidates_and_rejected():
-    graph = crossing_graph()
-    positions = {"6": position(10.04, 0), "7": position(10.04, -5), "8": position(10.04, 5)}
-    source = source_edge("nearby", ("7", "6", "8"), ((10.04, -5), (10.04, 0), (10.04, 5)))
-    graph.source_edges[source.source_id] = source
-    graph.source_nodes.update(
-        {
-            node: SourceNode(node, node_position, (node,))
-            for node, node_position in positions.items()
-        }
-    )
-    graph.graph.add_node("7", pos=positions["7"], source_type="osm")
-    graph.graph.add_node("8", pos=positions["8"], source_type="osm")
-    add_derived_edge(
-        graph.graph,
-        source,
-        "7",
-        "8",
-        0,
-        graph.length(source.geometry),
-        source.geometry,
-    )
-    session = EditorSession(graph)
-
-    assert all("6" not in candidate["node_ids"] for candidate in session.merge_candidates())
-    with pytest.raises(GraphObjectNotFound, match="节点不存在"):
-        session.merge_nodes(["2", "6"], canonical_node="2", expected_revision=session.revision)
-
-
-def test_manual_graph_node_can_be_a_merge_candidate_and_rewires_edges():
-    graph = crossing_graph()
-    manual = "-1"
-    manual_position = position(10, 0.04)
-    graph.graph.add_node(manual, pos=manual_position, source="manual")
-    graph.graph.add_edge(
-        manual,
-        "5",
-        geometry=LineString((manual_position, graph.graph.nodes["5"]["pos"])),
-        first=manual,
-        last="5",
-        source_type="manual",
-        source_segments=(SourceSegment("manual-spur", 0, 9.96),),
-    )
-    graph.source_edges["manual-spur"] = SourceEdge(
-        "manual-spur",
-        LineString((manual_position, graph.graph.nodes["5"]["pos"])),
-        "manual",
-    )
-    session = EditorSession(graph)
-
-    candidate = next(
-        item for item in session.merge_candidates() if set(item["node_ids"]) == {"2", manual}
-    )
-    assert any(node["manual"] for node in candidate["nodes"])
-
-    session.merge_nodes(["2", manual], canonical_node="2", expected_revision=session.revision)
-
-    assert manual not in session.graph
-    assert session.graph.has_edge("2", "5")
-    assert session.airport_graph.node_aliases[manual] == "2"
-    validate_edge_endpoints(session.airport_graph)
-    validate_edge_sources(session.airport_graph)
 
 
 def test_manual_snap_moves_graph_node_splits_target_and_preserves_sources(tmp_path: Path):

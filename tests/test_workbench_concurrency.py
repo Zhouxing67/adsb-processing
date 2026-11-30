@@ -159,18 +159,18 @@ def test_current_revision_missing_object_and_reversed_undirected_edge() -> None:
     assert session.graph.edges["1", "2", 0]["name"] == "reverse request"
 
 
-def test_merged_old_node_id_is_not_resolved_through_aliases() -> None:
+def test_aliased_node_id_is_not_resolved_through_aliases() -> None:
     graph = nx.MultiGraph()
     graph.add_node("1", pos=(0.0, 0.0))
-    graph.add_node("2", pos=(0.000001, 0.0))
-    session = EditorSession(AirportGraph(graph, PROJECTION, metadata=GraphMetadata("TEST")))
-    session.merge_nodes(["1", "2"], canonical_node="1", expected_revision=0)
+    session = EditorSession(
+        AirportGraph(graph, PROJECTION, node_aliases={"2": "1"}, metadata=GraphMetadata("TEST"))
+    )
 
     with pytest.raises(GraphObjectNotFound):
         session.update_node_attributes(
             "2",
             {"name": "reviewed"},
-            expected_revision=1,
+            expected_revision=0,
         )
 
 

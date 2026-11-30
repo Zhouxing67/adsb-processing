@@ -10,11 +10,9 @@ import { Toggle } from '@/components/ui/toggle';
 import { formatClusterLabel } from '@/domain/features';
 import { aerowayTypes } from '@/domain/properties';
 import type { Aeroway } from '@/domain/properties';
-import type { EdgeIdentity, NodeId, StandCluster } from '@/api/types';
+import type { EdgeIdentity, StandCluster } from '@/api/types';
 
 interface EditorToolOverlayProps {
-  revision: number;
-  mergeNodeIds: NodeId[];
   clusterEdges: EdgeIdentity[];
   standClusters: StandCluster[];
   clusterBoxSelect: boolean;
@@ -24,8 +22,6 @@ interface EditorToolOverlayProps {
   onDrawAerowayChange(value: Aeroway): void;
   onDrawRefChange(value: string): void;
   onClusterBoxSelectChange(value: boolean): void;
-  onOpenMergeCandidates(): Promise<void>;
-  onPreviewMerge(nodeIds: NodeId[], revision: number): Promise<void>;
   onCreateCluster(name: string): Promise<boolean>;
   onAssignCluster(cId: number | null): Promise<boolean>;
   onUndoDrawPoint(): void;
@@ -33,8 +29,6 @@ interface EditorToolOverlayProps {
 }
 
 export function EditorToolOverlay({
-  revision,
-  mergeNodeIds,
   clusterEdges,
   standClusters,
   clusterBoxSelect,
@@ -44,8 +38,6 @@ export function EditorToolOverlay({
   onDrawAerowayChange,
   onDrawRefChange,
   onClusterBoxSelectChange,
-  onOpenMergeCandidates,
-  onPreviewMerge,
   onCreateCluster,
   onAssignCluster,
   onUndoDrawPoint,
@@ -65,7 +57,7 @@ export function EditorToolOverlay({
     }
   }, [targetClusterId, targetStillExists]);
 
-  if (wb.tool !== 'merge' && wb.tool !== 'draw' && wb.tool !== 'cluster') return null;
+  if (wb.tool !== 'draw' && wb.tool !== 'cluster') return null;
 
   const handleCreateCluster = async () => {
     if (await onCreateCluster(newClusterName)) {
@@ -81,24 +73,6 @@ export function EditorToolOverlay({
 
   return (
     <div className="pointer-events-none absolute left-[224px] top-3.5 z-[700] flex max-w-[calc(100%-240px)] flex-wrap items-start gap-2">
-      {wb.tool === 'merge' && (
-        <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
-          <Button variant="outline" size="sm" onClick={() => void onOpenMergeCandidates()}>
-            重复节点候选
-          </Button>
-          <Button
-            variant="default"
-            size="sm"
-            disabled={mergeNodeIds.length < 2}
-            onClick={() => void onPreviewMerge(mergeNodeIds, revision)}
-          >
-            检查并合并（{mergeNodeIds.length}）
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onReset}>
-            清空选择
-          </Button>
-        </Card>
-      )}
       {wb.tool === 'cluster' && (
         <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
           <Toggle

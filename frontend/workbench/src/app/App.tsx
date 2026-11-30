@@ -117,15 +117,6 @@ function Workspace() {
     );
   };
 
-  const handleFocusNodes = (nodeIds: string[]) => {
-    const idSet = new Set(nodeIds);
-    const matched = state.nodes.features.filter(node => idSet.has(node.properties.id));
-    if (matched.length > 0) {
-      wb.dispatch({ type: 'selected', value: matched[0], focus: true });
-      wb.dispatch({ type: 'status', value: `已定位候选节点 ${nodeIds.join('、')}` });
-    }
-  };
-
   const rightContent = (
     <WorkspaceRightRail
       state={state}
@@ -137,7 +128,6 @@ function Workspace() {
       splitView={splitView}
       layers={layers}
       onLayers={setLayers}
-      onFocusNodes={handleFocusNodes}
       onFocusStand={handleFocusStand}
       onFocusCluster={handleFocusCluster}
       onOpenFlightDetail={session.openFlightDetail}
@@ -278,8 +268,6 @@ function Workspace() {
         )}
         <SourceOverlapPicker candidates={derive.overlapCandidates} onSelect={derive.selectOverlapCandidate} onClose={derive.clearOverlaps} />
         <EditorToolOverlay
-          revision={state.revision}
-          mergeNodeIds={editor.mergeNodeIds}
           clusterEdges={editor.clusterEdges}
           standClusters={state.stand_clusters ?? []}
           clusterBoxSelect={editor.clusterBoxSelect}
@@ -289,8 +277,6 @@ function Workspace() {
           onDrawAerowayChange={editor.setDrawAeroway}
           onDrawRefChange={editor.setDrawRef}
           onClusterBoxSelectChange={editor.setClusterBoxSelect}
-          onOpenMergeCandidates={editor.openMergeCandidates}
-          onPreviewMerge={editor.previewMerge}
           onCreateCluster={editor.createCluster}
           onAssignCluster={editor.assignCluster}
           onUndoDrawPoint={editor.undoDrawPoint}

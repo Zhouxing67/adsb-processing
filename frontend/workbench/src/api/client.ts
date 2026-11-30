@@ -87,7 +87,6 @@ export const api = {
   matchIssues: (signal?: AbortSignal) => request<MatchIssueList>('/api/match-issues', { signal }),
   addMatchIssues: (flight_keys: string[], reason?: string | null) => request<MatchIssueMutation>('/api/match-issues', json('POST', { flight_keys, reason: reason ?? null })),
   removeMatchIssues: (flight_keys: string[]) => request<MatchIssueMutation>('/api/match-issues/remove', json('POST', { flight_keys })),
-  mergeCandidates: () => request<GraphApi['schemas']['MergeCandidatesResponse']>('/api/merge-candidates'),
   sourceEdges: (signal?: AbortSignal) => request<GraphApi['schemas']['SourceEdgesResponse']>('/api/source-edges', { signal }),
   demoScenarios: (signal?: AbortSignal) => request<DemoScenariosResponse>('/api/algorithm-demo/scenarios', { signal }),
   demoTrace: (body: DemoTraceRequest, signal?: AbortSignal) =>

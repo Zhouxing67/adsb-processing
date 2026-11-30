@@ -22,7 +22,6 @@ interface WorkspaceRightRailProps {
   splitView: boolean;
   layers: LayerSettings;
   onLayers(value: LayerSettings): void;
-  onFocusNodes(nodeIds: string[]): void;
   onFocusStand(standRef: string): void;
   onFocusCluster(clusterId: number): void;
   onOpenFlightDetail(key: string): Promise<void>;
@@ -40,7 +39,6 @@ export function WorkspaceRightRail({
   splitView,
   layers,
   onLayers,
-  onFocusNodes,
   onFocusStand,
   onFocusCluster,
   onOpenFlightDetail,
@@ -56,8 +54,6 @@ export function WorkspaceRightRail({
         onClose={editor.reset}
         onPreview={editor.setPreviewOverlays}
         onConfirm={editor.confirmDialog}
-        onMergeCandidate={editor.previewMerge}
-        onFocusNodes={onFocusNodes}
       />
     );
   }

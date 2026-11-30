@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import type { GraphPostInput, GraphPostPath } from '@/api/client';
-import type { NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -10,7 +9,6 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { PAIR_PREVIEW_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/MapView';
-import { MergeCandidatesDialog } from './MergeCandidatesDialog';
 import type { GraphDialogState } from './types';
 
 interface Props {
@@ -18,8 +16,6 @@ interface Props {
   onClose(): void;
   onPreview(overlays: MapPreviewLine[]): void;
   onConfirm<P extends GraphPostPath>(path: P, body: GraphPostInput<P>): Promise<void>;
-  onMergeCandidate(nodeIds: NodeId[], revision: number): Promise<void>;
-  onFocusNodes?(nodeIds: NodeId[]): void;
 }
 
 function recommendedPairIds(dialog: GraphDialogState): Set<string> {
@@ -38,7 +34,7 @@ function recommendedPairIds(dialog: GraphDialogState): Set<string> {
   return selected;
 }
 
-export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCandidate, onFocusNodes }: Props) {
+export function GraphDialog({ dialog, onClose, onPreview, onConfirm }: Props) {
   const [choice, setChoice] = useState(0);
   const [pairsState, setPairsState] = useState<{ dialog: GraphDialogState; selected: Set<string> }>(() => ({
     dialog,
@@ -70,12 +66,7 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
   }, [dialog]);
 
   useEffect(() => {
-    const preferred =
-      dialog.kind === 'merge'
-        ? Math.max(0, dialog.preview.nodes.findIndex(node => node.node_id === dialog.preview.canonical_node_id))
-        : dialog.kind === 'split'
-          ? -1
-          : 0;
+    const preferred = dialog.kind === 'split' ? -1 : 0;
     setChoice(preferred);
     setHoveredPairId(null);
     setHoveredSplitIndex(null);
@@ -157,13 +148,7 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
   const confirmDisabled = dialog.kind === 'delete-node' && unpaired.length > 0 && !discard;
 
   const confirm = useCallback(async () => {
-    if (dialog.kind === 'merge') {
-      await onConfirm('/api/merge-nodes-confirm', {
-        node_ids: dialog.preview.node_ids,
-        canonical_node_id: dialog.preview.nodes[choice].node_id,
-        expected_revision: dialog.preview.revision,
-      });
-    } else if (dialog.kind === 'delete-edge') {
+    if (dialog.kind === 'delete-edge') {
       await onConfirm('/api/delete-edge-confirm', {
         edge: dialog.edge,
         expected_revision: dialog.preview.revision,
@@ -200,7 +185,7 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
         onClose();
         return;
       }
-      if (event.key === 'Enter' && dialog.kind !== 'merge-candidates' && !confirmDisabled) {
+      if (event.key === 'Enter' && !confirmDisabled) {
         const target = event.target;
         if (target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)) {
           return;
@@ -211,21 +196,9 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [dialog.kind, confirmDisabled, confirm, onClose]);
+  }, [confirmDisabled, confirm, onClose]);
 
-  if (dialog.kind === 'merge-candidates') {
-    return (
-      <MergeCandidatesDialog
-        dialog={dialog}
-        onClose={onClose}
-        onMergeCandidate={onMergeCandidate}
-        onFocusNodes={onFocusNodes}
-      />
-    );
-  }
-
-  const dialogTitles: Record<Exclude<GraphDialogState['kind'], 'merge-candidates'>, string> = {
-    merge: '合并节点预览',
+  const dialogTitles: Record<GraphDialogState['kind'], string> = {
     'delete-edge': '删除派生边',
     'delete-node': '半边配对',
     split: '补充图分割点',
@@ -243,40 +216,6 @@ export function GraphDialog({ dialog, onClose, onPreview, onConfirm, onMergeCand
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-3 p-5 text-[13px]">
-
-          {dialog.kind === 'merge' && (
-            <>
-              <dl className="m-0 divide-y divide-border/70 text-xs tabular-nums">
-                <div className="flex justify-between py-1.5">
-                  <dt className="text-muted-foreground">最大距离</dt>
-                  <dd className="m-0 font-medium">{dialog.preview.max_distance_m.toFixed(3)} m</dd>
-                </div>
-                <div className="flex justify-between py-1.5">
-                  <dt className="text-muted-foreground">受影响边</dt>
-                  <dd className="m-0 font-medium">{dialog.preview.affected_edges.length}</dd>
-                </div>
-              </dl>
-              <h3 className="m-0 pt-2 text-xs font-semibold text-foreground">选择规范节点</h3>
-              <RadioGroup value={String(choice)} onValueChange={value => setChoice(Number(value))} className="gap-2">
-                {dialog.preview.nodes.map((node, index) => (
-                  <Label
-                    key={node.node_id}
-                    className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-muted/40 p-2.5 font-normal hover:bg-accent/50"
-                  >
-                    <RadioGroupItem value={String(index)} className="mt-0.5" />
-                    <span className="min-w-0 break-words leading-normal">
-                      {node.node_id} · {node.manual ? '人工图节点' : 'OSM 图节点'} · 度 {node.degree}
-                    </span>
-                  </Label>
-                ))}
-              </RadioGroup>
-              {dialog.preview.warnings.map(item => (
-                <p className="m-0 text-xs text-destructive" key={item}>
-                  {item}
-                </p>
-              ))}
-            </>
-          )}
 
           {dialog.kind === 'delete-edge' && (
             <>

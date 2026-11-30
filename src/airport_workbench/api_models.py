@@ -260,39 +260,6 @@ class DeriveSourcePreviewResponse(ApiModel):
     block_reason: str | None = None
 
 
-class MergeNodeResponse(ApiModel):
-    node_id: NodeIdField
-    position: tuple[float, float]
-    is_graph_node: bool
-    manual: bool
-    degree: int
-    source_ids: list[str] = Field(default_factory=list)
-
-
-class MergeCandidateResponse(ApiModel):
-    candidate_id: str
-    node_ids: list[NodeIdField]
-    max_distance_m: float
-    nodes: list[MergeNodeResponse]
-
-
-class MergeCandidatesResponse(ApiModel):
-    revision: int
-    candidates: list[MergeCandidateResponse]
-
-
-class MergeNodesPreviewResponse(ApiModel):
-    revision: int
-    node_ids: list[NodeIdField]
-    canonical_node_id: NodeIdField
-    max_distance_m: float
-    nodes: list[MergeNodeResponse]
-    affected_edges: list[str]
-    removed_self_loop_edges: list[str]
-    warnings: list[str]
-    source_edges_unchanged: bool
-
-
 class DeleteEdgePreviewResponse(ApiModel):
     revision: int
     edge: str
