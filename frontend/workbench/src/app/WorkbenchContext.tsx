@@ -40,6 +40,7 @@ type UiAction =
   | { type: 'tool'; value: EditorTool }
   | { type: 'view'; value: MainView }
   | { type: 'selected'; value: SelectedFeature | null; focus?: boolean }
+  | { type: 'focus-feature'; value: SelectedFeature }
   | { type: 'set-issue-keys'; keys: string[] }
   | { type: 'observation-location'; value: [number, number] | null; preserveView?: boolean }
   | { type: 'inspect-route-flights'; routeId: string | null }
@@ -78,6 +79,10 @@ function reducer(state: UiState, action: UiAction): UiState {
       focusFeatureRequest: action.value && action.focus
         ? { feature: action.value, seq: (state.focusFeatureRequest?.seq ?? 0) + 1 }
         : state.focusFeatureRequest,
+    };
+    case 'focus-feature': return {
+      ...state,
+      focusFeatureRequest: { feature: action.value, seq: (state.focusFeatureRequest?.seq ?? 0) + 1 },
     };
     case 'set-issue-keys': return {
       ...state,

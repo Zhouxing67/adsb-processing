@@ -110,6 +110,13 @@ function outwardTangent(coordinates: ReadonlyArray<LngLat>, anchor: LngLat): [nu
   return null;
 }
 
+/** Return the outward azimuth in radians [-pi, pi] from `anchor` along `coordinates`. */
+export function outwardAzimuthRadians(coordinates: ReadonlyArray<LngLat>, anchor: LngLat): number {
+  const vec = outwardTangent(coordinates, anchor);
+  if (!vec) return 0;
+  return Math.atan2(vec[1], vec[0]);
+}
+
 export function computeConnectedEdgesAngles(
   edgeA: ConnectedEdgeAngleInput,
   edgeB: ConnectedEdgeAngleInput,

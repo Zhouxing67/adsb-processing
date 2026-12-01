@@ -48,8 +48,55 @@ export function GraphDialog({
   onPreview,
   onConfirm,
 }: Props) {
+  if (dialog.kind === 'collapse') {
+    return (
+      <CollapseNodesDialog
+        preview={dialog.preview}
+        pickingHub={collapsePickingHub}
+        onTogglePickHub={next => onToggleCollapsePickHub?.(next)}
+        onSelectHubNode={nodeId => void onRepreviewCollapse?.(dialog.preview.node_ids, nodeId, null)}
+        onPreview={onPreview}
+        onConfirm={async () => {
+          await onConfirm('/api/collapse-nodes-confirm', {
+            node_ids: dialog.preview.node_ids,
+            hub_node_id: dialog.preview.is_new_hub ? null : dialog.preview.hub_node_id,
+            hub_position: dialog.preview.is_new_hub ? dialog.preview.hub_position : null,
+            max_turn_angle_deg: dialog.preview.max_turn_angle_deg,
+            expected_revision: dialog.preview.revision,
+          });
+        }}
+        onClose={onClose}
+      />
+    );
+  }
+
+  return (
+    <StandardGraphDialog
+      dialog={dialog}
+      onClose={onClose}
+      onPreview={onPreview}
+      onConfirm={onConfirm}
+    />
+  );
+}
+
+type StandardDialogState = Exclude<GraphDialogState, { kind: 'collapse' }>;
+
+interface StandardDialogProps {
+  dialog: StandardDialogState;
+  onClose(): void;
+  onPreview(overlays: MapPreviewLine[]): void;
+  onConfirm<P extends GraphPostPath>(path: P, body: GraphPostInput<P>): Promise<void>;
+}
+
+function StandardGraphDialog({
+  dialog,
+  onClose,
+  onPreview,
+  onConfirm,
+}: StandardDialogProps) {
   const [choice, setChoice] = useState(0);
-  const [pairsState, setPairsState] = useState<{ dialog: GraphDialogState; selected: Set<string> }>(() => ({
+  const [pairsState, setPairsState] = useState<{ dialog: StandardDialogState; selected: Set<string> }>(() => ({
     dialog,
     selected: recommendedPairIds(dialog),
   }));
@@ -85,7 +132,7 @@ export function GraphDialog({
     setHoveredSplitIndex(null);
     setDiscard(false);
     setPairsState({ dialog, selected: recommendedPairIds(dialog) });
-    if (dialog.kind !== 'delete-node' && dialog.kind !== 'split' && dialog.kind !== 'collapse') {
+    if (dialog.kind !== 'delete-node' && dialog.kind !== 'split') {
       onPreview([]);
     }
     return () => onPreview([]);
@@ -183,7 +230,6 @@ export function GraphDialog({
   }, [dialog, choice, pairs, discard, onConfirm]);
 
   useEffect(() => {
-    if (dialog.kind === 'collapse') return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === 'Escape') {
@@ -202,31 +248,9 @@ export function GraphDialog({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [dialog.kind, confirmDisabled, confirm, onClose]);
+  }, [confirmDisabled, confirm, onClose]);
 
-  if (dialog.kind === 'collapse') {
-    return (
-      <CollapseNodesDialog
-        preview={dialog.preview}
-        pickingHub={collapsePickingHub}
-        onTogglePickHub={next => onToggleCollapsePickHub?.(next)}
-        onSelectHubNode={nodeId => void onRepreviewCollapse?.(dialog.preview.node_ids, nodeId, null)}
-        onPreview={onPreview}
-        onConfirm={async () => {
-          await onConfirm('/api/collapse-nodes-confirm', {
-            node_ids: dialog.preview.node_ids,
-            hub_node_id: dialog.preview.is_new_hub ? null : dialog.preview.hub_node_id,
-            hub_position: dialog.preview.is_new_hub ? dialog.preview.hub_position : null,
-            max_turn_angle_deg: dialog.preview.max_turn_angle_deg,
-            expected_revision: dialog.preview.revision,
-          });
-        }}
-        onClose={onClose}
-      />
-    );
-  }
-
-  const dialogTitles: Record<Exclude<GraphDialogState['kind'], 'collapse'>, string> = {
+  const dialogTitles: Record<StandardDialogState['kind'], string> = {
     'delete-edge': '删除派生边',
     'delete-node': '半边配对',
     split: '补充图分割点',

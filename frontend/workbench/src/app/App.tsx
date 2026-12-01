@@ -3,7 +3,7 @@ import type { MapFlightEntry, MapRouteEntry, SelectedFeature } from '@/api/types
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Spinner } from '@/components/ui/spinner';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { isNodeFeature, isParkingEdgeFeature, isSameEdge } from '@/domain/features';
+import { isNodeFeature } from '@/domain/features';
 import { lineIntersectsBounds } from '@/domain/geometry';
 import type { GeoBounds } from '@/domain/geometry';
 import { AlgorithmDemoView } from '@/features/algorithm-demo/AlgorithmDemoView';
@@ -17,7 +17,6 @@ import { SearchPanel } from '@/features/graph-editor/SearchPanel';
 import { SourceOverlapPicker } from '@/features/graph-editor/SourceOverlapPicker';
 import { ToolDock } from '@/features/graph-editor/ToolDock';
 import { TopologyPanel } from '@/features/graph-editor/TopologyPanel';
-import type { AngleMeasureEdge } from '@/features/graph-editor/TopologyPanel';
 import { useDeriveSourceController, useSourceEdgesLayer } from '@/features/graph-editor/useDeriveSourceController';
 import { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMachine';
 import { Header } from '@/features/layout/Header';
@@ -30,6 +29,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { WorkbenchProvider, useWorkbench, type MainView } from './WorkbenchContext';
 import { WorkspaceRightRail } from './WorkspaceRightRail';
 import { useWorkspaceMapLayers } from './useMapLayerStore';
+import { useStandFocusActions } from './useStandFocusActions';
 import { useWorkspaceLayout } from './useWorkspaceLayout';
 
 const EMPTY_FLIGHTS: Map<string, MapFlightEntry> = new Map();
@@ -61,8 +61,9 @@ function Workspace() {
     hasMapFlights, hasMapRoutes, dispatch,
   });
   const {
-    splitValidation, setSplitValidation, angleMeasureActive, setAngleMeasureActive,
+    angleMeasureActive, setAngleMeasureActive,
     angleEdges, setAngleEdges, inspectedClusterEdges, setInspectedClusterEdges,
+    reviewedClusterId, setReviewedClusterId,
     zoomLocked, setZoomLocked, graphEditing, setGraphEditing,
     algorithmDemoOpen, setAlgorithmDemoOpen, splitViews, splitView,
     splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,
@@ -76,46 +77,30 @@ function Workspace() {
     state?.revision, showSourceEdges, derive.inspectedSourceId, derive.clearInspectedSource, derive.clearOverlaps,
   );
 
+  const {
+    reviewedCluster,
+    reviewedClusterEdges,
+    handleFocusStand,
+    handleFocusCluster,
+    handleReviewCluster,
+  } = useStandFocusActions({
+    state,
+    splitView,
+    reviewedClusterId,
+    setReviewedClusterId,
+    setInspectedClusterEdges,
+    setRightOpen,
+    dispatch,
+  });
+
   const selectedFeatures = useMemo(() => {
     const base = wb.selected ? [...editor.selection, wb.selected] : [...editor.selection];
     const withAngles = angleEdges.length ? [...base, ...angleEdges] : base;
-    return inspectedClusterEdges.length ? [...withAngles, ...inspectedClusterEdges] : withAngles;
-  }, [editor.selection, wb.selected, angleEdges, inspectedClusterEdges]);
+    const highlightedEdges = reviewedCluster ? reviewedClusterEdges : inspectedClusterEdges;
+    return highlightedEdges.length ? [...withAngles, ...highlightedEdges] : withAngles;
+  }, [editor.selection, wb.selected, angleEdges, reviewedCluster, reviewedClusterEdges, inspectedClusterEdges]);
 
   if (!state) return <LoadingFallback />;
-
-  const focusEdgesOnMap = (matchedEdges: AngleMeasureEdge[], statusText: string) => {
-    setInspectedClusterEdges(matchedEdges);
-    if (matchedEdges.length > 0) {
-      wb.dispatch({ type: 'selected', value: matchedEdges[0], focus: true });
-      if (!splitView) wb.dispatch({ type: 'view', value: 'map' });
-    }
-    wb.dispatch({ type: 'status', value: statusText });
-  };
-
-  const handleFocusStand = (standRef: string) => {
-    const matched = state.edges.features.filter(
-      edge => isParkingEdgeFeature(edge) && edge.properties.ref === standRef,
-    );
-    focusEdgesOnMap(
-      matched,
-      matched.length ? `已在地图定位机位 ${standRef}` : `图上未找到机位 ${standRef} 对应的边`,
-    );
-  };
-
-  const handleFocusCluster = (clusterId: number) => {
-    const cluster = (state.stand_clusters ?? []).find(item => item.c_id === clusterId);
-    if (!cluster) return;
-    const matched = state.edges.features.filter(edge =>
-      cluster.stands.some(standEdge => isSameEdge(edge.properties, standEdge)),
-    );
-    focusEdgesOnMap(
-      matched,
-      matched.length
-        ? `已在地图高亮机位组 #${clusterId}（${matched.length} 条机位边）`
-        : `机位组 #${clusterId} 在当前图上没有匹配的机位边`,
-    );
-  };
 
   const rightContent = (
     <WorkspaceRightRail
@@ -124,12 +109,16 @@ function Workspace() {
       derive={derive}
       inspectedSourceEdge={inspectedSourceEdge}
       sourceEdgeCount={sourceEdgesCollection?.features.length}
+      reviewedCluster={reviewedCluster}
+      reviewedClusterEdges={reviewedClusterEdges}
       graphEditing={graphEditing}
       splitView={splitView}
       layers={layers}
       onLayers={setLayers}
       onFocusStand={handleFocusStand}
       onFocusCluster={handleFocusCluster}
+      onSelectClusterEdge={edge => wb.dispatch({ type: 'selected', value: edge, focus: true })}
+      onCloseClusterReview={() => handleReviewCluster(null)}
       onOpenFlightDetail={session.openFlightDetail}
       onEnsureDualOverlay={() => {
         setRouteMapOverlayFlights(true);
@@ -217,7 +206,6 @@ function Workspace() {
           state={state}
           flights={mapFlightsForKind}
           routes={mapRoutesForKind}
-          splitValidation={splitValidation}
           baseLayer={layers.base}
           showEdges={layers.edges}
           showSourceEdges={showSourceEdges}
@@ -232,6 +220,7 @@ function Workspace() {
           boxSelectEnabled={wb.tool === 'cluster' || wb.tool === 'collapse'}
           boxSelectSticky={wb.tool === 'cluster' ? editor.clusterBoxSelect : editor.collapseBoxSelect}
           selected={selectedFeatures}
+          suppressIncidentHighlight={editor.dialog?.kind === 'collapse'}
           drawPoints={editor.drawPoints}
           previewOverlays={derive.preview ? derive.previewOverlays : editor.previewOverlays}
           focusFlightRequest={!dualMap || !isRouteMap || routeMapOverlayFlights ? flightFocusRequest : null}
@@ -338,10 +327,9 @@ function Workspace() {
 
       {topologyLeft ? (
         <TopologyPanel
-          splitValidation={splitValidation}
-          onSplitValidation={() => setSplitValidation(value => !value)}
           angleMeasureActive={angleMeasureActive}
           angleEdges={angleEdges}
+          reviewedClusterId={reviewedClusterId}
           onToggleAngleMeasure={() => {
             setAngleMeasureActive(active => {
               const next = !active;
@@ -352,7 +340,9 @@ function Workspace() {
           }}
           onClearAngleEdges={() => setAngleEdges([])}
           onHighlightClusterEdges={setInspectedClusterEdges}
+          onReviewCluster={handleReviewCluster}
           onLoadCollapse={(nodeIds, autoPreview) => {
+            setReviewedClusterId(null);
             setInspectedClusterEdges([]);
             if (!graphEditing) setGraphEditing(true);
             setRightOpen(true);

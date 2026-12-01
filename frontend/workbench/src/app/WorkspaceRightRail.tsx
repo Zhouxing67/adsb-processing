@@ -1,10 +1,12 @@
-import type { SourceEdgeFeature, WorkbenchState } from '@/api/types';
+import type { EdgeProperties, GeoFeature, LineGeometry, SourceEdgeFeature, StandCluster, WorkbenchState } from '@/api/types';
+import { formatClusterLabel } from '@/domain/features';
 import { DeriveSourcePanel } from '@/features/graph-editor/DeriveSourcePanel';
 import { FeatureDetails } from '@/features/graph-editor/FeatureDetails';
 import { GraphDialog } from '@/features/graph-editor/GraphDialog';
 import { Inspector } from '@/features/graph-editor/Inspector';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import { SourceEdgeDetails } from '@/features/graph-editor/SourceEdgeDetails';
+import { StandClusterReviewPanel } from '@/features/graph-editor/StandClusterReviewPanel';
 import type { useDeriveSourceController } from '@/features/graph-editor/useDeriveSourceController';
 import type { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMachine';
 import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
@@ -18,12 +20,16 @@ interface WorkspaceRightRailProps {
   derive: ReturnType<typeof useDeriveSourceController>;
   inspectedSourceEdge: SourceEdgeFeature | null;
   sourceEdgeCount?: number;
+  reviewedCluster: StandCluster | null;
+  reviewedClusterEdges: GeoFeature<LineGeometry, EdgeProperties>[];
   graphEditing: boolean;
   splitView: boolean;
   layers: LayerSettings;
   onLayers(value: LayerSettings): void;
   onFocusStand(standRef: string): void;
   onFocusCluster(clusterId: number): void;
+  onSelectClusterEdge(edge: GeoFeature<LineGeometry, EdgeProperties>): void;
+  onCloseClusterReview(): void;
   onOpenFlightDetail(key: string): Promise<void>;
   onEnsureDualOverlay(): void;
   onClearInspectedClusterEdges(): void;
@@ -35,12 +41,16 @@ export function WorkspaceRightRail({
   derive,
   inspectedSourceEdge,
   sourceEdgeCount,
+  reviewedCluster,
+  reviewedClusterEdges,
   graphEditing,
   splitView,
   layers,
   onLayers,
   onFocusStand,
   onFocusCluster,
+  onSelectClusterEdge,
+  onCloseClusterReview,
   onOpenFlightDetail,
   onEnsureDualOverlay,
   onClearInspectedClusterEdges,
@@ -118,7 +128,22 @@ export function WorkspaceRightRail({
     );
   }
   if (wb.selected && wb.detailsOpen) {
-    return <FeatureDetails />;
+    return (
+      <FeatureDetails
+        backLabel={reviewedCluster ? formatClusterLabel(reviewedCluster) : undefined}
+        onBack={reviewedCluster ? () => wb.dispatch({ type: 'selected', value: null }) : undefined}
+      />
+    );
+  }
+  if (reviewedCluster) {
+    return (
+      <StandClusterReviewPanel
+        cluster={reviewedCluster}
+        edges={reviewedClusterEdges}
+        onSelectEdge={onSelectClusterEdge}
+        onClose={onCloseClusterReview}
+      />
+    );
   }
   return (
     <Inspector

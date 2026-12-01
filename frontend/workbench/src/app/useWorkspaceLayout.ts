@@ -34,10 +34,10 @@ export function useWorkspaceLayout({
   hasMapRoutes,
   dispatch,
 }: WorkspaceLayoutOptions) {
-  const [splitValidation, setSplitValidation] = useState(false);
   const [angleMeasureActive, setAngleMeasureActive] = useState(false);
   const [angleEdges, setAngleEdges] = useState<AngleMeasureEdge[]>([]);
   const [inspectedClusterEdges, setInspectedClusterEdges] = useState<AngleMeasureEdge[]>([]);
+  const [reviewedClusterId, setReviewedClusterId] = useState<number | null>(null);
   const [zoomLocked, setZoomLocked] = useState(false);
   const [graphEditing, setGraphEditing] = useState(false);
   const [algorithmDemoOpen, setAlgorithmDemoOpen] = useState(false);
@@ -63,7 +63,8 @@ export function useWorkspaceLayout({
 
   const splitView = splitViews !== null;
   const dualMap = flightMode && hasMapFlights && hasMapRoutes;
-  const showRightRail = flightMode ? rightOpen && hasRightContext : rightOpen;
+  const effectiveRightContext = hasRightContext || reviewedClusterId !== null;
+  const showRightRail = flightMode ? rightOpen && effectiveRightContext : rightOpen;
   const topologyLeft = leftOpen && topologyOpen;
   const flightLeft = flightMode && leftOpen && !topologyLeft;
   const shellLeft = topologyLeft || flightLeft;
@@ -95,13 +96,14 @@ export function useWorkspaceLayout({
       setAngleMeasureActive(false);
       setAngleEdges([]);
       setInspectedClusterEdges([]);
+      setReviewedClusterId(null);
     }
   }, [topologyOpen]);
 
   useEffect(() => {
-    if (hasRightContext) setRightOpen(true);
+    if (effectiveRightContext) setRightOpen(true);
     else if (flightMode) setRightOpen(false);
-  }, [hasRightContext, flightMode]);
+  }, [effectiveRightContext, flightMode]);
 
   useEffect(() => {
     if (!splitViews || splitViews.includes(currentView)) return;
@@ -201,8 +203,9 @@ export function useWorkspaceLayout({
   };
 
   return {
-    splitValidation, setSplitValidation, angleMeasureActive, setAngleMeasureActive,
+    angleMeasureActive, setAngleMeasureActive,
     angleEdges, setAngleEdges, inspectedClusterEdges, setInspectedClusterEdges,
+    reviewedClusterId, setReviewedClusterId,
     zoomLocked, setZoomLocked, graphEditing, setGraphEditing,
     algorithmDemoOpen, setAlgorithmDemoOpen, splitViews, splitView,
     splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,

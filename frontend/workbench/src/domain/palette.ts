@@ -71,6 +71,17 @@ export const PAIR_PREVIEW_COLORS = [
   '#16a34a',
 ] as const;
 
+export const INCIDENT_EDGE_COLORS = [
+  '#147a6e',
+  '#c86428',
+  '#db2777',
+  '#16a34a',
+  '#0284c7',
+  '#d97706',
+  '#7c3aed',
+  '#dc2626',
+] as const;
+
 export const ROUTE_SOURCE_LABELS: Record<string, string> = {
   matched: '匹配导入',
   manual: '人工录入',

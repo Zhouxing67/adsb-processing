@@ -12,7 +12,7 @@ import { graphQueryKeys } from './graphQueryKeys';
 import type { ComplexJunctionCluster, SharpTurnIssue } from './types';
 
 type DiagnosticGroup = 'sharp' | 'complex';
-type SharpFilter = 'all' | 'short' | 'parking';
+type SharpFilter = 'short' | 'parking';
 
 interface TopologyDiagnosticsSectionProps {
   nodes: GeoFeature<PointGeometry, NodeProperties>[];
@@ -32,7 +32,7 @@ export function TopologyDiagnosticsSection({
   const canEdit = Boolean(wb.state?.capabilities.can_edit_graph);
 
   const [openGroup, setOpenGroup] = useState<DiagnosticGroup | null>(null);
-  const [sharpFilter, setSharpFilter] = useState<SharpFilter>('all');
+  const [sharpFilter, setSharpFilter] = useState<SharpFilter>('short');
   const [sharpCursor, setSharpCursor] = useState(0);
   const [complexCursor, setComplexCursor] = useState(0);
 
@@ -51,12 +51,20 @@ export function TopologyDiagnosticsSection({
     return map;
   }, [nodes]);
 
-  const sharpTurns = useMemo(() => {
+  const { shortTurns, parkingTurns, actionableSharpCount } = useMemo(() => {
     const raw = diagnosticsQuery.data?.sharp_turns ?? [];
-    if (sharpFilter === 'short') return raw.filter(item => item.involves_short_edge);
-    if (sharpFilter === 'parking') return raw.filter(item => item.involves_parking);
-    return raw;
-  }, [diagnosticsQuery.data?.sharp_turns, sharpFilter]);
+    const short: SharpTurnIssue[] = [];
+    const parking: SharpTurnIssue[] = [];
+    let actionable = 0;
+    for (const item of raw) {
+      if (item.involves_short_edge) short.push(item);
+      if (item.involves_parking) parking.push(item);
+      if (item.involves_short_edge || item.involves_parking) actionable += 1;
+    }
+    return { shortTurns: short, parkingTurns: parking, actionableSharpCount: actionable };
+  }, [diagnosticsQuery.data?.sharp_turns]);
+
+  const sharpTurns = sharpFilter === 'short' ? shortTurns : parkingTurns;
 
   const complexJunctions = useMemo(
     () => diagnosticsQuery.data?.complex_junctions ?? [],
@@ -102,7 +110,7 @@ export function TopologyDiagnosticsSection({
     });
   };
 
-  const totalSharp = diagnosticsQuery.data?.sharp_turns.length ?? 0;
+  const totalSharp = actionableSharpCount;
   const safeSharpCursor = Math.min(sharpCursor, Math.max(0, sharpTurns.length - 1));
   const safeComplexCursor = Math.min(complexCursor, Math.max(0, complexJunctions.length - 1));
 
@@ -142,8 +150,17 @@ export function TopologyDiagnosticsSection({
                 setOpenGroup(null);
                 onHighlightEdges([]);
               } else {
+                const initialFilter: SharpFilter =
+                  sharpFilter === 'short' && shortTurns.length === 0 && parkingTurns.length > 0
+                    ? 'parking'
+                    : sharpFilter === 'parking' && parkingTurns.length === 0 && shortTurns.length > 0
+                      ? 'short'
+                      : sharpFilter;
+                const initialList = initialFilter === 'short' ? shortTurns : parkingTurns;
+                const initialCursor = Math.min(sharpCursor, Math.max(0, initialList.length - 1));
+                setSharpFilter(initialFilter);
                 setOpenGroup('sharp');
-                focusSharpTurn(safeSharpCursor);
+                focusSharpTurn(initialCursor, initialList);
               }
             }}
           >
@@ -161,18 +178,29 @@ export function TopologyDiagnosticsSection({
           {openGroup === 'sharp' && totalSharp > 0 && (
             <div className="mt-1 space-y-1.5 rounded-md border border-border/70 bg-background p-1.5">
               <div className="flex items-center gap-1">
-                {(['all', 'short', 'parking'] as const).map(filterKey => (
+                {(
+                  [
+                    { key: 'short', label: '短边', count: shortTurns.length },
+                    { key: 'parking', label: '涉机位', count: parkingTurns.length },
+                  ] as const
+                ).map(tab => (
                   <Button
-                    key={filterKey}
-                    variant={sharpFilter === filterKey ? 'secondary' : 'ghost'}
+                    key={tab.key}
+                    variant={sharpFilter === tab.key ? 'secondary' : 'ghost'}
                     size="xs"
-                    className="h-5 flex-1 px-1 text-[11px] font-normal"
+                    className="h-5 flex-1 px-1 text-[11px] font-normal tabular-nums"
                     onClick={() => {
-                      setSharpFilter(filterKey);
+                      const nextList = tab.key === 'short' ? shortTurns : parkingTurns;
+                      setSharpFilter(tab.key);
                       setSharpCursor(0);
+                      if (nextList.length > 0) {
+                        focusSharpTurn(0, nextList);
+                      } else {
+                        onHighlightEdges([]);
+                      }
                     }}
                   >
-                    {filterKey === 'all' ? '全部' : filterKey === 'short' ? '短边' : '涉机位'}
+                    {tab.label} ({tab.count})
                   </Button>
                 ))}
               </div>

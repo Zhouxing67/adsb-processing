@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Crosshair, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Crosshair, X } from 'lucide-react';
 import type { EdgeIdentity, NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -48,15 +48,40 @@ export function CollapseNodesDialog({
   onConfirm,
   onClose,
 }: CollapseNodesDialogProps) {
-  const [hoveredTurnKey, setHoveredTurnKey] = useState<string | null>(null);
-  const [pinnedTurnKey, setPinnedTurnKey] = useState<string | null>(null);
-  const [hoveredEdgeKey, setHoveredEdgeKey] = useState<string | null>(null);
+  const [hoveredTurnState, setHoveredTurnState] = useState<{ preview: CollapsePreview; key: string | null }>({
+    preview,
+    key: null,
+  });
+  const [pinnedTurnState, setPinnedTurnState] = useState<{ preview: CollapsePreview; key: string | null }>({
+    preview,
+    key: null,
+  });
+  const [hoveredEdgeState, setHoveredEdgeState] = useState<{ preview: CollapsePreview; key: string | null }>({
+    preview,
+    key: null,
+  });
+  const [showPassableTurns, setShowPassableTurns] = useState(false);
+  const [showReconnectedEdges, setShowReconnectedEdges] = useState(false);
+
+  const hoveredTurnKey = hoveredTurnState.preview === preview ? hoveredTurnState.key : null;
+  const pinnedTurnKey = pinnedTurnState.preview === preview ? pinnedTurnState.key : null;
+  const hoveredEdgeKey = hoveredEdgeState.preview === preview ? hoveredEdgeState.key : null;
 
   const activeTurnCheck = useMemo(() => {
     const key = hoveredTurnKey ?? pinnedTurnKey;
     if (!key) return null;
     return preview.turn_checks.find(item => turnCheckKey(item) === key) ?? null;
   }, [preview.turn_checks, hoveredTurnKey, pinnedTurnKey]);
+
+  const { blockedTurns, passableTurns } = useMemo(() => {
+    const blocked: CollapsePreview['turn_checks'] = [];
+    const passable: CollapsePreview['turn_checks'] = [];
+    for (const check of preview.turn_checks) {
+      if (check.passable) passable.push(check);
+      else blocked.push(check);
+    }
+    return { blockedTurns: blocked, passableTurns: passable };
+  }, [preview.turn_checks]);
 
   useEffect(() => {
     const highlightedEdges = new Set<string>();
@@ -123,6 +148,48 @@ export function CollapseNodesDialog({
 
   const selectedRadio = preview.is_new_hub ? '__custom__' : String(preview.hub_node_id ?? '');
 
+  const summaryMetrics = [
+    { label: '移除节点', value: preview.removed_node_ids.length, tone: 'text-foreground' },
+    { label: '清除内部边', value: preview.removed_internal_edges.length, tone: 'text-destructive' },
+    { label: '重接外部边', value: preview.reconnected_edges.length, tone: 'text-accent-teal' },
+  ];
+
+  const renderTurnRow = (check: CollapsePreview['turn_checks'][number]) => {
+    const key = turnCheckKey(check);
+    const pinned = pinnedTurnKey === key;
+    return (
+      <Button
+        key={key}
+        variant="ghost"
+        size="xs"
+        className={cn(
+          'h-6 w-full justify-between px-2 text-[11px] font-normal tabular-nums',
+          check.passable
+            ? 'text-foreground hover:bg-accent'
+            : 'bg-destructive/10 font-medium text-destructive hover:bg-destructive/20 hover:text-destructive',
+          pinned && 'ring-1 ring-primary',
+        )}
+        onMouseEnter={() => setHoveredTurnState({ preview, key })}
+        onMouseLeave={() =>
+          setHoveredTurnState(current => (current.preview === preview && current.key === key ? { preview, key: null } : current))
+        }
+        onClick={() =>
+          setPinnedTurnState(current => ({
+            preview,
+            key: current.preview === preview && current.key === key ? null : key,
+          }))
+        }
+      >
+        <span className="truncate font-mono">
+          {check.outer_a} ↔ {check.outer_b}
+        </span>
+        <span className="shrink-0">
+          {check.turn_angle_deg.toFixed(1)}° {check.passable ? '✓' : '✕'}
+        </span>
+      </Button>
+    );
+  };
+
   return (
     <aside className="details relative flex h-full w-full flex-col bg-background">
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5">
@@ -134,22 +201,16 @@ export function CollapseNodesDialog({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-4 p-5 text-xs">
-          <dl className="m-0 divide-y divide-border/70 tabular-nums">
-            <div className="flex justify-between py-1.5">
-              <dt className="text-muted-foreground">选区节点 / 移除节点</dt>
-              <dd className="m-0 font-medium">
-                {preview.node_ids.length} / {preview.removed_node_ids.length}
-              </dd>
-            </div>
-            <div className="flex justify-between py-1.5">
-              <dt className="text-muted-foreground">清除内部边</dt>
-              <dd className="m-0 font-medium text-destructive">{preview.removed_internal_edges.length}</dd>
-            </div>
-            <div className="flex justify-between py-1.5">
-              <dt className="text-muted-foreground">重接外部边</dt>
-              <dd className="m-0 font-medium text-accent-teal">{preview.reconnected_edges.length}</dd>
-            </div>
-          </dl>
+          <div className="grid grid-cols-3 gap-2 tabular-nums">
+            {summaryMetrics.map(metric => (
+              <div key={metric.label} className="rounded-md border border-border/70 bg-muted/30 px-2.5 py-2">
+                <strong className={cn('block text-base leading-tight font-semibold', metric.tone)}>
+                  {metric.value}
+                </strong>
+                <span className="mt-0.5 block text-[11px] text-muted-foreground">{metric.label}</span>
+              </div>
+            ))}
+          </div>
 
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -193,35 +254,39 @@ export function CollapseNodesDialog({
               }}
               className="gap-1.5"
             >
-              {preview.nodes.map(node => (
-                <Label
-                  key={node.node_id}
-                  className={cn(
-                    'flex cursor-pointer items-center justify-between gap-2 rounded-lg border p-2 font-normal transition-colors',
-                    !preview.is_new_hub && preview.hub_node_id === node.node_id
-                      ? 'border-primary/40 bg-background shadow-2xs'
-                      : 'border-border bg-muted/35 hover:bg-accent/50',
-                  )}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <RadioGroupItem value={String(node.node_id)} />
-                    <span className="truncate font-mono">{node.node_id}</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    {node.is_runway_interface && (
-                      <Badge variant="secondary" className="h-4 px-1 text-[11px]">
-                        跑道接口
-                      </Badge>
+              {preview.nodes.map(node => {
+                const radioId = `collapse-hub-${node.node_id}`;
+                return (
+                  <Label
+                    key={node.node_id}
+                    htmlFor={radioId}
+                    className={cn(
+                      'flex cursor-pointer items-center justify-between gap-2 rounded-lg border p-2 font-normal transition-colors',
+                      !preview.is_new_hub && preview.hub_node_id === node.node_id
+                        ? 'border-primary/40 bg-background shadow-2xs'
+                        : 'border-border bg-muted/35 hover:bg-accent/50',
                     )}
-                    {node.has_parking_edge && (
-                      <Badge variant="secondary" className="h-4 px-1 text-[11px] text-accent-amber">
-                        机位点
-                      </Badge>
-                    )}
-                    <span className="text-[11px] text-muted-foreground tabular-nums">度 {node.degree}</span>
-                  </span>
-                </Label>
-              ))}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <RadioGroupItem id={radioId} value={String(node.node_id)} />
+                      <span className="truncate font-mono">{node.node_id}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      {node.is_runway_interface && (
+                        <Badge variant="secondary" className="h-4 px-1 text-[11px]">
+                          跑道接口
+                        </Badge>
+                      )}
+                      {node.has_parking_edge && (
+                        <Badge variant="secondary" className="h-4 px-1 text-[11px] text-accent-amber">
+                          机位点
+                        </Badge>
+                      )}
+                      <span className="text-[11px] text-muted-foreground tabular-nums">度 {node.degree}</span>
+                    </span>
+                  </Label>
+                );
+              })}
             </RadioGroup>
           </section>
 
@@ -242,68 +307,70 @@ export function CollapseNodesDialog({
                 </Badge>
               )}
             </div>
-            <p className="m-0 text-[11px] text-muted-foreground">
-              鼠标悬浮或点击下方条目，即可在地图上高亮对应的两条连接边。
-            </p>
             {preview.turn_checks.length === 0 ? (
               <p className="m-0 text-[11px] text-muted-foreground">外部接入边不足 2 条，无转角对。</p>
             ) : (
-              <div className="max-h-40 space-y-1 overflow-auto rounded-md border border-border/70 bg-muted/25 p-1.5 tabular-nums">
-                {preview.turn_checks.map(check => {
-                  const key = turnCheckKey(check);
-                  const pinned = pinnedTurnKey === key;
-                  return (
+              <div className="space-y-1 rounded-md border border-border/70 bg-muted/25 p-1.5">
+                {blockedTurns.map(renderTurnRow)}
+                {passableTurns.length > 0 && (
+                  <>
                     <Button
-                      key={key}
                       variant="ghost"
                       size="xs"
-                      className={cn(
-                        'h-6 w-full justify-between px-2 text-[11px] font-normal',
-                        check.passable
-                          ? 'text-foreground hover:bg-accent'
-                          : 'bg-destructive/10 font-medium text-destructive hover:bg-destructive/20 hover:text-destructive',
-                        pinned && 'ring-1 ring-primary',
-                      )}
-                      onMouseEnter={() => setHoveredTurnKey(key)}
-                      onMouseLeave={() => setHoveredTurnKey(current => (current === key ? null : current))}
-                      onClick={() => setPinnedTurnKey(current => (current === key ? null : key))}
+                      className="h-6 w-full justify-between px-2 text-[11px] font-normal text-muted-foreground"
+                      onClick={() => setShowPassableTurns(open => !open)}
                     >
-                      <span className="truncate font-mono">
-                        {check.outer_a} ↔ {check.outer_b}
+                      <span>
+                        {blockedTurns.length > 0
+                          ? `其余 ${passableTurns.length} 项通过`
+                          : `${passableTurns.length} 项均通过`}
                       </span>
-                      <span className="shrink-0">
-                        {check.turn_angle_deg.toFixed(1)}° {check.passable ? '✓' : '✕'}
-                      </span>
+                      <ChevronDown className={cn('h-3 w-3 transition-transform', !showPassableTurns && '-rotate-90')} />
                     </Button>
-                  );
-                })}
+                    {showPassableTurns && passableTurns.map(renderTurnRow)}
+                  </>
+                )}
               </div>
             )}
           </section>
 
           {preview.reconnected_edges.length > 0 && (
-            <section className="space-y-1">
-              <h3 className="m-0 text-xs font-semibold text-foreground">外部边重接策略</h3>
-              <div className="max-h-28 space-y-0.5 overflow-auto rounded-md border border-border/70 bg-muted/25 p-1.5 text-[11px] tabular-nums">
-                {preview.reconnected_edges.map(edge => {
-                  const key = edgeKey(edge.original_edge);
-                  return (
-                    <Button
-                      key={key}
-                      variant="ghost"
-                      size="xs"
-                      className="h-6 w-full justify-between px-1.5 text-[11px] font-normal"
-                      onMouseEnter={() => setHoveredEdgeKey(key)}
-                      onMouseLeave={() => setHoveredEdgeKey(current => (current === key ? null : current))}
-                    >
-                      <span className="truncate font-mono text-muted-foreground">
-                        {edge.outer_node} → Hub
-                      </span>
-                      <span className="shrink-0 text-foreground">{strategyLabels[edge.strategy]}</span>
-                    </Button>
-                  );
-                })}
-              </div>
+            <section className="space-y-1.5">
+              <Button
+                variant="ghost"
+                size="xs"
+                className="h-7 w-full justify-between px-1 text-xs font-semibold text-foreground"
+                onClick={() => setShowReconnectedEdges(open => !open)}
+              >
+                <span>外部边重接策略（{preview.reconnected_edges.length}）</span>
+                <ChevronDown className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', !showReconnectedEdges && '-rotate-90')} />
+              </Button>
+              {showReconnectedEdges && (
+                <div className="space-y-0.5 rounded-md border border-border/70 bg-muted/25 p-1.5 text-[11px] tabular-nums">
+                  {preview.reconnected_edges.map(edge => {
+                    const key = edgeKey(edge.original_edge);
+                    return (
+                      <Button
+                        key={key}
+                        variant="ghost"
+                        size="xs"
+                        className="h-6 w-full justify-between px-1.5 text-[11px] font-normal"
+                        onMouseEnter={() => setHoveredEdgeState({ preview, key })}
+                        onMouseLeave={() =>
+                          setHoveredEdgeState(current =>
+                            current.preview === preview && current.key === key ? { preview, key: null } : current,
+                          )
+                        }
+                      >
+                        <span className="truncate font-mono text-muted-foreground">
+                          {edge.outer_node} → Hub
+                        </span>
+                        <span className="shrink-0 text-foreground">{strategyLabels[edge.strategy]}</span>
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           )}
 
@@ -316,10 +383,6 @@ export function CollapseNodesDialog({
               ))}
             </div>
           )}
-
-          <p className="m-0 text-[11px] text-muted-foreground">
-            原始 SourceNode 与 OSM SourceEdge 保持不可变；确认后可按 Ctrl+Z 一步撤销。
-          </p>
         </div>
       </ScrollArea>
 

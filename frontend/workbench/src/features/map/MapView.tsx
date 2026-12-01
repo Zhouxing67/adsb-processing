@@ -4,10 +4,12 @@ import type { LeafletMouseEvent, Map as LeafletMap } from 'leaflet';
 import type { LineGeometry, MapFlightEntry, MapRouteEntry, PointGeometry, SelectedFeature, SourceEdgeFeature, SourceEdgeFeatureCollection, WorkbenchState } from '../../api/types';
 import type { FocusFeatureRequest, FocusFlightRequest } from '../../app/WorkbenchContext';
 import { formatEdgeId } from '../../domain/features';
+import { outwardAzimuthRadians } from '../../domain/geometry';
 import type { GeoBounds } from '../../domain/geometry';
 import {
   AEROWAY_EDGE_COLORS,
   FLIGHT_COLORS as colors,
+  INCIDENT_EDGE_COLORS,
   MAP_SELECTION_COLOR,
   ROUTE_COLORS as routeColors,
   ROUTE_STATUS_LABELS as routeStatusLabels,
@@ -54,7 +56,6 @@ interface Props {
   state: WorkbenchState;
   flights: Map<string, MapFlightEntry>;
   routes?: Map<string, MapRouteEntry>;
-  splitValidation: boolean;
   baseLayer?: 'none' | 'osm' | 'satellite';
   showEdges?: boolean;
   showSourceEdges?: boolean;
@@ -70,6 +71,7 @@ interface Props {
   boxSelectSticky?: boolean;
   mapId?: string;
   selected?: SelectedFeature[];
+  suppressIncidentHighlight?: boolean;
   drawPoints?: Array<[number, number]>;
   previewOverlays?: MapPreviewLine[];
   focusFlightRequest?: FocusFlightRequest | null;
@@ -89,11 +91,8 @@ interface Props {
 function resolveEdgeColor(
   aeroway: unknown,
   clusterId: number | null,
-  validationColor: unknown,
-  validate: boolean,
   clusterMode: boolean,
 ): string {
-  if (validate) return String(validationColor);
   if (aeroway === 'parking_position') {
     if (!clusterMode) return AEROWAY_EDGE_COLORS.parking_position;
     return clusterId !== null ? standClusterColor(clusterId) : UNCLUSTERED_STAND_COLOR;
@@ -106,11 +105,9 @@ function resolveEdgeColor(
 function resolveEdgeWeight(
   aeroway: unknown,
   clusterId: number | null,
-  validate: boolean,
   dimmed: boolean,
   clusterMode: boolean,
 ): number {
-  if (validate) return 3.4;
   if (dimmed) return aeroway === 'parking_position' ? 2.2 : 1.9;
   if (aeroway === 'runway') return 4.2;
   if (aeroway === 'parking_position') return clusterMode && clusterId !== null ? 3.8 : 3.2;
@@ -120,7 +117,7 @@ function resolveEdgeWeight(
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 const EMPTY_PREVIEWS: MapPreviewLine[] = [];
 
-export const MapView = memo(function MapView({ state, flights, routes = EMPTY_ROUTES, splitValidation, baseLayer = 'none', showEdges = true, showSourceEdges = false, sourceEdges = null, sourceEdgesInteractive = false, selectedSourceEdgeId = null, showParking = true, showNodes = true, spreadRoutes = true, colorByCluster = false, zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map', selected = [], drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest, focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation, onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick }: Props) {
+export const MapView = memo(function MapView({ state, flights, routes = EMPTY_ROUTES, baseLayer = 'none', showEdges = true, showSourceEdges = false, sourceEdges = null, sourceEdgesInteractive = false, selectedSourceEdgeId = null, showParking = true, showNodes = true, spreadRoutes = true, colorByCluster = false, zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map', selected = [], suppressIncidentHighlight = false, drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest, focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation, onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick }: Props) {
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const sourceEdgesRendererRef = useRef<L.Renderer | null>(null);
@@ -143,7 +140,6 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
   const fitted = useRef(false);
   const flightsRef = useRef(flights);
   const routesRef = useRef(routes);
-  const splitValidationRef = useRef(splitValidation);
   const colorByClusterRef = useRef(colorByCluster);
   const zoomLockedRef = useRef(zoomLocked);
   const selectedSourceEdgeIdRef = useRef(selectedSourceEdgeId);
@@ -155,7 +151,6 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
   const routeClickHandler = useRef(onRouteClick);
   flightsRef.current = flights;
   routesRef.current = routes;
-  splitValidationRef.current = splitValidation;
   colorByClusterRef.current = colorByCluster;
   zoomLockedRef.current = zoomLocked;
   selectedSourceEdgeIdRef.current = selectedSourceEdgeId;
@@ -173,14 +168,13 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
   const edgeStyle = (feature?: GeoJSON.Feature) => {
     const properties = feature?.properties as Record<string, unknown> | undefined;
     const aeroway = properties?.aeroway;
-    const validate = splitValidationRef.current;
     const clusterMode = colorByClusterRef.current;
-    const dimmed = !validate && hasOverlayRef.current;
+    const dimmed = hasOverlayRef.current;
     const rawClusterId = properties?.cluster_id;
     const clusterId = typeof rawClusterId === 'number' ? rawClusterId : null;
     return {
-      color: resolveEdgeColor(aeroway, clusterId, properties?.validation_color, validate, clusterMode),
-      weight: resolveEdgeWeight(aeroway, clusterId, validate, dimmed, clusterMode),
+      color: resolveEdgeColor(aeroway, clusterId, clusterMode),
+      weight: resolveEdgeWeight(aeroway, clusterId, dimmed, clusterMode),
       opacity: dimmed ? 0.34 : 0.82,
     };
   };
@@ -413,7 +407,7 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
   useEffect(() => {
     edgesLayerRef.current?.setStyle(edgeStyle);
     parkingLayerRef.current?.setStyle(edgeStyle);
-  }, [splitValidation, hasOverlay, colorByCluster]);
+  }, [hasOverlay, colorByCluster]);
 
   useEffect(() => {
     const group = flightGroup.current;
@@ -629,21 +623,37 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
     const pane = 'previewPane';
     const renderer = previewRendererRef.current ?? undefined;
 
-    // Highlight all edges incident to selected node(s) in contrasting teal before drawing the node marker on top.
-    const selectedNodeIds = new Set(
-      selected
-        .filter(feature => feature.geometry.type === 'Point')
-        .map(feature => String(feature.properties.id)),
+    // Highlight edges incident to selected node(s) in distinct per-edge colors ordered by azimuth.
+    const selectedNodes = selected.filter(
+      (feature): feature is Extract<SelectedFeature, { geometry: PointGeometry }> => feature.geometry.type === 'Point',
     );
-    if (selectedNodeIds.size > 0) {
+    const selectedNodeIds = new Set(selectedNodes.map(feature => String(feature.properties.id)));
+    if (selectedNodeIds.size > 0 && !suppressIncidentHighlight) {
       const incidentEdges = state.edges.features.filter(
         edge => selectedNodeIds.has(String(edge.properties.u)) || selectedNodeIds.has(String(edge.properties.v)),
       );
       if (incidentEdges.length > 0) {
-        L.geoJSON({ ...state.edges, features: incidentEdges } as never, {
-          style: { color: '#147a6e', weight: 5, opacity: 0.92, pane, renderer },
-          interactive: false,
-        }).addTo(group);
+        const anchor = selectedNodes.length === 1 ? selectedNodes[0].geometry.coordinates : null;
+        const orderedIncident = anchor
+          ? [...incidentEdges].sort((left, right) => {
+              const angleDiff =
+                outwardAzimuthRadians(left.geometry.coordinates, anchor) -
+                outwardAzimuthRadians(right.geometry.coordinates, anchor);
+              if (Math.abs(angleDiff) > 1e-6) return angleDiff;
+              return formatEdgeId(left.properties.id).localeCompare(formatEdgeId(right.properties.id));
+            })
+          : incidentEdges;
+        orderedIncident.forEach((edge, index) => {
+          const color = INCIDENT_EDGE_COLORS[index % INCIDENT_EDGE_COLORS.length];
+          L.geoJSON(edge as never, {
+            style: { color: '#fff', weight: 8, opacity: 0.85, pane, renderer },
+            interactive: false,
+          }).addTo(group);
+          L.geoJSON(edge as never, {
+            style: { color, weight: 5, opacity: 0.95, pane, renderer },
+            interactive: false,
+          }).addTo(group);
+        });
       }
     }
 
@@ -699,7 +709,7 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
     if (drawPoints.length > 1) L.polyline(drawPoints.map(([longitude, latitude]) => [latitude, longitude]), { color: MAP_SELECTION_COLOR, weight: 4, dashArray: '6 4', pane, renderer, interactive: false }).addTo(group);
     drawPoints.forEach(([longitude, latitude]) => L.circleMarker([latitude, longitude], { pane, renderer, interactive: false, radius: 5, color: MAP_SELECTION_COLOR, fillOpacity: 1 }).addTo(group));
     if (observationLocation) L.circleMarker(observationLocation, { pane, renderer, interactive: false, radius: 9, color: '#111827', weight: 3, fillColor: '#facc15', fillOpacity: 1 }).addTo(group);
-  }, [selected, drawPoints, previewOverlays, observationLocation, state]);
+  }, [selected, suppressIncidentHighlight, drawPoints, previewOverlays, observationLocation, state]);
 
   useMapBoxSelect({
     mapRef,

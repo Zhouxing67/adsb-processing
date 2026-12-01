@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { IconActionButton } from '@/components/ui/workbench-shell';
+import { IconActionButton, ListItemCard } from '@/components/ui/workbench-shell';
 import { formatClusterLabel } from '@/domain/features';
 import { standClusterColor } from '@/domain/palette';
 
@@ -87,45 +87,11 @@ export function StandClusterPanel({
             {clusters.map(cluster => {
               const editing = editingId === cluster.c_id;
               return (
-                <li
+                <ListItemCard
                   key={cluster.c_id}
-                  className="group flex items-center justify-between gap-1.5 rounded-md border border-border/70 bg-background px-2 py-1.5 text-xs transition-colors hover:border-primary/40"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <i
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ background: standClusterColor(cluster.c_id) }}
-                    />
-                    {editing ? (
-                      <Input
-                        aria-label={`编辑类别 #${cluster.c_id} 名称`}
-                        className="h-6 text-xs"
-                        value={draftName}
-                        onChange={event => setDraftName(event.target.value)}
-                        onKeyDown={event => {
-                          if (event.key === 'Enter') void commitRename(cluster.c_id);
-                          if (event.key === 'Escape') setEditingId(null);
-                        }}
-                      />
-                    ) : onFocusCluster ? (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className="h-auto min-w-0 flex-1 justify-start gap-1 px-0 py-0 text-left font-normal text-foreground hover:bg-transparent hover:text-primary"
-                        title={`点击定位机位类：${cluster.stand_refs.join(', ')}`}
-                        onClick={() => onFocusCluster(cluster.c_id)}
-                      >
-                        <span className="truncate">{formatClusterLabel(cluster)}</span>
-                        <Crosshair className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-60" />
-                      </Button>
-                    ) : (
-                      <span className="truncate text-foreground" title={cluster.stand_refs.join(', ')}>
-                        {formatClusterLabel(cluster)}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    {editing ? (
+                  dotColor={standClusterColor(cluster.c_id)}
+                  actions={
+                    editing ? (
                       <>
                         <IconActionButton
                           size="icon-xs"
@@ -174,9 +140,37 @@ export function StandClusterPanel({
                           </>
                         )}
                       </>
-                    )}
-                  </div>
-                </li>
+                    )
+                  }
+                >
+                  {editing ? (
+                    <Input
+                      aria-label={`编辑类别 #${cluster.c_id} 名称`}
+                      className="h-6 text-xs"
+                      value={draftName}
+                      onChange={event => setDraftName(event.target.value)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter') void commitRename(cluster.c_id);
+                        if (event.key === 'Escape') setEditingId(null);
+                      }}
+                    />
+                  ) : onFocusCluster ? (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="h-auto min-w-0 flex-1 justify-start gap-1 px-0 py-0 text-left font-normal text-foreground hover:bg-transparent hover:text-primary"
+                      title={`点击定位机位类：${cluster.stand_refs.join(', ')}`}
+                      onClick={() => onFocusCluster(cluster.c_id)}
+                    >
+                      <span className="truncate">{formatClusterLabel(cluster)}</span>
+                      <Crosshair className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-60" />
+                    </Button>
+                  ) : (
+                    <span className="truncate text-foreground" title={cluster.stand_refs.join(', ')}>
+                      {formatClusterLabel(cluster)}
+                    </span>
+                  )}
+                </ListItemCard>
               );
             })}
           </ul>

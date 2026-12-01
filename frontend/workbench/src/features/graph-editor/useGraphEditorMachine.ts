@@ -38,6 +38,7 @@ export function graphEditorReducer(state: GraphEditorState, event: MachineEvent)
 
 export function useGraphEditorMachine() {
   const wb = useWorkbench();
+  const { dispatch } = wb;
   const [machine, send] = useReducer(graphEditorReducer, wb.tool, idle);
   const [drawAeroway, setDrawAeroway] = useState<Aeroway>('taxiway');
   const [drawRef, setDrawRef] = useState('');
@@ -92,12 +93,13 @@ export function useGraphEditorMachine() {
       const matched = (nodesFeaturesRef.current ?? []).filter(node => idSet.has(node.properties.id));
       if (matched.length > 0) {
         send({ type: 'SELECT', selection: matched });
+        dispatch({ type: 'focus-feature', value: matched[0] });
         if (pending.autoPreview && matched.length >= 2) {
           void previewCollapseRef.current(matched.map(item => item.properties.id));
         }
       }
     }
-  }, [wb.tool]);
+  }, [wb.tool, dispatch]);
 
   const reset = useCallback(() => {
     setCollapsePickingHub(false);
@@ -265,15 +267,18 @@ export function useGraphEditorMachine() {
     });
   }, [machine.selection, wb]);
   const loadNodesForCollapse = useCallback((nodeIds: NodeId[], autoPreview = true) => {
+    setCollapsePickingHub(false);
     if (wb.tool !== 'collapse') {
       pendingCollapseRef.current = { nodeIds, autoPreview };
       wb.dispatch({ type: 'tool', value: 'collapse' });
       return;
     }
+    wb.dispatch({ type: 'selected', value: null });
     const idSet = new Set(nodeIds);
     const matched = (wb.state?.nodes.features ?? []).filter(node => idSet.has(node.properties.id));
     if (matched.length > 0) {
       send({ type: 'SELECT', selection: matched });
+      wb.dispatch({ type: 'focus-feature', value: matched[0] });
       if (autoPreview && matched.length >= 2) {
         void previewCollapse(matched.map(item => item.properties.id));
       }

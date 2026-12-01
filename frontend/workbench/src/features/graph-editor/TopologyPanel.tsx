@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, RotateCcw, X } from 'lucide-react';
 import type { EdgeProperties, GeoFeature, LineGeometry, NodeId, SelectedFeature } from '@/api/types';
 import { useWorkbench } from '@/app/WorkbenchContext';
@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Toggle } from '@/components/ui/toggle';
 import { IconActionButton } from '@/components/ui/workbench-shell';
-import { formatClusterLabel, formatEdgeId, isSameEdge } from '@/domain/features';
+import { formatClusterLabel, formatEdgeId } from '@/domain/features';
 import { computeConnectedEdgesAngles } from '@/domain/geometry';
 import type { LngLat } from '@/domain/geometry';
 import { cn } from '@/lib/utils';
@@ -16,13 +16,13 @@ import { TopologyDiagnosticsSection } from './TopologyDiagnosticsSection';
 export type AngleMeasureEdge = GeoFeature<LineGeometry, EdgeProperties>;
 
 interface TopologyPanelProps {
-  splitValidation: boolean;
-  onSplitValidation(): void;
   angleMeasureActive: boolean;
   angleEdges: AngleMeasureEdge[];
+  reviewedClusterId: number | null;
   onToggleAngleMeasure(): void;
   onClearAngleEdges(): void;
   onHighlightClusterEdges(edges: AngleMeasureEdge[]): void;
+  onReviewCluster(clusterId: number | null): void;
   onLoadCollapse(nodeIds: NodeId[], autoPreview: boolean): void;
 }
 
@@ -36,20 +36,18 @@ interface AnomalyItem {
 }
 
 export function TopologyPanel({
-  splitValidation,
-  onSplitValidation,
   angleMeasureActive,
   angleEdges,
+  reviewedClusterId,
   onToggleAngleMeasure,
   onClearAngleEdges,
   onHighlightClusterEdges,
+  onReviewCluster,
   onLoadCollapse,
 }: TopologyPanelProps) {
   const wb = useWorkbench();
   const topology = wb.state?.topology;
-  const standClusters = wb.state?.stand_clusters ?? [];
-  const [reviewIndex, setReviewIndex] = useState(-1);
-  const [clusterReviewIndex, setClusterReviewIndex] = useState(-1);
+  const standClusters = useMemo(() => wb.state?.stand_clusters ?? [], [wb.state?.stand_clusters]);
   const [openGroup, setOpenGroup] = useState<AnomalyKey | null>(null);
   const [groupCursor, setGroupCursor] = useState<Record<AnomalyKey, number>>({
     isolated: 0,
@@ -148,20 +146,13 @@ export function TopologyPanel({
     );
   }, [angleEdges, nodePositions]);
 
-  useEffect(() => {
-    setReviewIndex(current => (current >= nodes.length ? (nodes.length ? nodes.length - 1 : -1) : current));
-  }, [nodes.length]);
-
-  useEffect(() => {
-    setClusterReviewIndex(current => {
-      if (current < 0) return -1;
-      if (!standClusters.length) {
-        onHighlightClusterEdges([]);
-        return -1;
-      }
-      return current >= standClusters.length ? standClusters.length - 1 : current;
-    });
-  }, [standClusters.length, onHighlightClusterEdges]);
+  const clusterReviewIndex = useMemo(
+    () =>
+      reviewedClusterId === null
+        ? -1
+        : standClusters.findIndex(cluster => cluster.c_id === reviewedClusterId),
+    [reviewedClusterId, standClusters],
+  );
 
   const focusAnomaly = (key: AnomalyKey, index: number) => {
     const list = anomalyGroups[key];
@@ -171,41 +162,10 @@ export function TopologyPanel({
     wb.dispatch({ type: 'selected', value: item.feature, focus: true });
   };
 
-  const showReview = (index: number) => {
-    const feature = nodes[index];
-    if (!feature) return;
-    setClusterReviewIndex(-1);
-    onHighlightClusterEdges([]);
-    setReviewIndex(index);
-    wb.dispatch({ type: 'selected', value: feature, focus: true });
-    wb.dispatch({
-      type: 'status',
-      value:
-        index === nodes.length - 1
-          ? '已到最后一个节点；这不表示全部复核通过'
-          : `遍历位置 ${index + 1} / ${nodes.length} · 节点 ${feature.properties.id}`,
-    });
-  };
-
   const showClusterReview = (index: number) => {
     const cluster = standClusters[index];
     if (!cluster) return;
-    setReviewIndex(-1);
-    setClusterReviewIndex(index);
-    const matchedEdges = edges.filter(edge =>
-      cluster.stands.some(standEdge => isSameEdge(edge.properties, standEdge)),
-    );
-    onHighlightClusterEdges(matchedEdges);
-    if (matchedEdges.length > 0) {
-      wb.dispatch({ type: 'selected', value: matchedEdges[0], focus: true });
-    } else {
-      wb.dispatch({ type: 'selected', value: null });
-    }
-    const label = formatClusterLabel(cluster);
-    wb.dispatch({
-      type: 'status',
-      value: `机位聚类检查 ${index + 1} / ${standClusters.length} · ${label}（${matchedEdges.length} 条机位边）`,
-    });
+    onReviewCluster(cluster.c_id);
   };
 
   if (!wb.topologyOpen || !topology) return null;
@@ -370,20 +330,6 @@ export function TopologyPanel({
             onLoadCollapse={onLoadCollapse}
           />
 
-          <section className="flex items-center justify-between gap-3 py-3.5">
-            <span className="text-xs font-medium text-foreground">相邻边辨色</span>
-            <Toggle
-              variant="outline"
-              size="sm"
-              pressed={splitValidation}
-              aria-label={`${splitValidation ? '关闭' : '开启'}相邻边辨色`}
-              aria-pressed={splitValidation}
-              onClick={onSplitValidation}
-            >
-              {splitValidation ? '已开启' : '开启'}
-            </Toggle>
-          </section>
-
           <section className="space-y-2.5 py-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="m-0 text-xs font-semibold text-foreground">转角测量</h3>
@@ -455,20 +401,6 @@ export function TopologyPanel({
           </section>
 
           <SequentialReviewSection
-            title="逐点检查"
-            total={nodes.length}
-            currentIndex={reviewIndex}
-            currentLabel={reviewIndex >= 0 ? nodes[reviewIndex]?.properties.id : undefined}
-            onStart={() => showReview(0)}
-            onStop={() => {
-              setReviewIndex(-1);
-              wb.dispatch({ type: 'selected', value: null });
-            }}
-            onPrev={() => showReview(reviewIndex - 1)}
-            onNext={() => showReview(reviewIndex + 1)}
-          />
-
-          <SequentialReviewSection
             title="逐机位聚类检查"
             total={standClusters.length}
             currentIndex={clusterReviewIndex}
@@ -478,11 +410,7 @@ export function TopologyPanel({
                 : undefined
             }
             onStart={() => showClusterReview(0)}
-            onStop={() => {
-              setClusterReviewIndex(-1);
-              onHighlightClusterEdges([]);
-              wb.dispatch({ type: 'selected', value: null });
-            }}
+            onStop={() => onReviewCluster(null)}
             onPrev={() => showClusterReview(clusterReviewIndex - 1)}
             onNext={() => showClusterReview(clusterReviewIndex + 1)}
           />

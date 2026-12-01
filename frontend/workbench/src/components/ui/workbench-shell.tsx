@@ -279,6 +279,40 @@ export const IconActionButton = React.forwardRef<HTMLButtonElement, IconActionBu
 );
 IconActionButton.displayName = 'IconActionButton';
 
+export interface ListItemCardProps extends React.LiHTMLAttributes<HTMLLIElement> {
+  dotColor?: string;
+  active?: boolean;
+  actions?: React.ReactNode;
+}
+
+/** Shared compact card row for sidebar entity lists (e.g. stand clusters, stands in a cluster). */
+export const ListItemCard = React.forwardRef<HTMLLIElement, ListItemCardProps>(
+  ({ dotColor, active = false, actions, className, children, ...props }, ref) => (
+    <li
+      ref={ref}
+      className={cn(
+        'group flex items-center justify-between gap-1.5 rounded-md border bg-background px-2 py-1.5 text-xs transition-colors',
+        active ? 'border-primary/50 bg-primary/5' : 'border-border/70 hover:border-primary/40',
+        className,
+      )}
+      {...props}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        {dotColor && (
+          <i
+            className="h-2.5 w-2.5 shrink-0 rounded-full"
+            style={{ background: dotColor }}
+            aria-hidden="true"
+          />
+        )}
+        {children}
+      </div>
+      {actions && <div className="flex shrink-0 items-center gap-0.5">{actions}</div>}
+    </li>
+  ),
+);
+ListItemCard.displayName = 'ListItemCard';
+
 export type SortDirection = 'asc' | 'desc';
 
 export interface TableSortState<T extends string> {

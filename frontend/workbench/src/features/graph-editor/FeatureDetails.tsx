@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
 import { useWorkbench } from '@/app/WorkbenchContext';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -31,7 +31,12 @@ const fieldLabels: Record<string, string> = {
 const basicKeys = new Set(['aeroway', 'name', 'ref', 'cluster_id', 'source_type']);
 const topologyKeys = new Set(['u', 'v', 'key', 'geometry_length_m', 'degree', 'longitude', 'latitude']);
 
-export function FeatureDetails() {
+interface FeatureDetailsProps {
+  backLabel?: string;
+  onBack?(): void;
+}
+
+export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) {
   const wb = useWorkbench();
   const feature = wb.selected;
   const attributes = feature?.properties.editable_attributes ?? {};
@@ -154,6 +159,19 @@ export function FeatureDetails() {
           <X className="h-4 w-4" />
         </Button>
       </div>
+      {onBack && (
+        <div className="shrink-0 border-b border-border bg-muted/40 px-4 py-1.5">
+          <Button
+            variant="ghost"
+            size="xs"
+            className="h-6 gap-1 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+            onClick={onBack}
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>返回{backLabel ? ` ${backLabel}` : '聚类列表'}</span>
+          </Button>
+        </div>
+      )}
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-5 py-2">
         {renderFields('基本信息', basicEntries)}

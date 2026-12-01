@@ -1,0 +1,119 @@
+import { useMemo } from 'react';
+import type { EdgeProperties, GeoFeature, LineGeometry, SelectedFeature, StandCluster, WorkbenchState } from '@/api/types';
+import { formatClusterLabel, isParkingEdgeFeature, isSameEdge } from '@/domain/features';
+import type { MainView } from './WorkbenchContext';
+
+type StandFocusDispatch = (
+  action:
+    | { type: 'selected'; value: SelectedFeature | null; focus?: boolean }
+    | { type: 'focus-feature'; value: SelectedFeature }
+    | { type: 'view'; value: MainView }
+    | { type: 'status'; value: string },
+) => void;
+
+type EdgeFeature = GeoFeature<LineGeometry, EdgeProperties>;
+
+interface UseStandFocusActionsOptions {
+  state: WorkbenchState | null;
+  splitView: boolean;
+  reviewedClusterId: number | null;
+  setReviewedClusterId(id: number | null): void;
+  setInspectedClusterEdges(edges: EdgeFeature[]): void;
+  setRightOpen(open: boolean): void;
+  dispatch: StandFocusDispatch;
+}
+
+export function useStandFocusActions({
+  state,
+  splitView,
+  reviewedClusterId,
+  setReviewedClusterId,
+  setInspectedClusterEdges,
+  setRightOpen,
+  dispatch,
+}: UseStandFocusActionsOptions) {
+  const reviewedCluster: StandCluster | null = useMemo(
+    () =>
+      reviewedClusterId === null
+        ? null
+        : (state?.stand_clusters ?? []).find(cluster => cluster.c_id === reviewedClusterId) ?? null,
+    [reviewedClusterId, state?.stand_clusters],
+  );
+
+  const reviewedClusterEdges: EdgeFeature[] = useMemo(() => {
+    if (!reviewedCluster || !state) return [];
+    return state.edges.features.filter(edge =>
+      reviewedCluster.stands.some(standEdge => isSameEdge(edge.properties, standEdge)),
+    );
+  }, [reviewedCluster, state]);
+
+  const focusEdgesOnMap = (matchedEdges: EdgeFeature[], statusText: string) => {
+    setInspectedClusterEdges(matchedEdges);
+    if (matchedEdges.length > 0) {
+      dispatch({ type: 'selected', value: matchedEdges[0], focus: true });
+      if (!splitView) dispatch({ type: 'view', value: 'map' });
+    }
+    dispatch({ type: 'status', value: statusText });
+  };
+
+  const handleFocusStand = (standRef: string) => {
+    if (!state) return;
+    const matched = state.edges.features.filter(
+      edge => isParkingEdgeFeature(edge) && edge.properties.ref === standRef,
+    );
+    focusEdgesOnMap(
+      matched,
+      matched.length ? `已在地图定位机位 ${standRef}` : `图上未找到机位 ${standRef} 对应的边`,
+    );
+  };
+
+  const handleFocusCluster = (clusterId: number) => {
+    if (!state) return;
+    const cluster = (state.stand_clusters ?? []).find(item => item.c_id === clusterId);
+    if (!cluster) return;
+    const matched = state.edges.features.filter(edge =>
+      cluster.stands.some(standEdge => isSameEdge(edge.properties, standEdge)),
+    );
+    focusEdgesOnMap(
+      matched,
+      matched.length
+        ? `已在地图高亮机位组 #${clusterId}（${matched.length} 条机位边）`
+        : `机位组 #${clusterId} 在当前图上没有匹配的机位边`,
+    );
+  };
+
+  const handleReviewCluster = (clusterId: number | null) => {
+    if (clusterId === null || !state) {
+      setReviewedClusterId(null);
+      setInspectedClusterEdges([]);
+      dispatch({ type: 'selected', value: null });
+      return;
+    }
+    const clusters = state.stand_clusters ?? [];
+    const index = clusters.findIndex(item => item.c_id === clusterId);
+    const cluster = index >= 0 ? clusters[index] : null;
+    if (!cluster) return;
+    const matched = state.edges.features.filter(edge =>
+      cluster.stands.some(standEdge => isSameEdge(edge.properties, standEdge)),
+    );
+    setReviewedClusterId(clusterId);
+    setInspectedClusterEdges(matched);
+    dispatch({ type: 'selected', value: null });
+    setRightOpen(true);
+    if (matched.length > 0) {
+      dispatch({ type: 'focus-feature', value: matched[0] });
+    }
+    dispatch({
+      type: 'status',
+      value: `机位聚类检查 ${index + 1} / ${clusters.length} · ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`,
+    });
+  };
+
+  return {
+    reviewedCluster,
+    reviewedClusterEdges,
+    handleFocusStand,
+    handleFocusCluster,
+    handleReviewCluster,
+  };
+}
