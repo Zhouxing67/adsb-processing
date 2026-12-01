@@ -1,5 +1,13 @@
 """Build, validate, save, and load airport surface graphs."""
 
+from .geometry import (
+    DEFAULT_TANGENT_SAMPLE_M,
+    Tangent,
+    edge_end_tangents,
+    oriented_projected_line,
+    turn_angle_between_geometries,
+    turn_angle_between_tangents,
+)
 from .identifiers import EdgeId, EdgeKey, NodeId, OsmId
 from .models import (
     AirportGraph,
@@ -23,6 +31,7 @@ from .validation import (
 __all__ = [
     "AirportGraph",
     "DEFAULT_GRAPH_PATH",
+    "DEFAULT_TANGENT_SAMPLE_M",
     "GraphMetadata",
     "EdgeId",
     "EdgeKey",
@@ -32,14 +41,19 @@ __all__ = [
     "SourceNode",
     "SourceSegment",
     "StandCluster",
+    "Tangent",
     "canonical_edge_id",
     "cumulative_distances",
+    "edge_end_tangents",
     "edge_source_segments",
     "mutable_source_attributes",
     "geometry_from_source_segments",
     "graph_id",
     "load_graph",
+    "oriented_projected_line",
     "save_graph",
+    "turn_angle_between_geometries",
+    "turn_angle_between_tangents",
     "validate_edge_endpoints",
     "validate_edge_sources",
     "validate_source_intervals",

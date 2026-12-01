@@ -385,3 +385,24 @@ def test_shared_edge_primitives_preserve_metadata_and_stand_clusters() -> None:
     assert session.topology_revision == topo_rev_before + 1
     assert session.graph.edges[stand_edge]["length"] == 40.0
     assert session.airport_graph.stand_clusters[1].stands == ()
+
+
+def test_airport_graph_turn_angle_matches_router() -> None:
+    from path_map.candidates import CandidateIndex
+    from path_map.router import DirectedNetworkRouter
+
+    ag = _build_flare_junction_graph()
+    router = DirectedNetworkRouter(CandidateIndex(ag))
+
+    # Compare straight (N -> H -> S), right-angle (N -> H -> Stand), and sharp flare (H -> N -> W).
+    cases = [
+        ((N_NODE, H_NODE, 0), (H_NODE, S_NODE, 0), H_NODE, 0.0),
+        ((N_NODE, H_NODE, 0), (H_NODE, STAND_NODE, 0), H_NODE, 90.0),
+        ((H_NODE, N_NODE, 0), (N_NODE, W_NODE, 0), N_NODE, None),
+    ]
+    for edge_a, edge_b, via, expected in cases:
+        ag_angle = ag.turn_angle(edge_a, edge_b, via)
+        router_angle = router.turn_angle(edge_a, edge_b)
+        assert ag_angle == pytest.approx(router_angle, abs=1e-6)
+        if expected is not None:
+            assert ag_angle == pytest.approx(expected, abs=0.5)

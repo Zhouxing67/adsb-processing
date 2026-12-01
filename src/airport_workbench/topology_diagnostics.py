@@ -4,90 +4,28 @@ from __future__ import annotations
 
 from collections import defaultdict
 from itertools import combinations
-from math import acos, degrees, hypot
 from typing import Any
 
 import networkx as nx
 from shapely.geometry import LineString, Point
 
-from airport_surface import AirportGraph, EdgeId, NodeId, canonical_edge_id
+from airport_surface import (
+    DEFAULT_TANGENT_SAMPLE_M,
+    AirportGraph,
+    EdgeId,
+    NodeId,
+    Tangent,
+    canonical_edge_id,
+    edge_end_tangents,
+    oriented_projected_line,
+    turn_angle_between_tangents,
+)
 
 DEFAULT_MAX_TURN_ANGLE_DEG = 130.0
-DEFAULT_TANGENT_SAMPLE_M = 2.0
 DEFAULT_SHORT_EDGE_M = 60.0
 DEFAULT_SHARP_TURN_SHORT_EDGE_M = 35.0
 DEFAULT_MAX_JUNCTION_DIAMETER_M = 120.0
 ANGLE_COMPARISON_TOLERANCE_DEG = 1e-9
-
-type Tangent = tuple[float, float]
-
-
-def edge_end_tangents(
-    projected_line: LineString,
-    sample_m: float = DEFAULT_TANGENT_SAMPLE_M,
-) -> tuple[Tangent, Tangent]:
-    """Return ``(start_tangent, end_tangent)`` along ``projected_line`` coordinate order.
-
-    Matches ``path_map.router._edge_tangents`` so workbench diagnostics and path matching
-    evaluate identical local turn angles.
-    """
-    if projected_line.length <= 0:
-        return (0.0, 0.0), (0.0, 0.0)
-    distance = min(sample_m, projected_line.length)
-    start = Point(projected_line.coords[0])
-    end = Point(projected_line.coords[-1])
-    start_sample = projected_line.interpolate(distance)
-    end_sample = projected_line.interpolate(projected_line.length - distance)
-    start_tangent = (start_sample.x - start.x, start_sample.y - start.y)
-    end_tangent = (end.x - end_sample.x, end.y - end_sample.y)
-    return start_tangent, end_tangent
-
-
-def oriented_projected_line(
-    airport_graph: AirportGraph,
-    geometry: LineString,
-    start_pos: tuple[float, float],
-    end_pos: tuple[float, float],
-) -> LineString:
-    """Return ``geometry`` in projected meters oriented from ``start_pos`` to ``end_pos``."""
-    projected = airport_graph.project_shape(geometry)
-    start_pt = Point(airport_graph.project.transform(*start_pos[:2]))
-    end_pt = Point(airport_graph.project.transform(*end_pos[:2]))
-    first_pt = Point(projected.coords[0])
-    last_pt = Point(projected.coords[-1])
-    forward = first_pt.distance(start_pt) + last_pt.distance(end_pt)
-    reverse = first_pt.distance(end_pt) + last_pt.distance(start_pt)
-    if reverse < forward:
-        return LineString(list(projected.coords)[::-1])
-    return projected
-
-
-def turn_angle_between_vectors(incoming: Tangent, outgoing: Tangent) -> float:
-    """Return turn angle in degrees (0 = straight ahead, 180 = U-turn)."""
-    norm_in = hypot(*incoming)
-    norm_out = hypot(*outgoing)
-    if norm_in == 0.0 or norm_out == 0.0:
-        return 0.0
-    cosine = (incoming[0] * outgoing[0] + incoming[1] * outgoing[1]) / (norm_in * norm_out)
-    return degrees(acos(max(-1.0, min(1.0, cosine))))
-
-
-def turn_angle_at_node(
-    airport_graph: AirportGraph,
-    node_pos: tuple[float, float],
-    geom_a: LineString,
-    outer_a_pos: tuple[float, float],
-    geom_b: LineString,
-    outer_b_pos: tuple[float, float],
-    *,
-    sample_m: float = DEFAULT_TANGENT_SAMPLE_M,
-) -> float:
-    """Compute local turn angle (deg) traversing ``outer_a -> node -> outer_b``."""
-    line_a = oriented_projected_line(airport_graph, geom_a, outer_a_pos, node_pos)
-    line_b = oriented_projected_line(airport_graph, geom_b, node_pos, outer_b_pos)
-    _, incoming = edge_end_tangents(line_a, sample_m)
-    outgoing, _ = edge_end_tangents(line_b, sample_m)
-    return turn_angle_between_vectors(incoming, outgoing)
 
 
 def compute_topology_diagnostics(
@@ -151,7 +89,7 @@ def compute_topology_diagnostics(
             out_a = outward_tangents[(node, edge_a)]
             out_b = outward_tangents[(node, edge_b)]
             # Traversing outer_a -> node -> outer_b: incoming = -out_a, outgoing = out_b.
-            angle = turn_angle_between_vectors((-out_a[0], -out_a[1]), out_b)
+            angle = turn_angle_between_tangents((-out_a[0], -out_a[1]), out_b)
             if angle <= threshold:
                 continue
             len_a = edge_lengths[edge_a]

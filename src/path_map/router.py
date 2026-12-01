@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import lru_cache
-from math import acos, degrees, hypot
 
 import networkx as nx
 import numpy as np
@@ -13,26 +12,18 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra as csgraph_dijkstra
 from shapely.geometry import LineString, Point
 
-from airport_surface import NodeId
+from airport_surface import (
+    DEFAULT_TANGENT_SAMPLE_M,
+    NodeId,
+    Tangent,
+    edge_end_tangents,
+    turn_angle_between_tangents,
+)
 
 from .candidates import CandidateIndex
 from .path import DirectedEdge, DirectedEdgeId, EdgeId
 
 ANGLE_COMPARISON_TOLERANCE_DEG = 1e-9
-
-type Tangent = tuple[float, float]
-
-
-def _edge_tangents(line: LineString, sample_m: float) -> tuple[Tangent, Tangent]:
-    """Return ``(start_tangent, end_tangent)`` along the coordinate order of ``line``."""
-    distance = min(sample_m, line.length)
-    start = Point(line.coords[0])
-    end = Point(line.coords[-1])
-    start_sample = line.interpolate(distance)
-    end_sample = line.interpolate(line.length - distance)
-    start_tangent = (start_sample.x - start.x, start_sample.y - start.y)
-    end_tangent = (end.x - end_sample.x, end.y - end_sample.y)
-    return start_tangent, end_tangent
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +37,7 @@ class _EdgeGeometry:
 
     @classmethod
     def from_line(cls, line: LineString, sample_m: float) -> _EdgeGeometry:
-        start_vec, end_vec = _edge_tangents(line, sample_m)
+        start_vec, end_vec = edge_end_tangents(line, sample_m)
         return cls(
             start=Point(line.coords[0]),
             end=Point(line.coords[-1]),
@@ -71,7 +62,7 @@ class DirectedNetworkRouter:
         index: CandidateIndex,
         *,
         max_turn_angle_deg: float = 130.0,
-        tangent_sample_m: float = 2.0,
+        tangent_sample_m: float = DEFAULT_TANGENT_SAMPLE_M,
     ) -> None:
         self.max_turn_angle_deg = max_turn_angle_deg
         self.tangent_sample_m = tangent_sample_m
@@ -173,12 +164,10 @@ class DirectedNetworkRouter:
         self, incoming_edge: DirectedEdgeId, outgoing_edge: DirectedEdgeId
     ) -> float:
         """Return the local turn angle in degrees between two connected directed edges."""
-        incoming = self._geoms[incoming_edge].end_tangent
-        outgoing = self._geoms[outgoing_edge].start_tangent
-        cosine = (incoming[0] * outgoing[0] + incoming[1] * outgoing[1]) / (
-            hypot(*incoming) * hypot(*outgoing)
+        return turn_angle_between_tangents(
+            self._geoms[incoming_edge].end_tangent,
+            self._geoms[outgoing_edge].start_tangent,
         )
-        return degrees(acos(max(-1.0, min(1.0, cosine))))
 
     def edge_centroid(self, edges: Iterable[DirectedEdgeId]) -> Point:
         """Return the mean endpoint coordinate of the given directed edges."""

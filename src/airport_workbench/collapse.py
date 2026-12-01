@@ -12,6 +12,7 @@ from typing import Any
 from shapely.geometry import LineString, Point, mapping
 
 from airport_surface import (
+    DEFAULT_TANGENT_SAMPLE_M,
     AirportGraph,
     EdgeId,
     SourceEdge,
@@ -19,6 +20,7 @@ from airport_surface import (
     canonical_edge_id,
     edge_source_segments,
     geometry_from_source_segments,
+    turn_angle_between_geometries,
     validate_edge_endpoints,
     validate_edge_sources,
 )
@@ -32,8 +34,6 @@ from .edge_ops import finalize_derived_edge_data, remap_stand_clusters
 from .topology_diagnostics import (
     ANGLE_COMPARISON_TOLERANCE_DEG,
     DEFAULT_MAX_TURN_ANGLE_DEG,
-    DEFAULT_TANGENT_SAMPLE_M,
-    turn_angle_at_node,
 )
 
 
@@ -320,7 +320,7 @@ def plan_collapse_nodes(
     for left, right in combinations(reconnected, 2):
         left_outer_pos = tuple(graph.nodes[left["outer_node"]]["pos"][:2])
         right_outer_pos = tuple(graph.nodes[right["outer_node"]]["pos"][:2])
-        angle = turn_angle_at_node(
+        angle = turn_angle_between_geometries(
             airport_graph,
             resolved_hub_pos,
             left["_geometry_obj"],

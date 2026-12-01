@@ -14,6 +14,11 @@ from shapely.geometry import LineString, Point
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import transform
 
+from .geometry import (
+    DEFAULT_TANGENT_SAMPLE_M,
+    edge_end_tangents,
+    turn_angle_between_tangents,
+)
 from .identifiers import (
     EdgeId,
     EdgeKey,
@@ -396,6 +401,36 @@ class AirportGraph:
                     geometry.coords[-1]
                 ).distance(node_point)
         return geometry if forward else LineString(reversed(geometry.coords))
+
+    def turn_angle(
+        self,
+        edge_a: EdgeId,
+        edge_b: EdgeId,
+        via_node: NodeId,
+        *,
+        sample_m: float = DEFAULT_TANGENT_SAMPLE_M,
+    ) -> float:
+        """Return the local turn angle (deg) traversing ``edge_a -> via_node -> edge_b``."""
+        ua, va, ka = edge_a
+        ub, vb, kb = edge_b
+        if via_node == va:
+            outer_a = ua
+        elif via_node == ua:
+            outer_a = va
+        else:
+            raise ValueError(f"Edge {edge_a!r} is not incident to node {via_node!r}")
+        if via_node == ub:
+            outer_b = vb
+        elif via_node == vb:
+            outer_b = ub
+        else:
+            raise ValueError(f"Edge {edge_b!r} is not incident to node {via_node!r}")
+
+        line_a = self.project_shape(self.oriented_edge_geometry(outer_a, via_node, ka))
+        line_b = self.project_shape(self.oriented_edge_geometry(via_node, outer_b, kb))
+        _, incoming = edge_end_tangents(line_a, sample_m)
+        outgoing, _ = edge_end_tangents(line_b, sample_m)
+        return turn_angle_between_tangents(incoming, outgoing)
 
     def canonical_node_id(self, node_id: NodeId) -> NodeId:
         return self.node_aliases.get(node_id, node_id)
