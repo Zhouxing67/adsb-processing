@@ -1,6 +1,6 @@
 import type { MapRouteEntry } from '@/api/types';
 import { mapActions } from '@/state/map/mapActions';
-import { showStatus } from '@/state/notifications/useStatusStore';
+import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
 import { Ban, Check, Crosshair, Eye, Plane, X } from 'lucide-react';
@@ -12,11 +12,13 @@ import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-stepper';
 import { KeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton, RAIL_ACTION_REVEAL } from '@/components/ui/workbench-shell';
 import { ROUTE_COLORS as routeColors, ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
 import { useRailInspection } from '@/features/map/useRailInspection';
 import { useRouteComparisonOverlay } from '@/features/routes/useRouteComparisonOverlay';
 import { useUpdateRouteReview } from '@/features/routes/useRouteReviewMutations';
+import { copyToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 
@@ -193,9 +195,26 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                   style={{ backgroundColor: slotColor }}
                 />
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground" title={routeId}>
-                    {entry.label}
-                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="h-auto min-w-0 flex-1 justify-start px-0 py-0 text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
+                        onClick={() => {
+                          void copyToClipboard(routeId).then(
+                            () => showStatus(`已复制路径 ID：${routeId}`),
+                            () => showError('复制失败，请手动复制'),
+                          );
+                        }}
+                      >
+                        <span className="truncate">{entry.label}</span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="right" className="font-mono text-[11px]">
+                      点击复制 {routeId}
+                    </TooltipContent>
+                  </Tooltip>
                   {activeComparisonCount > 0 && (
                     <Badge
                       variant="secondary"

@@ -13,11 +13,13 @@ import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-ste
 import { KeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Toggle } from '@/components/ui/toggle';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton, RAIL_ACTION_REVEAL } from '@/components/ui/workbench-shell';
 import { FLIGHT_COLORS as colors } from '@/domain/palette';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import { Inspector } from '@/features/graph-editor/Inspector';
 import { useRailInspection } from '@/features/map/useRailInspection';
+import { copyToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { MapRouteList } from './MapRouteList';
@@ -230,12 +232,29 @@ export function MapSelectionRail({
                       <span className="w-4 shrink-0 text-[11px] font-medium text-muted-foreground tabular-nums">
                         {entry.slot + 1}
                       </span>
-                      <span
-                        className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
-                        title={entry.label}
-                      >
-                        {entry.label.includes('_') ? entry.label.split('_')[0] : entry.label}
-                      </span>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            className="h-auto min-w-0 flex-1 justify-start px-0 py-0 text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
+                            onClick={() => {
+                              const flightId = entry.geometry.flight_id;
+                              void copyToClipboard(flightId).then(
+                                () => showStatus(`已复制航班 ID：${flightId}`),
+                                () => showError('复制失败，请手动复制'),
+                              );
+                            }}
+                          >
+                            <span className="truncate">
+                              {entry.label.includes('_') ? entry.label.split('_')[0] : entry.label}
+                            </span>
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="right" className="font-mono text-[11px]">
+                          点击复制 {entry.geometry.flight_id}
+                        </TooltipContent>
+                      </Tooltip>
                       <div className="flex shrink-0 items-center gap-0.5">
                         <Button
                           variant="ghost"
