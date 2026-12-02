@@ -62,3 +62,20 @@ export function matchClusterEdges(
   const standKeys = new Set(cluster.stands.map(edgeCanonicalKey));
   return edges.filter(edge => standKeys.has(edgeCanonicalKey(edge.properties)));
 }
+
+const UNMATCHED_CLUSTER_STAND_SENTINEL = '__unmatched_cluster__';
+
+/** Merge selected stand filters with stands belonging to selected clusters. */
+export function resolveEffectiveStands(
+  stands: readonly string[],
+  clusterIds: readonly number[],
+  standClusters: readonly StandCluster[],
+): string[] {
+  if (clusterIds.length === 0) return [...stands];
+  const selectedClusters = new Set(clusterIds);
+  const clusterStandRefs = standClusters
+    .filter(cluster => selectedClusters.has(cluster.c_id))
+    .flatMap(cluster => cluster.stand_refs);
+  const combined = [...new Set([...stands, ...clusterStandRefs])];
+  return combined.length > 0 ? combined : [UNMATCHED_CLUSTER_STAND_SENTINEL];
+}

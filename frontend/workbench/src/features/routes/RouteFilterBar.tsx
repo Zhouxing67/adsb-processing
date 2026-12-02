@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { RefreshCw, RotateCcw, Search } from 'lucide-react';
 import type { RouteList, StandCluster } from '@/api/types';
 import { formatClusterLabel } from '@/domain/features';
@@ -6,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { MultiSelectFilter } from '@/components/ui/multi-select-filter';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Toggle } from '@/components/ui/toggle';
 import { FilterBar } from '@/components/ui/workbench-shell';
@@ -18,9 +20,9 @@ export const STATUS_ORDER = ['candidate', 'verified', 'rejected', 'manual'] as c
 export interface RouteFilters {
   query: string;
   movement: string;
-  clusterId: string;
-  stand: string;
-  runway: string;
+  clusterIds: number[];
+  stands: string[];
+  runways: string[];
   status: string;
   allGraphs: boolean;
 }
@@ -28,9 +30,9 @@ export interface RouteFilters {
 export const defaultRouteFilters: RouteFilters = {
   query: '',
   movement: '',
-  clusterId: '',
-  stand: '',
-  runway: '',
+  clusterIds: [],
+  stands: [],
+  runways: [],
   status: '',
   allGraphs: false,
 };
@@ -64,6 +66,26 @@ export function RouteFilterBar({
   onReset,
   onRefresh,
 }: RouteFilterBarProps) {
+  const clusterOptions = useMemo(
+    () =>
+      standClusters.map(cluster => ({
+        value: String(cluster.c_id),
+        label: formatClusterLabel(cluster),
+        searchText: `${formatClusterLabel(cluster)} ${cluster.stand_refs.join(' ')}`,
+      })),
+    [standClusters],
+  );
+
+  const standOptions = useMemo(
+    () => (data?.stand_options ?? []).map(stand => ({ value: stand, label: stand })),
+    [data?.stand_options],
+  );
+
+  const runwayOptions = useMemo(
+    () => (data?.runway_options ?? []).map(rwy => ({ value: rwy, label: rwy })),
+    [data?.runway_options],
+  );
+
   return (
     <FilterBar>
       <div className="flex flex-wrap items-center gap-2">
@@ -96,57 +118,36 @@ export function RouteFilterBar({
         </Select>
 
         {standClusters.length > 0 && (
-          <Select
-            value={draft.clusterId || ALL_VALUE}
-            onValueChange={value => onImmediatePatch({ clusterId: value === ALL_VALUE ? '' : value })}
-          >
-            <SelectTrigger aria-label="路径机位类" className="w-[120px] shrink-0">
-              <SelectValue placeholder="机位类" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_VALUE}>全部机位类</SelectItem>
-              {standClusters.map(cluster => (
-                <SelectItem key={cluster.c_id} value={String(cluster.c_id)}>
-                  {formatClusterLabel(cluster)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <MultiSelectFilter
+            options={clusterOptions}
+            value={draft.clusterIds.map(String)}
+            onChange={next => onImmediatePatch({ clusterIds: next.map(Number) })}
+            placeholder="全部机位类"
+            searchPlaceholder="搜索机位类…"
+            ariaLabel="路径机位类"
+            className="w-[132px] shrink-0"
+          />
         )}
 
-        <Select
-          value={draft.stand || ALL_VALUE}
-          onValueChange={value => onImmediatePatch({ stand: value === ALL_VALUE ? '' : value })}
-        >
-          <SelectTrigger aria-label="路径机位" className="w-[112px] shrink-0">
-            <SelectValue placeholder="机位" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_VALUE}>全部机位</SelectItem>
-            {(data?.stand_options ?? []).map(stand => (
-              <SelectItem key={stand} value={stand}>
-                {stand}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <MultiSelectFilter
+          options={standOptions}
+          value={draft.stands}
+          onChange={next => onImmediatePatch({ stands: next })}
+          placeholder="全部机位"
+          searchPlaceholder="搜索机位…"
+          ariaLabel="路径机位"
+          className="w-[120px] shrink-0"
+        />
 
-        <Select
-          value={draft.runway || ALL_VALUE}
-          onValueChange={value => onImmediatePatch({ runway: value === ALL_VALUE ? '' : value })}
-        >
-          <SelectTrigger aria-label="路径跑道" className="w-[112px] shrink-0">
-            <SelectValue placeholder="跑道" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_VALUE}>全部跑道</SelectItem>
-            {(data?.runway_options ?? []).map(rwy => (
-              <SelectItem key={rwy} value={rwy}>
-                {rwy}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <MultiSelectFilter
+          options={runwayOptions}
+          value={draft.runways}
+          onChange={next => onImmediatePatch({ runways: next })}
+          placeholder="全部跑道"
+          searchPlaceholder="搜索跑道…"
+          ariaLabel="路径跑道"
+          className="w-[120px] shrink-0"
+        />
 
         <Button variant="default" size="default" className="shrink-0" onClick={onApply}>
           过滤

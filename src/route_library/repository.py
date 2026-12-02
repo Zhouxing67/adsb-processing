@@ -412,6 +412,7 @@ class RouteLibraryRepository:
         stand_ref: str | None = None,
         stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
+        runway_refs: Sequence[str] | None = None,
         status: RouteStatus | str | None = None,
         query: str = "",
         sort_by: str | None = None,
@@ -443,6 +444,10 @@ class RouteLibraryRepository:
         if runway_ref is not None:
             filter_clauses.append("runway_ref = :runway_ref")
             filter_params["runway_ref"] = normalize_runway_ref(runway_ref)
+        if runway_refs is not None:
+            normalized_runways = [normalize_runway_ref(item) for item in runway_refs]
+            filter_clauses.append("runway_ref = ANY(CAST(:runway_refs AS TEXT[]))")
+            filter_params["runway_refs"] = normalized_runways
         if status is not None:
             filter_clauses.append("status = :status")
             filter_params["status"] = RouteStatus(status).value
@@ -515,6 +520,7 @@ class RouteLibraryRepository:
         stand_ref: str | None = None,
         stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
+        runway_refs: Sequence[str] | None = None,
         status: RouteStatus | str | None = None,
         query: str = "",
     ) -> list[str]:
@@ -537,6 +543,10 @@ class RouteLibraryRepository:
         if runway_ref is not None:
             filter_clauses.append("runway_ref = :runway_ref")
             filter_params["runway_ref"] = normalize_runway_ref(runway_ref)
+        if runway_refs is not None:
+            normalized_runways = [normalize_runway_ref(item) for item in runway_refs]
+            filter_clauses.append("runway_ref = ANY(CAST(:runway_refs AS TEXT[]))")
+            filter_params["runway_refs"] = normalized_runways
         if status is not None:
             filter_clauses.append("status = :status")
             filter_params["status"] = RouteStatus(status).value

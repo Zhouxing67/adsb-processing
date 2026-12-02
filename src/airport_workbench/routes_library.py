@@ -40,6 +40,7 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
                 stand_ref=filters.stand_ref,
                 stand_refs=filters.stand_refs or None,
                 runway_ref=filters.runway_ref,
+                runway_refs=filters.runway_refs or None,
                 status=filters.status,
                 all_graphs=filters.all_graphs,
                 sort_by=filters.sort_by,
@@ -71,6 +72,7 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
                 stand_ref=filters.stand_ref,
                 stand_refs=filters.stand_refs or None,
                 runway_ref=filters.runway_ref,
+                runway_refs=filters.runway_refs or None,
                 status=filters.status,
             )
             return RouteSelectionResponse.model_validate(value)

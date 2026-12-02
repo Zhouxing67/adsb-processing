@@ -2,6 +2,7 @@ import type { RouteListQuery, RouteSelectionQuery } from '@/api/client';
 import { api } from '@/api/client';
 import type { StandCluster } from '@/api/types';
 import type { TableSortState } from '@/components/ui/workbench-shell';
+import { resolveEffectiveStands } from '@/domain/features';
 import { queryOptions } from '@tanstack/react-query';
 import type { RouteFilters } from './RouteFilterBar';
 
@@ -11,15 +12,16 @@ export function routeSelectionParams(
   filters: RouteFilters,
   standClusters: StandCluster[],
 ): RouteSelectionQuery {
-  const cluster = filters.clusterId
-    ? standClusters.find(item => String(item.c_id) === filters.clusterId)
-    : undefined;
+  const effectiveStands = resolveEffectiveStands(
+    filters.stands,
+    filters.clusterIds,
+    standClusters,
+  );
   return {
     q: filters.query.trim() || undefined,
     movement: filters.movement || undefined,
-    stand_ref: filters.stand || undefined,
-    stand_refs: cluster?.stand_refs.length ? cluster.stand_refs : undefined,
-    runway_ref: filters.runway || undefined,
+    stand_refs: effectiveStands.length > 0 ? effectiveStands : undefined,
+    runway_refs: filters.runways.length > 0 ? filters.runways : undefined,
     status: filters.status || undefined,
     all_graphs: filters.allGraphs || undefined,
   };

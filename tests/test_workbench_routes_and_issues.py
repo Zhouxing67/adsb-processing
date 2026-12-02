@@ -577,6 +577,21 @@ def test_route_and_flight_sorting_and_route_flights_traceability():
         assert selected_routes["count"] == 2
         assert set(selected_routes["route_ids"]) == {short_route.route_id, long_route.route_id}
 
+        by_runway_refs = client.get(
+            "/api/routes", params={"runway_refs": ["01", "99Z"]}
+        ).json()
+        assert by_runway_refs["total"] == 2
+
+        by_runway_refs_empty = client.get(
+            "/api/routes", params={"runway_refs": ["99Z"]}
+        ).json()
+        assert by_runway_refs_empty["total"] == 0
+
+        selected_by_runways = client.get(
+            "/api/route-selection", params={"runway_refs": ["01"]}
+        ).json()
+        assert selected_by_runways["count"] == 2
+
         bad_failure = client.get("/api/flights", params={"failure_type": "not_a_real_code"})
         assert bad_failure.status_code == 400
 

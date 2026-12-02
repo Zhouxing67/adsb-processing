@@ -40,6 +40,7 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
         min_points=item.min_points,
         max_points=item.max_points,
         stands=tuple(item.stands),
+        runways=tuple(item.runways),
         start_date=item.start_date,
         end_date=item.end_date,
         issues_only=item.issues_only,

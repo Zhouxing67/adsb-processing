@@ -174,8 +174,10 @@ test('stand and date range filters default to dataset bounds and validate before
   await dateRangeButton.click();
   await expect(page.getByRole('button', { name: '恢复全部日期', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '确定', exact: true }).click();
-  await page.getByRole('checkbox', { name: '空机位', exact: true }).click();
   await page.getByRole('button', { name: '应用', exact: true }).click();
+  await page.getByRole('button', { name: '机位', exact: true }).click();
+  await page.getByRole('checkbox', { name: '空机位', exact: true }).click();
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
   await expect(page.getByText('机位: 空机位')).toBeVisible();
   await page.getByRole('button', { name: /更多筛选/ }).click();
@@ -232,9 +234,11 @@ test('max points draft does not auto-fetch and advanced popover supports multi-s
   await page.waitForTimeout(150);
   expect(flightRequests).toBe(0);
   await maxInput.fill('');
+  await page.getByRole('button', { name: '应用', exact: true }).click();
+  await page.getByRole('button', { name: '机位', exact: true }).click();
   await page.getByRole('checkbox', { name: '空机位', exact: true }).click();
   await page.getByRole('checkbox', { name: 'A01', exact: true }).click();
-  await page.getByRole('button', { name: '应用', exact: true }).click();
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
   await expect(page.getByText('机位: 空机位, A01')).toBeVisible();
 });
 

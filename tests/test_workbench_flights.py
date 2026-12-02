@@ -622,3 +622,32 @@ def test_flight_match_tasks_tracks_progress_and_preload_fallback(
     assert progress["summary"]["failure_counts"] == {"no_legal_path": 1, "system": 1}
     assert tasks.results["broken"].error_kind == "system"
     assert "RuntimeError: corrupt flight" in (tasks.results["broken"].error or "")
+
+
+def test_catalogue_and_selection_filter_by_multiple_runways_and_empty_runway() -> None:
+    dep_01 = flight_with_points("dep-01", 3)
+    dep_01.org_runway = "01"
+    arr_36r = flight_with_points("arr-36r", 3)
+    arr_36r.dst_runway = "36R"
+    dep_empty = flight_with_points("dep-empty", 3)
+
+    workbench = FlightWorkbench(
+        SmallGraph(),
+        [dep_01, arr_36r, dep_empty],
+        movement_types=["departure", "arrival", "departure"],
+    )
+    try:
+        full = workbench.catalogue()
+        assert full["runway_options"] == ["01", "36R"]
+
+        multi = workbench.catalogue(FlightFilter(runways=("01", "36R")))
+        assert [item["flight_id"] for item in multi["items"]] == ["arr-36r", "dep-01"]
+        assert multi["total"] == 2
+
+        empty_only = workbench.catalogue(FlightFilter(runways=("",)))
+        assert [item["flight_id"] for item in empty_only["items"]] == ["dep-empty"]
+
+        selected = workbench.filtered_keys(FlightFilter(runways=("01", "")))
+        assert selected["count"] == 2
+    finally:
+        workbench.close()

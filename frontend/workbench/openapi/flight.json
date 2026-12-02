@@ -1405,6 +1405,13 @@
             "title": "Page Size",
             "type": "integer"
           },
+          "runway_options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Runway Options",
+            "type": "array"
+          },
           "stand_options": {
             "items": {
               "type": "string"
@@ -3583,6 +3590,18 @@
           },
           {
             "in": "query",
+            "name": "runways",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Runways",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
             "name": "start_date",
             "required": false,
             "schema": {
@@ -3776,6 +3795,18 @@
                 "type": "string"
               },
               "title": "Stands",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runways",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Runways",
               "type": "array"
             }
           },
@@ -4492,6 +4523,18 @@
           },
           {
             "in": "query",
+            "name": "runway_refs",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Runway Refs",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
@@ -4624,6 +4667,18 @@
                 }
               ],
               "title": "Runway Ref"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runway_refs",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Runway Refs",
+              "type": "array"
             }
           },
           {

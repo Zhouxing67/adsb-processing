@@ -63,6 +63,7 @@ class FlightFilter:
     min_points: int = 0
     max_points: int | None = None
     stands: tuple[str, ...] = ()
+    runways: tuple[str, ...] = ()
     start_date: date | None = None
     end_date: date | None = None
     issues_only: bool = False
@@ -92,6 +93,7 @@ class FlightFilter:
             route_id=self.route_id.strip() if self.route_id and self.route_id.strip() else None,
             max_points=maximum,
             stands=tuple(self.stands),
+            runways=tuple(self.runways),
         )
 
 
@@ -166,6 +168,7 @@ class FlightWorkbench:
         self.dataset_min_date: str | None = stats["dataset_min_date"]
         self.dataset_max_date: str | None = stats["dataset_max_date"]
         self._stand_options: list[str] = list(stats["stand_options"])
+        self._runway_options: list[str] = list(stats.get("runway_options", ()))
 
         self.items: Any = _OnDemandItemsProxy(self)
         self.match_tasks = FlightMatchTasks(
@@ -346,6 +349,7 @@ class FlightWorkbench:
             raise RuntimeError("航班数据集统计读取失败") from error
         with self.lock:
             self._stand_options = list(stats["stand_options"])
+            self._runway_options = list(stats.get("runway_options", ()))
 
     def _status_key_constraints(
         self,
@@ -387,6 +391,7 @@ class FlightWorkbench:
             min_points=filters.min_points,
             max_points=filters.max_points,
             stands=filters.stands,
+            runways=filters.runways,
             start_date=filters.start_date,
             end_date=filters.end_date,
             issues_only=filters.issues_only,
@@ -417,11 +422,13 @@ class FlightWorkbench:
                 row["issue_reason"] = issue_map.get(key)
                 rows.append({**row, "match": self.match_tasks.result_public(key)})
             stand_options = list(self._stand_options)
+            runway_options = list(self._runway_options)
 
         actual_page = page if total_pages else 0
         return {
             "items": rows,
             "stand_options": stand_options,
+            "runway_options": runway_options,
             "issue_count": len(issue_map),
             "can_edit_issues": not self.flight_database.read_only,
             "total": total,
@@ -456,6 +463,7 @@ class FlightWorkbench:
             min_points=filters.min_points,
             max_points=filters.max_points,
             stands=filters.stands,
+            runways=filters.runways,
             start_date=filters.start_date,
             end_date=filters.end_date,
             issues_only=filters.issues_only,

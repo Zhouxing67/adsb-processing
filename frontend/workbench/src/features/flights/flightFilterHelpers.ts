@@ -1,7 +1,7 @@
 import type { FlightCatalogueQuery } from '@/api/client';
 import type { FlightCatalogue, StandCluster } from '@/api/types';
 import type { TableSortState } from '@/components/ui/workbench-shell';
-import { formatClusterLabel } from '@/domain/features';
+import { formatClusterLabel, resolveEffectiveStands } from '@/domain/features';
 import {
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
   MOVEMENT_LABELS as movementLabels,
@@ -25,13 +25,11 @@ export function buildFlightQueryParams(
   pageSize = 20,
   sort?: TableSortState<FlightSortColumn>,
 ): FlightCatalogueQuery {
-  const cluster =
-    filters.clusterId !== null
-      ? standClusters.find(item => item.c_id === filters.clusterId)
-      : undefined;
-  const effectiveStands = cluster
-    ? [...new Set([...filters.stands, ...cluster.stand_refs])]
-    : filters.stands;
+  const effectiveStands = resolveEffectiveStands(
+    filters.stands,
+    filters.clusterIds,
+    standClusters,
+  );
   return {
     q: filters.query || undefined,
     route_id: filters.routeId.trim() || undefined,
@@ -41,6 +39,7 @@ export function buildFlightQueryParams(
     min_points: filters.minimum,
     max_points: filters.maximum,
     stands: effectiveStands,
+    runways: filters.runways,
     start_date: filters.start || undefined,
     end_date: filters.end || undefined,
     issues_only: filters.issues || undefined,
@@ -92,7 +91,6 @@ export function validateFlightDraft(
 
 export function countAdvancedFlightFilters(filters: FlightFilters, datasetMax: number | null): number {
   let count = 0;
-  if (filters.stands.length > 0) count += 1;
   if (filters.minimum > 0) count += 1;
   if (filters.maximum !== null && datasetMax !== null && filters.maximum < datasetMax) count += 1;
   if (filters.start || filters.end) count += 1;
@@ -126,16 +124,22 @@ export function buildFlightFilterChips(
       clear: () => applyFilterPatch({ failureType: '' }),
     });
   }
-  if (filters.clusterId !== null) {
-    const cluster = standClusters.find(item => item.c_id === filters.clusterId);
+  if (filters.clusterIds.length > 0) {
+    const labels = filters.clusterIds.map(id => {
+      const cluster = standClusters.find(item => item.c_id === id);
+      return cluster ? formatClusterLabel(cluster) : `#${id}`;
+    });
     chips.push({
-      id: 'cluster',
-      label: `机位类: ${cluster ? formatClusterLabel(cluster) : `#${filters.clusterId}`}`,
-      clear: () => applyFilterPatch({ clusterId: null }),
+      id: 'clusters',
+      label: `机位类: ${labels.join(', ')}`,
+      clear: () => applyFilterPatch({ clusterIds: [] }),
     });
   }
   if (filters.stands.length) {
     chips.push({ id: 'stands', label: `机位: ${filters.stands.map(s => s || '空机位').join(', ')}`, clear: () => applyFilterPatch({ stands: [] }) });
+  }
+  if (filters.runways.length) {
+    chips.push({ id: 'runways', label: `跑道: ${filters.runways.map(r => r || '空跑道').join(', ')}`, clear: () => applyFilterPatch({ runways: [] }) });
   }
   if (filters.minimum > 0) chips.push({ id: 'min', label: `观测点 ≥ ${filters.minimum}`, clear: () => applyFilterPatch({ minimum: 0 }) });
   if (filters.maximum !== null && datasetMax !== null && filters.maximum < datasetMax) {

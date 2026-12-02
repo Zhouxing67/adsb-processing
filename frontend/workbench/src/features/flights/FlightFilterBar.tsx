@@ -11,10 +11,9 @@ import { Calendar } from '@/components/ui/calendar';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { MultiSelectFilter } from '@/components/ui/multi-select-filter';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Separator } from '@/components/ui/separator';
 import { FilterBar, PopoverFooter } from '@/components/ui/workbench-shell';
 import {
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
@@ -39,10 +38,11 @@ export interface DraftFilters {
   movement: string;
   status: string;
   failureType: string;
-  clusterId: number | null;
+  clusterIds: number[];
   minimum: string;
   maximum: string;
   stands: string[];
+  runways: string[];
   start: string;
   end: string;
   issues: boolean;
@@ -81,14 +81,33 @@ export function FlightFilterBar({
 }: FlightFilterBarProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
-  const [standSearch, setStandSearch] = useState('');
 
-  const visibleStands = useMemo(
+  const clusterOptions = useMemo(
     () =>
-      ['', ...(catalogue?.stand_options ?? [])].filter(stand =>
-        (stand || '空机位').toLowerCase().includes(standSearch.toLowerCase()),
-      ),
-    [catalogue, standSearch],
+      standClusters.map(cluster => ({
+        value: String(cluster.c_id),
+        label: formatClusterLabel(cluster),
+        searchText: `${formatClusterLabel(cluster)} ${cluster.stand_refs.join(' ')}`,
+      })),
+    [standClusters],
+  );
+
+  const standOptions = useMemo(
+    () =>
+      ['', ...(catalogue?.stand_options ?? [])].map(stand => ({
+        value: stand,
+        label: stand || '空机位',
+      })),
+    [catalogue?.stand_options],
+  );
+
+  const runwayOptions = useMemo(
+    () =>
+      ['', ...(catalogue?.runway_options ?? [])].map(runway => ({
+        value: runway,
+        label: runway || '空跑道',
+      })),
+    [catalogue?.runway_options],
   );
 
   return (
@@ -183,25 +202,36 @@ export function FlightFilterBar({
         )}
 
         {standClusters.length > 0 && (
-          <Select
-            value={draft.clusterId !== null ? String(draft.clusterId) : ALL_VALUE}
-            onValueChange={value =>
-              onDraftChange({ ...draft, clusterId: value === ALL_VALUE ? null : Number(value) })
-            }
-          >
-            <SelectTrigger aria-label="机位类" className="w-[120px] shrink-0">
-              <SelectValue placeholder="机位类" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_VALUE}>全部机位类</SelectItem>
-              {standClusters.map(cluster => (
-                <SelectItem key={cluster.c_id} value={String(cluster.c_id)}>
-                  {formatClusterLabel(cluster)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <MultiSelectFilter
+            options={clusterOptions}
+            value={draft.clusterIds.map(String)}
+            onChange={next => onDraftChange({ ...draft, clusterIds: next.map(Number) })}
+            placeholder="全部机位类"
+            searchPlaceholder="搜索机位类…"
+            ariaLabel="机位类"
+            className="w-[132px] shrink-0"
+          />
         )}
+
+        <MultiSelectFilter
+          options={standOptions}
+          value={draft.stands}
+          onChange={next => onDraftChange({ ...draft, stands: next })}
+          placeholder="全部机位"
+          searchPlaceholder="搜索机位…"
+          ariaLabel="机位"
+          className="w-[120px] shrink-0"
+        />
+
+        <MultiSelectFilter
+          options={runwayOptions}
+          value={draft.runways}
+          onChange={next => onDraftChange({ ...draft, runways: next })}
+          placeholder="全部跑道"
+          searchPlaceholder="搜索跑道…"
+          ariaLabel="跑道"
+          className="w-[120px] shrink-0"
+        />
 
         <Popover open={advancedOpen} onOpenChange={setAdvancedOpen}>
           <PopoverTrigger asChild>
@@ -216,48 +246,6 @@ export function FlightFilterBar({
             </Button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-80 space-y-3 p-3">
-            <div className="space-y-1.5">
-              <span className="text-xs font-semibold text-foreground">机位筛选</span>
-              <Input
-                type="search"
-                aria-label="搜索机位"
-                placeholder="搜索机位…"
-                value={standSearch}
-                onChange={event => setStandSearch(event.target.value)}
-              />
-              <ScrollArea className="h-32 rounded-md border border-border bg-muted/40 p-1">
-                <div className="space-y-0.5">
-                  {visibleStands.map(stand => {
-                    const checked = draft.stands.includes(stand);
-                    const label = stand || '空机位';
-                    return (
-                      <Label
-                        key={stand || '__empty'}
-                        className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal text-foreground hover:bg-accent"
-                      >
-                        <Checkbox
-                          aria-label={label}
-                          checked={checked}
-                          onCheckedChange={next => {
-                            const isChecked = next === true;
-                            onDraftChange(value => ({
-                              ...value,
-                              stands: isChecked
-                                ? [...value.stands, stand]
-                                : value.stands.filter(item => item !== stand),
-                            }));
-                          }}
-                        />
-                        <span>{label}</span>
-                      </Label>
-                    );
-                  })}
-                </div>
-              </ScrollArea>
-            </div>
-
-            <Separator />
-
             <div className="grid grid-cols-2 gap-2">
               <Label className="grid gap-1 font-normal">
                 <span className="text-muted-foreground">最小观测点数</span>

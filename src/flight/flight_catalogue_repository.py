@@ -25,6 +25,10 @@ _EFFECTIVE_STAND_COUNT_SQL = (
     "CASE WHEN f.stand_override IS NULL THEN 0 ELSE 1 END "
     "ELSE f.stand_count END"
 )
+_EFFECTIVE_RUNWAY_SQL = (
+    "NULLIF(BTRIM(CASE WHEN f.movement = 'departure' THEN f.org_runway "
+    "WHEN f.movement = 'arrival' THEN f.dst_runway ELSE NULL END), '')"
+)
 _FLIGHT_KEY_SQL = "public.flight_key_for(f.movement, f.flight_id)"
 FLIGHT_SORT_COLUMNS: dict[str, str] = {
     "point_count": "f.point_count",
@@ -68,6 +72,7 @@ def _build_filter_where(
     min_points: int = 0,
     max_points: int | None = None,
     stands: tuple[str, ...] = (),
+    runways: tuple[str, ...] = (),
     start_date: date | None = None,
     end_date: date | None = None,
     issues_only: bool = False,
@@ -103,6 +108,9 @@ def _build_filter_where(
             f"AND COALESCE({_EFFECTIVE_STAND_SQL}, '') = ANY(:stands)"
         )
         params["stands"] = list(stands)
+    if runways:
+        clauses.append(f"COALESCE({_EFFECTIVE_RUNWAY_SQL}, '') = ANY(:runways)")
+        params["runways"] = list(runways)
     if start_date is not None:
         start_ts = datetime.combine(start_date, time.min, ZoneInfo(display_timezone))
         clauses.append("f.start_time >= :start_ts")
@@ -165,6 +173,16 @@ class FlightCatalogueRepository:
                 ORDER BY stand
                 """
             ).fetchall()
+            runway_rows = connection.execute(
+                f"""
+                SELECT DISTINCT {_EFFECTIVE_RUNWAY_SQL} AS runway
+                FROM public.flights f
+                WHERE f.start_time IS NOT NULL
+                  AND f.end_time IS NOT NULL
+                  AND ({_EFFECTIVE_RUNWAY_SQL}) IS NOT NULL
+                ORDER BY runway
+                """
+            ).fetchall()
 
         total, max_points, min_date, max_date = (
             stats_row if stats_row is not None else (0, 0, None, None)
@@ -175,6 +193,7 @@ class FlightCatalogueRepository:
             "dataset_min_date": min_date.isoformat() if min_date is not None else None,
             "dataset_max_date": max_date.isoformat() if max_date is not None else None,
             "stand_options": [str(row[0]) for row in stand_rows],
+            "runway_options": [str(row[0]) for row in runway_rows],
         }
 
     def get_by_keys(self, flight_keys: Sequence[str]) -> dict[str, FlightSummary]:
@@ -214,6 +233,7 @@ class FlightCatalogueRepository:
         min_points: int = 0,
         max_points: int | None = None,
         stands: tuple[str, ...] = (),
+        runways: tuple[str, ...] = (),
         start_date: date | None = None,
         end_date: date | None = None,
         issues_only: bool = False,
@@ -236,6 +256,7 @@ class FlightCatalogueRepository:
             min_points=min_points,
             max_points=max_points,
             stands=stands,
+            runways=runways,
             start_date=start_date,
             end_date=end_date,
             issues_only=issues_only,
@@ -282,6 +303,7 @@ class FlightCatalogueRepository:
         min_points: int = 0,
         max_points: int | None = None,
         stands: tuple[str, ...] = (),
+        runways: tuple[str, ...] = (),
         start_date: date | None = None,
         end_date: date | None = None,
         issues_only: bool = False,
@@ -299,6 +321,7 @@ class FlightCatalogueRepository:
             min_points=min_points,
             max_points=max_points,
             stands=stands,
+            runways=runways,
             start_date=start_date,
             end_date=end_date,
             issues_only=issues_only,
@@ -326,6 +349,7 @@ class FlightCatalogueRepository:
         min_points: int = 0,
         max_points: int | None = None,
         stands: tuple[str, ...] = (),
+        runways: tuple[str, ...] = (),
         start_date: date | None = None,
         end_date: date | None = None,
         display_timezone: str = BEIJING,
@@ -336,6 +360,7 @@ class FlightCatalogueRepository:
             min_points=min_points,
             max_points=max_points,
             stands=stands,
+            runways=runways,
             start_date=start_date,
             end_date=end_date,
             display_timezone=display_timezone,

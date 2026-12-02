@@ -103,6 +103,7 @@ class RouteLibraryService:
         stand_ref: str | None = None,
         stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
+        runway_refs: Sequence[str] | None = None,
         status: str | None = None,
         all_graphs: bool = False,
         sort_by: str | None = None,
@@ -122,6 +123,11 @@ class RouteLibraryService:
         normalized_runway = (
             normalize_runway_ref(runway_ref) if runway_ref and runway_ref.strip() else None
         )
+        normalized_runways = (
+            None
+            if runway_refs is None
+            else [normalize_runway_ref(item) for item in runway_refs if item and item.strip()]
+        )
         normalized_status = RouteStatus(status).value if status else None
         start = (page - 1) * page_size
 
@@ -131,6 +137,7 @@ class RouteLibraryService:
             stand_ref=normalized_stand,
             stand_refs=normalized_stands,
             runway_ref=normalized_runway,
+            runway_refs=normalized_runways,
             status=normalized_status,
             query=query,
             sort_by=sort_by,
@@ -167,6 +174,7 @@ class RouteLibraryService:
         stand_ref: str | None = None,
         stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
+        runway_refs: Sequence[str] | None = None,
         status: str | None = None,
     ) -> dict[str, Any]:
         """Return selectable (current-graph) route_ids matching active filters."""
@@ -180,6 +188,11 @@ class RouteLibraryService:
         normalized_runway = (
             normalize_runway_ref(runway_ref) if runway_ref and runway_ref.strip() else None
         )
+        normalized_runways = (
+            None
+            if runway_refs is None
+            else [normalize_runway_ref(item) for item in runway_refs if item and item.strip()]
+        )
         normalized_status = RouteStatus(status).value if status else None
         route_ids = self.repository.query_route_ids(
             graph_id=self.graph_id,
@@ -187,6 +200,7 @@ class RouteLibraryService:
             stand_ref=normalized_stand,
             stand_refs=normalized_stands,
             runway_ref=normalized_runway,
+            runway_refs=normalized_runways,
             status=normalized_status,
             query=query,
         )
@@ -381,6 +395,7 @@ class RouteLibraryService:
         stand_ref: str | None = None,
         stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
+        runway_refs: Sequence[str] | None = None,
         status: str | None = None,
         all_graphs: bool = False,
     ) -> dict[str, Any]:
@@ -397,6 +412,11 @@ class RouteLibraryService:
             normalized_runway = (
                 normalize_runway_ref(runway_ref) if runway_ref and runway_ref.strip() else None
             )
+            normalized_runways = (
+                None
+                if runway_refs is None
+                else [normalize_runway_ref(item) for item in runway_refs if item and item.strip()]
+            )
             normalized_status = RouteStatus(status).value if status else None
             entries = self.repository.find_by_od(
                 graph_id=None if all_graphs else self.graph_id,
@@ -404,6 +424,7 @@ class RouteLibraryService:
                 stand_ref=normalized_stand,
                 stand_refs=normalized_stands,
                 runway_ref=normalized_runway,
+                runway_refs=normalized_runways,
                 status=normalized_status,
                 query=query,
             )

@@ -44,10 +44,21 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const { loadFlight } = useMapEntries();
 
   const saved = useMemo(readStoredFlightState, []);
-  const initialFilters = useMemo(
-    () => ({ ...defaultFlightFilters, ...saved.filters, stands: saved.filters?.stands ?? [] }),
-    [saved],
-  );
+  const initialFilters = useMemo(() => {
+    const raw = saved.filters as (Partial<FlightFilters> & { clusterId?: number | null }) | undefined;
+    const clusterIds = Array.isArray(raw?.clusterIds)
+      ? raw.clusterIds
+      : typeof raw?.clusterId === 'number'
+        ? [raw.clusterId]
+        : [];
+    return {
+      ...defaultFlightFilters,
+      ...saved.filters,
+      clusterIds,
+      stands: saved.filters?.stands ?? [],
+      runways: saved.filters?.runways ?? [],
+    };
+  }, [saved]);
   const [draft, setDraft] = useState<DraftFilters>(() => toDraft(initialFilters));
   const [filters, setFilters] = useState<FlightFilters>(initialFilters);
   const [page, setPage] = useState(Number.isInteger(saved.page) && saved.page! > 0 ? saved.page! : 1);

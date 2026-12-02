@@ -408,6 +408,7 @@ class FlightFilterRequest(ApiModel):
     min_points: int = Field(default=0, ge=0)
     max_points: int | None = Field(default=None, ge=0)
     stands: list[str] = Field(default_factory=list)
+    runways: list[str] = Field(default_factory=list)
     start_date: date | None = None
     end_date: date | None = None
     issues_only: bool = False
@@ -467,6 +468,7 @@ class TimeDisplayResponse(ApiModel):
 class FlightCatalogueResponse(ApiModel):
     items: list[FlightCatalogueItemResponse]
     stand_options: list[str]
+    runway_options: list[str] = Field(default_factory=list)
     issue_count: int = 0
     can_edit_issues: bool = True
     total: int
@@ -510,6 +512,7 @@ class RouteSelectionRequest(ApiModel):
     stand_ref: str | None = None
     stand_refs: list[str] = Field(default_factory=list)
     runway_ref: str | None = None
+    runway_refs: list[str] = Field(default_factory=list)
     status: str | None = None
     all_graphs: bool = False
 

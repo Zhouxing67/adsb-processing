@@ -2,6 +2,7 @@ import './register-typescript.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { propertyPatch, requireRevision } from '../src/domain/properties.ts';
+import { resolveEffectiveStands } from '../src/domain/features.ts';
 import {
   canonicalSegmentKey,
   computeOffsetMiterJoin,
@@ -55,4 +56,14 @@ test('continuous miter join flows smoothly across turns and pins U-turn reversal
 
   const reversal = computeOffsetMiterJoin(p0, p1, p0, -5, 5);
   assert.equal(reversal, null);
+});
+
+test('resolveEffectiveStands unions selected stands and clusters and guards empty clusters', () => {
+  const clusters = [
+    { c_id: 1, name: 'A', stands: [], stand_refs: ['103', '104'] },
+    { c_id: 2, name: 'Empty', stands: [], stand_refs: [] },
+  ];
+  assert.deepEqual(resolveEffectiveStands(['105'], [], clusters), ['105']);
+  assert.deepEqual(resolveEffectiveStands(['104', '105'], [1], clusters), ['104', '105', '103']);
+  assert.deepEqual(resolveEffectiveStands([], [2], clusters), ['__unmatched_cluster__']);
 });

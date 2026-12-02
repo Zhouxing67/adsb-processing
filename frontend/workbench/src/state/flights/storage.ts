@@ -4,10 +4,11 @@ export interface FlightFilters {
   movement: string;
   status: string;
   failureType: string;
-  clusterId: number | null;
+  clusterIds: number[];
   minimum: number;
   maximum: number | null;
   stands: string[];
+  runways: string[];
   start: string;
   end: string;
   issues: boolean;
@@ -39,10 +40,11 @@ export const defaultFlightFilters: FlightFilters = {
   movement: '',
   status: '',
   failureType: '',
-  clusterId: null,
+  clusterIds: [],
   minimum: 0,
   maximum: null,
   stands: [],
+  runways: [],
   start: '',
   end: '',
   issues: false,

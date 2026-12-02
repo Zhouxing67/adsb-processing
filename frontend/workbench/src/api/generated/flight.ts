@@ -855,6 +855,8 @@ export interface components {
             page: number;
             /** Page Size */
             page_size: number;
+            /** Runway Options */
+            runway_options?: string[];
             /** Stand Options */
             stand_options: string[];
             time: components["schemas"]["TimeDisplayResponse"];
@@ -1637,6 +1639,7 @@ export interface operations {
                 min_points?: number;
                 max_points?: number | null;
                 stands?: string[];
+                runways?: string[];
                 start_date?: string | null;
                 end_date?: string | null;
                 issues_only?: boolean;
@@ -1687,6 +1690,7 @@ export interface operations {
                 min_points?: number;
                 max_points?: number | null;
                 stands?: string[];
+                runways?: string[];
                 start_date?: string | null;
                 end_date?: string | null;
                 issues_only?: boolean;
@@ -2110,6 +2114,7 @@ export interface operations {
                 stand_ref?: string | null;
                 stand_refs?: string[];
                 runway_ref?: string | null;
+                runway_refs?: string[];
                 status?: string | null;
                 all_graphs?: boolean;
             };
@@ -2156,6 +2161,7 @@ export interface operations {
                 stand_ref?: string | null;
                 stand_refs?: string[];
                 runway_ref?: string | null;
+                runway_refs?: string[];
                 status?: string | null;
                 all_graphs?: boolean;
                 sort_by?: ("flight_count" | "total_length_m" | "edge_count") | null;
