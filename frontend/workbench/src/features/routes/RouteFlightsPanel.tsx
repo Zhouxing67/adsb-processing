@@ -1,29 +1,28 @@
 import { api } from '@/api/client';
 import type { FlightItem, RouteItem } from '@/api/types';
 import { useMatchIssues } from '@/api/useWorkbenchQueries';
-import { isAborted } from '@/features/map/mapEntries';
-import { useMapBatchLoader } from '@/features/map/useMapBatchLoader';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { mapActions } from '@/state/map/mapActions';
-import { showError, showStatus } from '@/state/notifications/useStatusStore';
+import { showStatus } from '@/state/notifications/useStatusStore';
+import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Crosshair, FileText, Layers, MapPinOff, MapPinPlus, RefreshCw, Route, X } from 'lucide-react';
-import { useState } from 'react';
+import { FileText, Layers, MapPinOff, MapPinPlus, RefreshCw, Route, X } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
+import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
-import { ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
+import { FLIGHT_COLORS as colors, ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { routeQueryKeys } from './routeQueries';
-
-const QUICK_OVERLAY_LIMIT = 5;
+import { ROUTE_COMPARISON_LIMIT, useRouteComparisonOverlay } from './useRouteComparisonOverlay';
 
 interface RouteFlightsPanelProps {
   routeId: string;
@@ -39,11 +38,18 @@ export function RouteFlightsPanel({
   onClose,
 }: RouteFlightsPanelProps) {
   const { issueKeys, issuesLoaded } = useMatchIssues();
-  const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
+  const comparisonRouteId = useRouteInspectionStore(store => store.comparisonRouteId);
+  const comparisonTrajectories = useRouteInspectionStore(store => store.comparisonTrajectories);
+  const autoOverlayOnStep = useRouteInspectionStore(store => store.autoOverlayOnStep);
   const queryClient = useQueryClient();
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const { loadFlight, ensureRoute } = useMapEntries(routeId);
+  const { ensureRoute } = useMapEntries(routeId);
+  const {
+    loadingRouteId,
+    busyFlightKey,
+    toggleTopFlights,
+    toggleSingleFlight,
+  } = useRouteComparisonOverlay();
 
   const flightsQuery = useQuery({
     queryKey: routeQueryKeys.flights(routeId),
@@ -55,6 +61,11 @@ export function RouteFlightsPanel({
   const items = data?.items ?? [];
   const loading = flightsQuery.isFetching;
   const error = flightsQuery.error instanceof Error ? flightsQuery.error.message : '';
+  const batchLoading = loadingRouteId === routeId;
+
+  const isCurrentComparison = comparisonRouteId === routeId;
+  const overlaidCount = isCurrentComparison ? comparisonTrajectories.size : 0;
+  const routeOnMap = route ? mapRoutes.has(route.route_id) : false;
 
   const ensureRouteOnMap = async (target: RouteItem, focus = false) => {
     const ready = await ensureRoute({ ...target, label: formatRouteOd(target) });
@@ -62,66 +73,30 @@ export function RouteFlightsPanel({
     return ready;
   };
 
-  const handleToggleFlight = async (item: FlightItem) => {
-    if (useMapLayerStore.getState().flightsLayer.entries.has(item.flight_key)) {
-      mapActions.setFlight({ key: item.flight_key, value: null });
-      return;
-    }
-    setBusyKey(item.flight_key);
-    try {
-      if (route) await ensureRouteOnMap(route, false);
-      const value = await loadFlight({ flight_key: item.flight_key, label: item.flight_id, pathVisible: false });
-      mapActions.setFlight({ key: item.flight_key, value });
-      mapActions.focusFlight({ key: item.flight_key, preserveView: splitView });
-    } catch (failure) {
-      if (!isAborted(failure)) showError(failure instanceof Error ? failure.message : '航班轨迹加载失败');
-    } finally {
-      setBusyKey(current => (current === item.flight_key ? null : current));
-    }
-  };
-
-  const mapLoader = useMapBatchLoader({
-    scope: routeId, unitLabel: '支撑航班', getKey: (item: FlightItem) => item.flight_key,
-    fetchEntry: (item, signal) => loadFlight({ flight_key: item.flight_key, label: item.flight_id, pathVisible: false }, signal),
-    onCommitAdd: entries => {
-      mapActions.addFlights({ entries });
-      if (route?.matches_current_graph) mapActions.focusRoute({ routeId: route.route_id, preserveView: splitView });
-    },
-  });
-  const [preparingOverlay, setPreparingOverlay] = useState(false);
-  const batchLoading = preparingOverlay || mapLoader.addingProgress !== null;
-  const handleOverlaySample = async () => {
+  const handleOverlayTop = async () => {
     if (!route || items.length === 0) return;
-    setPreparingOverlay(true);
-    try {
-      await ensureRouteOnMap(route);
-      const sample = items.slice(0, QUICK_OVERLAY_LIMIT);
-      const existing = useMapLayerStore.getState().flightsLayer.entries;
-      const pending = sample.filter(item => !existing.has(item.flight_key));
-      if (!pending.length) {
-        if (route.matches_current_graph) mapActions.focusRoute({ routeId: route.route_id, preserveView: splitView });
-        showStatus(`所选 ${sample.length} 架次支撑航班均已在地图中`);
-      } else await mapLoader.loadItems(pending);
-    } catch (failure) {
-      if (!isAborted(failure)) showError(failure instanceof Error ? failure.message : '批量叠加轨迹失败');
-    } finally { setPreparingOverlay(false); }
+    if (!routeOnMap && route.matches_current_graph) {
+      await ensureRouteOnMap(route, true);
+    }
+    await toggleTopFlights(routeId, { items });
   };
 
-  const onMapKeys = items.filter(item => mapFlights.has(item.flight_key)).map(item => item.flight_key);
-  const routeOnMap = route ? mapRoutes.has(route.route_id) : false;
+  const handleToggleFlight = async (item: FlightItem) => {
+    if (route && !routeOnMap && route.matches_current_graph) {
+      await ensureRouteOnMap(route, false);
+    }
+    await toggleSingleFlight(routeId, item);
+  };
 
-  const handleRemoveOverlaid = () => {
-    for (const key of onMapKeys) {
-      mapActions.setFlight({ key, value: null });
-    }
-    if (onMapKeys.length > 0) {
-      showStatus(`已移出 ${onMapKeys.length} 条支撑航班轨迹`);
-    }
+  const handleClearComparison = () => {
+    if (overlaidCount === 0) return;
+    routeInspectionActions.clearComparisonTrajectories();
+    showStatus(`已清除 ${overlaidCount} 条路径比对轨迹`);
   };
 
   return (
-    <aside className="relative flex h-full min-h-0 w-full flex-col bg-muted">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+    <aside className="relative flex h-full min-h-0 w-full flex-col bg-background">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4">
         <div className="min-w-0">
           <h2 className="m-0 truncate text-[15px] leading-tight font-semibold text-foreground">支撑航班</h2>
           {route && (
@@ -148,7 +123,7 @@ export function RouteFlightsPanel({
       </div>
 
       {route && (
-        <div className="shrink-0 space-y-2.5 border-b border-border bg-background/70 px-4 py-3 text-xs">
+        <div className="shrink-0 space-y-2.5 border-b border-border bg-muted/40 px-4 py-3 text-xs">
           <div className="grid grid-cols-3 gap-1.5 tabular-nums">
             <div className="rounded-md border border-border/70 bg-background px-2 py-1.5">
               <strong className="block text-sm leading-tight font-semibold text-foreground">
@@ -169,20 +144,24 @@ export function RouteFlightsPanel({
               <span className="mt-0.5 block text-[11px] text-muted-foreground">支撑架次</span>
             </div>
           </div>
+
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <Button
-                variant="default"
+                variant={overlaidCount > 0 ? 'secondary' : 'default'}
                 size="xs"
                 className="h-7 gap-1 px-2 text-xs"
                 disabled={batchLoading || items.length === 0}
-                onClick={() => void handleOverlaySample()}
+                title="快捷键 T：叠加或清除当前路径前 5 条比对轨迹（不加入航班侧栏）"
+                onClick={() => void handleOverlayTop()}
               >
                 {batchLoading ? <Spinner className="h-3 w-3" /> : <Layers className="h-3.5 w-3.5" />}
                 <span>
-                  {items.length <= QUICK_OVERLAY_LIMIT
-                    ? `叠加全部（${items.length}）`
-                    : `叠加前 ${QUICK_OVERLAY_LIMIT} 条轨迹`}
+                  {overlaidCount > 0
+                    ? `清除比对（${overlaidCount}）`
+                    : items.length <= ROUTE_COMPARISON_LIMIT
+                      ? `比对全部（${items.length}）`
+                      : `比对前 ${ROUTE_COMPARISON_LIMIT} 条`}
                 </span>
               </Button>
               {route.matches_current_graph && (
@@ -197,25 +176,38 @@ export function RouteFlightsPanel({
                   <span>{routeOnMap ? '定位路径' : '路径上地图'}</span>
                 </Button>
               )}
-              {onMapKeys.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                  onClick={handleRemoveOverlaid}
-                >
-                  移出已叠（{onMapKeys.length}）
-                </Button>
-              )}
             </div>
             <Badge variant="secondary" className="h-5 px-1.5 text-[11px] font-normal">
               {routeStatusLabels[route.status] ?? route.status}
             </Badge>
           </div>
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <Label
+              className="flex cursor-pointer items-center gap-1.5 text-[11px] font-normal text-muted-foreground hover:text-foreground"
+              title="切换巡检路径（↑/↓）时自动叠加新路径前 5 条比对轨迹"
+            >
+              <Checkbox
+                checked={autoOverlayOnStep}
+                onCheckedChange={checked => routeInspectionActions.setAutoOverlayOnStep(checked === true)}
+              />
+              <span>巡检自动叠加前 {ROUTE_COMPARISON_LIMIT} 条</span>
+            </Label>
+            {overlaidCount > 0 && (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="h-5 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                onClick={handleClearComparison}
+              >
+                清除
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
-      <ScrollArea className="min-h-0 flex-1 bg-background/60">
+      <ScrollArea className="min-h-0 flex-1 bg-background">
         {loading && !data ? (
           <div className="grid place-items-center py-12">
             <Spinner className="h-5 w-5" />
@@ -229,17 +221,26 @@ export function RouteFlightsPanel({
         ) : (
           <div className="divide-y divide-border/60 px-2 py-1">
             {items.map(item => {
-              const onMap = mapFlights.has(item.flight_key);
+              const comparisonEntry = isCurrentComparison ? comparisonTrajectories.get(item.flight_key) : undefined;
+              const overlaid = Boolean(comparisonEntry);
               const isIssue = issuesLoaded ? issueKeys.has(item.flight_key) : Boolean(item.is_issue);
-              const busy = busyKey === item.flight_key || batchLoading;
+              const busy = busyFlightKey === item.flight_key || batchLoading;
+              const slotColor = comparisonEntry ? colors[comparisonEntry.slot % colors.length] : undefined;
               return (
                 <div
                   key={item.flight_key}
                   className={cn(
-                    'group flex flex-col gap-1 rounded-md px-2 py-2 transition-colors hover:bg-background',
-                    onMap && 'bg-background shadow-2xs',
+                    'group relative flex flex-col gap-1 rounded-md py-2 pr-2 transition-colors hover:bg-muted/50',
+                    overlaid ? 'bg-muted/40 pl-3.5' : 'pl-2',
                   )}
                 >
+                  {slotColor && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-2 left-1 top-2 w-[3px] rounded-full"
+                      style={{ backgroundColor: slotColor }}
+                    />
+                  )}
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <Tooltip>
@@ -265,25 +266,14 @@ export function RouteFlightsPanel({
                     <div className="flex shrink-0 items-center gap-0.5">
                       <IconActionButton
                         size="icon-xs"
-                        variant={onMap ? 'secondary' : 'ghost'}
+                        variant={overlaid ? 'secondary' : 'ghost'}
                         disabled={busy}
-                        label={onMap ? '移出地图' : '叠加原始轨迹'}
-                        tooltip={onMap ? '移出地图' : '叠加原始轨迹'}
+                        label={overlaid ? '取消叠加比对轨迹' : '叠加比对轨迹'}
+                        tooltip={overlaid ? '取消叠加比对轨迹' : '叠加原始轨迹用于路径比对（不加入航班侧栏）'}
                         onClick={() => void handleToggleFlight(item)}
                       >
-                        {onMap ? <MapPinOff className="h-3 w-3" /> : <MapPinPlus className="h-3 w-3" />}
+                        {overlaid ? <MapPinOff className="h-3 w-3" /> : <MapPinPlus className="h-3 w-3" />}
                       </IconActionButton>
-                      {onMap && (
-                        <IconActionButton
-                          size="icon-xs"
-                          reveal="rail"
-                          label="在地图中定位"
-                          tooltip="在地图中定位"
-                          onClick={() => mapActions.focusFlight({ key: item.flight_key, preserveView: splitView })}
-                        >
-                          <Crosshair className="h-3 w-3" />
-                        </IconActionButton>
-                      )}
                       <IconActionButton
                         size="icon-xs"
                         reveal="rail"
@@ -313,7 +303,6 @@ export function RouteFlightsPanel({
           仅展示最近 {items.length} / 共 {data.total} 架次
         </div>
       )}
-      {mapLoader.addingProgress && <Button variant="ghost" size="sm" onClick={mapLoader.cancel}>取消加载</Button>}
     </aside>
   );
 }

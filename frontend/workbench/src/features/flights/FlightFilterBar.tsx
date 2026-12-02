@@ -111,7 +111,7 @@ export function FlightFilterBar({
           aria-label="路径 ID 精确搜索"
           value={draft.routeId}
           placeholder="路径 ID（精确）"
-          className="w-[152px] shrink-0 font-mono text-xs"
+          className="w-[152px] shrink-0 tabular-nums"
           onChange={event => onDraftChange({ ...draft, routeId: event.target.value })}
           onKeyDown={event => {
             if (event.key === 'Enter') onValidateAndApply();

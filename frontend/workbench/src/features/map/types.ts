@@ -1,3 +1,4 @@
+import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import type { FocusFeatureRequest, FocusFlightRequest } from '@/state/workbench/types';
 import type {
   LineGeometry,
@@ -29,6 +30,7 @@ export interface MapViewProps {
   state: WorkbenchState;
   flights: Map<string, MapFlightEntry>;
   routes?: Map<string, MapRouteEntry>;
+  comparisonTrajectories?: Map<string, RouteComparisonTrajectory>;
   baseLayer?: 'none' | 'osm' | 'satellite';
   showEdges?: boolean;
   showSourceEdges?: boolean;

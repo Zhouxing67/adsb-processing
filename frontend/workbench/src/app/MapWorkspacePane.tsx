@@ -14,9 +14,13 @@ import type { MapPreviewLine } from '@/features/map/types';
 import { cn } from '@/lib/utils';
 import { useEditorStore } from '@/state/editor/useEditorStore';
 import { mapActions } from '@/state/map/mapActions';
-import { useWorkspaceMapLayers } from '@/state/map/useMapLayerStore';
+import { useWorkspaceMapLayers, useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useObservationStore } from '@/state/map/useObservationStore';
+import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
+import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useMemo } from 'react';
+
+const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
 
 interface MapWorkspacePaneProps {
   active: boolean;
@@ -62,6 +66,9 @@ export function MapWorkspacePane({
   const editorTool = useEditorStore(store => store.tool);
   const focusFeatureRequest = useEditorStore(store => store.focusFeatureRequest);
   const observationLocation = useObservationStore(store => store.location);
+  const routesVisible = useMapLayerStore(store => store.routesLayer.visible);
+  const comparisonTrajectories = useRouteInspectionStore(store => store.comparisonTrajectories);
+  const visibleComparisonTrajectories = routesVisible ? comparisonTrajectories : EMPTY_COMPARISONS;
   const {
     visibleMapFlights,
     visibleMapRoutes,
@@ -111,6 +118,7 @@ export function MapWorkspacePane({
         state={state}
         flights={visibleMapFlights}
         routes={visibleMapRoutes}
+        comparisonTrajectories={visibleComparisonTrajectories}
         baseLayer={layers.base}
         showEdges={layers.edges}
         showSourceEdges={showSourceEdges}

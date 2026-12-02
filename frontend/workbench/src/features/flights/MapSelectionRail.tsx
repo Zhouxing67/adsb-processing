@@ -30,6 +30,7 @@ interface MapSelectionRailProps {
   onLayers(value: LayerSettings): void;
   submitMatches(keys: string[], force: boolean): Promise<void>;
   splitView: boolean;
+  activeClusterId?: number | null;
   onOpenDetail(flightKey: string): Promise<void>;
   onFocusCluster?(clusterId: number): void;
 }
@@ -39,6 +40,7 @@ export function MapSelectionRail({
   layers,
   onLayers,
   splitView,
+  activeClusterId,
   onOpenDetail,
   onFocusCluster,
   submitMatches,
@@ -370,14 +372,21 @@ export function MapSelectionRail({
 
       {tab === 'layers' && (
         <div className="min-h-0 flex-1 overflow-hidden bg-background/60">
-          <Inspector state={state} layers={layers} onLayers={onLayers} onFocusCluster={onFocusCluster} embedded />
+          <Inspector
+            state={state}
+            layers={layers}
+            onLayers={onLayers}
+            activeClusterId={activeClusterId}
+            onFocusCluster={onFocusCluster}
+            embedded
+          />
         </div>
       )}
 
       <div
         role="tablist"
         aria-label="左侧栏切换"
-        className="grid shrink-0 grid-cols-3 gap-1 border-t border-border bg-muted p-1.5"
+        className="grid shrink-0 grid-cols-3 gap-1 border-t border-border bg-muted px-1.5 py-2"
       >
         {(
           [

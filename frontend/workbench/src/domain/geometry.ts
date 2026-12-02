@@ -81,6 +81,160 @@ export function offsetSegmentWithPinnedEndpoints(
   });
 }
 
+export interface PolylineOffsetOptions {
+  /** Signed left-normal offset in meters along the travel direction of the segment. */
+  offsetMeters: number;
+  /** Optional explicit start point override (e.g. miter join with previous shared edge). */
+  startPoint?: LngLat;
+  /** Optional explicit end point override (e.g. miter join with next shared edge). */
+  endPoint?: LngLat;
+}
+
+/**
+ * Computes a clamped miter-join vertex between two consecutive directed segments
+ * meeting at `vertex`, with travel-direction left-normal offsets `offsetA` and `offsetB` (meters).
+ * Returns `null` for sharp reversals (U-turns) where the path should meet at the graph node.
+ */
+export function computeOffsetMiterJoin(
+  prevPoint: LngLat,
+  vertex: LngLat,
+  nextPoint: LngLat,
+  offsetA: number,
+  offsetB: number,
+): [number, number] | null {
+  const meanLatRad = vertex[1] * (Math.PI / 180);
+  const metersPerDegLng = METERS_PER_DEG_LAT * Math.max(0.1, Math.cos(meanLatRad));
+  const ax = (vertex[0] - prevPoint[0]) * metersPerDegLng;
+  const ay = (vertex[1] - prevPoint[1]) * METERS_PER_DEG_LAT;
+  const bx = (nextPoint[0] - vertex[0]) * metersPerDegLng;
+  const by = (nextPoint[1] - vertex[1]) * METERS_PER_DEG_LAT;
+  const lenA = Math.hypot(ax, ay);
+  const lenB = Math.hypot(bx, by);
+  if (lenA < 1e-6 || lenB < 1e-6) return null;
+
+  const uxA = ax / lenA;
+  const uyA = ay / lenA;
+  const uxB = bx / lenB;
+  const uyB = by / lenB;
+
+  // U-turn / reversal: keep the turnaround vertex pinned to the graph node
+  if (uxA * uxB + uyA * uyB < -0.85) return null;
+
+  const nAx = -uyA;
+  const nAy = uxA;
+  const nBx = -uyB;
+  const nBy = uxB;
+
+  const cross = uxA * uyB - uyA * uxB;
+  let dxMeters: number;
+  let dyMeters: number;
+
+  if (Math.abs(cross) < 1e-3) {
+    const avg = (offsetA + offsetB) / 2;
+    dxMeters = nAx * avg;
+    dyMeters = nAy * avg;
+  } else {
+    // Intersect P1 + t * uA = P2 + s * uB where P1 = nA * offsetA, P2 = nB * offsetB
+    const rx = nBx * offsetB - nAx * offsetA;
+    const ry = nBy * offsetB - nAy * offsetA;
+    const t = (rx * uyB - ry * uxB) / cross;
+    dxMeters = nAx * offsetA + t * uxA;
+    dyMeters = nAy * offsetA + t * uyA;
+  }
+
+  const maxOffset = Math.max(Math.abs(offsetA), Math.abs(offsetB));
+  const miterLen = Math.hypot(dxMeters, dyMeters);
+  const maxMiter = Math.max(0.5, maxOffset * 2.2);
+  if (miterLen > maxMiter && miterLen > 1e-6) {
+    const scale = maxMiter / miterLen;
+    dxMeters *= scale;
+    dyMeters *= scale;
+  }
+
+  return [
+    vertex[0] + dxMeters / metersPerDegLng,
+    vertex[1] + dyMeters / METERS_PER_DEG_LAT,
+  ];
+}
+
+/**
+ * Offsets a polyline along its travel-direction left normal by `offsetMeters`.
+ * When `startPoint` / `endPoint` are supplied (continuous shared chains), endpoints stay
+ * seamlessly joined to adjacent offset edges; otherwise they taper cleanly back to the node.
+ */
+export function offsetPolylineSegment(
+  coordinates: ReadonlyArray<LngLat>,
+  { offsetMeters, startPoint, endPoint }: PolylineOffsetOptions,
+): Array<[number, number]> {
+  if (coordinates.length < 2) {
+    return coordinates.map(([lng, lat]) => [lng, lat]);
+  }
+  const hasOffset = Math.abs(offsetMeters) >= 0.01;
+  if (!hasOffset && !startPoint && !endPoint) {
+    return coordinates.map(([lng, lat]) => [lng, lat]);
+  }
+
+  const first = coordinates[0];
+  const last = coordinates[coordinates.length - 1];
+  const meanLatRad = ((first[1] + last[1]) / 2) * (Math.PI / 180);
+  const metersPerDegLng = METERS_PER_DEG_LAT * Math.max(0.1, Math.cos(meanLatRad));
+
+  const shift = (point: LngLat, from: LngLat, to: LngLat): [number, number] => {
+    if (!hasOffset) return [point[0], point[1]];
+    const dx = (to[0] - from[0]) * metersPerDegLng;
+    const dy = (to[1] - from[1]) * METERS_PER_DEG_LAT;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return [point[0], point[1]];
+    const nx = -dy / len;
+    const ny = dx / len;
+    return [
+      point[0] + (nx * offsetMeters) / metersPerDegLng,
+      point[1] + (ny * offsetMeters) / METERS_PER_DEG_LAT,
+    ];
+  };
+
+  const resolvedStart: [number, number] = startPoint ? [startPoint[0], startPoint[1]] : [first[0], first[1]];
+  const resolvedEnd: [number, number] = endPoint ? [endPoint[0], endPoint[1]] : [last[0], last[1]];
+
+  if (coordinates.length === 2) {
+    if (!hasOffset) return [resolvedStart, resolvedEnd];
+    const segLenMeters = Math.hypot(
+      (last[0] - first[0]) * metersPerDegLng,
+      (last[1] - first[1]) * METERS_PER_DEG_LAT,
+    );
+    // Keep taper proportional and gentle; if both ends are miter-joined, just draw a straight parallel line!
+    if (startPoint && endPoint) {
+      return [resolvedStart, resolvedEnd];
+    }
+    const taperFraction = segLenMeters > 1e-3
+      ? Math.min(0.28, Math.max(0.12, (Math.abs(offsetMeters) * 1.4) / segLenMeters))
+      : 0.2;
+    const points: Array<[number, number]> = [resolvedStart];
+    if (!startPoint) {
+      const p1: LngLat = [
+        first[0] + (last[0] - first[0]) * taperFraction,
+        first[1] + (last[1] - first[1]) * taperFraction,
+      ];
+      points.push(shift(p1, first, last));
+    }
+    if (!endPoint) {
+      const p2: LngLat = [
+        first[0] + (last[0] - first[0]) * (1 - taperFraction),
+        first[1] + (last[1] - first[1]) * (1 - taperFraction),
+      ];
+      points.push(shift(p2, first, last));
+    }
+    points.push(resolvedEnd);
+    return points;
+  }
+
+  return coordinates.map((point, index) => {
+    if (index === 0) return resolvedStart;
+    if (index === coordinates.length - 1) return resolvedEnd;
+    return shift(point, coordinates[index - 1], coordinates[index + 1]);
+  });
+}
+
 export interface ConnectedEdgeAngleInput {
   u: string;
   v: string;

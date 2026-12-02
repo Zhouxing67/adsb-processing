@@ -23,38 +23,82 @@ interface InspectorProps {
   layers: LayerSettings;
   onLayers(value: LayerSettings): void;
   sourceEdgeCount?: number;
+  activeClusterId?: number | null;
   onFocusCluster?(clusterId: number): void;
   embedded?: boolean;
 }
 
-export function Inspector({ state, layers, onLayers, sourceEdgeCount, onFocusCluster, embedded = false }: InspectorProps) {
+export function Inspector({
+  state,
+  layers,
+  onLayers,
+  sourceEdgeCount,
+  activeClusterId,
+  onFocusCluster,
+  embedded = false,
+}: InspectorProps) {
   const parkingEdges = state.edges.features.filter(item => item.properties.aeroway === 'parking_position');
   const parking = parkingEdges.length;
   const clusteredParking = parkingEdges.filter(item => item.properties.cluster_id != null).length;
   const derived = state.edges.features.length - parking;
+  const topology = state.topology;
+  const standClusters = state.stand_clusters ?? [];
+
+  const primaryMetrics = [
+    { label: '节点', value: state.node_count.toLocaleString(), tone: 'text-accent-teal' },
+    { label: '边', value: state.edge_count.toLocaleString(), tone: 'text-accent-amber' },
+    ...(state.flight_mode
+      ? [{ label: '航班', value: state.flight_count.toLocaleString(), tone: 'text-primary' }]
+      : []),
+  ];
+
+  const topologyMetrics = topology
+    ? [
+        {
+          label: '连通分量',
+          value: topology.component_count.toLocaleString(),
+          tone: topology.component_count > 1 ? 'text-accent-amber' : 'text-accent-teal',
+        },
+        { label: '最大分量', value: topology.largest_component.toLocaleString(), tone: 'text-accent-teal' },
+        { label: '度为 1', value: topology.dangling_count.toLocaleString(), tone: 'text-accent-amber' },
+        { label: '机位聚类', value: standClusters.length.toLocaleString(), tone: 'text-primary' },
+      ]
+    : [];
 
   return (
     <aside className={embedded ? 'flex h-full min-h-0 w-full flex-col bg-transparent' : 'flex h-full min-h-0 w-full flex-col bg-background'}>
       {!embedded && (
-        <div className="flex h-14 shrink-0 items-center border-b border-border px-5">
-          <h1 className="m-0 text-[15px] font-semibold text-foreground">机场地面网络</h1>
+        <div className="flex h-14 shrink-0 items-center border-b border-border px-4">
+          <h1 className="m-0 text-[15px] font-semibold text-foreground">机场网络与图层</h1>
         </div>
       )}
       <ScrollArea className="min-h-0 flex-1">
         <div className={embedded ? 'space-y-4 p-4' : 'space-y-5 p-5'}>
-          <div className="flex items-center gap-6 border-b border-border pb-4 tabular-nums">
-            <div className="grid gap-0.5">
-              <strong className="text-xl font-semibold text-accent-teal">{state.node_count}</strong>
-              <span className="text-[11px] text-muted-foreground">节点</span>
+          <div className="overflow-hidden rounded-lg border border-border/80 bg-background tabular-nums">
+            <div
+              className={
+                primaryMetrics.length === 3
+                  ? 'grid grid-cols-3 divide-x divide-border/60'
+                  : 'grid grid-cols-2 divide-x divide-border/60'
+              }
+            >
+              {primaryMetrics.map(metric => (
+                <div key={metric.label} className="px-3 py-2.5">
+                  <span className="block text-[11px] text-muted-foreground">{metric.label}</span>
+                  <strong className={`mt-0.5 block truncate text-base leading-tight font-semibold ${metric.tone}`}>
+                    {metric.value}
+                  </strong>
+                </div>
+              ))}
             </div>
-            <div className="grid gap-0.5">
-              <strong className="text-xl font-semibold text-accent-amber">{state.edge_count}</strong>
-              <span className="text-[11px] text-muted-foreground">边</span>
-            </div>
-            {state.flight_mode && (
-              <div className="grid gap-0.5">
-                <strong className="text-xl font-semibold text-primary">{state.flight_count}</strong>
-                <span className="text-[11px] text-muted-foreground">航班</span>
+            {topologyMetrics.length > 0 && (
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border/70 bg-muted/40 px-3 py-2 text-xs">
+                {topologyMetrics.map(metric => (
+                  <div key={metric.label} className="flex items-baseline justify-between gap-2">
+                    <span className="text-[11px] text-muted-foreground">{metric.label}</span>
+                    <span className={`font-semibold ${metric.tone}`}>{metric.value}</span>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -155,14 +199,18 @@ export function Inspector({ state, layers, onLayers, sourceEdgeCount, onFocusClu
               <i className="h-0 w-4 border-t-[3px] border-dashed border-accent-teal" />
               虚线＝原始来源线（只读参考）
             </span>
-            <span className="flex items-center gap-2.5">
-              <i className="h-0 w-4 border-t-[3px] border-dashed border-[#0072b2]" />
-              虚线＝原始轨迹
-            </span>
-            <span className="flex items-center gap-2.5">
-              <i className="h-[3px] w-4 rounded-full bg-[#c2185b]" />
-              实线＝匹配路径
-            </span>
+            {state.flight_mode && (
+              <>
+                <span className="flex items-center gap-2.5">
+                  <i className="h-0 w-4 border-t-[3px] border-dashed border-[#0072b2]" />
+                  虚线＝原始轨迹
+                </span>
+                <span className="flex items-center gap-2.5">
+                  <i className="h-[3px] w-4 rounded-full bg-[#c2185b]" />
+                  实线＝匹配路径
+                </span>
+              </>
+            )}
           </div>
         </section>
 
@@ -172,6 +220,7 @@ export function Inspector({ state, layers, onLayers, sourceEdgeCount, onFocusClu
             totalParkingEdges={parking}
             clusteredParkingEdges={clusteredParking}
             canEdit={state.capabilities.can_edit_graph}
+            activeClusterId={activeClusterId}
             onFocusCluster={onFocusCluster}
           />
         )}

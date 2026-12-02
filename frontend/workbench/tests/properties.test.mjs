@@ -1,7 +1,14 @@
+import './register-typescript.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { propertyPatch, requireRevision } from '../src/domain/properties.ts';
-import { canonicalSegmentKey, offsetSegmentWithPinnedEndpoints, segmentScreenAngleDegrees } from '../src/domain/geometry.ts';
+import {
+  canonicalSegmentKey,
+  computeOffsetMiterJoin,
+  offsetPolylineSegment,
+  offsetSegmentWithPinnedEndpoints,
+  segmentScreenAngleDegrees,
+} from '../src/domain/geometry.ts';
 
 test('property edits allow only the three business fields', () => {
  assert.deepEqual(propertyPatch({ aeroway: 'parking_position', name: ' A ', ref: '01', source_id: 'overwrite' }), {aeroway:'parking_position',name:'A',ref:'01'});
@@ -30,4 +37,22 @@ test('route fan-out keeps endpoints strictly pinned and offsets interior symmetr
  assert.deepEqual(shifted[3], fwd[1]);
  assert.ok(shifted[1][1] > 40.0);
  assert.ok(shifted[2][1] > 40.0);
+});
+
+test('continuous miter join flows smoothly across turns and pins U-turn reversals to the turnaround node', () => {
+  const p0 = [116.5, 40.0];
+  const p1 = [116.501, 40.0];
+  const p2 = [116.501, 40.001];
+
+  const corner = computeOffsetMiterJoin(p0, p1, p2, 5, 5);
+  assert.ok(corner !== null);
+  assert.ok(corner[0] < p1[0]);
+  assert.ok(corner[1] > p1[1]);
+
+  const joinedSeg = offsetPolylineSegment([p0, p1], { offsetMeters: 5, startPoint: [116.5, 40.000045], endPoint: corner });
+  assert.equal(joinedSeg.length, 2);
+  assert.deepEqual(joinedSeg[1], corner);
+
+  const reversal = computeOffsetMiterJoin(p0, p1, p0, -5, 5);
+  assert.equal(reversal, null);
 });

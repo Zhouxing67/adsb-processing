@@ -148,7 +148,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
 
   return (
     <aside className="details relative flex h-full min-h-0 w-full flex-col bg-background">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-5">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="m-0 truncate text-[15px] font-semibold text-foreground" title={node ? feature.properties.id : formatEdgeId(feature.properties.id)}>
             {node ? feature.properties.id : formatEdgeId(feature.properties.id)}

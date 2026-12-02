@@ -3,8 +3,6 @@ import { formatClusterLabel } from '@/domain/features';
 import { DeriveSourcePanel } from '@/features/graph-editor/DeriveSourcePanel';
 import { FeatureDetails } from '@/features/graph-editor/FeatureDetails';
 import { GraphDialog } from '@/features/graph-editor/GraphDialog';
-import type { LayerSettings } from '@/features/graph-editor/Inspector';
-import { Inspector } from '@/features/graph-editor/Inspector';
 import { SourceEdgeDetails } from '@/features/graph-editor/SourceEdgeDetails';
 import { StandClusterReviewPanel } from '@/features/graph-editor/StandClusterReviewPanel';
 import type { useDeriveSourceController } from '@/features/graph-editor/useDeriveSourceController';
@@ -22,16 +20,14 @@ interface WorkspaceRightRailProps {
   editor: ReturnType<typeof useGraphEditorMachine>;
   derive: ReturnType<typeof useDeriveSourceController>;
   inspectedSourceEdge: SourceEdgeFeature | null;
-  sourceEdgeCount?: number;
   reviewedCluster: StandCluster | null;
   reviewedClusterEdges: GeoFeature<LineGeometry, EdgeProperties>[];
   graphEditing: boolean;
   splitView: boolean;
-  layers: LayerSettings;
-  onLayers(value: LayerSettings): void;
   onFocusStand(standRef: string): void;
   onFocusCluster(clusterId: number): void;
   onSelectClusterEdge(edge: GeoFeature<LineGeometry, EdgeProperties>): void;
+  onFocusClusterEdge(edge: GeoFeature<LineGeometry, EdgeProperties>): void;
   onCloseClusterReview(): void;
   onOpenFlightDetail(key: string): Promise<void>;
   onClearInspectedClusterEdges(): void;
@@ -42,16 +38,14 @@ export function WorkspaceRightRail({
   editor,
   derive,
   inspectedSourceEdge,
-  sourceEdgeCount,
   reviewedCluster,
   reviewedClusterEdges,
   graphEditing,
   splitView,
-  layers,
-  onLayers,
   onFocusStand,
   onFocusCluster,
   onSelectClusterEdge,
+  onFocusClusterEdge,
   onCloseClusterReview,
   onOpenFlightDetail,
   onClearInspectedClusterEdges,
@@ -147,17 +141,10 @@ export function WorkspaceRightRail({
         cluster={reviewedCluster}
         edges={reviewedClusterEdges}
         onSelectEdge={onSelectClusterEdge}
+        onFocusEdge={onFocusClusterEdge}
         onClose={onCloseClusterReview}
       />
     );
   }
-  return (
-    <Inspector
-      state={state}
-      layers={layers}
-      onLayers={onLayers}
-      sourceEdgeCount={sourceEdgeCount}
-      onFocusCluster={onFocusCluster}
-    />
-  );
+  return null;
 }

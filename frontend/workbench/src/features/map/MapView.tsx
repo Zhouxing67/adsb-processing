@@ -1,6 +1,7 @@
+import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import type { Map as LeafletMap, LeafletMouseEvent } from 'leaflet';
 import L from 'leaflet';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import type { MapRouteEntry, SelectedFeature, SourceEdgeFeature } from '../../api/types';
 import { formatEdgeId } from '../../domain/features';
 import { AEROWAY_EDGE_COLORS, standClusterColor, UNCLUSTERED_STAND_COLOR } from '../../domain/palette';
@@ -55,9 +56,10 @@ function resolveEdgeWeight(
 }
 
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
+const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
 const EMPTY_PREVIEWS: MapPreviewLine[] = [];
 
-export const MapView = memo(function MapView({ state, flights, routes = EMPTY_ROUTES, baseLayer = 'none', showEdges = true, showSourceEdges = false, sourceEdges = null, sourceEdgesInteractive = false, selectedSourceEdgeId = null, showParking = true, showNodes = true, spreadRoutes = true, colorByCluster = false, zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map', selected = [], highlightOverlays = EMPTY_PREVIEWS, suppressIncidentHighlight = false, drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest, focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation, onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick }: MapViewProps) {
+export const MapView = memo(function MapView({ state, flights, routes = EMPTY_ROUTES, comparisonTrajectories = EMPTY_COMPARISONS, baseLayer = 'none', showEdges = true, showSourceEdges = false, sourceEdges = null, sourceEdgesInteractive = false, selectedSourceEdgeId = null, showParking = true, showNodes = true, spreadRoutes = true, colorByCluster = false, zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map', selected = [], highlightOverlays = EMPTY_PREVIEWS, suppressIncidentHighlight = false, drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest, focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation, onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick }: MapViewProps) {
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const sourceEdgesRendererRef = useRef<L.Renderer | null>(null);
@@ -71,9 +73,13 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
   const nodesGroup = useRef<L.LayerGroup | null>(null);
   const edgesLayerRef = useRef<L.GeoJSON | null>(null);
   const parkingLayerRef = useRef<L.GeoJSON | null>(null);
+  const flightHaloGroup = useRef<L.LayerGroup | null>(null);
   const flightGroup = useRef<L.LayerGroup | null>(null);
+  const comparisonGroup = useRef<L.LayerGroup | null>(null);
+  const routeHaloGroup = useRef<L.LayerGroup | null>(null);
   const routeGroup = useRef<L.LayerGroup | null>(null);
   const previewGroup = useRef<L.LayerGroup | null>(null);
+  const [mapZoom, setMapZoom] = useState(17.5);
   const baseLayers = useRef<Record<'osm' | 'satellite', L.TileLayer> | null>(null);
   const fitted = useRef(false);
   const flightsRef = useRef(flights);
@@ -99,7 +105,7 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
   flightClickHandler.current = onFlightClick;
   routeClickHandler.current = onRouteClick;
 
-  const hasOverlay = flights.size > 0 || routes.size > 0;
+  const hasOverlay = flights.size > 0 || routes.size > 0 || comparisonTrajectories.size > 0;
   const hasOverlayRef = useRef(hasOverlay);
   hasOverlayRef.current = hasOverlay;
 
@@ -151,9 +157,16 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
     sourceEdgesGroup.current = L.layerGroup();
     parkingGroup.current = L.layerGroup();
     nodesGroup.current = L.layerGroup();
+    flightHaloGroup.current = L.layerGroup().addTo(map);
     flightGroup.current = L.layerGroup().addTo(map);
+    comparisonGroup.current = L.layerGroup().addTo(map);
+    routeHaloGroup.current = L.layerGroup().addTo(map);
     routeGroup.current = L.layerGroup().addTo(map);
     previewGroup.current = L.layerGroup().addTo(map);
+    map.on('zoomend', () => {
+      const quantized = Math.round(map.getZoom() * 2) / 2;
+      setMapZoom(current => (current === quantized ? current : quantized));
+    });
     map.on('click', (event: LeafletMouseEvent) => mapClickHandler.current(event.latlng.lng, event.latlng.lat));
     mapRef.current = map;
     let resizeFrame = 0;
@@ -191,7 +204,10 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
       nodesGroup.current = null;
       edgesLayerRef.current = null;
       parkingLayerRef.current = null;
+      flightHaloGroup.current = null;
       flightGroup.current = null;
+      comparisonGroup.current = null;
+      routeHaloGroup.current = null;
       routeGroup.current = null;
       previewGroup.current = null;
       baseLayers.current = null;
@@ -343,7 +359,20 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
     parkingLayerRef.current?.setStyle(edgeStyle);
   }, [hasOverlay, colorByCluster]);
 
-  useTrafficLayers({ flights, routes, spreadRoutes, flightGroup, routeGroup, flightClickHandler, routeClickHandler });
+  useTrafficLayers({
+    flights,
+    routes,
+    comparisonTrajectories,
+    spreadRoutes,
+    mapZoom,
+    flightHaloGroup,
+    flightGroup,
+    comparisonGroup,
+    routeHaloGroup,
+    routeGroup,
+    flightClickHandler,
+    routeClickHandler,
+  });
 
   useEffect(() => {
     const map = mapRef.current;

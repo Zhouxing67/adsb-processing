@@ -1,9 +1,11 @@
 import type { MapRouteEntry } from '@/api/types';
 import { mapActions } from '@/state/map/mapActions';
+import { showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
 import { Crosshair, Eye, Plane, X } from 'lucide-react';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-stepper';
@@ -12,6 +14,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { IconActionButton, RAIL_ACTION_REVEAL } from '@/components/ui/workbench-shell';
 import { ROUTE_COLORS as routeColors, ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
 import { useRailInspection } from '@/features/map/useRailInspection';
+import { useRouteComparisonOverlay } from '@/features/routes/useRouteComparisonOverlay';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 
@@ -23,20 +26,75 @@ interface MapRouteListProps {
 export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   const currentView = useNavigationStore(store => store.view);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
+  const comparisonRouteId = useRouteInspectionStore(store => store.comparisonRouteId);
+  const comparisonCount = useRouteInspectionStore(store => store.comparisonTrajectories.size);
   const routesLayer = useMapLayerStore(store => store.routesLayer);
+  const { overlayTopFlights, toggleTopFlights, cancel: cancelComparison } = useRouteComparisonOverlay();
+
+  const handleIsolateRoute = (routeId: string | null) => {
+    cancelComparison();
+    mapActions.isolateRoute({ routeId });
+    const { inspectedRouteId: openRouteId, autoOverlayOnStep } = useRouteInspectionStore.getState();
+    if (routeId !== null) {
+      if (openRouteId !== null && openRouteId !== routeId) {
+        routeInspectionActions.inspectFlights(routeId);
+      }
+      if (autoOverlayOnStep) {
+        void overlayTopFlights(routeId, { silentIfEmpty: true });
+      }
+    }
+  };
+
+  const handleToggleTopComparison = () => {
+    const activeRouteId = routesLayer.isolatedKey;
+    if (!activeRouteId) {
+      if (sortedRoutes.length > 0) {
+        showStatus('请先单独显示一条路径（↑/↓），再按 T 叠加比对轨迹');
+      }
+      return;
+    }
+    void toggleTopFlights(activeRouteId);
+  };
+
+  const handleToggleFlightsPanel = () => {
+    const activeRouteId = routesLayer.isolatedKey;
+    if (!activeRouteId) {
+      if (sortedRoutes.length > 0) {
+        showStatus('请先单独显示一条路径（↑/↓），再按 F 查看支撑航班');
+      }
+      return;
+    }
+    routeInspectionActions.inspectFlights(inspectedRouteId === activeRouteId ? null : activeRouteId);
+  };
+
   const inspection = useRailInspection({
     kind: 'routes',
     sortedEntries: sortedRoutes,
     isolatedKey: routesLayer.isolatedKey,
     highlighted: routesLayer.highlighted,
-    onIsolate: routeId => mapActions.isolateRoute({ routeId }),
+    onIsolate: handleIsolateRoute,
     onFocus: routeId => mapActions.focusRoute({ routeId, preserveView: splitView }),
     onFitAll: () => mapActions.fitRoutes({ preserveView: splitView }),
+    extraBindings: [
+      {
+        key: 't',
+        label: '叠加/清除前 5 条比对轨迹',
+        category: '路径巡检',
+        onTrigger: handleToggleTopComparison,
+      },
+      {
+        key: 'f',
+        label: '切换支撑航班面板',
+        category: '路径巡检',
+        onTrigger: handleToggleFlightsPanel,
+      },
+    ],
   });
 
   return (
     <>
-      <KeyboardShortcuts scope="inspection"
+      <KeyboardShortcuts
+        scope="inspection"
         enabled={
           (splitView || currentView === 'map') &&
           routesLayer.visible &&
@@ -63,6 +121,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
             const highlighted = inspection.flashingKey === routeId;
             const slotColor = routeColors[entry.slot % routeColors.length];
             const route = entry.geometry.route;
+            const activeComparisonCount = comparisonRouteId === routeId ? comparisonCount : 0;
             return (
               <div
                 key={routeId}
@@ -83,6 +142,15 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                   <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground" title={routeId}>
                     {entry.label}
                   </span>
+                  {activeComparisonCount > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className="h-4 shrink-0 px-1 text-[11px] font-normal text-primary tabular-nums"
+                      title="当前已叠加比对轨迹（按 T 切换）"
+                    >
+                      {activeComparisonCount} 轨
+                    </Badge>
+                  )}
                   <div className="flex shrink-0 items-center gap-0.5">
                     <Button
                       variant="ghost"
@@ -96,7 +164,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       aria-label={isolated ? '恢复全部路径' : `仅显示 ${entry.label}`}
                       aria-pressed={isolated}
                       title={isolated ? '恢复全部地图路径' : '仅显示此路径'}
-                      onClick={() => mapActions.isolateRoute({ routeId: isolated ? null : routeId })}
+                      onClick={() => handleIsolateRoute(isolated ? null : routeId)}
                     >
                       <Eye className="h-3 w-3" />
                     </Button>
@@ -124,7 +192,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                         reveal={inspectedRouteId === routeId ? undefined : 'rail'}
                         className="h-5 w-5 [&_svg]:size-3"
                         label="支撑航班"
-                        tooltip={`查看 ${route.flight_count} 架次支撑航班并叠加轨迹`}
+                        tooltip={`查看 ${route.flight_count} 架次支撑航班并叠加比对轨迹（F）`}
                         onClick={() => routeInspectionActions.inspectFlights(routeId)}
                       >
                         <Plane />

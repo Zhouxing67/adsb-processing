@@ -26,6 +26,7 @@ interface StandClusterPanelProps {
   totalParkingEdges: number;
   clusteredParkingEdges: number;
   canEdit: boolean;
+  activeClusterId?: number | null;
   onFocusCluster?(clusterId: number): void;
 }
 
@@ -34,6 +35,7 @@ export function StandClusterPanel({
   totalParkingEdges,
   clusteredParkingEdges,
   canEdit,
+  activeClusterId,
   onFocusCluster,
 }: StandClusterPanelProps) {
   const graphBusy = useGraphBusy();
@@ -92,6 +94,7 @@ export function StandClusterPanel({
                 <ListItemCard
                   key={cluster.c_id}
                   dotColor={standClusterColor(cluster.c_id)}
+                  active={activeClusterId === cluster.c_id}
                   actions={
                     editing ? (
                       <>

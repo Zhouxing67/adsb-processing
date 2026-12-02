@@ -29,6 +29,7 @@ interface TopologyPanelProps {
   onSetMapHighlight(state: MapHighlightState): void;
   onReviewCluster(clusterId: number | null): void;
   onLoadCollapse(nodeIds: NodeId[], autoPreview: boolean): void;
+  embedded?: boolean;
 }
 
 type AnomalyKey = 'isolated' | 'parallel' | 'deadend' | 'islands';
@@ -49,6 +50,7 @@ export function TopologyPanel({
   onSetMapHighlight,
   onReviewCluster,
   onLoadCollapse,
+  embedded = false,
 }: TopologyPanelProps) {
   const workbenchState = useWorkbenchState();
   const topologyOpen = useEditorStore(store => store.topologyOpen);
@@ -225,18 +227,7 @@ export function TopologyPanel({
     onLoadCollapse(nodeIds, autoPreview);
   };
 
-  if (!topologyOpen || !topology) return null;
-
-  const summaryMetrics = [
-    {
-      label: '连通分量',
-      value: topology.component_count,
-      tone: topology.component_count > 1 ? 'text-accent-amber' : 'text-accent-teal',
-    },
-    { label: '最大分量', value: topology.largest_component, tone: 'text-accent-teal' },
-    { label: '度为 1', value: topology.dangling_count, tone: 'text-accent-amber' },
-    { label: '机位聚类', value: standClusters.length, tone: 'text-primary' },
-  ];
+  if ((!embedded && !topologyOpen) || !topology) return null;
 
   const anomalyRows: Array<{ key: AnomalyKey; label: string; items: AnomalyItem[] }> = [
     { key: 'isolated', label: '孤立节点', items: anomalyGroups.isolated },
@@ -247,34 +238,10 @@ export function TopologyPanel({
       : []),
   ];
 
-  return (
-    <aside className="relative z-[900] col-start-1 row-start-2 flex h-full min-h-0 min-w-0 flex-col border-r border-border bg-muted">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-        <h2 className="m-0 text-[15px] font-semibold text-foreground">拓扑概览</h2>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="关闭拓扑概览"
-          onClick={() => editorActions.setPanel({ panel: 'topologyOpen', value: false })}
-        >
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
-
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="divide-y divide-border px-4">
-          <div className="grid grid-cols-2 gap-2 py-4 tabular-nums">
-            {summaryMetrics.map(metric => (
-              <div key={metric.label} className="rounded-md border border-border/70 bg-background px-2.5 py-2">
-                <strong className={cn('block text-lg leading-tight font-semibold', metric.tone)}>
-                  {metric.value}
-                </strong>
-                <span className="mt-0.5 block text-[11px] text-muted-foreground">{metric.label}</span>
-              </div>
-            ))}
-          </div>
-
-          <section className="space-y-1.5 py-4">
+  const body = (
+    <ScrollArea className="min-h-0 flex-1">
+      <div className="divide-y divide-border px-4">
+        <section className="space-y-1.5 py-4">
             <h3 className="m-0 text-xs font-semibold text-foreground">异常定位</h3>
             <div className="space-y-1 text-xs tabular-nums">
               {anomalyRows.map(({ key, label, items }) => {
@@ -479,8 +446,28 @@ export function TopologyPanel({
             onPrev={() => showClusterReview(clusterReviewIndex - 1)}
             onNext={() => showClusterReview(clusterReviewIndex + 1)}
           />
-        </div>
-      </ScrollArea>
+      </div>
+    </ScrollArea>
+  );
+
+  if (embedded) {
+    return <div className="flex h-full min-h-0 w-full flex-col bg-transparent">{body}</div>;
+  }
+
+  return (
+    <aside className="relative z-[900] col-start-1 row-start-2 flex h-full min-h-0 min-w-0 flex-col border-r border-border bg-muted">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+        <h2 className="m-0 text-[15px] font-semibold text-foreground">拓扑概览</h2>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="关闭拓扑概览"
+          onClick={() => editorActions.setPanel({ panel: 'topologyOpen', value: false })}
+        >
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+      {body}
     </aside>
   );
 }

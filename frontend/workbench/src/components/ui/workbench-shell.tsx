@@ -80,7 +80,7 @@ export function PaginationFooter({
   return (
     <footer
       className={cn(
-        'flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-background px-4 py-2',
+        'flex min-h-[45px] shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-background px-4 py-2',
         className,
       )}
       {...props}

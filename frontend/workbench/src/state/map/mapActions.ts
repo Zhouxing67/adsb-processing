@@ -1,14 +1,44 @@
 import { useStatusStore } from '@/state/notifications/useStatusStore';
+import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
 import type { MapLayerAction } from './useMapLayerStore';
 import { useMapLayerStore } from './useMapLayerStore';
 
 type MapActionInput<T extends MapLayerAction['type']> = Omit<Extract<MapLayerAction, { type: T }>, 'type'>;
 
+function syncRouteComparisonLifecycle(action: MapLayerAction) {
+  const { comparisonRouteId } = useRouteInspectionStore.getState();
+  if (!comparisonRouteId) return;
+  switch (action.type) {
+    case 'clear-map-routes':
+    case 'replace-map-routes-batch':
+      routeInspectionActions.clearComparisonTrajectories();
+      break;
+    case 'remove-map-routes-batch':
+      if (action.routeIds.includes(comparisonRouteId)) {
+        routeInspectionActions.clearComparisonTrajectories();
+      }
+      break;
+    case 'map-route':
+      if (action.value === null && action.routeId === comparisonRouteId) {
+        routeInspectionActions.clearComparisonTrajectories();
+      }
+      break;
+    case 'isolate-route':
+      if (action.routeId !== comparisonRouteId) {
+        routeInspectionActions.clearComparisonTrajectories();
+      }
+      break;
+    default:
+      break;
+  }
+}
+
 // Map collection transitions stay in mapLayerCollection; this layer coordinates navigation and notifications.
 function applyMapAction(action: MapLayerAction) {
   const before = useMapLayerStore.getState();
   before.dispatchMapLayer(action);
+  syncRouteComparisonLifecycle(action);
   const statusStore = useStatusStore.getState();
 
   switch (action.type) {

@@ -5,6 +5,7 @@ import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
 import type { MapHighlightState, MapPreviewLine } from '@/features/map/types';
 import { editorActions } from '@/state/editor/useEditorStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
+import { routeInspectionActions } from '@/state/routes/useRouteInspectionStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
 import { useMemo } from 'react';
 
@@ -91,11 +92,44 @@ export function useStandFocusActions({
     const cluster = (state.stand_clusters ?? []).find(item => item.c_id === clusterId);
     if (!cluster) return;
     const matched = matchClusterEdges(state.edges.features, cluster);
-    focusEdgesOnMap(
-      matched,
+    setMapHighlight({
+      overlays: matched.map(edge => ({
+        geometry: edge.geometry,
+        color: MAP_OVERLAY_COLORS.clusterContext,
+        emphasis: false,
+      })),
+    });
+    if (matched.length > 0) {
+      editorActions.focusFeature(matched[0]);
+      if (!splitView) navigateTo('map');
+    }
+    showStatus(
       matched.length
-        ? `已在地图高亮机位组 #${clusterId}（${matched.length} 条机位边）`
-        : `机位组 #${clusterId} 在当前图上没有匹配的机位边`,
+        ? `已在地图高亮机位组 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`
+        : `机位组 ${formatClusterLabel(cluster)} 在当前图上没有匹配的机位边`,
+    );
+  };
+
+  const handleInspectCluster = (clusterId: number) => {
+    if (!state) return;
+    const cluster = (state.stand_clusters ?? []).find(item => item.c_id === clusterId);
+    if (!cluster) return;
+    const matched = matchClusterEdges(state.edges.features, cluster);
+    routeInspectionActions.inspectFlights(null);
+    routeInspectionActions.setPanel({ panel: 'coverageOpen', value: false });
+    routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false });
+    setReviewedClusterId(clusterId);
+    setMapHighlight(EMPTY_MAP_HIGHLIGHT);
+    editorActions.selectFeature({ value: null });
+    setRightOpen(true);
+    if (matched.length > 0) {
+      editorActions.focusFeature(matched[0]);
+      if (state.flight_mode && !splitView) navigateTo('map');
+    }
+    showStatus(
+      matched.length
+        ? `机位组 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`
+        : `机位组 ${formatClusterLabel(cluster)} 在当前图上没有匹配的机位边`,
     );
   };
 
@@ -127,6 +161,7 @@ export function useStandFocusActions({
     clusterHighlightOverlays,
     handleFocusStand,
     handleFocusCluster,
+    handleInspectCluster,
     handleReviewCluster,
   };
 }

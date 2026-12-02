@@ -99,8 +99,8 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
   };
 
   return (
-    <aside className="relative flex h-full min-h-0 w-full flex-col bg-muted">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+    <aside className="relative flex h-full min-h-0 w-full flex-col bg-background">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <ShieldAlert className="h-4 w-4 shrink-0 text-accent-amber" />
@@ -117,7 +117,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
 
       {addingAll && <Button variant="ghost" size="sm" onClick={mapLoader.cancel}>取消加载</Button>}
       {result.anomalous_count > 0 && (
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-background/70 px-4 py-2.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/40 px-4 py-2.5">
           <Button
             variant="outline"
             size="xs"
@@ -143,7 +143,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
         </div>
       )}
 
-      <ScrollArea className="min-h-0 flex-1 bg-background/60">
+      <ScrollArea className="min-h-0 flex-1 bg-background">
         {result.items.length === 0 ? (
           <Empty className="py-12">
             <EmptyDescription>未发现明显异常路径</EmptyDescription>

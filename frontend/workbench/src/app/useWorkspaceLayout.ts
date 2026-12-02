@@ -51,10 +51,11 @@ export function useWorkspaceLayout({
   const workspaceRef = useRef<HTMLElement>(null);
 
   const splitView = splitViews !== null;
-  const showRightRail = flightMode ? rightOpen && hasRightContext : rightOpen;
-  const topologyLeft = leftOpen && topologyOpen;
+  const showRightRail = rightOpen && hasRightContext;
+  const topologyLeft = flightMode && leftOpen && topologyOpen;
+  const graphLeft = !flightMode && leftOpen;
   const flightLeft = flightMode && leftOpen && !topologyLeft;
-  const shellLeft = topologyLeft || flightLeft;
+  const shellLeft = topologyLeft || flightLeft || graphLeft;
   const gridTemplateColumns =
     shellLeft && showRightRail
       ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))'
@@ -74,9 +75,8 @@ export function useWorkspaceLayout({
   }, [topologyOpen]);
 
   useEffect(() => {
-    if (hasRightContext) setRightOpen(true);
-    else if (flightMode) setRightOpen(false);
-  }, [hasRightContext, flightMode]);
+    setRightOpen(hasRightContext);
+  }, [hasRightContext]);
 
   useEffect(() => {
     if (!splitViews || splitViews.includes(currentView)) return;
@@ -180,7 +180,7 @@ export function useWorkspaceLayout({
     algorithmDemoOpen, setAlgorithmDemoOpen, splitViews, splitView,
     splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,
     leftOpen, setLeftOpen, rightOpen, setRightOpen, layers, setLayers,
-    workspaceRef, showRightRail, topologyLeft, flightLeft, shellLeft, gridTemplateColumns,
+    workspaceRef, showRightRail, topologyLeft, graphLeft, flightLeft, shellLeft, gridTemplateColumns,
     startDrag, finishDrag, dropIntoWorkspace, returnToSingleView,
     handleSplitLayoutChange, handleWorkspaceDragOver, handleWorkspaceDragLeave,
   };

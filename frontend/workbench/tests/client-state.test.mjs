@@ -73,3 +73,39 @@ test('an older page-step registration cannot remove the current handler', async 
   await stepPage('flights', -1);
   assert.deepEqual(calls, [['current', 1]]);
 });
+
+test('route comparison trajectories stay isolated from flightsLayer and clear on route switch', t => {
+  reset(t);
+  mapActions.setFlight({ key: 'user-flight', value: { geometry: {}, label: 'CA1001', trajectoryVisible: true, pathVisible: true } });
+  mapActions.setRoute({ routeId: 'R1', value: { geometry: {}, label: 'R1', visible: true } });
+  mapActions.setRoute({ routeId: 'R2', value: { geometry: {}, label: 'R2', visible: true } });
+  mapActions.isolateRoute({ routeId: 'R1' });
+
+  routeInspectionActions.setComparisonTrajectories({
+    routeId: 'R1',
+    entries: [
+      { flightKey: 'cmp-1', label: 'HU7679', geometry: {} },
+      { flightKey: 'cmp-2', label: 'HU7185', geometry: {} },
+    ],
+  });
+
+  // Comparison trajectories never pollute flightsLayer
+  assert.deepEqual([...useMapLayerStore.getState().flightsLayer.entries.keys()], ['user-flight']);
+  assert.equal(useRouteInspectionStore.getState().comparisonRouteId, 'R1');
+  assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 2);
+
+  // Switching to another route automatically clears R1 comparison trajectories while keeping user flights intact
+  mapActions.isolateRoute({ routeId: 'R2' });
+  assert.equal(useRouteInspectionStore.getState().comparisonRouteId, null);
+  assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 0);
+  assert.deepEqual([...useMapLayerStore.getState().flightsLayer.entries.keys()], ['user-flight']);
+
+  // Removing or clearing routes also clears comparison trajectories
+  routeInspectionActions.toggleComparisonTrajectory({
+    routeId: 'R2',
+    entry: { flightKey: 'cmp-3', label: 'CA1813', geometry: {} },
+  });
+  assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 1);
+  mapActions.setRoute({ routeId: 'R2', value: null });
+  assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 0);
+});

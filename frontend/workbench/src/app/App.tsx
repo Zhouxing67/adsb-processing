@@ -6,6 +6,7 @@ import { FlightPanel } from '@/features/flights/FlightPanel';
 import { MapSelectionRail } from '@/features/flights/MapSelectionRail';
 import { ObservationView } from '@/features/flights/ObservationView';
 import { useFlightSession } from '@/features/flights/useFlightSession';
+import { GraphLeftRail } from '@/features/graph-editor/GraphLeftRail';
 import { SearchPanel } from '@/features/graph-editor/SearchPanel';
 import { TopologyPanel } from '@/features/graph-editor/TopologyPanel';
 import { useDeriveSourceController, useSourceEdgesLayer } from '@/features/graph-editor/useDeriveSourceController';
@@ -70,7 +71,7 @@ function Workspace() {
     algorithmDemoOpen, setAlgorithmDemoOpen, splitViews, splitView,
     splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,
     leftOpen, setLeftOpen, setRightOpen, layers, setLayers,
-    workspaceRef, showRightRail, topologyLeft, flightLeft, shellLeft, gridTemplateColumns,
+    workspaceRef, showRightRail, topologyLeft, graphLeft, flightLeft, shellLeft, gridTemplateColumns,
   } = layout;
   const showSourceEdges = layers.sourceEdges || editorTool === 'derive';
   const { sourceEdges: sourceEdgesCollection, inspectedSourceEdge } = useSourceEdgesLayer(
@@ -83,6 +84,7 @@ function Workspace() {
     clusterHighlightOverlays,
     handleFocusStand,
     handleFocusCluster,
+    handleInspectCluster,
     handleReviewCluster,
   } = useStandFocusActions({
     state,
@@ -160,13 +162,34 @@ function Workspace() {
         editing={graphEditing}
         leftOpen={leftOpen}
         rightOpen={showRightRail}
-        showRightToggle={!flightMode || hasRightContext}
+        showRightToggle={hasRightContext}
         onLeft={() => setLeftOpen(value => !value)}
         onRight={() => setRightOpen(value => !value)}
         onOpenAlgorithmDemo={() => setAlgorithmDemoOpen(true)}
       />
 
-      {topologyLeft ? (
+      {graphLeft ? (
+        <GraphLeftRail
+          state={state}
+          layers={layers}
+          onLayers={setLayers}
+          sourceEdgeCount={sourceEdgesCollection?.features.length}
+          activeClusterId={topology.reviewedClusterId}
+          onFocusCluster={handleInspectCluster}
+          angleMeasureActive={topology.angleMeasureActive}
+          angleEdges={topology.angleEdges}
+          onToggleAngleMeasure={topology.toggleAngleMeasure}
+          onClearAngleEdges={topology.clearAngleEdges}
+          onSetMapHighlight={topology.setMapHighlight}
+          onReviewCluster={handleReviewCluster}
+          onLoadCollapse={(nodeIds, autoPreview) => {
+            topology.resetForCollapse();
+            if (!graphEditing) setGraphEditing(true);
+            setRightOpen(true);
+            editor.loadNodesForCollapse(nodeIds, autoPreview);
+          }}
+        />
+      ) : topologyLeft ? (
         <TopologyPanel
           angleMeasureActive={topology.angleMeasureActive}
           angleEdges={topology.angleEdges}
@@ -189,8 +212,9 @@ function Workspace() {
             layers={layers}
             onLayers={setLayers}
             splitView={splitView}
+            activeClusterId={topology.reviewedClusterId}
             onOpenDetail={session.openFlightDetail}
-            onFocusCluster={handleFocusCluster}
+            onFocusCluster={handleInspectCluster}
             submitMatches={session.submitMatches}
           />
         )
@@ -281,16 +305,14 @@ function Workspace() {
             editor={editor}
             derive={derive}
             inspectedSourceEdge={inspectedSourceEdge}
-            sourceEdgeCount={sourceEdgesCollection?.features.length}
             reviewedCluster={reviewedCluster}
             reviewedClusterEdges={reviewedClusterEdges}
             graphEditing={graphEditing}
             splitView={splitView}
-            layers={layers}
-            onLayers={setLayers}
             onFocusStand={handleFocusStand}
             onFocusCluster={handleFocusCluster}
             onSelectClusterEdge={edge => editorActions.selectFeature({ value: edge, focus: true })}
+            onFocusClusterEdge={edge => editorActions.focusFeature(edge)}
             onCloseClusterReview={() => handleReviewCluster(null)}
             onOpenFlightDetail={session.openFlightDetail}
             onClearInspectedClusterEdges={topology.clearHighlight}
