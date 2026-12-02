@@ -15,8 +15,8 @@ from flight import Flight, MovementType
 from .candidates import Candidate, CandidateIndex
 from .edge_dtw import decode_arrival_route, decode_departure_route
 from .models import FlightOD, MapMatchingError, MapMatchingFailure, MatchConfig
-from .path import DirectedEdge, DirectedEdgeId, EdgeId, Path
-from .recovery import parse_runway_refs, project_observations
+from .path import DirectedEdge, DirectedEdgeId, Path
+from .recovery import project_observations
 from .router import DirectedNetworkRouter
 
 logger = logging.getLogger(__name__)
@@ -104,16 +104,12 @@ class Matcher:
         layers, matched_observations = self._prepare_observation_layers(flight)
 
         # Phase 1: Try pure trajectory decoding without virtual OD boundary layers.
-        pure_path = self._try_phase1_pure_match(
-            flight, layers, matched_observations, is_departure
-        )
+        pure_path = self._try_phase1_pure_match(flight, layers, matched_observations, is_departure)
         if pure_path is not None:
             return pure_path
 
         # Phase 2: Fall back to OD-bounded decoding with zero-emission start/end layers.
-        return self._match_phase2_od_bounded(
-            flight, layers, matched_observations, is_departure
-        )
+        return self._match_phase2_od_bounded(flight, layers, matched_observations, is_departure)
 
     # ------------------------------------------------------------------
     # Two-phase matching pipeline
@@ -188,9 +184,7 @@ class Matcher:
         )
         # Anchor pushback radius to the known stand centroid rather than observations[0],
         # so missing early ADS-B frames near the stand do not shift the pushback zone.
-        reversal_origin = (
-            self._directed_router.edge_centroid(stand_edges) if is_departure else None
-        )
+        reversal_origin = self._directed_router.edge_centroid(stand_edges) if is_departure else None
         try:
             edges = self._decode(
                 layers,
@@ -269,9 +263,7 @@ class Matcher:
             )
         return flight.movement == "departure"
 
-    def _is_valid_pure_path(
-        self, flight: Flight, path: Path, is_departure: bool
-    ) -> bool:
+    def _is_valid_pure_path(self, flight: Flight, path: Path, is_departure: bool) -> bool:
         """Accept a Phase 1 path iff its topology OD matches direction and reported labels."""
         od = path.od
         expected_movement = "departure" if is_departure else "arrival"
@@ -334,41 +326,25 @@ class Matcher:
                 "Missing flight OD: runway is required when track does not reach a runway",
                 context={"fields": ["runway"]},
             )
-        refs = parse_runway_refs(self.airport_graph.graph.edges[hit].get("ref"))
+        refs = self.airport_graph.runway_edge_refs(hit)
         od = FlightOD(movement, stand, "/".join(refs) or None, "inferred", hit)
         boundary = self._runway_boundary(refs[0] if refs else None, is_departure)
         return _RunwaySpec(od, boundary.boundary_edges, boundary.roll_edges)
 
-    def _build_runway_boundary(
-        self, runway_ref: str | None, is_departure: bool
-    ) -> _RunwayBoundary:
+    def _build_runway_boundary(self, runway_ref: str | None, is_departure: bool) -> _RunwayBoundary:
         graph = self.airport_graph
         roll_edges: set[DirectedEdgeId] = set()
-        for u, v, key, data in graph.graph.edges(keys=True, data=True):
-            if data.get("aeroway") != "runway":
-                continue
-            if runway_ref is None or runway_ref in parse_runway_refs(data.get("ref")):
-                roll_edges.update(((u, v, key), (v, u, key)))
-        target_interface_edges: set[EdgeId] = (
-            set(graph.edge_to_runways)
-            if runway_ref is None
-            else set(graph.runway_to_edges.get(runway_ref, ()))
-        )
+        for u, v, key in graph.runway_edges(runway_ref):
+            roll_edges.update(((u, v, key), (v, u, key)))
         boundary_edges: set[DirectedEdgeId] = {
             edge for edge in roll_edges if edge in self._directed_router.lengths
         }
-        for node, interface in graph.runway_interfaces.items():
-            if not roll_edges.intersection(interface["runway"]):
-                continue
-            matched_taxiways = [
-                edge for edge in interface["taxiway"] if edge in target_interface_edges
-            ]
-            if matched_taxiways:
-                boundary_edges.update(
-                    self._directed_router.directed_runway_interface_edges(
-                        node, matched_taxiways, departure=is_departure
-                    )
+        for interface in graph.iter_runway_interfaces(runway_ref):
+            boundary_edges.update(
+                self._directed_router.directed_runway_interface_edges(
+                    interface.node, interface.taxiway_edges, departure=is_departure
                 )
+            )
         return _RunwayBoundary(frozenset(boundary_edges), frozenset(roll_edges))
 
     def _candidates(self, observation_index: int, point: Point) -> list[Candidate]:

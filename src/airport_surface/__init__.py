@@ -12,6 +12,7 @@ from .identifiers import EdgeId, EdgeKey, NodeId, OsmId
 from .models import (
     AirportGraph,
     GraphMetadata,
+    RunwayInterface,
     SourceEdge,
     SourceNode,
     SourceSegment,
@@ -19,6 +20,7 @@ from .models import (
     canonical_edge_id,
     edge_source_segments,
     mutable_source_attributes,
+    parse_runway_refs,
 )
 from .persistence import DEFAULT_GRAPH_PATH, graph_id, load_graph, save_graph
 from .source_chain import cumulative_distances, geometry_from_source_segments
@@ -33,6 +35,8 @@ __all__ = [
     "DEFAULT_GRAPH_PATH",
     "DEFAULT_TANGENT_SAMPLE_M",
     "GraphMetadata",
+    "RunwayInterface",
+    "parse_runway_refs",
     "EdgeId",
     "EdgeKey",
     "NodeId",

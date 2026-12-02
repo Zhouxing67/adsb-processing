@@ -99,6 +99,30 @@ def split_source_chain(
     return compact_source_segments(before), compact_source_segments(after)
 
 
+def trim_source_chain_tail(
+    segments: tuple[SourceSegment, ...], distance_m: float
+) -> tuple[SourceSegment, ...]:
+    """Retain the prefix after removing distance_m from the traversal end."""
+    if distance_m < 0:
+        raise ValueError("Tail distance must be non-negative")
+    if distance_m == 0:
+        return segments
+    remaining = distance_m
+    for index in range(len(segments) - 1, -1, -1):
+        segment = segments[index]
+        span = segment.source_end_m - segment.source_start_m
+        if remaining <= span:
+            station = (
+                segment.source_start_m + remaining
+                if segment.reversed
+                else segment.source_end_m - remaining
+            )
+            prefix, _ = split_source_chain(segments, index, station)
+            return prefix
+        remaining -= span
+    return ()
+
+
 def _projected_source_piece(
     airport_graph: AirportGraph,
     source_id: str,

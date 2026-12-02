@@ -350,9 +350,7 @@ def test_shared_edge_primitives_preserve_metadata_and_stand_clusters() -> None:
     session = EditorSession(_build_flare_junction_graph())
 
     # 1. Collapse manual_bridge updates source_type/source_id and clears stale osm_node_ids.
-    session.collapse_nodes(
-        [W_NODE, N_NODE, H_NODE, S_NODE], expected_revision=session.revision
-    )
+    session.collapse_nodes([W_NODE, N_NODE, H_NODE, S_NODE], expected_revision=session.revision)
     west_data = session.graph.edges[W_OUT, H_NODE, 0]
     assert west_data["source_type"] == "manual"
     assert "osm_node_ids" not in west_data
@@ -406,3 +404,29 @@ def test_airport_graph_turn_angle_matches_router() -> None:
         assert ag_angle == pytest.approx(router_angle, abs=1e-6)
         if expected is not None:
             assert ag_angle == pytest.approx(expected, abs=0.5)
+
+
+def test_collapse_cuts_only_the_traversal_tail_of_a_returning_branch() -> None:
+    ag = _build_deadend_pair_graph()
+    # Node 3 is the removed endpoint. The earlier bend is inside the
+    # displacement radius but separated from the cut by a long detour.
+    source = _make_source_edge("way-34", (), ((20.4, 0), (25, 2), (20.5, 0), (40.4, 0)))
+    ag.source_edges[source.source_id] = source
+    data = ag.graph.edges["3", "4", 0]
+    data.update(
+        geometry=source.geometry,
+        source_segments=(SourceSegment(source.source_id, 0, ag.length(source.geometry)),),
+    )
+    session = EditorSession(ag)
+    preview = session.collapse_nodes_preview(["2", "3"], hub_node_id="2", expected_revision=0).value
+    branch = next(edge for edge in preview["reconnected_edges"] if edge["outer_node"] == "4")
+    session.collapse_nodes(["2", "3"], hub_node_id="2", expected_revision=0)
+    result = session.graph.edges["4", "2", 0]
+    prefix, tail = result["source_segments"]
+    assert prefix.source_id == "way-34" and prefix.reversed
+    assert prefix.source_start_m == pytest.approx(0.4)
+    assert session.airport_graph.source_edges[tail.source_id].source_type == "manual"
+    assert result["source_type"] == "composite"
+    assert result["geometry"].equals_exact(LineString(branch["geometry"]["coordinates"]), 1e-10)
+    assert result["geometry"].coords[1] == pytest.approx(_pos(20.5, 0), abs=1e-10)
+    validate_edge_sources(session.airport_graph)

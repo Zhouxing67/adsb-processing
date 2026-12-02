@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -178,6 +178,18 @@ class StandCluster:
         object.__setattr__(self, "name", cleaned_name or None)
 
 
+def parse_runway_refs(raw_ref: object) -> tuple[str, ...]:
+    """Split a runway ref into its ordered uppercase designators."""
+    return tuple(part.strip() for part in str(raw_ref or "").upper().split("/") if part.strip())
+
+
+@dataclass(frozen=True, slots=True)
+class RunwayInterface:
+    node: NodeId
+    runway_refs: frozenset[str]
+    taxiway_edges: tuple[EdgeId, ...]
+
+
 class AirportGraph:
     """Airport topology, projection helpers, and authoritative source registries."""
 
@@ -334,11 +346,14 @@ class AirportGraph:
           ``frozenset`` of connected uppercase runway designators (empty when the
           connected runway edge has no ``ref``).
         """
+        self._runway_refs: dict[EdgeId, tuple[str, ...]] = {}
         incident: dict[NodeId, dict[str, list[EdgeId]]] = {}
         for u, v, key, data in self.graph.edges(keys=True, data=True):
             kind = data.get("aeroway")
             if kind in ("runway", "taxiway"):
                 edge_id = canonical_edge_id((u, v, key))
+                if kind == "runway":
+                    self._runway_refs[edge_id] = parse_runway_refs(data.get("ref"))
                 for node in {u, v}:
                     incident.setdefault(node, {"runway": [], "taxiway": []})[kind].append(edge_id)
         self.runway_interfaces = {
@@ -348,11 +363,10 @@ class AirportGraph:
         }
         forward: dict[str, list[EdgeId]] = {}
         reverse: dict[EdgeId, set[str]] = {}
-        for interface in self.runway_interfaces.values():
-            refs: set[str] = set()
-            for edge_id in interface["runway"]:
-                raw_ref = str(self.graph.edges[edge_id].get("ref") or "").upper()
-                refs.update(part.strip() for part in raw_ref.split("/") if part.strip())
+        self._interfaces_by_node: dict[NodeId, RunwayInterface] = {}
+        for node, interface in self.runway_interfaces.items():
+            refs = frozenset(ref for edge in interface["runway"] for ref in self._runway_refs[edge])
+            self._interfaces_by_node[node] = RunwayInterface(node, refs, interface["taxiway"])
             for taxiway_edge in interface["taxiway"]:
                 reverse.setdefault(taxiway_edge, set()).update(refs)
                 for ref in refs:
@@ -363,6 +377,28 @@ class AirportGraph:
         self.edge_to_runways: dict[EdgeId, frozenset[str]] = {
             edge_id: frozenset(refs) for edge_id, refs in reverse.items()
         }
+
+    def runway_edges(self, runway_ref: str | None = None) -> Iterator[EdgeId]:
+        """Yield undirected runway surface edges, including unlabelled ones when unfiltered."""
+        ref = runway_ref.strip().upper() if runway_ref is not None else None
+        return (edge for edge, refs in self._runway_refs.items() if ref is None or ref in refs)
+
+    def runway_edge_refs(self, edge: EdgeId) -> tuple[str, ...]:
+        """Return designators in source order for a runway surface edge."""
+        return self._runway_refs.get(canonical_edge_id(edge), ())
+
+    def iter_runway_interfaces(self, runway_ref: str | None = None) -> Iterator[RunwayInterface]:
+        """Yield junctions incident to a runway with the requested designator."""
+        ref = runway_ref.strip().upper() if runway_ref is not None else None
+        return (
+            item
+            for item in self._interfaces_by_node.values()
+            if ref is None or ref in item.runway_refs
+        )
+
+    def runway_interface_at(self, node: NodeId) -> RunwayInterface | None:
+        """Look up one junction without enumerating the airport's interfaces."""
+        return self._interfaces_by_node.get(node)
 
     def runways_for_edge(self, edge: EdgeId) -> frozenset[str] | None:
         """Return connected runway refs if ``edge`` is a runway-interface taxiway edge."""
@@ -441,9 +477,7 @@ class AirportGraph:
     def get_source_edge(self, source_id: str) -> SourceEdge:
         return self.source_edges[source_id]
 
-    def derived_edges(
-        self, source_id: str
-    ) -> list[tuple[NodeId, NodeId, EdgeKey, dict[str, Any]]]:
+    def derived_edges(self, source_id: str) -> list[tuple[NodeId, NodeId, EdgeKey, dict[str, Any]]]:
         return [
             (u, v, key, data)
             for u, v, key, data in self.graph.edges(keys=True, data=True)

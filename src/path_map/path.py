@@ -9,14 +9,18 @@ from typing import Any, Iterator, Literal, Sequence, overload
 
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph, EdgeId, EdgeKey, NodeId, graph_id
+from airport_surface import (
+    AirportGraph,
+    EdgeId,
+    EdgeKey,
+    NodeId,
+    graph_id,
+)
+from airport_surface import (
+    parse_runway_refs as parse_runway_refs,
+)
 
 type DirectedEdgeId = EdgeId
-
-
-def parse_runway_refs(raw_ref: Any) -> tuple[str, ...]:
-    """Split a raw runway ``ref`` attribute (e.g. ``'01/19'``) into uppercase labels."""
-    return tuple(part.strip() for part in str(raw_ref or "").upper().split("/") if part.strip())
 
 
 def find_closed_loop(edges: Sequence[DirectedEdge]) -> tuple[NodeId, int] | None:
@@ -184,16 +188,10 @@ class Path(Sequence[DirectedEdge]):
         if self.airport_graph.runways_for_edge(edge.id) is None:
             return None
         interface_node = edge.to_ if is_departure else edge.from_
-        interface = self.airport_graph.runway_interfaces.get(interface_node)
+        interface = self.airport_graph.runway_interface_at(interface_node)
         if interface is None:
             return None
-        # Check runways incident to the exact interface node (a taxiway may connect two).
-        node_runways = frozenset(
-            ref
-            for edge_id in interface["runway"]
-            for ref in parse_runway_refs(self.airport_graph.graph.edges[edge_id].get("ref"))
-        )
-        return interface_node, node_runways
+        return interface_node, interface.runway_refs
 
     @cached_property
     def od(self) -> PathOD | None:
@@ -287,9 +285,7 @@ class PathRecord:
     def from_path(cls, path: Path) -> PathRecord:
         return cls(graph_id(path.airport_graph), path.edges)
 
-    def resolve(
-        self, airport_graph: AirportGraph, *, actual_graph_id: str | None = None
-    ) -> Path:
+    def resolve(self, airport_graph: AirportGraph, *, actual_graph_id: str | None = None) -> Path:
         resolved_graph_id = (
             actual_graph_id if actual_graph_id is not None else graph_id(airport_graph)
         )

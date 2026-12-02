@@ -1070,8 +1070,7 @@ class EditorSession:
                 )
             except KeyError as error:
                 raise GraphObjectNotFound(str(error.args[0])) from error
-            public_plan = {k: v for k, v in plan.items() if not k.startswith("_")}
-            return CommandResult(public_plan, self.revision)
+            return CommandResult(plan.preview(), self.revision)
 
     def collapse_nodes(
         self,
@@ -1094,7 +1093,7 @@ class EditorSession:
             except KeyError as error:
                 raise GraphObjectNotFound(str(error.args[0])) from error
             with self._edit():
-                new_node_id = self._new_node_id() if plan["is_new_hub"] else None
+                new_node_id = self._new_node_id() if plan.hub is None else None
                 hub_id, _added = apply_collapse_nodes(
                     self.airport_graph,
                     plan,

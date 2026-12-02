@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from copy import deepcopy
+from dataclasses import dataclass
 from itertools import combinations
 from math import isfinite
 from typing import Any
@@ -28,6 +29,7 @@ from airport_surface.source_chain import (
     ENDPOINT_TOLERANCE_M,
     compact_source_segments,
     reverse_source_segments,
+    trim_source_chain_tail,
 )
 
 from .edge_ops import finalize_derived_edge_data, remap_stand_clusters
@@ -35,6 +37,52 @@ from .topology_diagnostics import (
     ANGLE_COMPARISON_TOLERANCE_DEG,
     DEFAULT_MAX_TURN_ANGLE_DEG,
 )
+
+
+@dataclass
+class ReconnectedEdge:
+    original: EdgeId
+    outer: str
+    inner: str
+    aeroway: str | None
+    strategy: str
+    segments: tuple[SourceSegment, ...]
+    geometry: LineString
+    bridge: SourceEdge | None
+
+    def edge_reference(self) -> dict[str, Any]:
+        u, v, key = self.original
+        return {"u": u, "v": v, "key": key}
+
+    def preview(self) -> dict[str, Any]:
+        return {
+            "original_edge": self.edge_reference(),
+            "outer_node": self.outer,
+            "inner_node": self.inner,
+            "aeroway": self.aeroway,
+            "strategy": self.strategy,
+            "geometry": mapping(self.geometry),
+        }
+
+
+@dataclass
+class CollapsePlan:
+    hub: str | None
+    position: tuple[float, float]
+    removed_nodes: list[str]
+    internal_edges: list[EdgeId]
+    reconnected: list[ReconnectedEdge]
+    diagnostics: dict[str, Any]
+
+    def preview(self) -> dict[str, Any]:
+        return {
+            **self.diagnostics,
+            "hub_node_id": self.hub,
+            "hub_position": list(self.position),
+            "is_new_hub": self.hub is None,
+            "removed_node_ids": self.removed_nodes,
+            "reconnected_edges": [edge.preview() for edge in self.reconnected],
+        }
 
 
 def _validate_lon_lat(position: Sequence[float]) -> tuple[float, float]:
@@ -59,8 +107,7 @@ def _select_default_hub(
     parking_incident: list[Any] = []
     for node in members:
         if any(
-            data.get("aeroway") == "parking_position"
-            for _, _, data in graph.edges(node, data=True)
+            data.get("aeroway") == "parking_position" for _, _, data in graph.edges(node, data=True)
         ):
             parking_incident.append(node)
     if parking_incident:
@@ -170,39 +217,28 @@ def _build_reconnected_geometry(
         coords[-1] = hub_pos
         return "source_extend", extended, LineString(coords), None
 
-    # Cross-offset smooth reconnection: drop the removed inner endpoint (and any trailing
-    # shape vertices inside the collapse radius around v_inner) so the edge flows cleanly
-    # into hub_pos without a 90° ghost kink or 180° overlapping tail.
-    base_geom = geometry_from_source_segments(airport_graph, oriented_segments, u_outer, v_inner)
-    raw_coords = [tuple(pt[:2]) for pt in base_geom.coords]
-    raw_coords[0] = u_pos
-    raw_coords[-1] = v_pos
+    # Keep a two-point branch direct. For shaped branches, cut by travelled
+    # distance so earlier bends that revisit the junction survive.
+    base = geometry_from_source_segments(airport_graph, oriented_segments, u_outer, v_inner)
+    prefix = trim_source_chain_tail(oriented_segments, dist_m) if len(base.coords) > 2 else ()
 
-    # Keep u_pos and interior shape vertices that lie farther than dist_m from v_inner.
-    kept_coords: list[tuple[float, float]] = [raw_coords[0]]
-    for coord in raw_coords[1:-1]:
-        pt = Point(airport_graph.project.transform(*coord[:2]))
-        if float(pt.distance(v_pt)) > dist_m:
-            kept_coords.append(coord)
-    if kept_coords[-1] != hub_pos:
-        kept_coords.append(hub_pos)
-    if len(kept_coords) < 2:
-        kept_coords = [u_pos, hub_pos]
-
-    reconnected_geom = LineString(kept_coords)
-    reconnected_len = float(airport_graph.length(reconnected_geom))
-    if reconnected_len <= ENDPOINT_TOLERANCE_M:
-        raise ValueError(f"外部节点 {u_outer!r} 与汇聚中心重合，无法构造有效连接边")
-
-    bridge_id = temp_bridge_id or "__preview_bridge__"
-    bridge_source = SourceEdge(
-        bridge_id,
-        reconnected_geom,
-        "manual",
-        attributes={"aeroway": "taxiway"},
+    coords = (
+        list(geometry_from_source_segments(airport_graph, prefix, u_outer).coords)
+        if prefix
+        else [u_pos]
     )
-    new_segments = (SourceSegment(bridge_id, 0.0, reconnected_len, False),)
-    return "manual_bridge", new_segments, reconnected_geom, bridge_source
+    tail = LineString([coords[-1], hub_pos])
+    length = airport_graph.length(tail)
+    if length <= ENDPOINT_TOLERANCE_M:
+        if not prefix:
+            raise ValueError(f"外部节点 {u_outer!r} 与汇聚中心重合，无法构造有效连接边")
+        coords[-1] = hub_pos
+        return "manual_bridge", prefix, LineString(coords), None
+
+    source_id = temp_bridge_id or "__preview_bridge__"
+    bridge = SourceEdge(source_id, tail, "manual")
+    segments = (*prefix, SourceSegment(source_id, 0.0, length))
+    return "manual_bridge", segments, LineString([*coords, hub_pos]), bridge
 
 
 def plan_collapse_nodes(
@@ -212,7 +248,7 @@ def plan_collapse_nodes(
     hub_position: Sequence[float] | None = None,
     *,
     max_turn_angle_deg: float = DEFAULT_MAX_TURN_ANGLE_DEG,
-) -> dict[str, Any]:
+) -> CollapsePlan:
     """Compute a non-mutating preview plan for collapsing ``node_ids`` into one hub."""
     graph = airport_graph.graph
     members = tuple(dict.fromkeys(node_ids))
@@ -228,7 +264,6 @@ def plan_collapse_nodes(
     if hub_position is not None:
         resolved_hub_id: Any | None = None
         resolved_hub_pos = _validate_lon_lat(hub_position)
-        is_new_hub = True
     else:
         if hub_node_id is None:
             resolved_hub_id = _select_default_hub(airport_graph, members)
@@ -237,7 +272,6 @@ def plan_collapse_nodes(
                 raise ValueError("指定汇聚中心节点必须属于当前选区")
             resolved_hub_id = hub_node_id
         resolved_hub_pos = tuple(graph.nodes[resolved_hub_id]["pos"][:2])
-        is_new_hub = False
 
     member_set = set(members)
     internal_edges: list[tuple[Any, Any, Any, dict[str, Any]]] = []
@@ -283,11 +317,10 @@ def plan_collapse_nodes(
     if duplicate_outers:
         labels = ", ".join(str(n) for n in duplicate_outers)
         warnings.append(
-            f"外部节点 {labels} 有多条边连入选区，塌缩后将产生平行边；"
-            "建议将对应分叉点一并加入选区"
+            f"外部节点 {labels} 有多条边连入选区，塌缩后将产生平行边；建议将对应分叉点一并加入选区"
         )
 
-    reconnected: list[dict[str, Any]] = []
+    reconnected: list[ReconnectedEdge] = []
     for index, (outer, inner, edge_u, edge_v, key, data) in enumerate(external_edges):
         oriented = _edge_segments_oriented_to_inner(outer, edge_u, data)
         strategy, new_segments, new_geom, bridge_source = _build_reconnected_geometry(
@@ -300,41 +333,39 @@ def plan_collapse_nodes(
             temp_bridge_id=f"__bridge_{index}__",
         )
         reconnected.append(
-            {
-                "original_edge": {"u": edge_u, "v": edge_v, "key": key},
-                "outer_node": outer,
-                "inner_node": inner,
-                "aeroway": data.get("aeroway"),
-                "strategy": strategy,
-                "geometry": mapping(new_geom),
-                "_geometry_obj": new_geom,
-                "_segments": new_segments,
-                "_bridge_source": bridge_source,
-                "_data": data,
-            }
+            ReconnectedEdge(
+                (edge_u, edge_v, key),
+                outer,
+                inner,
+                data.get("aeroway"),
+                strategy,
+                new_segments,
+                new_geom,
+                bridge_source,
+            )
         )
 
     # Evaluate pairwise turn angles at the new hub using the exact path_map tangent rule.
     turn_checks: list[dict[str, Any]] = []
     threshold = max_turn_angle_deg + ANGLE_COMPARISON_TOLERANCE_DEG
     for left, right in combinations(reconnected, 2):
-        left_outer_pos = tuple(graph.nodes[left["outer_node"]]["pos"][:2])
-        right_outer_pos = tuple(graph.nodes[right["outer_node"]]["pos"][:2])
+        left_outer_pos = tuple(graph.nodes[left.outer]["pos"][:2])
+        right_outer_pos = tuple(graph.nodes[right.outer]["pos"][:2])
         angle = turn_angle_between_geometries(
             airport_graph,
             resolved_hub_pos,
-            left["_geometry_obj"],
+            left.geometry,
             left_outer_pos,
-            right["_geometry_obj"],
+            right.geometry,
             right_outer_pos,
             sample_m=DEFAULT_TANGENT_SAMPLE_M,
         )
         turn_checks.append(
             {
-                "edge_a": left["original_edge"],
-                "edge_b": right["original_edge"],
-                "outer_a": left["outer_node"],
-                "outer_b": right["outer_node"],
+                "edge_a": left.edge_reference(),
+                "edge_b": right.edge_reference(),
+                "outer_a": left.outer,
+                "outer_b": right.outer,
                 "turn_angle_deg": round(angle, 1),
                 "passable": angle <= threshold,
             }
@@ -353,95 +384,86 @@ def plan_collapse_nodes(
         if isinstance(data.get("geometry"), LineString)
     ]
 
-    return {
-        "node_ids": list(members),
-        "hub_node_id": resolved_hub_id,
-        "hub_position": list(resolved_hub_pos),
-        "is_new_hub": is_new_hub,
-        "nodes": [
-            {
-                "node_id": node,
-                "position": list(graph.nodes[node]["pos"][:2]),
-                "degree": graph.degree(node),
-                "manual": node not in airport_graph.source_nodes,
-                "is_runway_interface": node in runway_interfaces,
-                "has_parking_edge": any(
-                    d.get("aeroway") == "parking_position"
-                    for _, _, d in graph.edges(node, data=True)
-                ),
-            }
-            for node in members
-        ],
-        "removed_node_ids": removed_nodes,
-        "removed_internal_edges": internal_edge_previews,
-        "reconnected_edges": [
-            {k: v for k, v in item.items() if not k.startswith("_")}
-            for item in reconnected
-        ],
-        "turn_checks": turn_checks,
-        "blocked_turn_count": blocked_turn_count,
-        "max_turn_angle_deg": max_turn_angle_deg,
-        "warnings": warnings,
-        "source_records_unchanged": True,
-        "_plan_reconnected": reconnected,
-        "_plan_internal_edges": [(u, v, key) for u, v, key, _ in internal_edges],
-    }
+    return CollapsePlan(
+        resolved_hub_id,
+        resolved_hub_pos,
+        removed_nodes,
+        [(u, v, key) for u, v, key, _ in internal_edges],
+        reconnected,
+        {
+            "node_ids": list(members),
+            "nodes": [
+                {
+                    "node_id": node,
+                    "position": list(graph.nodes[node]["pos"][:2]),
+                    "degree": graph.degree(node),
+                    "manual": node not in airport_graph.source_nodes,
+                    "is_runway_interface": node in runway_interfaces,
+                    "has_parking_edge": any(
+                        d.get("aeroway") == "parking_position"
+                        for _, _, d in graph.edges(node, data=True)
+                    ),
+                }
+                for node in members
+            ],
+            "removed_internal_edges": internal_edge_previews,
+            "turn_checks": turn_checks,
+            "blocked_turn_count": blocked_turn_count,
+            "max_turn_angle_deg": max_turn_angle_deg,
+            "warnings": warnings,
+            "source_records_unchanged": True,
+        },
+    )
 
 
 def apply_collapse_nodes(
     airport_graph: AirportGraph,
-    plan: dict[str, Any],
+    plan: CollapsePlan,
     *,
     revision: int,
     new_node_id: Any | None = None,
 ) -> tuple[Any, list[EdgeId]]:
     """Apply a validated collapse plan in-place without mutating SourceNode or OSM SourceEdge."""
     graph = airport_graph.graph
-    hub_pos = tuple(plan["hub_position"][:2])
-    if plan["is_new_hub"]:
+    hub_pos = plan.position
+    if plan.hub is None:
         if new_node_id is None:
             raise ValueError("新建汇聚中心缺少节点 ID")
         hub_id = new_node_id
         graph.add_node(hub_id, pos=hub_pos, source="manual", source_type="manual")
     else:
-        hub_id = plan["hub_node_id"]
+        hub_id = plan.hub
 
     # Map old canonical EdgeId -> replacement EdgeIds for stand cluster preservation.
     cluster_replacements: dict[EdgeId, list[EdgeId]] = {
-        canonical_edge_id((u, v, key)): [] for u, v, key in plan["_plan_internal_edges"]
+        canonical_edge_id((u, v, key)): [] for u, v, key in plan.internal_edges
     }
 
     # Remove all internal and external edges touching removed nodes (keep unchanged hub edges).
-    for u, v, key in plan["_plan_internal_edges"]:
+    for u, v, key in plan.internal_edges:
         if graph.has_edge(u, v, key):
             graph.remove_edge(u, v, key)
 
-    reconnected_items: list[dict[str, Any]] = plan["_plan_reconnected"]
-    for item in reconnected_items:
-        if item["strategy"] == "unchanged":
+    replacements = []
+    for item in plan.reconnected:
+        if item.strategy == "unchanged":
             continue
-        orig = item["original_edge"]
-        if graph.has_edge(orig["u"], orig["v"], orig["key"]):
-            graph.remove_edge(orig["u"], orig["v"], orig["key"])
+        data = deepcopy(graph.edges[item.original])
+        replacements.append((item, data))
+        graph.remove_edge(*item.original)
 
     # Remove collapsed graph nodes (never touch airport_graph.source_nodes or node_aliases!).
-    for node in plan["removed_node_ids"]:
+    for node in plan.removed_nodes:
         if node in graph:
             graph.remove_node(node)
 
     # Re-add reconnected external edges using the shared edge finalizer.
     added_edges: list[EdgeId] = []
-    for index, item in enumerate(reconnected_items):
-        if item["strategy"] == "unchanged":
-            continue
-        outer = item["outer_node"]
-        orig = item["original_edge"]
-        old_canonical = canonical_edge_id((orig["u"], orig["v"], orig["key"]))
-        data = deepcopy(item["_data"])
-        strategy = item["strategy"]
-
-        if strategy == "manual_bridge":
-            bridge_source: SourceEdge = item["_bridge_source"]
+    for index, (item, data) in enumerate(replacements):
+        outer = item.outer
+        old_canonical = canonical_edge_id(item.original)
+        bridge_source = item.bridge
+        if bridge_source is not None:
             source_id = f"manual-collapse-{revision}-{index}"
             while source_id in airport_graph.source_edges:
                 source_id += "-new"
@@ -453,17 +475,12 @@ def apply_collapse_nodes(
                 attributes={"aeroway": bridge_aeroway},
             )
             airport_graph.source_edges[source_id] = persisted_bridge
-            final_segments = tuple(
-                SourceSegment(
-                    source_id if seg.source_id == bridge_source.source_id else seg.source_id,
-                    seg.source_start_m,
-                    seg.source_end_m,
-                    seg.reversed,
-                )
-                for seg in item["_segments"]
-            )
+            # Only the final segment is the provisional bridge. An existing
+            # source in the preserved prefix may have the same temporary ID.
+            tail = item.segments[-1]
+            final_segments = (*item.segments[:-1], SourceSegment(source_id, 0.0, tail.source_end_m))
         else:
-            final_segments = item["_segments"]
+            final_segments = item.segments
 
         finalize_derived_edge_data(airport_graph, data, outer, hub_id, final_segments)
         key = graph.add_edge(outer, hub_id, **data)
