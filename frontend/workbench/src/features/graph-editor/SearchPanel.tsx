@@ -1,29 +1,34 @@
-import type { SelectedFeature } from '@/api/types';
+import type { EdgeProperties, GeoFeature, LineGeometry, SelectedFeature } from '@/api/types';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
-import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
-import { showStatus } from '@/state/notifications/useStatusStore';
-import { X } from 'lucide-react';
-import { useState } from 'react';
-
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Label } from '@/components/ui/label';
+import { formatEdgeId, isNodeFeature, isParkingEdgeFeature, isSameEdge } from '@/domain/features';
+import { cn } from '@/lib/utils';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { showStatus } from '@/state/notifications/useStatusStore';
+import { Crosshair, X } from 'lucide-react';
+import { useState } from 'react';
 
-import { formatEdgeId, isParkingEdgeFeature } from '@/domain/features';
+type EdgeFeature = GeoFeature<LineGeometry, EdgeProperties>;
 
 interface SearchPanelProps {
-  leftOffset?: boolean;
+  /** Shift right to avoid overlapping the left-side editing ToolDock. */
+  avoidToolDock?: boolean;
 }
 
-export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
+export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
   const searchOpen = useEditorStore(store => store.searchOpen);
+  const selectedFeature = useEditorStore(store => store.selected);
   const workbenchState = useWorkbenchState();
   const [query, setQuery] = useState('');
   const [stand, setStand] = useState('');
   const [edgeU, setEdgeU] = useState('');
   const [edgeV, setEdgeV] = useState('');
+  const [matchedEdges, setMatchedEdges] = useState<EdgeFeature[]>([]);
 
   useKeyboardShortcuts(
     [
@@ -39,8 +44,25 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
   if (!searchOpen || !workbenchState) return null;
 
   const select = (feature: SelectedFeature | undefined, label: string) => {
+    setMatchedEdges([]);
     if (feature) editorActions.selectFeature({ value: feature, focus: true });
     else showStatus(`未找到 ${label}`);
+  };
+
+  const selectEdgeMatches = (matches: EdgeFeature[], label: string) => {
+    if (matches.length === 0) {
+      setMatchedEdges([]);
+      showStatus(`未找到 ${label}`);
+      return;
+    }
+    const sorted = [...matches].sort((a, b) => a.properties.key - b.properties.key);
+    editorActions.selectFeature({ value: sorted[0], focus: true });
+    if (sorted.length > 1) {
+      setMatchedEdges(sorted);
+      showStatus(`找到 ${sorted.length} 条平行边（${label}），可在搜索面板中逐条切换`);
+    } else {
+      setMatchedEdges([]);
+    }
   };
 
   const search = () => {
@@ -49,11 +71,28 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
       showStatus('请输入节点 ID 或边 ID');
       return;
     }
-    select(
-      workbenchState!.nodes.features.find(item => item.properties.id.toLocaleLowerCase().includes(needle)) ??
-        workbenchState!.edges.features.find(item => formatEdgeId(item.properties.id).toLocaleLowerCase().includes(needle)),
-      query.trim(),
+    const nodeMatch = workbenchState.nodes.features.find(
+      item => item.properties.id.toLocaleLowerCase().includes(needle),
     );
+    if (nodeMatch) {
+      select(nodeMatch, query.trim());
+      return;
+    }
+    const edgeMatches = workbenchState.edges.features.filter(
+      item => formatEdgeId(item.properties.id).toLocaleLowerCase().includes(needle),
+    );
+    if (edgeMatches.length > 1) {
+      // If all matched edges share the same endpoint pair, show them as a parallel-edge group
+      const firstPair = [edgeMatches[0].properties.u, edgeMatches[0].properties.v].map(String).sort().join('|');
+      const allParallel = edgeMatches.every(
+        item => [item.properties.u, item.properties.v].map(String).sort().join('|') === firstPair,
+      );
+      if (allParallel) {
+        selectEdgeMatches(edgeMatches, query.trim());
+        return;
+      }
+    }
+    select(edgeMatches[0], query.trim());
   };
 
   const searchStand = () => {
@@ -63,7 +102,7 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
       return;
     }
     select(
-      workbenchState!.edges.features.find(
+      workbenchState.edges.features.find(
         item => isParkingEdgeFeature(item) && String(item.properties.ref ?? '').toLocaleLowerCase() === needle,
       ),
       `机位 ${stand.trim()}`,
@@ -78,20 +117,20 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
       return;
     }
     const pair = [u, v].sort().join('|');
-    select(
-      workbenchState!.edges.features.find(item => [item.properties.u, item.properties.v].map(String).sort().join('|') === pair),
-      `边 ${u}—${v}`,
+    const matches = workbenchState.edges.features.filter(
+      item => [item.properties.u, item.properties.v].map(String).sort().join('|') === pair,
     );
+    selectEdgeMatches(matches, `边 ${u}—${v}`);
   };
+
+  const selectedEdge = selectedFeature && !isNodeFeature(selectedFeature) ? selectedFeature : null;
 
   return (
     <Card
-      className="fixed top-[70px] z-[1050] max-h-[calc(100vh-120px)] w-80 space-y-3.5 overflow-auto bg-background/95 p-4 shadow-lg backdrop-blur-xs"
-      style={{
-        left: leftOffset
-          ? 'calc(var(--left-sidebar-width, var(--sidebar-width)) + 14px)'
-          : '14px',
-      }}
+      className={cn(
+        'absolute top-[62px] z-[1050] max-h-[calc(100%-78px)] w-80 space-y-3 overflow-auto bg-background/95 p-4 shadow-lg backdrop-blur-xs',
+        avoidToolDock ? 'left-[194px]' : 'left-3.5',
+      )}
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="m-0 text-[15px] font-semibold text-foreground">搜索图要素</h2>
@@ -116,7 +155,7 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
             }}
             placeholder="节点 ID 或完整边 ID"
           />
-          <Button variant="outline" size="default" onClick={search}>
+          <Button variant="outline" size="default" className="w-[76px] shrink-0" onClick={search}>
             选中
           </Button>
         </div>
@@ -133,7 +172,7 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
             }}
             placeholder="例如 A01"
           />
-          <Button variant="outline" size="default" onClick={searchStand}>
+          <Button variant="outline" size="default" className="w-[76px] shrink-0" onClick={searchStand}>
             定位机位
           </Button>
         </div>
@@ -150,7 +189,7 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
             }}
             placeholder="端点 A"
           />
-          <span className="text-muted-foreground">—</span>
+          <span className="shrink-0 text-muted-foreground">—</span>
           <Input
             value={edgeV}
             onChange={event => setEdgeV(event.target.value)}
@@ -159,11 +198,58 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
             }}
             placeholder="端点 B"
           />
-          <Button variant="outline" size="default" onClick={searchEdge}>
+          <Button variant="outline" size="default" className="w-[76px] shrink-0" onClick={searchEdge}>
             选中边
           </Button>
         </div>
       </Label>
+
+      {matchedEdges.length > 1 && (
+        <div className="space-y-1.5 border-t border-border pt-3">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-foreground">平行边匹配结果</span>
+            <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
+              {matchedEdges.length} 条
+            </Badge>
+          </div>
+          <div className="max-h-40 space-y-1 overflow-auto">
+            {matchedEdges.map(edge => {
+              const edgeId = formatEdgeId(edge.properties.id);
+              const active = Boolean(selectedEdge && isSameEdge(selectedEdge.properties, edge.properties));
+              const lengthM = Math.round(edge.properties.geometry_length_m);
+              const meta = [edge.properties.aeroway, edge.properties.ref].filter(Boolean).join(' · ');
+              return (
+                <Button
+                  key={edgeId}
+                  variant={active ? 'secondary' : 'ghost'}
+                  size="xs"
+                  className={cn(
+                    'h-auto w-full flex-col items-stretch gap-0.5 rounded-md border px-2 py-1.5 text-left font-normal',
+                    active ? 'border-primary/50 bg-primary/5' : 'border-border/60 hover:border-primary/40',
+                  )}
+                  onClick={() => editorActions.selectFeature({ value: edge, focus: true })}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-medium text-foreground tabular-nums">
+                      key = {edge.properties.key}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
+                      {lengthM} m
+                      <Crosshair className="h-3 w-3 opacity-60" />
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span className="truncate">{meta || edgeId}</span>
+                    {edge.properties.source_type && (
+                      <span className="shrink-0 uppercase">{edge.properties.source_type}</span>
+                    )}
+                  </div>
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </Card>
   );
 }

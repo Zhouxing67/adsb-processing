@@ -16,6 +16,28 @@ export function routeStatusBadgeVariant(status: string) {
   return 'secondary' as const;
 }
 
+export function RouteStatusRadioGroup({
+  value,
+  onValueChange,
+}: {
+  value: string;
+  onValueChange(value: string): void;
+}) {
+  return (
+    <RadioGroup value={value} onValueChange={onValueChange} className="gap-1">
+      {STATUS_ORDER.map(status => (
+        <Label
+          key={status}
+          className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal hover:bg-accent"
+        >
+          <RadioGroupItem value={status} />
+          <span>{statusLabels[status]}</span>
+        </Label>
+      ))}
+    </RadioGroup>
+  );
+}
+
 interface RouteReviewCellProps {
   item: RouteItem;
   canEdit: boolean;
@@ -53,17 +75,7 @@ export function RouteStatusCell({ item, canEdit, saving, onSave }: RouteReviewCe
       {open && (
         <PopoverContent align="start" className="w-48 space-y-2.5 p-3">
           <div className="text-xs font-semibold text-foreground">修改状态</div>
-          <RadioGroup value={draft} onValueChange={setDraft} className="gap-1">
-            {STATUS_ORDER.map(status => (
-              <Label
-                key={status}
-                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal hover:bg-accent"
-              >
-                <RadioGroupItem value={status} />
-                <span>{statusLabels[status]}</span>
-              </Label>
-            ))}
-          </RadioGroup>
+          <RouteStatusRadioGroup value={draft} onValueChange={setDraft} />
           <PopoverFooter>
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
               取消

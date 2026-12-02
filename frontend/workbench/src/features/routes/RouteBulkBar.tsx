@@ -1,8 +1,12 @@
-import { MapPinOff, MapPinPlus, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { useState } from 'react';
+import { CheckCheck, MapPinOff, MapPinPlus, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { IconActionButton } from '@/components/ui/workbench-shell';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { IconActionButton, PopoverFooter } from '@/components/ui/workbench-shell';
+import { RouteStatusRadioGroup } from './RouteReviewCells';
 
 interface RouteBulkBarProps {
   selectedCount: number;
@@ -13,6 +17,8 @@ interface RouteBulkBarProps {
   allResultsChecked: boolean;
   addingProgress: { done: number; total: number } | null;
   detectingAnomalies?: boolean;
+  canEdit?: boolean;
+  batchSavingReview?: boolean;
   onTogglePage(): void;
   onToggleAllResults(checked: boolean): void;
   onClearSelection(): void;
@@ -21,6 +27,7 @@ interface RouteBulkBarProps {
   onRemoveSelectedFromMap(): void;
   onCancelAddToMap(): void;
   onDetectSelectedAnomalies(): void;
+  onBatchReview(status: string, note: string | null): Promise<boolean>;
 }
 
 export function RouteBulkBar({
@@ -32,6 +39,8 @@ export function RouteBulkBar({
   allResultsChecked,
   addingProgress,
   detectingAnomalies = false,
+  canEdit = false,
+  batchSavingReview = false,
   onTogglePage,
   onToggleAllResults,
   onClearSelection,
@@ -40,7 +49,19 @@ export function RouteBulkBar({
   onRemoveSelectedFromMap,
   onCancelAddToMap,
   onDetectSelectedAnomalies,
+  onBatchReview,
 }: RouteBulkBarProps) {
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [draftStatus, setDraftStatus] = useState<string>('verified');
+  const [draftNote, setDraftNote] = useState('');
+
+  const handleCommitBatchReview = async () => {
+    const normalizedNote = draftNote.trim() ? draftNote.trim() : null;
+    if (await onBatchReview(draftStatus, normalizedNote)) {
+      setReviewOpen(false);
+    }
+  };
+
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
       <div className="flex flex-wrap items-center gap-3">
@@ -105,6 +126,62 @@ export function RouteBulkBar({
           <Button variant="ghost" size="sm" onClick={onCancelAddToMap}>
             取消
           </Button>
+        )}
+        {canEdit && (
+          <Popover
+            open={reviewOpen}
+            onOpenChange={next => {
+              if (next) {
+                setDraftStatus('verified');
+                setDraftNote('');
+              }
+              setReviewOpen(next);
+            }}
+          >
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!selectedCount || Boolean(addingProgress) || batchSavingReview}
+                title="批量设定已选路径的审校状态"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                <span>{batchSavingReview ? '审校中…' : '批量设状态'}</span>
+              </Button>
+            </PopoverTrigger>
+            {reviewOpen && (
+              <PopoverContent align="end" className="w-60 space-y-2.5 p-3">
+                <div>
+                  <div className="text-xs font-semibold text-foreground">批量设定状态</div>
+                  <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                    将对已选 {selectedCount} 条路径生效
+                  </div>
+                </div>
+                <RouteStatusRadioGroup value={draftStatus} onValueChange={setDraftStatus} />
+                <Input
+                  placeholder="可选备注（留空保留原备注）"
+                  value={draftNote}
+                  onChange={event => setDraftNote(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') void handleCommitBatchReview();
+                  }}
+                />
+                <PopoverFooter>
+                  <Button variant="ghost" size="sm" onClick={() => setReviewOpen(false)}>
+                    取消
+                  </Button>
+                  <Button
+                    variant="default"
+                    size="sm"
+                    disabled={batchSavingReview || !selectedCount}
+                    onClick={() => void handleCommitBatchReview()}
+                  >
+                    应用
+                  </Button>
+                </PopoverFooter>
+              </PopoverContent>
+            )}
+          </Popover>
         )}
         <Button
           variant="outline"

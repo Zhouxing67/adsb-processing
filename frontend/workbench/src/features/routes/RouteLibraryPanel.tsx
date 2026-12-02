@@ -103,6 +103,8 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
           allResultsChecked={ctrl.allResultsChecked}
           addingProgress={batch.addingProgress}
           detectingAnomalies={ctrl.detectingAnomalies}
+          canEdit={Boolean(data.can_edit)}
+          batchSavingReview={ctrl.batchSavingReview}
           onTogglePage={batch.toggleSelectPage}
           onToggleAllResults={checked => void ctrl.toggleAllResults(checked)}
           onClearSelection={batch.clearSelection}
@@ -111,6 +113,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
           onRemoveSelectedFromMap={batch.removeSelectedFromMap}
           onCancelAddToMap={batch.cancelAddToMap}
           onDetectSelectedAnomalies={() => void ctrl.detectSelectedAnomalies()}
+          onBatchReview={ctrl.applyBatchReview}
         />
       )}
 

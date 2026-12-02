@@ -3,7 +3,8 @@ import { mapActions } from '@/state/map/mapActions';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
-import { Crosshair, Eye, Plane, X } from 'lucide-react';
+import { Ban, Check, Crosshair, Eye, Plane, X } from 'lucide-react';
+import { useRef } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,7 @@ import { IconActionButton, RAIL_ACTION_REVEAL } from '@/components/ui/workbench-
 import { ROUTE_COLORS as routeColors, ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
 import { useRailInspection } from '@/features/map/useRailInspection';
 import { useRouteComparisonOverlay } from '@/features/routes/useRouteComparisonOverlay';
+import { useUpdateRouteReview } from '@/features/routes/useRouteReviewMutations';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 
@@ -30,6 +32,8 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   const comparisonCount = useRouteInspectionStore(store => store.comparisonTrajectories.size);
   const routesLayer = useMapLayerStore(store => store.routesLayer);
   const { overlayTopFlights, toggleTopFlights, cancel: cancelComparison } = useRouteComparisonOverlay();
+  const reviewMutation = useUpdateRouteReview();
+  const stepNextRef = useRef<() => void>(() => {});
 
   const handleIsolateRoute = (routeId: string | null) => {
     cancelComparison();
@@ -43,6 +47,43 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
         void overlayTopFlights(routeId, { silentIfEmpty: true });
       }
     }
+  };
+
+  const reviewRoute = async (routeId: string, status: 'verified' | 'rejected', advanceAfter = false) => {
+    if (reviewMutation.isPending) return;
+    const entry = useMapLayerStore.getState().routesLayer.entries.get(routeId);
+    if (!entry) return;
+    try {
+      const updated = await reviewMutation.mutateAsync({
+        routeId,
+        status,
+        note: entry.geometry.route.note ?? null,
+      });
+      const statusLabel = routeStatusLabels[updated.status] ?? updated.status;
+      const currentIdx = sortedRoutes.findIndex(([key]) => key === routeId);
+      const hasNext = currentIdx >= 0 && currentIdx < sortedRoutes.length - 1;
+      if (advanceAfter && hasNext) {
+        stepNextRef.current();
+        showStatus(`已将 ${entry.label} 设为「${statusLabel}」，已切换下一条`);
+      } else if (advanceAfter && currentIdx === sortedRoutes.length - 1 && sortedRoutes.length > 0) {
+        showStatus(`已将 ${entry.label} 设为「${statusLabel}」（已是当前列表最后一条）`);
+      } else {
+        showStatus(`已将 ${entry.label} 设为「${statusLabel}」`);
+      }
+    } catch {
+      // Error surfaced via useUpdateRouteReview
+    }
+  };
+
+  const handleShortcutReview = (status: 'verified' | 'rejected') => {
+    const activeRouteId = routesLayer.isolatedKey;
+    if (!activeRouteId) {
+      if (sortedRoutes.length > 0) {
+        showStatus('请先单独显示一条路径（↑/↓），再按 V 通过或 R 驳回');
+      }
+      return;
+    }
+    void reviewRoute(activeRouteId, status, true);
   };
 
   const handleToggleTopComparison = () => {
@@ -77,6 +118,18 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
     onFitAll: () => mapActions.fitRoutes({ preserveView: splitView }),
     extraBindings: [
       {
+        key: 'v',
+        label: '审校通过并跳下一条',
+        category: '路径巡检',
+        onTrigger: () => handleShortcutReview('verified'),
+      },
+      {
+        key: 'r',
+        label: '审校驳回并跳下一条',
+        category: '路径巡检',
+        onTrigger: () => handleShortcutReview('rejected'),
+      },
+      {
         key: 't',
         label: '叠加/清除前 5 条比对轨迹',
         category: '路径巡检',
@@ -90,6 +143,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
       },
     ],
   });
+  stepNextRef.current = () => inspection.step(1);
 
   return (
     <>
@@ -182,9 +236,51 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                 </div>
                 <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
                   <span className="truncate tabular-nums">
-                    {Math.round(route.total_length_m)} m · {route.flight_count ?? 0} 架次 · {routeStatusLabels[route.status] ?? route.status}
+                    {Math.round(route.total_length_m)} m · {route.flight_count ?? 0} 架次 ·{' '}
+                    <span
+                      className={cn(
+                        (route.status === 'verified' || route.status === 'manual') && 'text-accent-teal',
+                        route.status === 'rejected' && 'text-destructive',
+                      )}
+                    >
+                      {routeStatusLabels[route.status] ?? route.status}
+                    </span>
                   </span>
                   <div className="flex shrink-0 items-center gap-0.5">
+                    <IconActionButton
+                      size="icon-xs"
+                      variant={route.status === 'verified' ? 'secondary' : 'ghost'}
+                      reveal={route.status === 'verified' || isolated ? undefined : 'rail'}
+                      disabled={reviewMutation.isPending}
+                      className={cn(
+                        'h-5 w-5 [&_svg]:size-3',
+                        route.status === 'verified'
+                          ? 'text-accent-teal'
+                          : 'hover:text-accent-teal',
+                      )}
+                      label={`通过路径 ${entry.label}`}
+                      tooltip="审校通过（巡检时按 V 通过并跳下一条）"
+                      onClick={() => void reviewRoute(routeId, 'verified', false)}
+                    >
+                      <Check />
+                    </IconActionButton>
+                    <IconActionButton
+                      size="icon-xs"
+                      variant={route.status === 'rejected' ? 'secondary' : 'ghost'}
+                      reveal={route.status === 'rejected' || isolated ? undefined : 'rail'}
+                      disabled={reviewMutation.isPending}
+                      className={cn(
+                        'h-5 w-5 [&_svg]:size-3',
+                        route.status === 'rejected'
+                          ? 'text-destructive'
+                          : 'hover:text-destructive',
+                      )}
+                      label={`驳回路径 ${entry.label}`}
+                      tooltip="审校驳回（巡检时按 R 驳回并跳下一条）"
+                      onClick={() => void reviewRoute(routeId, 'rejected', false)}
+                    >
+                      <Ban />
+                    </IconActionButton>
                     {(route.flight_count ?? 0) > 0 && (
                       <IconActionButton
                         size="icon-xs"

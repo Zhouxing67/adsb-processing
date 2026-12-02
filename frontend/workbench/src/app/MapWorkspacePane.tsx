@@ -3,6 +3,7 @@ import type { GeoBounds } from '@/domain/geometry';
 import { lineIntersectsBounds } from '@/domain/geometry';
 import { EditorToolOverlay } from '@/features/graph-editor/EditorToolOverlay';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
+import { SearchPanel } from '@/features/graph-editor/SearchPanel';
 import { SourceOverlapPicker } from '@/features/graph-editor/SourceOverlapPicker';
 import { ToolDock } from '@/features/graph-editor/ToolDock';
 import type { AngleMeasureEdge } from '@/features/graph-editor/TopologyPanel';
@@ -169,6 +170,7 @@ export function MapWorkspacePane({
       {!state.flight_mode && graphEditing && (
         <ToolDock onResetSelection={() => { editor.reset(); derive.cancel(); }} />
       )}
+      <SearchPanel avoidToolDock={!state.flight_mode && graphEditing} />
       <SourceOverlapPicker
         candidates={derive.overlapCandidates}
         onSelect={derive.selectOverlapCandidate}

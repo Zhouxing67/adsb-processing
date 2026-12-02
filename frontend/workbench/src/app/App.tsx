@@ -7,7 +7,6 @@ import { MapSelectionRail } from '@/features/flights/MapSelectionRail';
 import { ObservationView } from '@/features/flights/ObservationView';
 import { useFlightSession } from '@/features/flights/useFlightSession';
 import { GraphLeftRail } from '@/features/graph-editor/GraphLeftRail';
-import { SearchPanel } from '@/features/graph-editor/SearchPanel';
 import { TopologyPanel } from '@/features/graph-editor/TopologyPanel';
 import { useDeriveSourceController, useSourceEdgesLayer } from '@/features/graph-editor/useDeriveSourceController';
 import { useGraphBusy } from '@/features/graph-editor/useGraphCommands';
@@ -289,8 +288,6 @@ function Workspace() {
 
         <FlightStatusBanner flightMode={state.flight_mode} />
       </main>
-
-      <SearchPanel leftOffset={shellLeft} />
 
       {showRightRail && (
         <div

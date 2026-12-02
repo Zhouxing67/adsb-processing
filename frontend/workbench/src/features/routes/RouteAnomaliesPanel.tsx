@@ -1,4 +1,3 @@
-import { api } from '@/api/client';
 import type { RouteAnomalyItem, RouteAnomalyResult } from '@/api/types';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
 import { isAborted } from '@/features/map/mapEntries';
@@ -6,8 +5,6 @@ import { useMapBatchLoader } from '@/features/map/useMapBatchLoader';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { routeInspectionActions } from '@/state/routes/useRouteInspectionStore';
-import { useQueryClient } from '@tanstack/react-query';
 import { Ban, Crosshair, MapPinPlus, ShieldAlert, X } from 'lucide-react';
 import { useState } from 'react';
 
@@ -21,7 +18,7 @@ import { IconActionButton } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
 import { ROUTE_ANOMALY_LABELS, ROUTE_STATUS_LABELS as statusLabels } from '@/domain/palette';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { routeQueryKeys } from './routeQueries';
+import { useBatchUpdateRouteReview } from './useRouteReviewMutations';
 
 interface RouteAnomaliesPanelProps {
   result: RouteAnomalyResult;
@@ -30,11 +27,13 @@ interface RouteAnomaliesPanelProps {
 }
 
 export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomaliesPanelProps) {
-
-  const queryClient = useQueryClient();
-  const [rejecting, setRejecting] = useState(false);
   const { loadRoute, ensureRoute } = useMapEntries();
   const [focusingId, setFocusingId] = useState<string | null>(null);
+  const rejectMutation = useBatchUpdateRouteReview({
+    onSuccess: summary => showStatus(`已批量驳回 ${summary.updated_count} 条异常路径`),
+    errorMessage: '批量驳回失败',
+  });
+  const rejecting = rejectMutation.isPending;
 
   const rejectableIds = result.items
     .filter(item => item.status !== 'rejected')
@@ -77,25 +76,13 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
     mapLoader.addItems(pending);
   };
 
-  const rejectAll = async () => {
-    if (!rejectableIds.length) return;
-    setRejecting(true);
-    try {
-      const summary = await api.batchUpdateRouteReview(rejectableIds, 'rejected', '异常检测驳回');
-      const rejectedSet = new Set(summary.route_ids);
-      routeInspectionActions.setAnomalies({ result: {
-          ...result,
-          items: result.items.map(item =>
-            rejectedSet.has(item.route_id) ? { ...item, status: 'rejected' } : item,
-          ),
-        } });
-      showStatus(`已批量驳回 ${summary.updated_count} 条异常路径`);
-      await queryClient.invalidateQueries({ queryKey: routeQueryKeys.all });
-    } catch (failure) {
-      showError(failure instanceof Error ? failure.message : '批量驳回失败');
-    } finally {
-      setRejecting(false);
-    }
+  const rejectAll = () => {
+    if (!rejectableIds.length || rejectMutation.isPending) return;
+    rejectMutation.mutate({
+      routeIds: rejectableIds,
+      status: 'rejected',
+      note: '异常检测驳回',
+    });
   };
 
   return (

@@ -1,5 +1,5 @@
 import { api } from '@/api/client';
-import type { RouteGeometry, RouteItem, RouteList } from '@/api/types';
+import type { RouteItem } from '@/api/types';
 import { useStandClusters } from '@/api/useWorkbenchQueries';
 import { isAborted } from '@/features/map/mapEntries';
 import { useMapEntries } from '@/features/map/useMapEntries';
@@ -8,7 +8,7 @@ import { usePageRecovery } from '@/features/shared/usePageRecovery';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { TableSortState } from '@/components/ui/workbench-shell';
@@ -22,6 +22,7 @@ import { defaultRouteFilters } from './RouteFilterBar';
 import type { RouteSortColumn } from './routeQueries';
 import { routeListParams, routeQueryKeys, routeSelectionParams } from './routeQueries';
 import { useRouteBatchSelection } from './useRouteBatchSelection';
+import { invalidateRouteCaches, useBatchUpdateRouteReview, useUpdateRouteReview } from './useRouteReviewMutations';
 
 export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const clusters = useStandClusters();
@@ -56,13 +57,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     ? routesQuery.error instanceof Error ? routesQuery.error.message : '路径库加载失败'
     : '';
 
-  const invalidateRoutes = useCallback(async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
-      queryClient.invalidateQueries({ queryKey: routeQueryKeys.coverage() }),
-      queryClient.invalidateQueries({ queryKey: routeQueryKeys.flightsAll() }),
-    ]);
-  }, [queryClient]);
+  const invalidateRoutes = useCallback(() => invalidateRouteCaches(queryClient), [queryClient]);
 
   const batch = useRouteBatchSelection({
     items: data?.items ?? [],
@@ -88,38 +83,17 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     };
   }, []);
 
-  const reviewMutation = useMutation({
-    mutationFn: ({ routeId, status, note }: { routeId: string; status: string; note: string | null }) =>
-      api.updateRouteReview(routeId, { status, note }),
-    onSuccess: async updated => {
-      queryClient.setQueriesData<RouteList>({ queryKey: routeQueryKeys.libraries() }, current => {
-        if (!current) return current;
-        const previous = current.items.find(item => item.route_id === updated.route_id);
-        if (!previous) return current;
-        const nextCounts = { ...current.status_counts };
-        if (previous.status !== updated.status) {
-          nextCounts[previous.status] = Math.max(0, (nextCounts[previous.status] ?? 0) - 1);
-          nextCounts[updated.status] = (nextCounts[updated.status] ?? 0) + 1;
-        }
-        return {
-          ...current,
-          status_counts: nextCounts,
-          items: current.items.map(item => (item.route_id === updated.route_id ? updated : item)),
-        };
-      });
-      queryClient.setQueryData<RouteGeometry>(routeQueryKeys.geometry(updated.route_id), current =>
-        current ? { ...current, route: updated } : current,
-      );
+  const reviewMutation = useUpdateRouteReview({
+    onSuccess: updated => {
       batch.clearSelection();
-      const existingMapRoute = useMapLayerStore.getState().routesLayer.entries.get(updated.route_id);
-      if (existingMapRoute) {
-        mapActions.setRoute({ routeId: updated.route_id, value: { ...existingMapRoute, geometry: { ...existingMapRoute.geometry, route: updated } } });
-      }
       showStatus(`已更新路径状态为「${statusLabels[updated.status] ?? updated.status}」`);
-      await invalidateRoutes();
     },
-    onError: failure => {
-      showError(failure instanceof Error ? failure.message : '路径审校更新失败');
+  });
+
+  const batchReviewMutation = useBatchUpdateRouteReview({
+    onSuccess: summary => {
+      batch.clearSelection();
+      showStatus(`已批量将 ${summary.updated_count} 条路径设为「${statusLabels[summary.status] ?? summary.status}」`);
     },
   });
 
@@ -208,6 +182,18 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     }
   }, [mutateReviewAsync]);
 
+  const mutateBatchReviewAsync = batchReviewMutation.mutateAsync;
+  const applyBatchReview = useCallback(async (status: string, note: string | null): Promise<boolean> => {
+    const routeIds = [...batch.selectedRouteIds];
+    if (!routeIds.length) return false;
+    try {
+      await mutateBatchReviewAsync({ routeIds, status, note });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [batch.selectedRouteIds, mutateBatchReviewAsync]);
+
   const applyFilters = () => {
     setPage(1);
     setFilters(draft);
@@ -265,8 +251,9 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     sort, toggleSort, busyRouteId, data, loading, error, batch,
     allResultsChecked: filteredSelection.checked, toggleAllResults: filteredSelection.toggle,
     detectingAnomalies, detectSelectedAnomalies, anomalousIdSet,
-    savingReview: reviewMutation.isPending, odCounts, totalAllStatuses,
-    invalidateRoutes, toggleOnMap, overlaySameOd, applyReview,
+    savingReview: reviewMutation.isPending, batchSavingReview: batchReviewMutation.isPending,
+    odCounts, totalAllStatuses,
+    invalidateRoutes, toggleOnMap, overlaySameOd, applyReview, applyBatchReview,
     applyFilters, applyImmediatePatch, resetFilters, openRouteFlights, copyRouteId,
   };
 }
