@@ -1,12 +1,12 @@
-import { useEffect } from 'react';
-import { X } from 'lucide-react';
-import type { DragEvent } from 'react';
-import { useShallow } from 'zustand/react/shallow';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import type { MainView } from '@/app/WorkbenchContext';
-import { useStatusStore } from '@/app/useStatusStore';
+import { useStatusStore } from '@/state/notifications/useStatusStore';
+import type { MainView } from '@/state/workbench/types';
+import { X } from 'lucide-react';
+import type { DragEvent } from 'react';
+import { useEffect } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 
 export function LoadingFallback() {
   const error = useStatusStore(store => store.error);

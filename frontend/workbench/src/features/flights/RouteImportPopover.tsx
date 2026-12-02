@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { Database } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { useWorkbench } from '@/app/WorkbenchContext';
-import { useMatchSelectionStore } from '@/app/useMatchSelectionStore';
+import { showError, showStatus } from '@/state/notifications/useStatusStore';
+import { useQueryClient } from '@tanstack/react-query';
+import { Database } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -13,15 +13,16 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PopoverFooter } from '@/components/ui/workbench-shell';
-import { cn } from '@/lib/utils';
 import { routeQueryKeys } from '@/features/routes/routeQueries';
+import { cn } from '@/lib/utils';
+import { useMatchSelectionStore } from '@/state/flights/useMatchSelectionStore';
 
 interface RouteImportPopoverProps {
   disabled: boolean;
 }
 
 export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
-  const wb = useWorkbench();
+
   const selectedCount = useMatchSelectionStore(store => store.matchSelection.size);
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -64,24 +65,21 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
       );
       setOpen(false);
       if (summary.evaluated_flights === 0) {
-        wb.dispatch({ type: 'status', value: '当前范围内尚无匹配成功的航班可入库' });
+        showStatus('当前范围内尚无匹配成功的航班可入库');
       } else {
         await queryClient.invalidateQueries({ queryKey: routeQueryKeys.all });
         const extra = summary.deleted_candidates > 0 ? `，清理旧候选 ${summary.deleted_candidates} 条` : '';
-        wb.dispatch({
-          type: 'status',
-          value: `路径库入库完成：评估 ${summary.evaluated_flights} 架次，去重 ${summary.unique_routes} 条（新增 ${summary.inserted_routes}、已存在 ${summary.existing_routes}${extra}）`,
-        });
+        showStatus(`路径库入库完成：评估 ${summary.evaluated_flights} 架次，去重 ${summary.unique_routes} 条（新增 ${summary.inserted_routes}、已存在 ${summary.existing_routes}${extra}）`);
       }
     } catch (failure) {
       if ((failure as Error).name === 'AbortError') {
-        wb.dispatch({ type: 'status', value: '已取消写入路径库' });
+        showStatus('已取消写入路径库');
         setOpen(false);
         return;
       }
       const message = failure instanceof Error ? failure.message : '入路径库失败';
       setError(message);
-      wb.dispatch({ type: 'error', value: message });
+      showError(message);
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       setImporting(false);

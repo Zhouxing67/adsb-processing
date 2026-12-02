@@ -1,9 +1,35 @@
-import type { FlightCatalogueQuery, MatchStatusQuery } from '@/api/client';
+import type { FlightCatalogueQuery, FlightSelectionQuery, MatchStatusQuery } from '@/api/client';
+import { api } from '@/api/client';
+import { queryOptions } from '@tanstack/react-query';
 
 export const flightQueryKeys = {
   all: ['flights'] as const,
   catalogues: () => [...flightQueryKeys.all, 'catalogue'] as const,
   catalogue: (params: FlightCatalogueQuery) => [...flightQueryKeys.catalogues(), params] as const,
+  details: () => [...flightQueryKeys.all, 'detail'] as const,
+  detail: (key: string, page: number, allFields: boolean) =>
+    [...flightQueryKeys.details(), key, page, allFields] as const,
+  selection: () => [...flightQueryKeys.all, 'selection'] as const,
+  filteredSelection: (params: FlightSelectionQuery, snapshot: number) => [...flightQueryKeys.all, 'filtered-selection', params, snapshot] as const,
+  geometry: (key: string) => [...flightQueryKeys.all, 'geometry', key] as const,
+  matchedGeometry: (key: string, taskId: string | null, status: string) =>
+    [...flightQueryKeys.all, 'matched-geometry', key, taskId, status] as const,
   matchStatus: (matchRun: string, params: MatchStatusQuery) =>
     [...flightQueryKeys.all, 'match-status', matchRun, params] as const,
 };
+
+export function flightDetailOptions(key: string, page = 1, allFields = false) {
+  return queryOptions({
+    queryKey: flightQueryKeys.detail(key, page, allFields),
+    queryFn: ({ signal }) => api.detail(key, page, allFields, signal),
+    staleTime: 30_000,
+  });
+}
+
+export function flightGeometryOptions(key: string) {
+  return queryOptions({
+    queryKey: flightQueryKeys.geometry(key),
+    queryFn: ({ signal }) => api.geometry(key, signal),
+    staleTime: 0,
+  });
+}

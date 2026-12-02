@@ -1,7 +1,9 @@
-import { Crosshair, Eye, Plane, X } from 'lucide-react';
 import type { MapRouteEntry } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
-import { useMapLayerStore } from '@/app/useMapLayerStore';
+import { mapActions } from '@/state/map/mapActions';
+import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+import { useNavigationStore } from '@/state/workbench/useNavigationStore';
+import { Crosshair, Eye, Plane, X } from 'lucide-react';
+
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-stepper';
@@ -11,6 +13,7 @@ import { IconActionButton, RAIL_ACTION_REVEAL } from '@/components/ui/workbench-
 import { ROUTE_COLORS as routeColors, ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
 import { useRailInspection } from '@/features/map/useRailInspection';
 import { cn } from '@/lib/utils';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 
 interface MapRouteListProps {
   sortedRoutes: Array<[string, MapRouteEntry]>;
@@ -18,23 +21,24 @@ interface MapRouteListProps {
 }
 
 export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
-  const wb = useWorkbench();
+  const currentView = useNavigationStore(store => store.view);
+  const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const routesLayer = useMapLayerStore(store => store.routesLayer);
   const inspection = useRailInspection({
     kind: 'routes',
     sortedEntries: sortedRoutes,
     isolatedKey: routesLayer.isolatedKey,
     highlighted: routesLayer.highlighted,
-    onIsolate: routeId => wb.dispatch({ type: 'isolate-route', routeId }),
-    onFocus: routeId => wb.dispatch({ type: 'focus-route', routeId, preserveView: splitView }),
-    onFitAll: () => wb.dispatch({ type: 'fit-map-routes', preserveView: splitView }),
+    onIsolate: routeId => mapActions.isolateRoute({ routeId }),
+    onFocus: routeId => mapActions.focusRoute({ routeId, preserveView: splitView }),
+    onFitAll: () => mapActions.fitRoutes({ preserveView: splitView }),
   });
 
   return (
     <>
-      <KeyboardShortcuts
+      <KeyboardShortcuts scope="inspection"
         enabled={
-          (splitView || wb.view === 'map' || wb.view === 'route-map') &&
+          (splitView || currentView === 'map' || currentView === 'route-map') &&
           routesLayer.visible &&
           sortedRoutes.length > 0
         }
@@ -92,7 +96,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       aria-label={isolated ? '恢复全部路径' : `仅显示 ${entry.label}`}
                       aria-pressed={isolated}
                       title={isolated ? '恢复全部地图路径' : '仅显示此路径'}
-                      onClick={() => wb.dispatch({ type: 'isolate-route', routeId: isolated ? null : routeId })}
+                      onClick={() => mapActions.isolateRoute({ routeId: isolated ? null : routeId })}
                     >
                       <Eye className="h-3 w-3" />
                     </Button>
@@ -102,7 +106,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       className={cn('h-5 w-5', RAIL_ACTION_REVEAL, 'hover:text-destructive')}
                       aria-label={`移除路径 ${entry.label}`}
                       title="移出地图"
-                      onClick={() => wb.dispatch({ type: 'map-route', routeId, value: null })}
+                      onClick={() => mapActions.setRoute({ routeId, value: null })}
                     >
                       <X className="h-3 w-3" />
                     </Button>
@@ -116,12 +120,12 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                     {(route.flight_count ?? 0) > 0 && (
                       <IconActionButton
                         size="icon-xs"
-                        variant={wb.inspectedRouteId === routeId ? 'secondary' : 'ghost'}
-                        reveal={wb.inspectedRouteId === routeId ? undefined : 'rail'}
+                        variant={inspectedRouteId === routeId ? 'secondary' : 'ghost'}
+                        reveal={inspectedRouteId === routeId ? undefined : 'rail'}
                         className="h-5 w-5 [&_svg]:size-3"
                         label="支撑航班"
                         tooltip={`查看 ${route.flight_count} 架次支撑航班并叠加轨迹`}
-                        onClick={() => wb.dispatch({ type: 'inspect-route-flights', routeId })}
+                        onClick={() => routeInspectionActions.inspectFlights(routeId)}
                       >
                         <Plane />
                       </IconActionButton>
@@ -132,7 +136,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       className="h-5 w-5 [&_svg]:size-3"
                       label="定位"
                       tooltip="在地图中定位"
-                      onClick={() => wb.dispatch({ type: 'focus-route', routeId, preserveView: splitView })}
+                      onClick={() => mapActions.focusRoute({ routeId, preserveView: splitView })}
                     >
                       <Crosshair />
                     </IconActionButton>
@@ -148,8 +152,8 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
         disabled={!routesLayer.entries.size}
         fitLabel="适配全部路径"
         clearLabel="清空地图路径"
-        onFitAll={() => wb.dispatch({ type: 'fit-map-routes', preserveView: splitView })}
-        onClear={() => wb.dispatch({ type: 'clear-map-routes' })}
+        onFitAll={() => mapActions.fitRoutes({ preserveView: splitView })}
+        onClear={() => mapActions.clearRoutes()}
       />
     </>
   );

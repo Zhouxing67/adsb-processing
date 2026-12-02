@@ -1,17 +1,22 @@
-import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, RotateCcw, X } from 'lucide-react';
 import type { EdgeProperties, GeoFeature, LineGeometry, NodeId, SelectedFeature } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
+import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Toggle } from '@/components/ui/toggle';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { formatClusterLabel, formatEdgeId } from '@/domain/features';
-import { computeConnectedEdgesAngles } from '@/domain/geometry';
 import type { LngLat } from '@/domain/geometry';
+import { computeConnectedEdgesAngles } from '@/domain/geometry';
+import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
+import type { MapHighlightState } from '@/features/map/types';
+import { useSequentialInspection } from '@/features/shared/useSequentialInspection';
 import { cn } from '@/lib/utils';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, RotateCcw, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { SequentialReviewSection } from './SequentialReviewSection';
 import { TopologyDiagnosticsSection } from './TopologyDiagnosticsSection';
+import type { DiagnosticGroup } from './TopologyDiagnosticsSection';
 
 export type AngleMeasureEdge = GeoFeature<LineGeometry, EdgeProperties>;
 
@@ -21,7 +26,7 @@ interface TopologyPanelProps {
   reviewedClusterId: number | null;
   onToggleAngleMeasure(): void;
   onClearAngleEdges(): void;
-  onHighlightClusterEdges(edges: AngleMeasureEdge[]): void;
+  onSetMapHighlight(state: MapHighlightState): void;
   onReviewCluster(clusterId: number | null): void;
   onLoadCollapse(nodeIds: NodeId[], autoPreview: boolean): void;
 }
@@ -41,14 +46,18 @@ export function TopologyPanel({
   reviewedClusterId,
   onToggleAngleMeasure,
   onClearAngleEdges,
-  onHighlightClusterEdges,
+  onSetMapHighlight,
   onReviewCluster,
   onLoadCollapse,
 }: TopologyPanelProps) {
-  const wb = useWorkbench();
-  const topology = wb.state?.topology;
-  const standClusters = useMemo(() => wb.state?.stand_clusters ?? [], [wb.state?.stand_clusters]);
-  const [openGroup, setOpenGroup] = useState<AnomalyKey | null>(null);
+  const workbenchState = useWorkbenchState();
+  const topologyOpen = useEditorStore(store => store.topologyOpen);
+  const selectedFeature = useEditorStore(store => store.selected);
+  const detailsOpen = useEditorStore(store => store.detailsOpen);
+  const topology = workbenchState?.topology;
+  const standClusters = useMemo(() => workbenchState?.stand_clusters ?? [], [workbenchState?.stand_clusters]);
+  const [openAnomaly, setOpenAnomaly] = useState<AnomalyKey | null>(null);
+  const [openDiagnostic, setOpenDiagnostic] = useState<DiagnosticGroup | null>(null);
   const [groupCursor, setGroupCursor] = useState<Record<AnomalyKey, number>>({
     isolated: 0,
     parallel: 0,
@@ -57,11 +66,11 @@ export function TopologyPanel({
   });
 
   const nodes = useMemo(
-    () => [...(wb.state?.nodes.features ?? [])].sort((a, b) => a.properties.id.localeCompare(b.properties.id)),
-    [wb.state?.nodes.features],
+    () => [...(workbenchState?.nodes.features ?? [])].sort((a, b) => a.properties.id.localeCompare(b.properties.id)),
+    [workbenchState?.nodes.features],
   );
 
-  const edges = useMemo(() => wb.state?.edges.features ?? [], [wb.state?.edges.features]);
+  const edges = useMemo(() => workbenchState?.edges.features ?? [], [workbenchState?.edges.features]);
 
   const anomalyGroups = useMemo(() => {
     const isolated: AnomalyItem[] = [];
@@ -159,16 +168,64 @@ export function TopologyPanel({
     const item = list[index];
     if (!item) return;
     setGroupCursor(current => ({ ...current, [key]: index }));
-    wb.dispatch({ type: 'selected', value: item.feature, focus: true });
+    editorActions.selectFeature({ value: item.feature, focus: true });
   };
 
   const showClusterReview = (index: number) => {
     const cluster = standClusters[index];
     if (!cluster) return;
+    setOpenAnomaly(null);
+    setOpenDiagnostic(null);
     onReviewCluster(cluster.c_id);
   };
 
-  if (!wb.topologyOpen || !topology) return null;
+  const activeAnomalyItems = openAnomaly ? anomalyGroups[openAnomaly] : [];
+  const activeAnomalyCursor = openAnomaly ? (groupCursor[openAnomaly] ?? 0) : 0;
+
+  const anomalyInspection = useSequentialInspection({
+    count: activeAnomalyItems.length,
+    cursor: activeAnomalyCursor,
+    active: Boolean(topologyOpen && topology && openAnomaly !== null),
+    category: '异常定位巡检',
+    onSelect: index => {
+      if (openAnomaly) focusAnomaly(openAnomaly, index);
+    },
+    onExit: () => {
+      setOpenAnomaly(null);
+      editorActions.selectFeature({ value: null });
+    },
+  });
+
+  useSequentialInspection({
+    count: standClusters.length,
+    cursor: Math.max(0, clusterReviewIndex),
+    active: Boolean(topologyOpen && topology && clusterReviewIndex >= 0),
+    category: '机位聚类巡检',
+    onSelect: showClusterReview,
+    onExit: () => {
+      if (selectedFeature && detailsOpen) {
+        editorActions.selectFeature({ value: null });
+      } else {
+        onReviewCluster(null);
+      }
+    },
+  });
+
+  const handleOpenDiagnosticChange = (group: DiagnosticGroup | null) => {
+    setOpenDiagnostic(group);
+    if (group !== null) {
+      setOpenAnomaly(null);
+      if (reviewedClusterId !== null) onReviewCluster(null);
+    }
+  };
+
+  const handleLoadCollapse = (nodeIds: NodeId[], autoPreview: boolean) => {
+    setOpenAnomaly(null);
+    setOpenDiagnostic(null);
+    onLoadCollapse(nodeIds, autoPreview);
+  };
+
+  if (!topologyOpen || !topology) return null;
 
   const summaryMetrics = [
     {
@@ -198,7 +255,7 @@ export function TopologyPanel({
           variant="ghost"
           size="icon-xs"
           aria-label="关闭拓扑概览"
-          onClick={() => wb.dispatch({ type: 'panel', panel: 'topologyOpen', value: false })}
+          onClick={() => editorActions.setPanel({ panel: 'topologyOpen', value: false })}
         >
           <X className="h-4 w-4" />
         </Button>
@@ -222,8 +279,10 @@ export function TopologyPanel({
             <div className="space-y-1 text-xs tabular-nums">
               {anomalyRows.map(({ key, label, items }) => {
                 const count = items.length;
-                const isOpen = openGroup === key && count > 0;
-                const cursor = Math.min(groupCursor[key] ?? 0, Math.max(0, count - 1));
+                const isOpen = openAnomaly === key && count > 0;
+                const cursor = isOpen
+                  ? anomalyInspection.safeCursor
+                  : Math.min(groupCursor[key] ?? 0, Math.max(0, count - 1));
                 return (
                   <div key={key} className="rounded-md">
                     <Button
@@ -237,9 +296,13 @@ export function TopologyPanel({
                       )}
                       onClick={() => {
                         if (isOpen) {
-                          setOpenGroup(null);
+                          setOpenAnomaly(null);
+                          editorActions.selectFeature({ value: null });
                         } else {
-                          setOpenGroup(key);
+                          setOpenDiagnostic(null);
+                          if (reviewedClusterId !== null) onReviewCluster(null);
+                          onSetMapHighlight(EMPTY_MAP_HIGHLIGHT);
+                          setOpenAnomaly(key);
                           focusAnomaly(key, cursor);
                         }
                       }}
@@ -267,54 +330,54 @@ export function TopologyPanel({
                       const windowEnd = Math.min(count, windowStart + pageSize);
                       const visibleItems = items.slice(windowStart, windowEnd);
                       return (
-                      <div className="mt-1 space-y-1 rounded-md border border-border/70 bg-background p-1.5">
-                        <div className="flex items-center justify-between px-1 text-[11px] text-muted-foreground">
-                          <span>
-                            {cursor + 1} / {count}
-                            {count > pageSize ? ` · 第 ${windowStart + 1}–${windowEnd} 项` : ''}
-                          </span>
-                          <div className="flex items-center gap-0.5">
-                            <IconActionButton
-                              size="icon-xs"
-                              className="h-5 w-5"
-                              label={`上一个${label}`}
-                              disabled={cursor <= 0}
-                              onClick={() => focusAnomaly(key, cursor - 1)}
-                            >
-                              <ChevronLeft className="h-3 w-3" />
-                            </IconActionButton>
-                            <IconActionButton
-                              size="icon-xs"
-                              className="h-5 w-5"
-                              label={`下一个${label}`}
-                              disabled={cursor >= count - 1}
-                              onClick={() => focusAnomaly(key, cursor + 1)}
-                            >
-                              <ChevronRight className="h-3 w-3" />
-                            </IconActionButton>
+                        <div className="mt-1 space-y-1 rounded-md border border-border/70 bg-background p-1.5">
+                          <div className="flex items-center justify-between px-1 text-[11px] text-muted-foreground">
+                            <span>
+                              {cursor + 1} / {count}
+                              {count > pageSize ? ` · 第 ${windowStart + 1}–${windowEnd} 项` : ''}
+                            </span>
+                            <div className="flex items-center gap-0.5">
+                              <IconActionButton
+                                size="icon-xs"
+                                className="h-5 w-5"
+                                label={`上一个${label}`}
+                                disabled={!anomalyInspection.canPrev}
+                                onClick={anomalyInspection.stepPrev}
+                              >
+                                <ChevronLeft className="h-3 w-3" />
+                              </IconActionButton>
+                              <IconActionButton
+                                size="icon-xs"
+                                className="h-5 w-5"
+                                label={`下一个${label}`}
+                                disabled={!anomalyInspection.canNext}
+                                onClick={anomalyInspection.stepNext}
+                              >
+                                <ChevronRight className="h-3 w-3" />
+                              </IconActionButton>
+                            </div>
+                          </div>
+                          <div className="max-h-36 space-y-0.5 overflow-auto">
+                            {visibleItems.map((item, offset) => {
+                              const idx = windowStart + offset;
+                              return (
+                                <Button
+                                  key={item.id}
+                                  variant={idx === cursor ? 'secondary' : 'ghost'}
+                                  size="xs"
+                                  className="h-6 w-full justify-between px-2 font-normal"
+                                  onClick={() => focusAnomaly(key, idx)}
+                                >
+                                  <span className="truncate font-mono text-[11px]">{item.label}</span>
+                                  <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+                                    {item.meta}
+                                    <Crosshair className="h-3 w-3 opacity-60" />
+                                  </span>
+                                </Button>
+                              );
+                            })}
                           </div>
                         </div>
-                        <div className="max-h-36 space-y-0.5 overflow-auto">
-                          {visibleItems.map((item, offset) => {
-                            const idx = windowStart + offset;
-                            return (
-                              <Button
-                                key={item.id}
-                                variant={idx === cursor ? 'secondary' : 'ghost'}
-                                size="xs"
-                                className="h-6 w-full justify-between px-2 font-normal"
-                                onClick={() => focusAnomaly(key, idx)}
-                              >
-                                <span className="truncate font-mono text-[11px]">{item.label}</span>
-                                <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
-                                  {item.meta}
-                                  <Crosshair className="h-3 w-3 opacity-60" />
-                                </span>
-                              </Button>
-                            );
-                          })}
-                        </div>
-                      </div>
                       );
                     })()}
                   </div>
@@ -326,8 +389,10 @@ export function TopologyPanel({
           <TopologyDiagnosticsSection
             nodes={nodes}
             edges={edges}
-            onHighlightEdges={onHighlightClusterEdges}
-            onLoadCollapse={onLoadCollapse}
+            openGroup={openDiagnostic}
+            onOpenGroupChange={handleOpenDiagnosticChange}
+            onSetMapHighlight={onSetMapHighlight}
+            onLoadCollapse={handleLoadCollapse}
           />
 
           <section className="space-y-2.5 py-4">

@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, Crosshair, X } from 'lucide-react';
 import type { EdgeIdentity, NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Toggle } from '@/components/ui/toggle';
-import type { MapPreviewLine } from '@/features/map/MapView';
+import { MAP_OVERLAY_COLORS } from '@/domain/palette';
+import type { MapPreviewLine } from '@/features/map/types';
 import { cn } from '@/lib/utils';
+import { AlertTriangle, CheckCircle2, ChevronDown, Crosshair, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import type { CollapsePreview } from './types';
 
 interface CollapseNodesDialogProps {
@@ -28,7 +30,7 @@ const strategyLabels: Record<CollapsePreview['reconnected_edges'][number]['strat
   manual_bridge: '平滑桥接',
 };
 
-const HUB_POINT_COLOR = '#db2777';
+const HUB_POINT_COLOR = MAP_OVERLAY_COLORS.hubPoint;
 
 function edgeKey(edge: EdgeIdentity): string {
   const [a, b] = String(edge.u) <= String(edge.v) ? [edge.u, edge.v] : [edge.v, edge.u];
@@ -85,21 +87,21 @@ export function CollapseNodesDialog({
 
   useEffect(() => {
     const highlightedEdges = new Set<string>();
-    let highlightColor = '#147a6e';
+    let highlightColor: string = MAP_OVERLAY_COLORS.reconnectedEdge;
     if (activeTurnCheck) {
       highlightedEdges.add(edgeKey(activeTurnCheck.edge_a));
       highlightedEdges.add(edgeKey(activeTurnCheck.edge_b));
-      highlightColor = activeTurnCheck.passable ? '#1d5fa7' : '#dc2626';
+      highlightColor = activeTurnCheck.passable ? MAP_OVERLAY_COLORS.passableTurn : MAP_OVERLAY_COLORS.blockedTurn;
     } else if (hoveredEdgeKey) {
       highlightedEdges.add(hoveredEdgeKey);
-      highlightColor = '#c86428';
+      highlightColor = MAP_OVERLAY_COLORS.hoveredEdge;
     }
     const hasFocus = highlightedEdges.size > 0;
 
     const overlays: MapPreviewLine[] = [
       ...preview.removed_internal_edges.map(item => ({
         geometry: item.geometry,
-        color: '#c84040',
+        color: MAP_OVERLAY_COLORS.removedEdge,
         dashed: true,
       })),
       ...preview.reconnected_edges.map(item => {
@@ -107,7 +109,7 @@ export function CollapseNodesDialog({
         const focused = highlightedEdges.has(key);
         return {
           geometry: item.geometry,
-          color: focused ? highlightColor : hasFocus ? '#94a3b8' : '#147a6e',
+          color: focused ? highlightColor : hasFocus ? MAP_OVERLAY_COLORS.mutedContext : MAP_OVERLAY_COLORS.reconnectedEdge,
           emphasis: focused || !hasFocus,
         };
       }),
@@ -121,30 +123,31 @@ export function CollapseNodesDialog({
     return () => onPreview([]);
   }, [preview, activeTurnCheck, hoveredEdgeKey, onPreview]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        if (pickingHub) {
-          onTogglePickHub(false);
-        } else {
-          onClose();
-        }
-        return;
-      }
-      if (event.key === 'Enter' && !pickingHub) {
-        const target = event.target;
-        if (target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)) {
-          return;
-        }
-        event.preventDefault();
-        void onConfirm();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pickingHub, onTogglePickHub, onConfirm, onClose]);
+  useKeyboardShortcuts(
+    [
+      {
+        key: 'Escape',
+        label: pickingHub ? '退出点选汇聚中心' : '关闭简化拓扑预览',
+        category: '确认面板',
+        onTrigger: () => {
+          if (pickingHub) onTogglePickHub(false);
+          else onClose();
+        },
+      },
+      ...(!pickingHub
+        ? [
+            {
+              key: 'Enter',
+              label: '确认简化拓扑',
+              category: '确认面板',
+              ignoreInButton: true,
+              onTrigger: () => void onConfirm(),
+            },
+          ]
+        : []),
+    ],
+    { scope: 'dialog' },
+  );
 
   const selectedRadio = preview.is_new_hub ? '__custom__' : String(preview.hub_node_id ?? '');
 

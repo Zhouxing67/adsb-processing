@@ -1,5 +1,5 @@
-import { memo } from 'react';
-import { BarChart3, Crosshair, Layers, MapPinOff, MapPinPlus, ShieldAlert } from 'lucide-react';
+import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -17,6 +17,8 @@ import {
 import { formatRouteOd } from '@/domain/features';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
 import { cn } from '@/lib/utils';
+import { BarChart3, Crosshair, Layers, MapPinOff, MapPinPlus, ShieldAlert } from 'lucide-react';
+import { memo } from 'react';
 import { RouteBulkBar } from './RouteBulkBar';
 import { RouteFilterBar } from './RouteFilterBar';
 import { RouteNoteCell, RouteStatusCell } from './RouteReviewCells';
@@ -29,8 +31,12 @@ interface RouteLibraryPanelProps {
 
 export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true, splitView = false }: RouteLibraryPanelProps) {
   const ctrl = useRouteLibraryController(active, splitView);
-  const { wb, mapRoutes, data, loading, batch, sort } = ctrl;
-  const anomalyCount = wb.routeAnomalyResult?.anomalous_count ?? 0;
+  const routeAnomalyResult = useRouteInspectionStore(store => store.routeAnomalyResult);
+  const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
+  const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
+  const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
+  const { mapRoutes, data, loading, batch, sort } = ctrl;
+  const anomalyCount = routeAnomalyResult?.anomalous_count ?? 0;
 
   return (
     <section
@@ -45,10 +51,10 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
           <div className="flex items-center gap-1.5">
             {anomalyCount > 0 && (
               <Button
-                variant={wb.anomaliesOpen ? 'secondary' : 'outline'}
+                variant={anomaliesOpen ? 'secondary' : 'outline'}
                 size="sm"
                 onClick={() =>
-                  wb.dispatch({ type: 'panel', panel: 'anomaliesOpen', value: !wb.anomaliesOpen })
+                  routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: !anomaliesOpen })
                 }
               >
                 <ShieldAlert className="h-3.5 w-3.5 text-accent-amber" />
@@ -56,10 +62,10 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
               </Button>
             )}
             <Button
-              variant={wb.coverageOpen ? 'secondary' : 'outline'}
+              variant={coverageOpen ? 'secondary' : 'outline'}
               size="sm"
               onClick={() =>
-                wb.dispatch({ type: 'panel', panel: 'coverageOpen', value: !wb.coverageOpen })
+                routeInspectionActions.setPanel({ panel: 'coverageOpen', value: !coverageOpen })
               }
             >
               <BarChart3 className="h-3.5 w-3.5" />
@@ -217,7 +223,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
                     <TableCell className="tabular-nums text-foreground">
                       {(item.flight_count ?? 0) > 0 ? (
                         <Button
-                          variant={wb.inspectedRouteId === item.route_id ? 'secondary' : 'ghost'}
+                          variant={inspectedRouteId === item.route_id ? 'secondary' : 'ghost'}
                           size="xs"
                           className="h-6 px-1.5 font-medium tabular-nums text-primary hover:text-primary"
                           title="查看支撑该路径的航班并叠加原始轨迹"

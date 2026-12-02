@@ -1,7 +1,10 @@
-import { useState } from 'react';
-import { X } from 'lucide-react';
 import type { SelectedFeature } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
+import { useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { showStatus } from '@/state/notifications/useStatusStore';
+import { X } from 'lucide-react';
+import { useState } from 'react';
+
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -14,28 +17,29 @@ interface SearchPanelProps {
 }
 
 export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
-  const wb = useWorkbench();
+  const searchOpen = useEditorStore(store => store.searchOpen);
+  const workbenchState = useWorkbenchState();
   const [query, setQuery] = useState('');
   const [stand, setStand] = useState('');
   const [edgeU, setEdgeU] = useState('');
   const [edgeV, setEdgeV] = useState('');
 
-  if (!wb.searchOpen || !wb.state) return null;
+  if (!searchOpen || !workbenchState) return null;
 
   const select = (feature: SelectedFeature | undefined, label: string) => {
-    if (feature) wb.dispatch({ type: 'selected', value: feature, focus: true });
-    else wb.dispatch({ type: 'status', value: `未找到 ${label}` });
+    if (feature) editorActions.selectFeature({ value: feature, focus: true });
+    else showStatus(`未找到 ${label}`);
   };
 
   const search = () => {
     const needle = query.trim().toLocaleLowerCase();
     if (!needle) {
-      wb.dispatch({ type: 'status', value: '请输入节点 ID 或边 ID' });
+      showStatus('请输入节点 ID 或边 ID');
       return;
     }
     select(
-      wb.state!.nodes.features.find(item => item.properties.id.toLocaleLowerCase().includes(needle)) ??
-        wb.state!.edges.features.find(item => formatEdgeId(item.properties.id).toLocaleLowerCase().includes(needle)),
+      workbenchState!.nodes.features.find(item => item.properties.id.toLocaleLowerCase().includes(needle)) ??
+        workbenchState!.edges.features.find(item => formatEdgeId(item.properties.id).toLocaleLowerCase().includes(needle)),
       query.trim(),
     );
   };
@@ -43,11 +47,11 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
   const searchStand = () => {
     const needle = stand.trim().toLocaleLowerCase();
     if (!needle) {
-      wb.dispatch({ type: 'status', value: '请输入机位编号' });
+      showStatus('请输入机位编号');
       return;
     }
     select(
-      wb.state!.edges.features.find(item => String(item.properties.ref ?? '').toLocaleLowerCase() === needle),
+      workbenchState!.edges.features.find(item => String(item.properties.ref ?? '').toLocaleLowerCase() === needle),
       `机位 ${stand.trim()}`,
     );
   };
@@ -56,12 +60,12 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
     const u = edgeU.trim();
     const v = edgeV.trim();
     if (!u || !v) {
-      wb.dispatch({ type: 'status', value: '请输入边的两个端点 ID' });
+      showStatus('请输入边的两个端点 ID');
       return;
     }
     const pair = [u, v].sort().join('|');
     select(
-      wb.state!.edges.features.find(item => [item.properties.u, item.properties.v].map(String).sort().join('|') === pair),
+      workbenchState!.edges.features.find(item => [item.properties.u, item.properties.v].map(String).sort().join('|') === pair),
       `边 ${u}—${v}`,
     );
   };
@@ -81,7 +85,7 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
           variant="ghost"
           size="icon-xs"
           aria-label="关闭搜索面板"
-          onClick={() => wb.dispatch({ type: 'panel', panel: 'searchOpen', value: false })}
+          onClick={() => editorActions.setPanel({ panel: 'searchOpen', value: false })}
         >
           <X className="h-4 w-4" />
         </Button>

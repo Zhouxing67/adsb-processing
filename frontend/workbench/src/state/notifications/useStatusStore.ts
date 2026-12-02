@@ -15,3 +15,7 @@ export const useStatusStore = create<StatusState>(set => ({
   setError: value => set(state => (state.error === value ? state : { error: value })),
   clearError: () => set(state => (state.error === '' ? state : { error: '' })),
 }));
+
+export function showStatus(value: string) { useStatusStore.getState().setStatus(value); }
+export function showError(value: string) { useStatusStore.getState().setError(value); }
+export function clearError() { useStatusStore.getState().clearError(); }

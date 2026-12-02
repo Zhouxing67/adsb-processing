@@ -1,11 +1,15 @@
-import { useState } from 'react';
-import { Crosshair, FileText, Layers, MapPinOff, MapPinPlus, RefreshCw, Route, X } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { FlightItem, RouteItem } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
-import type { MapFlightInput, MapRouteInput } from '@/app/WorkbenchContext';
-import { useMapLayerStore } from '@/app/useMapLayerStore';
+import { useMatchIssues } from '@/api/useWorkbenchQueries';
+import { isAborted } from '@/features/map/mapEntries';
+import { useMapBatchLoader } from '@/features/map/useMapBatchLoader';
+import { useMapEntries } from '@/features/map/useMapEntries';
+import { mapActions } from '@/state/map/mapActions';
+import { showError, showStatus } from '@/state/notifications/useStatusStore';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Crosshair, FileText, Layers, MapPinOff, MapPinPlus, RefreshCw, Route, X } from 'lucide-react';
+import { useState } from 'react';
+
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
@@ -16,6 +20,7 @@ import { IconActionButton } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
 import { ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
 import { cn } from '@/lib/utils';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { routeQueryKeys } from './routeQueries';
 
 const QUICK_OVERLAY_LIMIT = 5;
@@ -35,12 +40,12 @@ export function RouteFlightsPanel({
   onEnsureOverlay,
   onClose,
 }: RouteFlightsPanelProps) {
-  const wb = useWorkbench();
+  const { issueKeys, issuesLoaded } = useMatchIssues();
   const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const queryClient = useQueryClient();
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [batchLoading, setBatchLoading] = useState(false);
+  const { loadFlight, ensureRoute } = useMapEntries(routeId);
 
   const flightsQuery = useQuery({
     queryKey: routeQueryKeys.flights(routeId),
@@ -54,88 +59,57 @@ export function RouteFlightsPanel({
   const error = flightsQuery.error instanceof Error ? flightsQuery.error.message : '';
 
   const ensureRouteOnMap = async (target: RouteItem, focus = false) => {
-    if (!target.matches_current_graph) return false;
-    if (!useMapLayerStore.getState().routesLayer.entries.has(target.route_id)) {
-      const geometry = await api.routeGeometry(target.route_id);
-      const entry: MapRouteInput = {
-        geometry,
-        label: formatRouteOd(target),
-        visible: true,
-      };
-      wb.dispatch({ type: 'map-route', routeId: target.route_id, value: entry });
-    }
-    if (focus) {
-      wb.dispatch({ type: 'focus-route', routeId: target.route_id, preserveView: splitView });
-    }
-    return true;
+    const ready = await ensureRoute({ ...target, label: formatRouteOd(target) });
+    if (ready && focus) mapActions.focusRoute({ routeId: target.route_id, preserveView: splitView });
+    return ready;
   };
 
   const handleToggleFlight = async (item: FlightItem) => {
     if (useMapLayerStore.getState().flightsLayer.entries.has(item.flight_key)) {
-      wb.dispatch({ type: 'map-flight', key: item.flight_key, value: null });
+      mapActions.setFlight({ key: item.flight_key, value: null });
       return;
     }
     setBusyKey(item.flight_key);
     try {
       if (route) await ensureRouteOnMap(route, false);
-      const geometry = await api.geometry(item.flight_key);
-      wb.dispatch({
-        type: 'map-flight',
-        key: item.flight_key,
-        value: {
-          geometry,
-          label: item.flight_id || geometry.flight_id,
-          trajectoryVisible: true,
-          pathVisible: false,
-        },
-      });
+      const value = await loadFlight({ flight_key: item.flight_key, label: item.flight_id, pathVisible: false });
+      mapActions.setFlight({ key: item.flight_key, value });
       onEnsureOverlay();
-      wb.dispatch({ type: 'focus-flight', key: item.flight_key, preserveView: splitView });
+      mapActions.focusFlight({ key: item.flight_key, preserveView: splitView });
     } catch (failure) {
-      wb.dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '航班轨迹加载失败' });
+      if (!isAborted(failure)) showError(failure instanceof Error ? failure.message : '航班轨迹加载失败');
     } finally {
       setBusyKey(current => (current === item.flight_key ? null : current));
     }
   };
 
+  const mapLoader = useMapBatchLoader({
+    scope: routeId, unitLabel: '支撑航班', getKey: (item: FlightItem) => item.flight_key,
+    fetchEntry: (item, signal) => loadFlight({ flight_key: item.flight_key, label: item.flight_id, pathVisible: false }, signal),
+    onCommitAdd: entries => {
+      mapActions.addFlights({ entries });
+      onEnsureOverlay();
+      if (route?.matches_current_graph) mapActions.focusRoute({ routeId: route.route_id, preserveView: splitView });
+    },
+  });
+  const [preparingOverlay, setPreparingOverlay] = useState(false);
+  const batchLoading = preparingOverlay || mapLoader.addingProgress !== null;
   const handleOverlaySample = async () => {
     if (!route || items.length === 0) return;
-    setBatchLoading(true);
+    setPreparingOverlay(true);
     try {
-      await ensureRouteOnMap(route, false);
+      await ensureRouteOnMap(route);
       const sample = items.slice(0, QUICK_OVERLAY_LIMIT);
       const existing = useMapLayerStore.getState().flightsLayer.entries;
       const pending = sample.filter(item => !existing.has(item.flight_key));
-      const loaded = await Promise.all(
-        pending.map(async (item): Promise<{ key: string; value: MapFlightInput }> => {
-          const geometry = await api.geometry(item.flight_key);
-          return {
-            key: item.flight_key,
-            value: {
-              geometry,
-              label: item.flight_id || geometry.flight_id,
-              trajectoryVisible: true,
-              pathVisible: false,
-            },
-          };
-        }),
-      );
-      if (loaded.length > 0) {
-        wb.dispatch({ type: 'map-flights-batch', entries: loaded });
-      }
-      onEnsureOverlay();
-      if (route.matches_current_graph) {
-        wb.dispatch({ type: 'focus-route', routeId: route.route_id, preserveView: splitView });
-      }
-      wb.dispatch({
-        type: 'status',
-        value: `已叠加 ${sample.length} 架次支撑航班轨迹对照路径 ${formatRouteOd(route)}`,
-      });
+      if (!pending.length) {
+        onEnsureOverlay();
+        if (route.matches_current_graph) mapActions.focusRoute({ routeId: route.route_id, preserveView: splitView });
+        showStatus(`所选 ${sample.length} 架次支撑航班均已在地图中`);
+      } else await mapLoader.loadItems(pending);
     } catch (failure) {
-      wb.dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '批量叠加轨迹失败' });
-    } finally {
-      setBatchLoading(false);
-    }
+      if (!isAborted(failure)) showError(failure instanceof Error ? failure.message : '批量叠加轨迹失败');
+    } finally { setPreparingOverlay(false); }
   };
 
   const onMapKeys = items.filter(item => mapFlights.has(item.flight_key)).map(item => item.flight_key);
@@ -143,10 +117,10 @@ export function RouteFlightsPanel({
 
   const handleRemoveOverlaid = () => {
     for (const key of onMapKeys) {
-      wb.dispatch({ type: 'map-flight', key, value: null });
+      mapActions.setFlight({ key, value: null });
     }
     if (onMapKeys.length > 0) {
-      wb.dispatch({ type: 'status', value: `已移出 ${onMapKeys.length} 条支撑航班轨迹` });
+      showStatus(`已移出 ${onMapKeys.length} 条支撑航班轨迹`);
     }
   };
 
@@ -261,7 +235,7 @@ export function RouteFlightsPanel({
           <div className="divide-y divide-border/60 px-2 py-1">
             {items.map(item => {
               const onMap = mapFlights.has(item.flight_key);
-              const isIssue = wb.issuesLoaded ? wb.issueKeys.has(item.flight_key) : Boolean(item.is_issue);
+              const isIssue = issuesLoaded ? issueKeys.has(item.flight_key) : Boolean(item.is_issue);
               const busy = busyKey === item.flight_key || batchLoading;
               return (
                 <div
@@ -310,7 +284,7 @@ export function RouteFlightsPanel({
                           reveal="rail"
                           label="在地图中定位"
                           tooltip="在地图中定位"
-                          onClick={() => wb.dispatch({ type: 'focus-flight', key: item.flight_key, preserveView: splitView })}
+                          onClick={() => mapActions.focusFlight({ key: item.flight_key, preserveView: splitView })}
                         >
                           <Crosshair className="h-3 w-3" />
                         </IconActionButton>
@@ -344,6 +318,7 @@ export function RouteFlightsPanel({
           仅展示最近 {items.length} / 共 {data.total} 架次
         </div>
       )}
+      {mapLoader.addingProgress && <Button variant="ghost" size="sm" onClick={mapLoader.cancel}>取消加载</Button>}
     </aside>
   );
 }

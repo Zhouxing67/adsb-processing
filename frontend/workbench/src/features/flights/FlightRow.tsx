@@ -1,0 +1,155 @@
+import type { FlightItem } from '@/api/types';
+import { Crosshair, FileText, MapPinOff, MapPinPlus, RotateCw } from 'lucide-react';
+import { memo } from 'react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { TableCell, TableRow } from '@/components/ui/table';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { IconActionButton } from '@/components/ui/workbench-shell';
+import { MOVEMENT_LABELS as movementLabels, MATCH_STATUS_LABELS as statusLabels } from '@/domain/palette';
+import { cn } from '@/lib/utils';
+import { StandEditorCell } from './StandEditorCell';
+
+function statusBadgeVariant(status: string) {
+  if (status === 'success') return 'success' as const;
+  if (status === 'failed') return 'destructive' as const;
+  if (status === 'matching' || status === 'queued') return 'warning' as const;
+  return 'secondary' as const;
+}
+
+interface FlightRowProps {
+  item: FlightItem;
+  checked: boolean;
+  onMap: boolean;
+  isIssue: boolean;
+  isInspecting: boolean;
+  standOptions: string[];
+  onToggleMatch(key: string, checked: boolean): void;
+  onSaveStand(flightKey: string, standValue: string | null): Promise<void>;
+  onOpenDetail(flightKey: string): void;
+  onToggleMap(item: FlightItem): void;
+  onFocusFlight(flightKey: string): void;
+  onRetryMatch(flightKey: string): void;
+  onCopyFlightId(flightId: string): void;
+}
+
+export const FlightRow = memo(function FlightRow({
+  item,
+  checked,
+  onMap,
+  isIssue,
+  isInspecting,
+  standOptions,
+  onToggleMatch,
+  onSaveStand,
+  onOpenDetail,
+  onToggleMap,
+  onFocusFlight,
+  onRetryMatch,
+  onCopyFlightId,
+}: FlightRowProps) {
+  return (
+    <TableRow
+      data-state={onMap ? 'selected' : undefined}
+      className={cn('group', isInspecting && 'bg-primary/5 shadow-[inset_3px_0_0_0_var(--primary)]')}
+    >
+      <TableCell>
+        <Checkbox
+          aria-label={`选择航班 ${item.flight_id}`}
+          checked={checked}
+          onCheckedChange={next => onToggleMatch(item.flight_key, next === true)}
+        />
+      </TableCell>
+      <TableCell>
+        <div className="flex items-center gap-1.5">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="h-auto px-0 py-0 font-medium text-foreground hover:bg-transparent hover:text-primary"
+                onClick={() => onCopyFlightId(item.flight_id)}
+              >
+                {item.flight_number || item.flight_id}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right" className="font-mono text-[11px]">
+              点击复制 {item.flight_id}
+            </TooltipContent>
+          </Tooltip>
+          {isIssue && (
+            <Badge
+              variant="destructive"
+              className="h-4 px-1.5 text-[11px]"
+              title={item.issue_reason || '已归档到 match_issues'}
+            >
+              异常
+            </Badge>
+          )}
+        </div>
+      </TableCell>
+      <TableCell className="text-foreground">{movementLabels[item.movement_type] ?? '未知'}</TableCell>
+      <TableCell>
+        <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
+      </TableCell>
+      <TableCell>
+        <Badge variant={statusBadgeVariant(item.match.status)}>
+          {statusLabels[item.match.status] || item.match.status}
+        </Badge>
+        {item.match.error && (
+          <small className="ml-1.5 text-[11px] text-destructive" title={item.match.error}>
+            {item.match.failure_type}
+          </small>
+        )}
+      </TableCell>
+      <TableCell className="tabular-nums text-foreground">{item.point_count}</TableCell>
+      <TableCell className="tabular-nums text-muted-foreground">
+        {item.start_time.replace('T', ' ').slice(0, 19)}
+      </TableCell>
+      <TableCell>
+        <div className="flex items-center gap-0.5">
+          <IconActionButton
+            reveal="table"
+            label="详情"
+            tooltip="查看观测记录"
+            onClick={() => onOpenDetail(item.flight_key)}
+          >
+            <FileText className="h-3.5 w-3.5" />
+          </IconActionButton>
+          <IconActionButton
+            variant={onMap ? 'secondary' : 'ghost'}
+            reveal={!onMap ? 'table' : undefined}
+            label={onMap ? '移出地图' : '加入地图'}
+            onClick={() => onToggleMap(item)}
+          >
+            {onMap ? <MapPinOff className="h-3.5 w-3.5" /> : <MapPinPlus className="h-3.5 w-3.5" />}
+          </IconActionButton>
+          {onMap && (
+            <IconActionButton
+              reveal="table"
+              className="flight-locate-action"
+              label="定位"
+              tooltip="在地图中定位"
+              onClick={() => onFocusFlight(item.flight_key)}
+            >
+              <Crosshair className="h-3.5 w-3.5" />
+            </IconActionButton>
+          )}
+          {item.match.status === 'failed' && (
+            <IconActionButton
+              className="text-destructive hover:text-destructive"
+              label="重试"
+              tooltip="重新匹配"
+              onClick={() => onRetryMatch(item.flight_key)}
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+            </IconActionButton>
+          )}
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+});
+

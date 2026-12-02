@@ -1,0 +1,69 @@
+import { useNavigationStore } from '@/state/workbench/useNavigationStore';
+import { memo, StrictMode, useRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { WorkbenchLifecycle } from '@/state/workbench/WorkbenchLifecycle';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
+import { useStatusStore } from '@/state/notifications/useStatusStore';
+import { useFlightSession } from '@/features/flights/useFlightSession';
+import { ObservationView } from '@/features/flights/ObservationView';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { flightQueryKeys } from '@/features/flights/flightQueries';
+import type { FlightCatalogue, FlightGeometry } from '@/api/types';
+import '@/styles/index.css';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+import { navigateTo } from '@/state/workbench/useNavigationStore';
+import { OperationsHarness } from './operations';
+
+const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+// An inactive catalogue lets the test observe completion invalidation independently of map requests.
+client.setQueryData(flightQueryKeys.catalogue({}), { items: [] } as unknown as FlightCatalogue);
+const EditorProbe = memo(function EditorProbe() {
+  const tool = useEditorStore(store => store.tool);
+  const renders = useRef(0);
+  renders.current += 1;
+  return <><output data-testid="editor-tool">{tool}</output><output data-testid="editor-renders">{renders.current}</output></>;
+});
+const RouteProbe = memo(function RouteProbe() {
+  const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
+  return <output data-testid="coverage-open">{String(coverageOpen)}</output>;
+});
+function Harness() {
+  const session = useFlightSession(true);
+  const currentView = useNavigationStore(store => store.view);
+  const geometryStatus = useMapLayerStore(store => store.flightsLayer.entries.get('A')?.geometry.match.status);
+  const error = useStatusStore(store => store.error);
+  return <>
+    <EditorProbe /><RouteProbe />
+    <button onClick={() => navigateTo('routes')}>navigate routes</button>
+    <button onClick={() => routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true })}>open coverage</button>
+    <button onClick={() => editorActions.setPanel({ panel: 'searchOpen', value: true })}>open search</button>
+    <button onClick={() => editorActions.setTool('draw')}>draw tool</button>
+    <output data-testid="current-view">{currentView}</output>
+    <button onClick={() => void session.openFlightDetail('A')}>open A</button>
+    <button onClick={() => void session.openFlightDetail('B')}>open B</button>
+    <button onClick={() => {
+      useMapLayerStore.getState().dispatchMapLayer({ type: 'map-flight', key: 'A', value: {
+        geometry: { flight_key: 'A', flight_id: 'A', flight: { type: 'FeatureCollection', features: [] },
+          path: null, match: { status: 'unmatched', task_id: null } } as FlightGeometry,
+        label: 'A', trajectoryVisible: true, pathVisible: true,
+      } });
+    }}>display A</button>
+    <button onClick={() => void session.submitMatches(['A'], false)}>match A</button>
+    <output data-testid="detail-key">{session.detailKey}</output>
+    <output data-testid="tracking">{String(session.tracking)}</output>
+    <output data-testid="complete">{String(session.progress?.complete)}</output>
+    <output data-testid="geometry-status">{geometryStatus}</output>
+    <output data-testid="error">{error}</output>
+    <output data-testid="catalogue-invalidated">{String(client.getQueryState(flightQueryKeys.catalogue({}))?.isInvalidated)}</output>
+    {currentView === 'observations' && <div style={{ height: 600, position: 'relative' }}>
+      <ObservationView key={session.detailKey} flightKey={session.detailKey} splitView />
+    </div>}
+  </>;
+}
+createRoot(document.getElementById('root')!).render(<StrictMode>
+  <QueryClientProvider client={client}><TooltipProvider><WorkbenchLifecycle>
+    {new URLSearchParams(location.search).has('operations') ? <OperationsHarness /> : <Harness />}
+  </WorkbenchLifecycle></TooltipProvider></QueryClientProvider>
+</StrictMode>);

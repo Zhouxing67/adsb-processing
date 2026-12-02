@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { Crosshair, Maximize2, X } from 'lucide-react';
 import type {
   DeriveEndpointPreview,
@@ -10,6 +9,7 @@ import type {
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -230,17 +230,10 @@ export function DeriveSourcePanel({
   onConfirm,
   onCancel,
 }: DeriveSourcePanelProps) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onCancel]);
+  useKeyboardShortcuts(
+    [{ key: 'Escape', label: '取消来源构造', category: '确认面板', onTrigger: onCancel }],
+    { scope: 'dialog' },
+  );
 
   const { source, coverage } = preview;
   const typeLabel = SOURCE_TYPE_LABELS[source.source_type] ?? source.source_type;

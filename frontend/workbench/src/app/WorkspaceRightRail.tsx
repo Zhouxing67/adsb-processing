@@ -3,16 +3,19 @@ import { formatClusterLabel } from '@/domain/features';
 import { DeriveSourcePanel } from '@/features/graph-editor/DeriveSourcePanel';
 import { FeatureDetails } from '@/features/graph-editor/FeatureDetails';
 import { GraphDialog } from '@/features/graph-editor/GraphDialog';
-import { Inspector } from '@/features/graph-editor/Inspector';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
+import { Inspector } from '@/features/graph-editor/Inspector';
 import { SourceEdgeDetails } from '@/features/graph-editor/SourceEdgeDetails';
 import { StandClusterReviewPanel } from '@/features/graph-editor/StandClusterReviewPanel';
 import type { useDeriveSourceController } from '@/features/graph-editor/useDeriveSourceController';
+import { useGraphBusy } from '@/features/graph-editor/useGraphCommands';
 import type { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMachine';
 import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
 import { RouteCoveragePanel } from '@/features/routes/RouteCoveragePanel';
 import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
-import { useWorkbench } from './WorkbenchContext';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+
 
 interface WorkspaceRightRailProps {
   state: WorkbenchState;
@@ -55,7 +58,13 @@ export function WorkspaceRightRail({
   onEnsureDualOverlay,
   onClearInspectedClusterEdges,
 }: WorkspaceRightRailProps) {
-  const wb = useWorkbench();
+  const graphBusy = useGraphBusy();
+  const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
+  const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
+  const routeAnomalyResult = useRouteInspectionStore(store => store.routeAnomalyResult);
+  const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
+  const selectedFeature = useEditorStore(store => store.selected);
+  const detailsOpen = useEditorStore(store => store.detailsOpen);
 
   if (editor.dialog) {
     return (
@@ -75,7 +84,7 @@ export function WorkspaceRightRail({
       <DeriveSourcePanel
         preview={derive.preview}
         pickMode={derive.pickMode}
-        busy={wb.busy}
+        busy={graphBusy}
         onPickModeChange={derive.setPickMode}
         onUseWholeLine={derive.useWholeLine}
         onApplyInterval={derive.applyInterval}
@@ -95,43 +104,43 @@ export function WorkspaceRightRail({
       />
     );
   }
-  if (wb.inspectedRouteId) {
+  if (inspectedRouteId) {
     return (
       <RouteFlightsPanel
-        routeId={wb.inspectedRouteId}
+        routeId={inspectedRouteId}
         splitView={splitView}
         onOpenDetail={onOpenFlightDetail}
         onEnsureOverlay={onEnsureDualOverlay}
-        onClose={() => wb.dispatch({ type: 'inspect-route-flights', routeId: null })}
+        onClose={() => routeInspectionActions.inspectFlights(null)}
       />
     );
   }
-  if (wb.anomaliesOpen && wb.routeAnomalyResult) {
+  if (anomaliesOpen && routeAnomalyResult) {
     return (
       <RouteAnomaliesPanel
-        result={wb.routeAnomalyResult}
+        result={routeAnomalyResult}
         splitView={splitView}
-        onClose={() => wb.dispatch({ type: 'panel', panel: 'anomaliesOpen', value: false })}
+        onClose={() => routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false })}
       />
     );
   }
-  if (wb.coverageOpen) {
+  if (coverageOpen) {
     return (
       <RouteCoveragePanel
         onFocusStand={onFocusStand}
         onFocusCluster={onFocusCluster}
         onClose={() => {
           onClearInspectedClusterEdges();
-          wb.dispatch({ type: 'panel', panel: 'coverageOpen', value: false });
+          routeInspectionActions.setPanel({ panel: 'coverageOpen', value: false });
         }}
       />
     );
   }
-  if (wb.selected && wb.detailsOpen) {
+  if (selectedFeature && detailsOpen) {
     return (
       <FeatureDetails
         backLabel={reviewedCluster ? formatClusterLabel(reviewedCluster) : undefined}
-        onBack={reviewedCluster ? () => wb.dispatch({ type: 'selected', value: null }) : undefined}
+        onBack={reviewedCluster ? () => editorActions.selectFeature({ value: null }) : undefined}
       />
     );
   }

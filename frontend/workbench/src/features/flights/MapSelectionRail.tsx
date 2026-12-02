@@ -1,21 +1,12 @@
-import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import {
-  Crosshair,
-  Eye,
-  EyeOff,
-  FileText,
-  Flag,
-  Layers,
-  LoaderCircle,
-  Plane,
-  Route,
-  X,
-} from 'lucide-react';
-import { api } from '@/api/client';
 import type { MapFlightEntry, WorkbenchState } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
-import { useMapLayerStore } from '@/app/useMapLayerStore';
+import { useMatchIssues } from '@/api/useWorkbenchQueries';
+import { mapActions } from '@/state/map/mapActions';
+import { showError, showStatus } from '@/state/notifications/useStatusStore';
+import { useNavigationStore } from '@/state/workbench/useNavigationStore';
+import { Crosshair, Eye, EyeOff, FileText, Flag, Layers, LoaderCircle, Plane, Route, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useMatchIssueMutation } from './useMatchIssueMutation';
+
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-stepper';
@@ -24,13 +15,12 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Toggle } from '@/components/ui/toggle';
 import { IconActionButton, RAIL_ACTION_REVEAL } from '@/components/ui/workbench-shell';
 import { FLIGHT_COLORS as colors } from '@/domain/palette';
-import { Inspector } from '@/features/graph-editor/Inspector';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
+import { Inspector } from '@/features/graph-editor/Inspector';
 import { useRailInspection } from '@/features/map/useRailInspection';
 import { cn } from '@/lib/utils';
-import { routeQueryKeys } from '@/features/routes/routeQueries';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { MapRouteList } from './MapRouteList';
-import { flightQueryKeys } from './flightQueries';
 
 type RailTab = 'flights' | 'routes' | 'layers';
 
@@ -53,8 +43,9 @@ export function MapSelectionRail({
   onFocusCluster,
   submitMatches,
 }: MapSelectionRailProps) {
-  const wb = useWorkbench();
-  const queryClient = useQueryClient();
+  const { issueKeys } = useMatchIssues();
+  const currentView = useNavigationStore(store => store.view);
+  const { updateIssues } = useMatchIssueMutation();
   const flightsLayer = useMapLayerStore(store => store.flightsLayer);
   const routesLayer = useMapLayerStore(store => store.routesLayer);
   const [tab, setTab] = useState<RailTab>('flights');
@@ -63,23 +54,11 @@ export function MapSelectionRail({
   const [togglingIssue, setTogglingIssue] = useState<Set<string>>(new Set());
 
   const toggleIssue = async (key: string, label: string, reason?: string | null) => {
-    const archived = wb.issueKeys.has(key);
+    const archived = issueKeys.has(key);
     setTogglingIssue(current => new Set(current).add(key));
     try {
-      const res = archived
-        ? await api.removeMatchIssues([key])
-        : await api.addMatchIssues([key], reason ?? null);
-      wb.dispatch({ type: 'set-issue-keys', keys: res.issue_flight_keys });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
-        queryClient.invalidateQueries({ queryKey: routeQueryKeys.all }),
-      ]);
-      wb.dispatch({
-        type: 'status',
-        value: archived ? `已将 ${label} 移出异常航班归档` : `已将 ${label} 加入异常航班归档`,
-      });
-    } catch (failure) {
-      wb.dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '异常归档操作失败' });
+      const res = await updateIssues({ mode: archived ? 'remove' : 'add', keys: [key], reason });
+      if (res) showStatus(archived ? `已将 ${label} 移出异常航班归档` : `已将 ${label} 加入异常航班归档`);
     } finally {
       setTogglingIssue(current => {
         const next = new Set(current);
@@ -93,9 +72,9 @@ export function MapSelectionRail({
     setSubmitting(current => new Set(current).add(key));
     try {
       await submitMatches([key], true);
-      wb.dispatch({ type: 'status', value: `已提交 ${label} 的路径匹配` });
+      showStatus(`已提交 ${label} 的路径匹配`);
     } catch (failure) {
-      wb.dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '匹配提交失败' });
+      showError(failure instanceof Error ? failure.message : '匹配提交失败');
     } finally {
       setSubmitting(current => {
         const next = new Set(current);
@@ -114,13 +93,13 @@ export function MapSelectionRail({
   }, [flightsLayer.focusRequest]);
 
   useEffect(() => {
-    if (wb.view === 'route-map') setTab('routes');
-    else if (wb.view === 'map' && flightsLayer.entries.size > 0) setTab('flights');
-  }, [wb.view, flightsLayer.entries.size]);
+    if (currentView === 'route-map') setTab('routes');
+    else if (currentView === 'map' && flightsLayer.entries.size > 0) setTab('flights');
+  }, [currentView, flightsLayer.entries.size]);
 
   const updateMapEntry = (key: string, patch: Partial<MapFlightEntry>) => {
     const entry = flightsLayer.entries.get(key);
-    if (entry) wb.dispatch({ type: 'map-flight', key, value: { ...entry, ...patch } });
+    if (entry) mapActions.setFlight({ key, value: { ...entry, ...patch } });
   };
 
   const openDetail = async (key: string) => {
@@ -141,7 +120,7 @@ export function MapSelectionRail({
       : -1;
     if (currentIndex < 0) {
       if (sortedFlights.length > 0) {
-        wb.dispatch({ type: 'status', value: '请先单独显示一条航班，再按 I 切换异常归档' });
+        showStatus('请先单独显示一条航班，再按 I 切换异常归档');
       }
       return;
     }
@@ -155,11 +134,11 @@ export function MapSelectionRail({
     sortedEntries: sortedFlights,
     isolatedKey: flightsLayer.isolatedKey,
     highlighted: flightsLayer.highlighted,
-    onIsolate: key => wb.dispatch({ type: 'isolate-flight', key }),
-    onFocus: key => wb.dispatch({ type: 'focus-flight', key, preserveView: splitView }),
-    onFitAll: () => wb.dispatch({ type: 'fit-map-flights', preserveView: splitView }),
+    onIsolate: key => mapActions.isolateFlight({ key }),
+    onFocus: key => mapActions.focusFlight({ key, preserveView: splitView }),
+    onFitAll: () => mapActions.fitFlights({ preserveView: splitView }),
     onHighlightMatch: () => setTab('flights'),
-    extraBindings: [{ key: 'i', onTrigger: () => void toggleIsolatedFlightIssue() }],
+    extraBindings: [{ key: 'i', label: '切换异常归档', category: '地图巡检', onTrigger: () => void toggleIsolatedFlightIssue() }],
   });
 
   const tabTitle = tab === 'flights' ? '地图航班' : tab === 'routes' ? '地图路径' : '机场网络与图层';
@@ -177,7 +156,7 @@ export function MapSelectionRail({
               label={flightsLayer.visible ? '隐藏地图航班图层' : '显示地图航班图层'}
               tooltip={flightsLayer.visible ? '隐藏全部地图航班图层' : '显示全部地图航班图层'}
               aria-pressed={flightsLayer.visible}
-              onClick={() => wb.dispatch({ type: 'toggle-map-flights-group' })}
+              onClick={() => mapActions.toggleFlights()}
             >
               {flightsLayer.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
             </IconActionButton>
@@ -192,7 +171,7 @@ export function MapSelectionRail({
               label={routesLayer.visible ? '隐藏地图路径图层' : '显示地图路径图层'}
               tooltip={routesLayer.visible ? '隐藏全部地图路径图层' : '显示全部地图路径图层'}
               aria-pressed={routesLayer.visible}
-              onClick={() => wb.dispatch({ type: 'toggle-map-routes-group' })}
+              onClick={() => mapActions.toggleRoutes()}
             >
               {routesLayer.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
             </IconActionButton>
@@ -202,10 +181,10 @@ export function MapSelectionRail({
 
       {tab === 'flights' && (
         <>
-          <KeyboardShortcuts
+          <KeyboardShortcuts scope="inspection"
             enabled={
               tab === 'flights' &&
-              (splitView || wb.view === 'map' || wb.view === 'route-map') &&
+              (splitView || currentView === 'map' || currentView === 'route-map') &&
               flightsLayer.visible &&
               sortedFlights.length > 0
             }
@@ -273,7 +252,7 @@ export function MapSelectionRail({
                           aria-label={isolated ? '恢复全部航班' : `仅显示 ${entry.label}`}
                           aria-pressed={isolated}
                           title={isolated ? '恢复全部地图航班' : '仅显示此航班'}
-                          onClick={() => wb.dispatch({ type: 'isolate-flight', key: isolated ? null : key })}
+                          onClick={() => mapActions.isolateFlight({ key: isolated ? null : key })}
                         >
                           <Eye className="h-3 w-3" />
                         </Button>
@@ -300,17 +279,17 @@ export function MapSelectionRail({
                           size="icon-xs"
                           className={cn(
                             'h-5 w-5',
-                            wb.issueKeys.has(key)
+                            issueKeys.has(key)
                               ? 'text-destructive opacity-100 hover:text-destructive/80'
                               : cn(RAIL_ACTION_REVEAL, 'hover:text-destructive'),
                           )}
-                          aria-label={wb.issueKeys.has(key) ? `将 ${entry.label} 移出异常归档` : `将 ${entry.label} 加入异常归档`}
-                          aria-pressed={wb.issueKeys.has(key)}
-                          title={wb.issueKeys.has(key) ? '已在异常归档中（点击移出）' : '加入异常归档'}
+                          aria-label={issueKeys.has(key) ? `将 ${entry.label} 移出异常归档` : `将 ${entry.label} 加入异常归档`}
+                          aria-pressed={issueKeys.has(key)}
+                          title={issueKeys.has(key) ? '已在异常归档中（点击移出）' : '加入异常归档'}
                           disabled={togglingIssue.has(key)}
                           onClick={() => void toggleIssue(key, entry.label, match.error)}
                         >
-                          <Flag className={cn('h-3 w-3', wb.issueKeys.has(key) && 'fill-current')} />
+                          <Flag className={cn('h-3 w-3', issueKeys.has(key) && 'fill-current')} />
                         </Button>
                         <Button
                           variant="ghost"
@@ -318,7 +297,7 @@ export function MapSelectionRail({
                           className={cn('flight-remove-action h-5 w-5', RAIL_ACTION_REVEAL, 'hover:text-destructive')}
                           aria-label={`移除 ${entry.label}`}
                           title="移出地图"
-                          onClick={() => wb.dispatch({ type: 'map-flight', key, value: null })}
+                          onClick={() => mapActions.setFlight({ key, value: null })}
                         >
                           <X className="h-3 w-3" />
                         </Button>
@@ -359,7 +338,7 @@ export function MapSelectionRail({
                           className="h-5 w-5 [&_svg]:size-3"
                           label="定位"
                           tooltip="在地图中定位"
-                          onClick={() => wb.dispatch({ type: 'focus-flight', key, preserveView: splitView })}
+                          onClick={() => mapActions.focusFlight({ key, preserveView: splitView })}
                         >
                           <Crosshair />
                         </IconActionButton>
@@ -386,8 +365,8 @@ export function MapSelectionRail({
             disabled={!flightsLayer.entries.size}
             fitLabel="适配全部航班"
             clearLabel="清空地图航班"
-            onFitAll={() => wb.dispatch({ type: 'fit-map-flights', preserveView: splitView })}
-            onClear={() => wb.dispatch({ type: 'clear-map-flights' })}
+            onFitAll={() => mapActions.fitFlights({ preserveView: splitView })}
+            onClear={() => mapActions.clearFlights()}
           />
         </>
       )}

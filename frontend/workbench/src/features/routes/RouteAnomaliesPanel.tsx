@@ -1,11 +1,16 @@
-import { useState } from 'react';
-import { Ban, Crosshair, MapPinPlus, ShieldAlert, X } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { RouteAnomalyItem, RouteAnomalyResult } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
-import type { MapRouteInput } from '@/app/WorkbenchContext';
-import { useMapLayerStore } from '@/app/useMapLayerStore';
+import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
+import { isAborted } from '@/features/map/mapEntries';
+import { useMapBatchLoader } from '@/features/map/useMapBatchLoader';
+import { useMapEntries } from '@/features/map/useMapEntries';
+import { mapActions } from '@/state/map/mapActions';
+import { showError, showStatus } from '@/state/notifications/useStatusStore';
+import { routeInspectionActions } from '@/state/routes/useRouteInspectionStore';
+import { useQueryClient } from '@tanstack/react-query';
+import { Ban, Crosshair, MapPinPlus, ShieldAlert, X } from 'lucide-react';
+import { useState } from 'react';
+
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
@@ -15,6 +20,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
 import { ROUTE_ANOMALY_LABELS, ROUTE_STATUS_LABELS as statusLabels } from '@/domain/palette';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { routeQueryKeys } from './routeQueries';
 
 interface RouteAnomaliesPanelProps {
@@ -24,10 +30,10 @@ interface RouteAnomaliesPanelProps {
 }
 
 export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomaliesPanelProps) {
-  const wb = useWorkbench();
+
   const queryClient = useQueryClient();
   const [rejecting, setRejecting] = useState(false);
-  const [addingAll, setAddingAll] = useState(false);
+  const { loadRoute, ensureRoute } = useMapEntries();
   const [focusingId, setFocusingId] = useState<string | null>(null);
 
   const rejectableIds = result.items
@@ -37,47 +43,38 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
   const focusRouteOnMap = async (item: RouteAnomalyItem) => {
     const existing = useMapLayerStore.getState().routesLayer.entries.get(item.route_id);
     if (existing) {
-      wb.dispatch({ type: 'focus-route', routeId: item.route_id, preserveView: splitView });
+      mapActions.focusRoute({ routeId: item.route_id, preserveView: splitView });
       return;
     }
     setFocusingId(item.route_id);
     try {
-      const geometry = await api.routeGeometry(item.route_id);
-      const entry: MapRouteInput = { geometry, label: formatRouteOd(item), visible: true };
-      wb.dispatch({ type: 'map-route', routeId: item.route_id, value: entry });
-      wb.dispatch({ type: 'focus-route', routeId: item.route_id, preserveView: splitView });
+      await ensureRoute({ route_id: item.route_id, label: formatRouteOd(item) });
+      mapActions.focusRoute({ routeId: item.route_id, preserveView: splitView });
     } catch (failure) {
-      wb.dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '路径几何加载失败' });
+      if (!isAborted(failure)) showError(failure instanceof Error ? failure.message : '路径几何加载失败');
     } finally {
       setFocusingId(current => (current === item.route_id ? null : current));
     }
   };
 
-  const addAllToMap = async () => {
-    if (!result.items.length) return;
-    setAddingAll(true);
-    try {
-      const existing = useMapLayerStore.getState().routesLayer.entries;
-      const pending = result.items.filter(item => !existing.has(item.route_id)).slice(0, 50);
-      const loaded = await Promise.all(
-        pending.map(async item => {
-          const geometry = await api.routeGeometry(item.route_id);
-          return {
-            routeId: item.route_id,
-            value: { geometry, label: formatRouteOd(item), visible: true } as MapRouteInput,
-          };
-        }),
-      );
-      if (loaded.length > 0) {
-        wb.dispatch({ type: 'map-routes-batch', entries: loaded });
-      }
-      wb.dispatch({ type: 'fit-map-routes', preserveView: splitView });
-      wb.dispatch({ type: 'status', value: `已将 ${result.items.length} 条异常路径加入地图` });
-    } catch (failure) {
-      wb.dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '批量加载异常路径失败' });
-    } finally {
-      setAddingAll(false);
+  const mapLoader = useMapBatchLoader({
+    unitLabel: '异常路径', getKey: (item: RouteAnomalyItem) => item.route_id,
+    fetchEntry: (item, signal) => loadRoute({ route_id: item.route_id, label: formatRouteOd(item) }, signal),
+    onCommitAdd: entries => {
+      mapActions.addRoutes({ entries: entries.map(({ key, value }) => ({ routeId: key, value })) });
+      mapActions.fitRoutes({ preserveView: splitView });
+    },
+  });
+  const addingAll = mapLoader.addingProgress !== null;
+  const addAllToMap = () => {
+    const existing = useMapLayerStore.getState().routesLayer.entries;
+    const pending = result.items.filter(item => !existing.has(item.route_id));
+    if (!pending.length) {
+      mapActions.fitRoutes({ preserveView: splitView });
+      showStatus(`当前 ${result.items.length} 条异常路径均已在地图中`);
+      return;
     }
+    mapLoader.addItems(pending);
   };
 
   const rejectAll = async () => {
@@ -86,19 +83,16 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
     try {
       const summary = await api.batchUpdateRouteReview(rejectableIds, 'rejected', '异常检测驳回');
       const rejectedSet = new Set(summary.route_ids);
-      wb.dispatch({
-        type: 'set-route-anomalies',
-        result: {
+      routeInspectionActions.setAnomalies({ result: {
           ...result,
           items: result.items.map(item =>
             rejectedSet.has(item.route_id) ? { ...item, status: 'rejected' } : item,
           ),
-        },
-      });
-      wb.dispatch({ type: 'status', value: `已批量驳回 ${summary.updated_count} 条异常路径` });
+        } });
+      showStatus(`已批量驳回 ${summary.updated_count} 条异常路径`);
       await queryClient.invalidateQueries({ queryKey: routeQueryKeys.all });
     } catch (failure) {
-      wb.dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '批量驳回失败' });
+      showError(failure instanceof Error ? failure.message : '批量驳回失败');
     } finally {
       setRejecting(false);
     }
@@ -121,6 +115,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
         </Button>
       </div>
 
+      {addingAll && <Button variant="ghost" size="sm" onClick={mapLoader.cancel}>取消加载</Button>}
       {result.anomalous_count > 0 && (
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-background/70 px-4 py-2.5">
           <Button
@@ -204,6 +199,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
           </div>
         )}
       </ScrollArea>
+      <MapBatchConfirmDialog dialog={mapLoader.confirmDialog} onClose={mapLoader.dismissConfirm} />
     </aside>
   );
 }

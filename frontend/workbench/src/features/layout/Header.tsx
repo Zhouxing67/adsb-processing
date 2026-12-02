@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { useGraphCommands } from '@/features/graph-editor/useGraphCommands';
+import { useEditorStore } from '@/state/editor/useEditorStore';
 import { GitBranch, PanelLeft, PanelRight, Undo2 } from 'lucide-react';
-import { useWorkbench } from '@/app/WorkbenchContext';
+import { useState } from 'react';
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,12 +29,14 @@ interface HeaderProps {
 }
 
 export function Header({ editing, leftOpen, rightOpen, showRightToggle = true, onLeft, onRight, onOpenAlgorithmDemo }: HeaderProps) {
-  const wb = useWorkbench();
-  const state = wb.state;
+  const workbenchState = useWorkbenchState();
+  const hasUnsavedChanges = useEditorStore(store => store.hasUnsavedChanges);
+  const { runGraphCommand } = useGraphCommands();
+  const state = workbenchState;
   const [finishOpen, setFinishOpen] = useState(false);
 
   const command = async (path: '/api/undo' | '/api/save' | '/api/finish') => {
-    await wb.runGraphCommand(path);
+    await runGraphCommand(path);
   };
 
   return (
@@ -53,7 +58,7 @@ export function Header({ editing, leftOpen, rightOpen, showRightToggle = true, o
       <div className="flex min-w-0 flex-col leading-tight">
         <div className="flex items-center gap-2">
           <strong className="truncate text-sm font-semibold text-foreground">Airport Workbench</strong>
-          {wb.hasUnsavedChanges && (
+          {hasUnsavedChanges && (
             <Badge variant="warning" title="有未保存的图修改">
               未保存
             </Badge>

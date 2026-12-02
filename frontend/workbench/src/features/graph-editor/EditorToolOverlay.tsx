@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useGraphBusy } from '@/features/graph-editor/useGraphCommands';
+import { useEditorStore } from '@/state/editor/useEditorStore';
 import { SquareDashedMousePointer } from 'lucide-react';
-import { useWorkbench } from '@/app/WorkbenchContext';
+import { useEffect, useState } from 'react';
+
+import type { EdgeIdentity, NodeId, StandCluster } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -8,9 +11,8 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Toggle } from '@/components/ui/toggle';
 import { formatClusterLabel } from '@/domain/features';
-import { aerowayTypes } from '@/domain/properties';
 import type { Aeroway } from '@/domain/properties';
-import type { EdgeIdentity, NodeId, StandCluster } from '@/api/types';
+import { aerowayTypes } from '@/domain/properties';
 
 interface EditorToolOverlayProps {
   collapseNodeIds: NodeId[];
@@ -51,7 +53,8 @@ export function EditorToolOverlay({
   onUndoDrawPoint,
   onReset,
 }: EditorToolOverlayProps) {
-  const wb = useWorkbench();
+  const editorTool = useEditorStore(store => store.tool);
+  const graphBusy = useGraphBusy();
   const [newClusterName, setNewClusterName] = useState('');
   const [targetClusterId, setTargetClusterId] = useState('');
 
@@ -65,7 +68,7 @@ export function EditorToolOverlay({
     }
   }, [targetClusterId, targetStillExists]);
 
-  if (wb.tool !== 'collapse' && wb.tool !== 'draw' && wb.tool !== 'cluster') return null;
+  if (editorTool !== 'collapse' && editorTool !== 'draw' && editorTool !== 'cluster') return null;
 
   const handleCreateCluster = async () => {
     if (await onCreateCluster(newClusterName)) {
@@ -81,7 +84,7 @@ export function EditorToolOverlay({
 
   return (
     <div className="pointer-events-none absolute left-[224px] top-3.5 z-[700] flex max-w-[calc(100%-240px)] flex-wrap items-start gap-2">
-      {wb.tool === 'collapse' && (
+      {editorTool === 'collapse' && (
         <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
           <Toggle
             variant="outline"
@@ -111,7 +114,7 @@ export function EditorToolOverlay({
           </Button>
         </Card>
       )}
-      {wb.tool === 'cluster' && (
+      {editorTool === 'cluster' && (
         <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
           <Toggle
             variant="outline"
@@ -138,7 +141,7 @@ export function EditorToolOverlay({
           <Button
             variant="default"
             size="sm"
-            disabled={wb.busy || clusterEdges.length === 0}
+            disabled={graphBusy || clusterEdges.length === 0}
             onClick={() => void handleCreateCluster()}
           >
             加入新类别
@@ -160,7 +163,7 @@ export function EditorToolOverlay({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={wb.busy || clusterEdges.length === 0 || !effectiveTargetClusterId}
+                disabled={graphBusy || clusterEdges.length === 0 || !effectiveTargetClusterId}
                 onClick={() => void handleAssignCluster()}
               >
                 加入已有类别
@@ -170,17 +173,17 @@ export function EditorToolOverlay({
           <Button
             variant="outline"
             size="sm"
-            disabled={wb.busy || clusterEdges.length === 0}
+            disabled={graphBusy || clusterEdges.length === 0}
             onClick={() => void onAssignCluster(null)}
           >
             移出类别
           </Button>
-          <Button variant="ghost" size="sm" disabled={wb.busy || clusterEdges.length === 0} onClick={onReset}>
+          <Button variant="ghost" size="sm" disabled={graphBusy || clusterEdges.length === 0} onClick={onReset}>
             清空
           </Button>
         </Card>
       )}
-      {wb.tool === 'draw' && (
+      {editorTool === 'draw' && (
         <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
           <Select value={drawAeroway} onValueChange={value => onDrawAerowayChange(value as Aeroway)}>
             <SelectTrigger aria-label="绘制边类型" className="h-7 w-[140px] text-xs">

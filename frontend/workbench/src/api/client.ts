@@ -25,7 +25,13 @@ export type RouteListQuery = NonNullable<FlightOperations['routes_list_api_route
 export type MatchStatusQuery = NonNullable<FlightOperations['match_status_api_matches_get']['parameters']['query']>;
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly detail?: ApiErrorDetail) { super(message); }
+  readonly status: number;
+  readonly detail?: ApiErrorDetail;
+  constructor(message: string, status: number, detail?: ApiErrorDetail) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
+  }
 }
 function errorDetail(value: unknown): ApiErrorDetail | undefined {
   if (!value || typeof value !== 'object') return undefined;
@@ -58,7 +64,7 @@ function queryString(params: FlightCatalogueQuery | FlightSelectionQuery | Route
 export const api = {
   state: (signal?: AbortSignal) => request<WorkbenchState>('/api/state', { signal }),
   catalogue: (params: FlightCatalogueQuery, signal?: AbortSignal) => request<FlightCatalogue>(`/api/flights?${queryString(params)}`, { signal }),
-  filteredFlights: (params: FlightSelectionQuery) => request<FlightApi['schemas']['FlightSelectionResponse']>(`/api/flight-selection?${queryString(params)}`),
+  filteredFlights: (params: FlightSelectionQuery, signal?: AbortSignal) => request<FlightApi['schemas']['FlightSelectionResponse']>(`/api/flight-selection?${queryString(params)}`, { signal }),
   geometry: (key: string, signal?: AbortSignal) => request<FlightGeometry>(`/api/flights/${encodeURIComponent(key)}/geometry`, { signal }),
   detail: (key: string, page = 1, allFields = false, signal?: AbortSignal) =>
     request<FlightDetail>(`/api/flights/${encodeURIComponent(key)}?observation_page=${page}&observation_page_size=100&all_fields=${allFields}`, { signal }),
@@ -71,8 +77,8 @@ export const api = {
     return request<MatchStatus>(qs ? `/api/matches?${qs}` : '/api/matches', { signal });
   },
   routes: (params: RouteListQuery, signal?: AbortSignal) => request<RouteList>(`/api/routes?${queryString(params)}`, { signal }),
-  filteredRoutes: (params: RouteSelectionQuery) =>
-    request<FlightApi['schemas']['RouteSelectionResponse']>(`/api/route-selection?${queryString(params)}`),
+  filteredRoutes: (params: RouteSelectionQuery, signal?: AbortSignal) =>
+    request<FlightApi['schemas']['RouteSelectionResponse']>(`/api/route-selection?${queryString(params)}`, { signal }),
   routeCoverage: (signal?: AbortSignal) => request<RouteCoverage>('/api/routes/coverage', { signal }),
   routeGeometry: (routeId: string, signal?: AbortSignal) => request<RouteGeometry>(`/api/routes/${encodeURIComponent(routeId)}/geometry`, { signal }),
   routeFlights: (routeId: string, limit = 50, signal?: AbortSignal) =>

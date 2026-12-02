@@ -35,21 +35,77 @@ and never owns application state.
 
 | Module | Responsibility |
 |---|---|
-| `app/WorkbenchContext.tsx` | The single client-state boundary: mode, selection, revision, panels, and graph commands. |
 | `app/App.tsx` | Application composition, graph tools, topology, feature details, and mode navigation. |
+| `app/useWorkspaceLayout.ts` | Workspace, rail, main-view and split-view transitions. |
+| `state/workbench/` | Page navigation, owned page-step registrations and root startup/unload lifecycle. |
+| `state/editor/` | Selector-based editor tool, feature selection, focus, panels and unsaved state. |
+| `state/routes/` | Route inspection panels and their mutual-exclusion rules. |
+| `state/map/` | Focused Zustand map collections, observation location, shared transitions and named map actions. |
+| `state/flights/` and `state/notifications/` | Match selection, optional session storage and status notifications. |
 | `api/client.ts` and `api/types.ts` | Typed access to the unchanged FastAPI contract and uniform error handling. |
-| `features/map/MapView.tsx` | Leaflet lifecycle and graph/flight layer rendering. |
-| `features/flights/FlightPanel.tsx` | Catalogue filters, selection, matching, geometry, and observation navigation. |
+| `api/workbenchQueries.ts` | Query definitions for the workbench snapshot and match issue collection. |
+| `api/useWorkbenchQueries.ts` | Focused server-data subscriptions, including cluster and issue selections. |
+| `features/graph-editor/useGraphCommands.ts` | Graph mutations, revision synchronization and conflict handling. |
+| `features/map/MapView.tsx` | Leaflet lifecycle and graph rendering; traffic and preview layers live in dedicated hooks. |
+| `features/flights/FlightPanel.tsx`, `FlightRow.tsx`, `useFlightPanelController.ts` | Catalogue composition, row presentation and catalogue workflows respectively. |
 | `features/routes/` | Route-library filtering, coverage review, anomaly review, and batch actions. |
 | `features/algorithm-demo/` | Interactive matching trace, trellis, network stages, and scenario inspection. |
 | `domain/properties.ts` and `domain/geometry.ts` | Shared editable-field validation and geometry calculations. |
 | `styles/*.css` | Design tokens, legacy visual vocabulary, and React layout overrides. |
 
-There are no global controller facades or `window` custom-event buses. Graph
-mutations always include the current revision; a 409 cancels the active
-operation, refreshes `/api/state`, and leaves conflict resolution to the backend.
-Server data stays in the API-facing components while transient UI state lives in
-the React context. Leaflet instances and layers stay in refs.
+Features must not import `app/`. Shared `state/` modules must not import features
+or application composition; these boundaries are checked by architecture tests.
+There is no all-purpose workbench context or compatibility hook. Components
+subscribe to individual Zustand fields and the queries they need. Named actions
+coordinate editor selection, navigation, route inspection and map updates without
+making consumers subscribe to unrelated state. Architecture tests prohibit broad
+store subscriptions and enforce a 500-line limit for every TSX component; the
+oversized-component allowlist is empty. Graph commands belong to the graph
+feature. Leaflet instances and layers stay in refs.
+
+Server snapshots belong to TanStack Query. Workbench state has an infinite stale
+time because graph commands explicitly refresh it. Other queries default to a
+30-second stale time; revision-keyed diagnostics may opt into infinite freshness.
+Queries do not automatically retry or refetch on focus by default. Matching
+progress polls while active; map geometry has its own bounded loading and retry
+lifecycle, which continues after task completion.
+
+Graph commands are serialized per QueryClient. Each command reads the current
+cached revision and waits for a fresh `/api/state` before releasing the command
+lock. Preview confirmations keep their explicit preview revision. A 409 cancels
+the active selection/preview and refreshes state. If refresh fails, the snapshot
+remains stale so another command must reload it before editing.
+
+| Mutation | Query refresh / invalidation |
+|---|---|
+| Graph edit, undo, save | Workbench state, awaited before the next command |
+| Match completion | Flight catalogues and details; geometry retries independently |
+| Stand update | Flight catalogues and the changed flight's details |
+| Match issue update | Replace issue collection; invalidate flight catalogues and routes |
+| Route review / import | Route queries |
+
+Flight details are keyed by flight, observation page and field mode. Session
+restoration remains a workflow hook: it reads optional browser storage, validates
+saved keys through Query, then restores map entries without replacing user edits.
+
+Shared workflows live in focused hooks rather than duplicated panel controllers:
+
+- `features/map/mapEntries.ts` and `useMapEntries.ts` share geometry queries and
+  entry construction, preserving each caller's trajectory/path visibility.
+- `useMapBatchLoader.ts` serves lists and inspection panels. It loads five entries
+  concurrently, keeps successful entries when others fail, and reports actual
+  loaded/failed counts. More than 50 entries require confirmation, rather than
+  silently truncating the selection. Cancellation stops further scheduling and
+  prevents late results from reaching the map; shared Query reads retain their
+  own cache lifetime.
+- `useMatchIssueMutation.ts` shares add/remove issue mutations, cache replacement
+  and invalidation across the catalogue and map sidebar.
+- `features/shared/useFilteredSelection.ts` shares cross-page selection. Queries
+  are keyed by filters and the catalogue's Query snapshot; newer intent, changed
+  filters and unmounting invalidate older selection requests. Feature-specific
+  filter and selectable-row rules stay in their controllers.
+- `usePageRecovery.ts` validates pagination bounds before recovering an invalid
+  page. Map tooltips share HTML escaping in `mapFormatting.ts`.
 
 ## API contract generation
 
@@ -82,12 +138,24 @@ Build the frontend before running the browser suite:
 
 ```powershell
 pnpm --dir frontend/workbench test:unit
+pnpm --dir frontend/workbench test:state
 pnpm --dir frontend/workbench test:browser
 ```
 
-Unit tests cover editable property validation and shared geometry calculations. They use
-Node.js with native TypeScript type stripping. Browser tests
-use the project Python environment to start isolated graph and flight fixtures on
+Unit tests cover editable property validation, geometry, graph-command revision
+and conflict handling, cache isolation, bounded asynchronous loading, independent
+client-state transitions, panel exclusivity and page-step ownership. They
+use Node.js with native TypeScript type stripping.
+
+`test:state` starts a temporary Vite server on port 8893 and uses mocked APIs in
+a browser harness. It exercises production hooks under StrictMode, including
+out-of-order detail responses, observation queries, geometry retries after
+match completion, React subscription isolation, filtered-selection races, and
+large/partially failed/cancelled map batches. It requires no database or Python
+backend.
+
+The full `test:browser` suite uses the project Python environment to start
+isolated graph and flight fixtures on
 ports 8891 and 8892, with headless Edge on Windows. They cover mode separation,
 editing and undo, flight filters, selection, matching, and map/detail navigation.
 Failed runs retain traces in the ignored

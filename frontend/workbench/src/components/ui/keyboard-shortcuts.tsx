@@ -1,61 +1,60 @@
 import { useEffect, useRef } from 'react';
+import { globalShortcutRegistry } from './keyboard-shortcuts-core';
+import type { KeyboardShortcutBinding, ShortcutScope } from './keyboard-shortcuts-core';
 
-export interface KeyboardShortcutBinding {
-  /** Key value matched against KeyboardEvent.key (case-insensitive for single letters). */
-  key: string;
-  /** Handler invoked when the shortcut matches. */
-  onTrigger(event: KeyboardEvent): void;
-  /** Prevent browser default scrolling/behavior when matched (default true). */
-  preventDefault?: boolean;
+export type { KeyboardShortcutBinding, ShortcutScope } from './keyboard-shortcuts-core';
+
+let listenerAttached = false;
+
+function handleGlobalKeyDown(event: KeyboardEvent) {
+  globalShortcutRegistry.dispatch(event);
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (target.closest('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return true;
-  return false;
-}
-
-function matchesKey(eventKey: string, bindingKey: string): boolean {
-  if (bindingKey.length === 1) {
-    return eventKey.toLowerCase() === bindingKey.toLowerCase();
+function syncGlobalListener() {
+  if (typeof window === 'undefined') return;
+  const shouldAttach = globalShortcutRegistry.hasEntries();
+  if (shouldAttach && !listenerAttached) {
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    listenerAttached = true;
+  } else if (!shouldAttach && listenerAttached) {
+    window.removeEventListener('keydown', handleGlobalKeyDown);
+    listenerAttached = false;
   }
-  return eventKey === bindingKey;
+}
+
+export interface UseKeyboardShortcutsOptions {
+  enabled?: boolean;
+  scope?: ShortcutScope;
 }
 
 export function useKeyboardShortcuts(
   bindings: KeyboardShortcutBinding[],
-  enabled = true,
+  optionsOrEnabled: boolean | UseKeyboardShortcutsOptions = true,
 ): void {
+  const enabled = typeof optionsOrEnabled === 'boolean' ? optionsOrEnabled : (optionsOrEnabled.enabled ?? true);
+  const scope: ShortcutScope = typeof optionsOrEnabled === 'boolean' ? 'global' : (optionsOrEnabled.scope ?? 'global');
   const bindingsRef = useRef(bindings);
   bindingsRef.current = bindings;
 
   useEffect(() => {
     if (!enabled) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isEditableTarget(event.target)) return;
-      for (const binding of bindingsRef.current) {
-        if (!matchesKey(event.key, binding.key)) continue;
-        if (binding.preventDefault !== false) event.preventDefault();
-        binding.onTrigger(event);
-        return;
-      }
+    const unregister = globalShortcutRegistry.register(scope, () => bindingsRef.current);
+    syncGlobalListener();
+    return () => {
+      unregister();
+      syncGlobalListener();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enabled]);
+  }, [enabled, scope]);
 }
 
 interface KeyboardShortcutsProps {
   enabled?: boolean;
+  scope?: ShortcutScope;
   bindings: KeyboardShortcutBinding[];
 }
 
 /** Declarative shared keyboard-shortcut listener component. */
-export function KeyboardShortcuts({ enabled = true, bindings }: KeyboardShortcutsProps) {
-  useKeyboardShortcuts(bindings, enabled);
+export function KeyboardShortcuts({ enabled = true, scope = 'global', bindings }: KeyboardShortcutsProps) {
+  useKeyboardShortcuts(bindings, { enabled, scope });
   return null;
 }

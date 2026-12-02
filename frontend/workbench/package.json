@@ -12,7 +12,8 @@
     "contracts:generate": "pnpm contracts:export && openapi-typescript --redocly redocly.yaml",
     "contracts:check": "uv run --project ../.. python ../../scripts/export_workbench_openapi.py --check && openapi-typescript --redocly redocly.yaml --check",
     "test:unit": "node --test tests/*.test.mjs",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:state": "playwright test --config playwright.state.config.ts"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.2.1",

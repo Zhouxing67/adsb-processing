@@ -1,5 +1,5 @@
+import { readStoredFlightState } from '@/state/flights/storage';
 import { create } from 'zustand';
-import { readStoredFlightState } from '@/features/flights/storage';
 
 export type MatchSelectionAction =
   | { type: 'toggle-match'; key: string; checked: boolean }
@@ -7,18 +7,6 @@ export type MatchSelectionAction =
   | { type: 'merge-match-selection'; keys: string[] }
   | { type: 'remove-match-selection'; keys: string[] }
   | { type: 'prune-match-selection'; keys: string[] };
-
-const matchSelectionActionTypes = new Set<MatchSelectionAction['type']>([
-  'toggle-match',
-  'set-match-selection',
-  'merge-match-selection',
-  'remove-match-selection',
-  'prune-match-selection',
-]);
-
-export function isMatchSelectionAction(action: { type: string }): action is MatchSelectionAction {
-  return matchSelectionActionTypes.has(action.type as MatchSelectionAction['type']);
-}
 
 interface MatchSelectionState {
   matchSelection: Set<string>;
@@ -73,3 +61,11 @@ export const useMatchSelectionStore = create<MatchSelectionState>(set => ({
     }
   }),
 }));
+
+export const matchSelectionActions = {
+  toggleMatch: (input: { key: string; checked: boolean }) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'toggle-match', ...input }),
+  setSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'set-match-selection', keys }),
+  mergeSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'merge-match-selection', keys }),
+  removeSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'remove-match-selection', keys }),
+  pruneSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'prune-match-selection', keys }),
+};

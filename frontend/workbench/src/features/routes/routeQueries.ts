@@ -1,6 +1,8 @@
 import type { RouteListQuery, RouteSelectionQuery } from '@/api/client';
+import { api } from '@/api/client';
 import type { StandCluster } from '@/api/types';
 import type { TableSortState } from '@/components/ui/workbench-shell';
+import { queryOptions } from '@tanstack/react-query';
 import type { RouteFilters } from './RouteFilterBar';
 
 export type RouteSortColumn = 'flight_count' | 'total_length_m' | 'edge_count';
@@ -43,6 +45,12 @@ export const routeQueryKeys = {
   all: ['routes'] as const,
   libraries: () => [...routeQueryKeys.all, 'library'] as const,
   library: (params: RouteListQuery) => [...routeQueryKeys.libraries(), params] as const,
+  filteredSelection: (params: RouteSelectionQuery, snapshot: number) => [...routeQueryKeys.all, 'filtered-selection', params, snapshot] as const,
+  geometry: (id: string) => [...routeQueryKeys.all, 'geometry', id] as const,
   coverage: () => [...routeQueryKeys.all, 'coverage'] as const,
   flights: (routeId: string) => [...routeQueryKeys.all, 'flights', routeId] as const,
 };
+
+export function routeGeometryOptions(id: string) {
+  return queryOptions({ queryKey: routeQueryKeys.geometry(id), queryFn: ({ signal }) => api.routeGeometry(id, signal), staleTime: 0 });
+}

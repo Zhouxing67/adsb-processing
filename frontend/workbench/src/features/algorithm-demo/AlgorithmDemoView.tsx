@@ -10,6 +10,7 @@ import type {
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -158,13 +159,10 @@ export function AlgorithmDemoView({ onClose }: AlgorithmDemoViewProps) {
     };
   }, [runTrace]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !paramsOpen) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, paramsOpen]);
+  useKeyboardShortcuts(
+    [{ key: 'Escape', label: '关闭算法演示', category: '算法演示', onTrigger: onClose }],
+    { scope: 'modal', enabled: !paramsOpen },
+  );
 
   const handleScenarioChange = (nextId: string) => {
     setScenarioId(nextId);

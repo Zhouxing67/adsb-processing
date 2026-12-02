@@ -30,8 +30,8 @@ test('topology panel and inspector layer controls remain available', async ({ pa
   await expect(page.getByRole('navigation', { name: '编辑工具' })).toBeVisible();
   await expect(page.getByRole('radio', { name: '无底图（精细编辑）' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: /图节点/ })).not.toBeChecked();
-  await page.getByRole('button', { name: /开启相邻边辨色/ }).click();
-  await expect(page.getByRole('button', { name: /关闭相邻边辨色/ })).toBeVisible();
+  await page.getByRole('button', { name: '开启转角测量', exact: true }).click();
+  await expect(page.getByRole('button', { name: '关闭转角测量', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('editing auto-opens collapsed right rail on selection and guards empty search', async ({ page }) => {

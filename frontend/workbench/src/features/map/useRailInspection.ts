@@ -1,7 +1,8 @@
+import type { FocusRequest } from '@/state/map/mapLayerCollection';
+import { stepPage } from '@/state/workbench/pageNavigation';
+import type { PageStepperKind } from '@/state/workbench/types';
 import { useEffect, useRef, useState } from 'react';
-import type { FocusRequest } from '@/app/mapLayerCollection';
-import type { PageStepperKind } from '@/app/WorkbenchContext';
-import { useWorkbench } from '@/app/WorkbenchContext';
+
 import type { KeyboardShortcutBinding } from '@/components/ui/keyboard-shortcuts';
 
 interface UseRailInspectionOptions<TEntry> {
@@ -27,7 +28,6 @@ export function useRailInspection<TEntry>({
   onHighlightMatch,
   extraBindings = [],
 }: UseRailInspectionOptions<TEntry>) {
-  const wb = useWorkbench();
   const [flashingKey, setFlashingKey] = useState<string | null>(null);
   const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const onHighlightMatchRef = useRef(onHighlightMatch);
@@ -80,15 +80,15 @@ export function useRailInspection<TEntry>({
   };
 
   const bindings: KeyboardShortcutBinding[] = [
-    { key: 'ArrowUp', onTrigger: () => step(-1) },
-    { key: 'ArrowLeft', onTrigger: () => step(-1) },
-    { key: 'ArrowDown', onTrigger: () => step(1) },
-    { key: 'ArrowRight', onTrigger: () => step(1) },
+    { key: 'ArrowUp', label: '上一条', category: '地图巡检', onTrigger: () => step(-1) },
+    { key: 'ArrowLeft', label: '上一条', category: '地图巡检', onTrigger: () => step(-1) },
+    { key: 'ArrowDown', label: '下一条', category: '地图巡检', onTrigger: () => step(1) },
+    { key: 'ArrowRight', label: '下一条', category: '地图巡检', onTrigger: () => step(1) },
     ...(isolatedKey !== null
-      ? [{ key: 'Escape', onTrigger: showAll }]
+      ? [{ key: 'Escape', label: '恢复显示全部', category: '地图巡检', onTrigger: showAll }]
       : []),
-    { key: 'PageUp', onTrigger: () => void wb.stepPage(kind, -1) },
-    { key: 'PageDown', onTrigger: () => void wb.stepPage(kind, 1) },
+    { key: 'PageUp', label: '上一页', category: '地图巡检', onTrigger: () => void stepPage(kind, -1) },
+    { key: 'PageDown', label: '下一页', category: '地图巡检', onTrigger: () => void stepPage(kind, 1) },
     ...extraBindings,
   ];
 

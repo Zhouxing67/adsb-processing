@@ -1,42 +1,17 @@
-import { memo, useEffect, useRef } from 'react';
+import type { Map as LeafletMap, LeafletMouseEvent } from 'leaflet';
 import L from 'leaflet';
-import type { LeafletMouseEvent, Map as LeafletMap } from 'leaflet';
-import type { LineGeometry, MapFlightEntry, MapRouteEntry, PointGeometry, SelectedFeature, SourceEdgeFeature, SourceEdgeFeatureCollection, WorkbenchState } from '../../api/types';
-import type { FocusFeatureRequest, FocusFlightRequest } from '../../app/WorkbenchContext';
+import { memo, useEffect, useRef } from 'react';
+import type { MapRouteEntry, SelectedFeature, SourceEdgeFeature } from '../../api/types';
 import { formatEdgeId } from '../../domain/features';
-import { outwardAzimuthRadians } from '../../domain/geometry';
-import type { GeoBounds } from '../../domain/geometry';
-import {
-  AEROWAY_EDGE_COLORS,
-  FLIGHT_COLORS as colors,
-  INCIDENT_EDGE_COLORS,
-  MAP_SELECTION_COLOR,
-  ROUTE_COLORS as routeColors,
-  ROUTE_STATUS_LABELS as routeStatusLabels,
-  UNCLUSTERED_STAND_COLOR,
-  standClusterColor,
-} from '../../domain/palette';
+import { AEROWAY_EDGE_COLORS, standClusterColor, UNCLUSTERED_STAND_COLOR } from '../../domain/palette';
+import { escapeHtml } from './mapFormatting';
+import { fitGeoJsonEntries } from './pathOverlay';
+import { findOverlappingSourceEdges, sourceEdgeStyle, sourceEdgeTooltip } from './sourceEdgeLayer';
+import type { MapPreviewLine, MapViewProps } from './types';
 import { useMapBoxSelect } from './useMapBoxSelect';
-import {
-  addStyledPathOverlay,
-  applySpreadOffset,
-  buildEdgeOccupants,
-  computeSpreadSignature,
-  fitGeoJsonEntries,
-} from './pathOverlay';
-import {
-  findOverlappingSourceEdges,
-  sourceEdgeStyle,
-  sourceEdgeTooltip,
-} from './sourceEdgeLayer';
+import { useMapPreviewLayers } from './useMapPreviewLayers';
+import { useTrafficLayers } from './useTrafficLayers';
 
-export interface MapPreviewLine {
-  geometry: LineGeometry | PointGeometry;
-  color?: string;
-  emphasis?: boolean;
-  dashed?: boolean;
-}
-function escapeHtml(value: unknown) { return String(value ?? '—').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!); }
 function featureTooltip(feature: GeoJSON.Feature) {
   const properties = feature.properties ?? {};
   const node = feature.geometry.type === 'Point';
@@ -51,41 +26,6 @@ function featureTooltip(feature: GeoJSON.Feature) {
   );
   const suffix = details.length ? ` · ${details.map(escapeHtml).join(' / ')}` : '';
   return `<strong>${node ? '节点' : '边'} ${escapeHtml(identity)}</strong>${suffix}`;
-}
-interface Props {
-  state: WorkbenchState;
-  flights: Map<string, MapFlightEntry>;
-  routes?: Map<string, MapRouteEntry>;
-  baseLayer?: 'none' | 'osm' | 'satellite';
-  showEdges?: boolean;
-  showSourceEdges?: boolean;
-  sourceEdges?: SourceEdgeFeatureCollection | null;
-  sourceEdgesInteractive?: boolean;
-  selectedSourceEdgeId?: string | null;
-  showParking?: boolean;
-  showNodes?: boolean;
-  spreadRoutes?: boolean;
-  colorByCluster?: boolean;
-  zoomLocked?: boolean;
-  boxSelectEnabled?: boolean;
-  boxSelectSticky?: boolean;
-  mapId?: string;
-  selected?: SelectedFeature[];
-  suppressIncidentHighlight?: boolean;
-  drawPoints?: Array<[number, number]>;
-  previewOverlays?: MapPreviewLine[];
-  focusFlightRequest?: FocusFlightRequest | null;
-  focusRouteRequest?: FocusFlightRequest | null;
-  focusFeatureRequest?: FocusFeatureRequest | null;
-  fitMapVersion?: number;
-  fitRoutesVersion?: number;
-  observationLocation?: [number, number] | null;
-  onFeature(feature: SelectedFeature, clickPoint?: [number, number]): void;
-  onSourceEdgeClick?(matches: SourceEdgeFeature[], clickPoint: [number, number]): void;
-  onMapClick(longitude: number, latitude: number): void;
-  onBoxSelect?(bounds: GeoBounds): void;
-  onFlightClick?(flightKey: string): void;
-  onRouteClick?(routeId: string): void;
 }
 
 function resolveEdgeColor(
@@ -117,7 +57,7 @@ function resolveEdgeWeight(
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 const EMPTY_PREVIEWS: MapPreviewLine[] = [];
 
-export const MapView = memo(function MapView({ state, flights, routes = EMPTY_ROUTES, baseLayer = 'none', showEdges = true, showSourceEdges = false, sourceEdges = null, sourceEdgesInteractive = false, selectedSourceEdgeId = null, showParking = true, showNodes = true, spreadRoutes = true, colorByCluster = false, zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map', selected = [], suppressIncidentHighlight = false, drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest, focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation, onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick }: Props) {
+export const MapView = memo(function MapView({ state, flights, routes = EMPTY_ROUTES, baseLayer = 'none', showEdges = true, showSourceEdges = false, sourceEdges = null, sourceEdgesInteractive = false, selectedSourceEdgeId = null, showParking = true, showNodes = true, spreadRoutes = true, colorByCluster = false, zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map', selected = [], highlightOverlays = EMPTY_PREVIEWS, suppressIncidentHighlight = false, drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest, focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation, onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick }: MapViewProps) {
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const sourceEdgesRendererRef = useRef<L.Renderer | null>(null);
@@ -132,9 +72,7 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
   const edgesLayerRef = useRef<L.GeoJSON | null>(null);
   const parkingLayerRef = useRef<L.GeoJSON | null>(null);
   const flightGroup = useRef<L.LayerGroup | null>(null);
-  const flightLayersRef = useRef<Map<string, { entry: MapFlightEntry; spreadSig: string; layer: L.LayerGroup }>>(new Map());
   const routeGroup = useRef<L.LayerGroup | null>(null);
-  const routeLayersRef = useRef<Map<string, { entry: MapRouteEntry; spreadSig: string; layer: L.LayerGroup }>>(new Map());
   const previewGroup = useRef<L.LayerGroup | null>(null);
   const baseLayers = useRef<Record<'osm' | 'satellite', L.TileLayer> | null>(null);
   const fitted = useRef(false);
@@ -181,8 +119,6 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
 
   useEffect(() => {
     if (!element.current) return;
-    const flightLayers = flightLayersRef.current;
-    const routeLayers = routeLayersRef.current;
     const map = L.map(element.current, {
       preferCanvas: true,
       renderer: L.canvas({ padding: 1.0, tolerance: 8 }),
@@ -255,9 +191,7 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
       nodesGroup.current = null;
       edgesLayerRef.current = null;
       parkingLayerRef.current = null;
-      flightLayers.clear();
       flightGroup.current = null;
-      routeLayers.clear();
       routeGroup.current = null;
       previewGroup.current = null;
       baseLayers.current = null;
@@ -409,163 +343,7 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
     parkingLayerRef.current?.setStyle(edgeStyle);
   }, [hasOverlay, colorByCluster]);
 
-  useEffect(() => {
-    const group = flightGroup.current;
-    if (!group) return;
-    const rendered = flightLayersRef.current;
-
-    for (const [key, record] of rendered.entries()) {
-      if (!flights.has(key)) {
-        group.removeLayer(record.layer);
-        rendered.delete(key);
-      }
-    }
-
-    const edgeOccupants = spreadRoutes
-      ? buildEdgeOccupants(
-          [...flights.entries()]
-            .filter(([, entry]) => entry.pathVisible && Boolean(entry.geometry.path))
-            .sort((a, b) => a[1].slot - b[1].slot)
-            .map(([id, entry]) => ({ id, path: entry.geometry.path! })),
-        )
-      : new Map<string, string[]>();
-
-    for (const [key, entry] of flights.entries()) {
-      const spreadSig = entry.pathVisible
-        ? computeSpreadSignature(key, entry.geometry.path, edgeOccupants, spreadRoutes)
-        : 'hidden';
-      const existing = rendered.get(key);
-      if (
-        existing &&
-        existing.spreadSig === spreadSig &&
-        existing.entry.geometry === entry.geometry &&
-        existing.entry.slot === entry.slot &&
-        existing.entry.label === entry.label &&
-        existing.entry.trajectoryVisible === entry.trajectoryVisible &&
-        existing.entry.pathVisible === entry.pathVisible
-      ) {
-        continue;
-      }
-      if (existing) group.removeLayer(existing.layer);
-
-      const subGroup = L.layerGroup();
-      const color = colors[entry.slot % colors.length];
-      const geometry = entry.geometry;
-      const interactiveLayers: Array<L.GeoJSON> = [];
-      const handleFlightClick = (event: LeafletMouseEvent) => {
-        L.DomEvent.stopPropagation(event);
-        interactiveLayers.forEach(layer => layer.bringToFront());
-        flightClickHandler.current?.(key);
-      };
-      if (entry.pathVisible && geometry.path) {
-        const displayPath = applySpreadOffset(geometry.path, key, edgeOccupants, spreadRoutes);
-        interactiveLayers.push(
-          ...addStyledPathOverlay(displayPath, { color, onClick: handleFlightClick }, subGroup),
-        );
-      }
-      if (entry.trajectoryVisible) {
-        const trajLayer = L.geoJSON(geometry.flight as never, {
-          style: { color, weight: 3, dashArray: '7 6', opacity: .9 },
-          pointToLayer: (_f, ll) => L.circleMarker(ll, { radius: 4, color, fillColor: '#fff', weight: 2, fillOpacity: 1 }),
-          onEachFeature: (_feature, layer) => {
-            layer.on('click', handleFlightClick);
-          },
-        }).addTo(subGroup);
-        interactiveLayers.push(trajLayer);
-      }
-      const point = geometry.flight.features.find(feature => feature.geometry.type === 'Point');
-      if (entry.trajectoryVisible && point?.geometry.type === 'Point') {
-        const marker = L.marker([point.geometry.coordinates[1], point.geometry.coordinates[0]], {
-          icon: L.divIcon({
-            className: 'flight-map-label',
-            html: `<b style="background:${color}">${entry.slot + 1}</b>`,
-            iconSize: [20, 20],
-            iconAnchor: [10, 10],
-          }),
-        });
-        marker.bindTooltip(escapeHtml(entry.label), { direction: 'top', offset: [0, -10] });
-        marker.on('click', handleFlightClick);
-        marker.addTo(subGroup);
-      }
-      subGroup.addTo(group);
-      rendered.set(key, { entry, spreadSig, layer: subGroup });
-    }
-  }, [flights, spreadRoutes]);
-
-  useEffect(() => {
-    const group = routeGroup.current;
-    if (!group) return;
-    const rendered = routeLayersRef.current;
-
-    for (const [routeId, record] of rendered.entries()) {
-      if (!routes.has(routeId)) {
-        group.removeLayer(record.layer);
-        rendered.delete(routeId);
-      }
-    }
-
-    const edgeOccupants = spreadRoutes
-      ? buildEdgeOccupants(
-          [...routes.entries()]
-            .filter(([, entry]) => entry.visible)
-            .sort((a, b) => a[1].slot - b[1].slot)
-            .map(([id, entry]) => ({ id, path: entry.geometry.path })),
-        )
-      : new Map<string, string[]>();
-
-    for (const [routeId, entry] of routes.entries()) {
-      const spreadSig = entry.visible
-        ? computeSpreadSignature(routeId, entry.geometry.path, edgeOccupants, spreadRoutes)
-        : 'hidden';
-      const existing = rendered.get(routeId);
-      if (
-        existing &&
-        existing.spreadSig === spreadSig &&
-        existing.entry.geometry === entry.geometry &&
-        existing.entry.slot === entry.slot &&
-        existing.entry.label === entry.label &&
-        existing.entry.visible === entry.visible
-      ) {
-        continue;
-      }
-      if (existing) group.removeLayer(existing.layer);
-
-      const subGroup = L.layerGroup();
-      if (entry.visible) {
-        const color = routeColors[entry.slot % routeColors.length];
-        const route = entry.geometry.route;
-        const rejected = route.status === 'rejected';
-        const verified = route.status === 'verified' || route.status === 'manual';
-        const displayPath = applySpreadOffset(entry.geometry.path, routeId, edgeOccupants, spreadRoutes);
-
-        const interactiveLayers: Array<L.GeoJSON> = [];
-        const handleRouteClick = (event: LeafletMouseEvent) => {
-          L.DomEvent.stopPropagation(event);
-          interactiveLayers.forEach(layer => layer.bringToFront());
-          routeClickHandler.current?.(routeId);
-        };
-        const tooltip = `<strong>${escapeHtml(entry.label)}</strong> · ${Math.round(route.total_length_m)} m · ${route.edge_count} 边 · ${route.flight_count ?? 0} 架次 · ${escapeHtml(routeStatusLabels[route.status] ?? route.status)}`;
-        interactiveLayers.push(
-          ...addStyledPathOverlay(
-            displayPath,
-            {
-              color,
-              weight: verified ? 5.5 : rejected ? 3.5 : 4.5,
-              opacity: rejected ? 0.65 : 0.95,
-              dashArray: rejected ? '8 6' : undefined,
-              haloWeight: verified ? 9 : 7.5,
-              haloOpacity: rejected ? 0.5 : 0.88,
-              tooltip,
-              onClick: handleRouteClick,
-            },
-            subGroup,
-          ),
-        );
-      }
-      subGroup.addTo(group);
-      rendered.set(routeId, { entry, spreadSig, layer: subGroup });
-    }
-  }, [routes, spreadRoutes]);
+  useTrafficLayers({ flights, routes, spreadRoutes, flightGroup, routeGroup, flightClickHandler, routeClickHandler });
 
   useEffect(() => {
     const map = mapRef.current;
@@ -616,100 +394,7 @@ export const MapView = memo(function MapView({ state, flights, routes = EMPTY_RO
     map.setView(observationLocation, Math.max(map.getZoom(), 18), { animate: false });
   }, [observationLocation]);
 
-  useEffect(() => {
-    const group = previewGroup.current;
-    if (!group) return;
-    group.clearLayers();
-    const pane = 'previewPane';
-    const renderer = previewRendererRef.current ?? undefined;
-
-    // Highlight edges incident to selected node(s) in distinct per-edge colors ordered by azimuth.
-    const selectedNodes = selected.filter(
-      (feature): feature is Extract<SelectedFeature, { geometry: PointGeometry }> => feature.geometry.type === 'Point',
-    );
-    const selectedNodeIds = new Set(selectedNodes.map(feature => String(feature.properties.id)));
-    if (selectedNodeIds.size > 0 && !suppressIncidentHighlight) {
-      const incidentEdges = state.edges.features.filter(
-        edge => selectedNodeIds.has(String(edge.properties.u)) || selectedNodeIds.has(String(edge.properties.v)),
-      );
-      if (incidentEdges.length > 0) {
-        const anchor = selectedNodes.length === 1 ? selectedNodes[0].geometry.coordinates : null;
-        const orderedIncident = anchor
-          ? [...incidentEdges].sort((left, right) => {
-              const angleDiff =
-                outwardAzimuthRadians(left.geometry.coordinates, anchor) -
-                outwardAzimuthRadians(right.geometry.coordinates, anchor);
-              if (Math.abs(angleDiff) > 1e-6) return angleDiff;
-              return formatEdgeId(left.properties.id).localeCompare(formatEdgeId(right.properties.id));
-            })
-          : incidentEdges;
-        orderedIncident.forEach((edge, index) => {
-          const color = INCIDENT_EDGE_COLORS[index % INCIDENT_EDGE_COLORS.length];
-          L.geoJSON(edge as never, {
-            style: { color: '#fff', weight: 8, opacity: 0.85, pane, renderer },
-            interactive: false,
-          }).addTo(group);
-          L.geoJSON(edge as never, {
-            style: { color, weight: 5, opacity: 0.95, pane, renderer },
-            interactive: false,
-          }).addTo(group);
-        });
-      }
-    }
-
-    selected.forEach(feature => {
-      if (feature.geometry.type !== 'Point') {
-        L.geoJSON(feature as never, {
-          style: { color: '#fff', weight: 9.5, opacity: 0.92, pane, renderer },
-          interactive: false,
-        }).addTo(group);
-      }
-      L.geoJSON(feature as never, {
-        style: { color: MAP_SELECTION_COLOR, weight: 6, opacity: 1, pane, renderer },
-        interactive: false,
-        pointToLayer: (_feature, latlng) => L.circleMarker(latlng, { pane, renderer, interactive: false, radius: 8, color: MAP_SELECTION_COLOR, weight: 3, fillColor: '#fff', fillOpacity: 1 }),
-      }).addTo(group);
-    });
-    const orderedPreviews = [...previewOverlays].sort(
-      (left, right) => Number(Boolean(left.emphasis)) - Number(Boolean(right.emphasis)),
-    );
-    orderedPreviews.forEach(item => {
-      const color = item.color ?? '#db2777';
-      if (item.geometry.type === 'Point') {
-        const [lng, lat] = item.geometry.coordinates;
-        L.circleMarker([lat, lng], {
-          pane,
-          renderer,
-          interactive: false,
-          radius: item.emphasis ? 10 : 8,
-          color: '#fff',
-          weight: 3,
-          fillColor: color,
-          fillOpacity: item.dashed ? 0.45 : 0.92,
-        }).addTo(group);
-        return;
-      }
-      const weight = item.emphasis ? 7 : 5;
-      L.geoJSON({ type: 'Feature', geometry: item.geometry, properties: {} } as never, {
-        style: { color: '#fff', weight: weight + 3.5, opacity: item.dashed ? 0.65 : 0.9, pane, renderer },
-        interactive: false,
-      }).addTo(group);
-      L.geoJSON({ type: 'Feature', geometry: item.geometry, properties: {} } as never, {
-        style: {
-          color,
-          weight,
-          opacity: item.emphasis ? 1 : 0.92,
-          dashArray: item.dashed ? '8 6' : undefined,
-          pane,
-          renderer,
-        },
-        interactive: false,
-      }).addTo(group);
-    });
-    if (drawPoints.length > 1) L.polyline(drawPoints.map(([longitude, latitude]) => [latitude, longitude]), { color: MAP_SELECTION_COLOR, weight: 4, dashArray: '6 4', pane, renderer, interactive: false }).addTo(group);
-    drawPoints.forEach(([longitude, latitude]) => L.circleMarker([latitude, longitude], { pane, renderer, interactive: false, radius: 5, color: MAP_SELECTION_COLOR, fillOpacity: 1 }).addTo(group));
-    if (observationLocation) L.circleMarker(observationLocation, { pane, renderer, interactive: false, radius: 9, color: '#111827', weight: 3, fillColor: '#facc15', fillOpacity: 1 }).addTo(group);
-  }, [selected, suppressIncidentHighlight, drawPoints, previewOverlays, observationLocation, state]);
+  useMapPreviewLayers({ previewGroup, previewRendererRef, selected, highlightOverlays, suppressIncidentHighlight, drawPoints, previewOverlays, observationLocation, state });
 
   useMapBoxSelect({
     mapRef,

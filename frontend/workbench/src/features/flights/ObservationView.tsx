@@ -1,22 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { flightDetailOptions } from '@/features/flights/flightQueries';
+import { setObservationLocation, useObservationStore } from '@/state/map/useObservationStore';
+import { navigateTo } from '@/state/workbench/useNavigationStore';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Crosshair, X } from 'lucide-react';
-import { api } from '@/api/client';
-import type { FlightDetail } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
+import { useEffect, useRef, useState } from 'react';
+
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import {
-  DataTableContainer,
-  FilterBar,
-  IconActionButton,
-  PaginationFooter,
-  ViewHeader,
-} from '@/components/ui/workbench-shell';
+import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, ViewHeader } from '@/components/ui/workbench-shell';
 
 interface ObservationViewProps {
-  detail: FlightDetail | null;
+  flightKey: string | null;
   splitView: boolean;
 }
 
@@ -52,27 +48,27 @@ function formatObservationCell(column: string, value: unknown): string {
   return String(value);
 }
 
-export function ObservationView({ detail, splitView }: ObservationViewProps) {
-  const wb = useWorkbench();
-  const [current, setCurrent] = useState(detail);
+export function ObservationView({ flightKey, splitView }: ObservationViewProps) {
+  const observationLocation = useObservationStore(store => store.location);
+  const [page, setPage] = useState(1);
   const [allFields, setAllFields] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const loadAbortRef = useRef<AbortController | null>(null);
-
+  const client = useQueryClient();
+  const options = flightDetailOptions(flightKey ?? '', page, allFields);
+  const lastSuccessfulKey = useRef(options.queryKey);
+  const detailQuery = useQuery({
+    ...options,
+    enabled: Boolean(flightKey),
+    placeholderData: keepPreviousData,
+  });
+  // Keep the last readable page on failure without copying server data into local state.
   useEffect(() => {
-    loadAbortRef.current?.abort();
-    loadAbortRef.current = null;
-    setCurrent(detail);
-    setAllFields(Boolean(detail?.all_fields));
-    setLoading(false);
-    setError('');
-    return () => {
-      loadAbortRef.current?.abort();
-    };
-  }, [detail]);
+    if (detailQuery.isSuccess && !detailQuery.isPlaceholderData) lastSuccessfulKey.current = options.queryKey;
+  }, [detailQuery.isSuccess, detailQuery.isPlaceholderData, options.queryKey]);
+  const current = detailQuery.data ?? client.getQueryData(lastSuccessfulKey.current);
+  const loading = detailQuery.isFetching;
+  const error = detailQuery.error instanceof Error ? detailQuery.error.message : '';
 
-  if (!detail) {
+  if (!flightKey) {
     return (
       <section className="main-view observations-view absolute inset-0 flex h-full w-full items-center justify-center bg-background">
         <Empty>
@@ -81,29 +77,19 @@ export function ObservationView({ detail, splitView }: ObservationViewProps) {
       </section>
     );
   }
-  if (!current) return null;
+  if (!current) return (
+    <section className="grid h-full place-items-center">
+      <Empty><EmptyDescription>{error || '正在加载观测记录…'}</EmptyDescription></Empty>
+    </section>
+  );
 
-  const load = async (page: number, expanded = allFields) => {
-    const controller = new AbortController();
-    loadAbortRef.current?.abort();
-    loadAbortRef.current = controller;
-    setLoading(true);
-    setError('');
-    try {
-      const value = await api.detail(detail.summary.flight_key, page, expanded, controller.signal);
-      if (controller.signal.aborted) return;
-      setCurrent(value);
-      setAllFields(expanded);
-    } catch (failure) {
-      if ((failure as Error).name !== 'AbortError') {
-        setError(failure instanceof Error ? failure.message : '观测记录加载失败');
-      }
-    } finally {
-      if (loadAbortRef.current === controller) {
-        loadAbortRef.current = null;
-        setLoading(false);
-      }
+  const load = (nextPage: number, expanded = current.all_fields) => {
+    if (nextPage === page && expanded === allFields) {
+      void detailQuery.refetch();
+      return;
     }
+    setPage(nextPage);
+    setAllFields(expanded);
   };
 
   const locate = (row: Record<string, unknown>) => {
@@ -114,14 +100,14 @@ export function ObservationView({ detail, splitView }: ObservationViewProps) {
     const longitude = Number(find('longitude', 'lon'));
     const latitude = Number(find('latitude', 'lat'));
     if (Number.isFinite(longitude) && Number.isFinite(latitude)) {
-      wb.dispatch({ type: 'observation-location', value: [latitude, longitude], preserveView: splitView });
+      setObservationLocation({ value: [latitude, longitude], preserveView: splitView });
     }
   };
 
   return (
     <section className="main-view observations-view absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
       <ViewHeader className="gap-3">
-        <Button variant="outline" size="sm" onClick={() => wb.dispatch({ type: 'view', value: 'flights' })}>
+        <Button variant="outline" size="sm" onClick={() => navigateTo('flights')}>
           <ArrowLeft className="h-3.5 w-3.5" />
           航班列表
         </Button>
@@ -134,8 +120,8 @@ export function ObservationView({ detail, splitView }: ObservationViewProps) {
         <Button
           variant="outline"
           size="sm"
-          disabled={!wb.observationLocation}
-          onClick={() => wb.dispatch({ type: 'observation-location', value: null, preserveView: splitView })}
+          disabled={!observationLocation}
+          onClick={() => setObservationLocation({ value: null, preserveView: splitView })}
         >
           <X className="h-3.5 w-3.5" />
           清除定位点
@@ -144,8 +130,8 @@ export function ObservationView({ detail, splitView }: ObservationViewProps) {
 
       <FilterBar className="py-2">
         <div className="flex items-center justify-between gap-2">
-          <Button variant="outline" size="sm" disabled={loading} onClick={() => void load(1, !allFields)}>
-            {allFields ? '显示默认字段' : '显示全部字段'}
+          <Button variant="outline" size="sm" disabled={loading} onClick={() => load(1, !current.all_fields)}>
+            {current.all_fields ? '显示默认字段' : '显示全部字段'}
           </Button>
         </div>
         {error && (

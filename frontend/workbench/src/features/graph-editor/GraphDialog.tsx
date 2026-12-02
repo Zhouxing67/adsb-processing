@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
 import type { GraphPostInput, GraphPostPath } from '@/api/client';
 import type { NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { PAIR_PREVIEW_COLORS } from '@/domain/palette';
-import type { MapPreviewLine } from '@/features/map/MapView';
+import type { MapPreviewLine } from '@/features/map/types';
+import { X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CollapseNodesDialog } from './CollapseNodesDialog';
 import type { GraphDialogState } from './types';
 
@@ -229,26 +230,23 @@ function StandardGraphDialog({
     }
   }, [dialog, choice, pairs, discard, onConfirm]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (event.key === 'Enter' && !confirmDisabled) {
-        const target = event.target;
-        if (target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)) {
-          return;
-        }
-        event.preventDefault();
-        void confirm();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmDisabled, confirm, onClose]);
+  useKeyboardShortcuts(
+    [
+      { key: 'Escape', label: '取消操作', category: '确认面板', onTrigger: onClose },
+      ...(!confirmDisabled
+        ? [
+            {
+              key: 'Enter',
+              label: '确认操作',
+              category: '确认面板',
+              ignoreInButton: true,
+              onTrigger: () => void confirm(),
+            },
+          ]
+        : []),
+    ],
+    { scope: 'dialog' },
+  );
 
   const dialogTitles: Record<StandardDialogState['kind'], string> = {
     'delete-edge': '删除派生边',

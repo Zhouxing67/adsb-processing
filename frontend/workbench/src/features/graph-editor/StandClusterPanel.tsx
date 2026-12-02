@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Check, Crosshair, Pencil, Trash2, X } from 'lucide-react';
 import type { StandCluster } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
+import { useGraphBusy, useGraphCommands } from '@/features/graph-editor/useGraphCommands';
+import { Check, Crosshair, Pencil, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,7 +36,8 @@ export function StandClusterPanel({
   canEdit,
   onFocusCluster,
 }: StandClusterPanelProps) {
-  const wb = useWorkbench();
+  const graphBusy = useGraphBusy();
+  const { runGraphCommand } = useGraphCommands();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftName, setDraftName] = useState('');
   const [pendingDelete, setPendingDelete] = useState<StandCluster | null>(null);
@@ -53,7 +55,7 @@ export function StandClusterPanel({
   };
 
   const commitRename = async (cId: number) => {
-    const result = await wb.runGraphCommand('/api/stand-clusters/rename', {
+    const result = await runGraphCommand('/api/stand-clusters/rename', {
       c_id: cId,
       name: draftName.trim() || null,
     });
@@ -64,7 +66,7 @@ export function StandClusterPanel({
   };
 
   const removeCluster = async (cId: number) => {
-    await wb.runGraphCommand('/api/stand-clusters/delete', { c_id: cId });
+    await runGraphCommand('/api/stand-clusters/delete', { c_id: cId });
     if (editingId === cId) setEditingId(null);
     setPendingDelete(null);
   };
@@ -95,7 +97,7 @@ export function StandClusterPanel({
                       <>
                         <IconActionButton
                           size="icon-xs"
-                          disabled={wb.busy}
+                          disabled={graphBusy}
                           label="保存类别名称"
                           tooltip="保存"
                           onClick={() => void commitRename(cluster.c_id)}
@@ -104,7 +106,7 @@ export function StandClusterPanel({
                         </IconActionButton>
                         <IconActionButton
                           size="icon-xs"
-                          disabled={wb.busy}
+                          disabled={graphBusy}
                           label="取消编辑"
                           tooltip="取消"
                           onClick={() => setEditingId(null)}
@@ -121,7 +123,7 @@ export function StandClusterPanel({
                           <>
                             <IconActionButton
                               size="icon-xs"
-                              disabled={wb.busy}
+                              disabled={graphBusy}
                               label={`重命名类别 #${cluster.c_id}`}
                               tooltip="重命名"
                               onClick={() => startRename(cluster)}
@@ -130,7 +132,7 @@ export function StandClusterPanel({
                             </IconActionButton>
                             <IconActionButton
                               size="icon-xs"
-                              disabled={wb.busy}
+                              disabled={graphBusy}
                               label={`删除类别 #${cluster.c_id}`}
                               tooltip="删除类别"
                               onClick={() => setPendingDelete(cluster)}

@@ -1,14 +1,7 @@
-import L from 'leaflet';
 import type { SourceEdgeFeature } from '@/api/types';
 import { SOURCE_EDGE_COLORS, SOURCE_TYPE_LABELS } from '@/domain/palette';
-
-function escapeHtml(value: unknown): string {
-  return String(value ?? '—').replace(
-    /[&<>"']/g,
-    character =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!,
-  );
-}
+import L from 'leaflet';
+import { escapeHtml } from './mapFormatting';
 
 export function sourceEdgeTooltip(feature: SourceEdgeFeature): string {
   const p = feature.properties;

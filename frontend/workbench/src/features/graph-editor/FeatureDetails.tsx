@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { useGraphBusy, useGraphCommands } from '@/features/graph-editor/useGraphCommands';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { ArrowLeft, X } from 'lucide-react';
-import { useWorkbench } from '@/app/WorkbenchContext';
+import { useEffect, useState } from 'react';
+
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,8 +12,8 @@ import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatClusterLabel, formatEdgeId, isNodeFeature, isParkingEdgeFeature } from '@/domain/features';
-import { aerowayTypes, propertyPatch } from '@/domain/properties';
 import type { Aeroway } from '@/domain/properties';
+import { aerowayTypes, propertyPatch } from '@/domain/properties';
 
 const fieldLabels: Record<string, string> = {
   aeroway: '类型',
@@ -37,8 +40,12 @@ interface FeatureDetailsProps {
 }
 
 export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) {
-  const wb = useWorkbench();
-  const feature = wb.selected;
+  const selectedFeature = useEditorStore(store => store.selected);
+  const detailsOpen = useEditorStore(store => store.detailsOpen);
+  const workbenchState = useWorkbenchState();
+  const graphBusy = useGraphBusy();
+  const { runGraphCommand } = useGraphCommands();
+  const feature = selectedFeature;
   const attributes = feature?.properties.editable_attributes ?? {};
   const [aeroway, setAeroway] = useState('');
   const [name, setName] = useState('');
@@ -58,7 +65,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
     setValidationError('');
   }, [feature, attributes.aeroway, attributes.name, attributes.ref]);
 
-  if (!feature || !wb.detailsOpen) return null;
+  if (!feature || !detailsOpen) return null;
 
   const node = isNodeFeature(feature);
   const entries = Object.entries(feature.properties).filter(([key]) => !['editable_attributes', 'id'].includes(key));
@@ -69,7 +76,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
     ([key]) => !basicKeys.has(key) && !topologyKeys.has(key) && !key.startsWith('validation'),
   );
 
-  const standClusters = wb.state?.stand_clusters ?? [];
+  const standClusters = workbenchState?.stand_clusters ?? [];
   const currentClusterId = !node ? (feature.properties.cluster_id ?? null) : null;
   const clusterValueExists =
     clusterIdValue === '__none__' || standClusters.some(cluster => String(cluster.c_id) === clusterIdValue);
@@ -121,8 +128,8 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
     const body = node
       ? { node: feature.properties.id, attributes: patch }
       : { edge: feature.properties.id, attributes: patch };
-    const result = await wb.runGraphCommand(node ? '/api/update-node' : '/api/update-edge', body);
-    if (result !== null) wb.dispatch({ type: 'selected', value: null });
+    const result = await runGraphCommand(node ? '/api/update-node' : '/api/update-edge', body);
+    if (result !== null) editorActions.selectFeature({ value: null });
   };
 
   const isParkingEdge = isParkingEdgeFeature(feature);
@@ -130,11 +137,11 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
   const clusterUnchanged = nextClusterId === currentClusterId;
   const saveCluster = async () => {
     if (node || clusterUnchanged) return;
-    const result = await wb.runGraphCommand('/api/stand-clusters/assign', {
+    const result = await runGraphCommand('/api/stand-clusters/assign', {
       edges: [feature.properties.id],
       c_id: nextClusterId,
     });
-    if (result !== null) wb.dispatch({ type: 'selected', value: null });
+    if (result !== null) editorActions.selectFeature({ value: null });
   };
 
   const customAeroway = aeroway && !aerowayTypes.includes(aeroway as Aeroway);
@@ -154,7 +161,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
           variant="ghost"
           size="icon-xs"
           aria-label="关闭要素详情"
-          onClick={() => wb.dispatch({ type: 'selected', value: null })}
+          onClick={() => editorActions.selectFeature({ value: null })}
         >
           <X className="h-4 w-4" />
         </Button>
@@ -179,7 +186,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
         {renderFields('检查状态', inspectionEntries)}
         {renderFields('其他属性', otherEntries)}
 
-        {wb.state?.capabilities.can_edit_graph && isParkingEdge && (
+        {workbenchState?.capabilities.can_edit_graph && isParkingEdge && (
           <section className="grid gap-3 border-t border-border py-4">
             <h3 className="m-0 text-xs font-semibold text-foreground">机位类别</h3>
             <div className="grid gap-1 text-xs text-muted-foreground">
@@ -200,13 +207,13 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
                 </SelectContent>
               </Select>
             </div>
-            <Button variant="outline" disabled={wb.busy || clusterUnchanged} onClick={() => void saveCluster()}>
+            <Button variant="outline" disabled={graphBusy || clusterUnchanged} onClick={() => void saveCluster()}>
               更新类别
             </Button>
           </section>
         )}
 
-        {wb.state?.capabilities.can_edit_graph && (
+        {workbenchState?.capabilities.can_edit_graph && (
           <section className="property-form grid gap-3 border-t border-border py-4">
             <h3 className="m-0 text-xs font-semibold text-foreground">可编辑属性</h3>
             <div className="grid gap-1 text-xs text-muted-foreground">

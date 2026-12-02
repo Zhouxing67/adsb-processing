@@ -11,7 +11,7 @@ if (!root) throw new Error('React root is missing');
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: Infinity,
+      staleTime: 30_000,
       retry: false,
       refetchOnWindowFocus: false,
     },

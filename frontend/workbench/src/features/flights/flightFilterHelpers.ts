@@ -4,11 +4,11 @@ import type { TableSortState } from '@/components/ui/workbench-shell';
 import { formatClusterLabel } from '@/domain/features';
 import {
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
-  MATCH_STATUS_LABELS as statusLabels,
   MOVEMENT_LABELS as movementLabels,
+  MATCH_STATUS_LABELS as statusLabels,
 } from '@/domain/palette';
+import type { FlightFilters, FlightSortColumn } from '@/state/flights/storage';
 import type { DraftFilters } from './FlightFilterBar';
-import type { FlightFilters, FlightSortColumn } from './storage';
 
 export function toFlightDraft(value: FlightFilters): DraftFilters {
   return {

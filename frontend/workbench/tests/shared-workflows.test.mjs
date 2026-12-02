@@ -1,0 +1,104 @@
+import './register-typescript.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { QueryClient } from '@tanstack/react-query';
+
+const { api, ApiError } = await import('../src/api/client.ts');
+const { loadMapBatch } = await import('../src/features/map/mapBatch.ts');
+const { loadFlightEntry, loadRouteEntry, ensureRouteOnMap } = await import('../src/features/map/mapEntries.ts');
+const { updateMatchIssues } = await import('../src/features/flights/matchIssueMutation.ts');
+const { flightQueryKeys } = await import('../src/features/flights/flightQueries.ts');
+const { routeQueryKeys } = await import('../src/features/routes/routeQueries.ts');
+const { workbenchQueryKeys } = await import('../src/api/workbenchQueries.ts');
+const { recoveryPage } = await import('../src/features/shared/usePageRecovery.ts');
+const { useMapLayerStore } = await import('../src/state/map/useMapLayerStore.ts');
+const { escapeHtml } = await import('../src/features/map/mapFormatting.ts');
+
+function clientFor(t) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  t.after(() => client.clear());
+  return client;
+}
+
+test('batch loader processes more than 50 items, limits concurrency and retains partial successes in order', async () => {
+  let active = 0;
+  let peak = 0;
+  const result = await loadMapBatch({
+    items: Array.from({ length: 53 }, (_, index) => index), concurrency: 5, signal: new AbortController().signal,
+    getKey: String,
+    fetchEntry: async item => {
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setImmediate(resolve));
+      active -= 1;
+      if (item === 7) throw new Error('one missing route');
+      return item;
+    },
+  });
+  assert.equal(peak, 5);
+  assert.equal(result.failed, 1);
+  assert.equal(result.entries.length, 52);
+  assert.deepEqual(result.entries.map(item => item.value), Array.from({ length: 53 }, (_, i) => i).filter(i => i !== 7));
+});
+
+test('cancelled batches stop scheduling and cannot commit successful in-flight results', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const result = await loadMapBatch({
+    items: [1, 2, 3, 4], concurrency: 1, signal: controller.signal, getKey: String,
+    fetchEntry: async item => { calls += 1; controller.abort(); return item; },
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(result.entries, []);
+  assert.equal(result.failed, 0);
+});
+
+test('map entry loaders share identical reads while keeping each caller visibility settings', async t => {
+  const client = clientFor(t);
+  t.mock.method(api, 'geometry', async key => ({ flight_id: key, flight_key: key }));
+  const [catalogue, overlay] = await Promise.all([
+    loadFlightEntry(client, { flight_key: 'A', label: 'catalogue' }),
+    loadFlightEntry(client, { flight_key: 'A', pathVisible: false }),
+  ]);
+  assert.equal(api.geometry.mock.callCount(), 1);
+  assert.equal(catalogue.pathVisible, true);
+  assert.equal(overlay.pathVisible, false);
+  assert.equal(catalogue.label, 'catalogue');
+  assert.equal(overlay.label, 'A');
+});
+
+test('route ensure skips historical graphs and does not add a route after cancellation', async t => {
+  const client = clientFor(t);
+  useMapLayerStore.setState(useMapLayerStore.getInitialState(), true);
+  t.after(() => useMapLayerStore.setState(useMapLayerStore.getInitialState(), true));
+  const controller = new AbortController();
+  t.mock.method(api, 'routeGeometry', async () => {
+    controller.abort();
+    return { route: { movement: 'arrival', stand_ref: 'A', runway_ref: '01' } };
+  });
+  assert.equal(await ensureRouteOnMap(client, { route_id: 'old', matches_current_graph: false }), false);
+  assert.equal(api.routeGeometry.mock.callCount(), 0);
+  await assert.rejects(loadRouteEntry(client, { route_id: 'old', matches_current_graph: false }), /历史机场图/);
+  await assert.rejects(ensureRouteOnMap(client, { route_id: 'R' }, controller.signal), { name: 'AbortError' });
+  assert.equal(useMapLayerStore.getState().routesLayer.entries.size, 0);
+});
+
+for (const mode of ['add', 'remove']) test(`${mode} issue mutation updates the issue cache and invalidates both dependent catalogues`, async t => {
+  const client = clientFor(t);
+  client.setQueryData(flightQueryKeys.catalogue({}), { items: [] });
+  client.setQueryData(routeQueryKeys.library({}), { items: [] });
+  const response = { issue_flight_keys: mode === 'add' ? ['A'] : [], inserted: 1, deleted: 1 };
+  t.mock.method(api, mode === 'add' ? 'addMatchIssues' : 'removeMatchIssues', async () => response);
+  assert.equal(await updateMatchIssues(client, { mode, keys: ['A'], reason: 'review' }), response);
+  assert.deepEqual(client.getQueryData(workbenchQueryKeys.issues()).flight_keys, response.issue_flight_keys);
+  assert.equal(client.getQueryState(flightQueryKeys.catalogue({})).isInvalidated, true);
+  assert.equal(client.getQueryState(routeQueryKeys.library({})).isInvalidated, true);
+});
+
+test('page recovery rejects malformed bounds and shared HTML escaping preserves existing semantics', () => {
+  const error = value => new ApiError('page', 400, { code: 'page', message: 'page', context: { total_pages: value } });
+  assert.equal(recoveryPage(error(0)), 1);
+  assert.equal(recoveryPage(error(3)), 3);
+  for (const bound of [undefined, null, '', -1, 1.5, 'bad', Infinity]) assert.equal(recoveryPage(error(bound)), null);
+  assert.equal(recoveryPage(new Error('offline')), null);
+  assert.equal(escapeHtml(`<A & "B">'`), '&lt;A &amp; &quot;B&quot;&gt;&#39;');
+});

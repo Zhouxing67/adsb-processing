@@ -1,5 +1,7 @@
+import { useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { GitFork, Lock, Network, Pencil, Plane, Route, Search, Unlock } from 'lucide-react';
-import { useWorkbench } from '@/app/WorkbenchContext';
+
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -30,24 +32,26 @@ export function MapToolbar({
   spreadRoutes = true,
   onToggleSpreadRoutes,
 }: MapToolbarProps) {
-  const wb = useWorkbench();
+  const searchOpen = useEditorStore(store => store.searchOpen);
+  const topologyOpen = useEditorStore(store => store.topologyOpen);
+  const workbenchState = useWorkbenchState();
   return (
     <Card className="map-tools absolute left-3.5 top-3.5 z-[800] flex items-center gap-1 bg-background/95 p-1 shadow-sm backdrop-blur-xs">
       <IconActionButton
-        variant={wb.searchOpen ? 'secondary' : 'ghost'}
+        variant={searchOpen ? 'secondary' : 'ghost'}
         size="icon"
         label="搜索"
         tooltip="搜索图要素"
-        onClick={() => wb.dispatch({ type: 'panel', panel: 'searchOpen', value: !wb.searchOpen })}
+        onClick={() => editorActions.setPanel({ panel: 'searchOpen', value: !searchOpen })}
       >
         <Search className="h-4 w-4" />
       </IconActionButton>
       <IconActionButton
-        variant={wb.topologyOpen ? 'secondary' : 'ghost'}
+        variant={topologyOpen ? 'secondary' : 'ghost'}
         size="icon"
         label="拓扑检查"
         tooltip="拓扑检查"
-        onClick={() => wb.dispatch({ type: 'panel', panel: 'topologyOpen', value: !wb.topologyOpen })}
+        onClick={() => editorActions.setPanel({ panel: 'topologyOpen', value: !topologyOpen })}
       >
         <Network className="h-4 w-4" />
       </IconActionButton>
@@ -64,7 +68,7 @@ export function MapToolbar({
           {zoomLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
         </IconActionButton>
       )}
-      {wb.state?.flight_mode && (
+      {workbenchState?.flight_mode && (
         <>
           <Separator orientation="vertical" className="mx-0.5 h-5" />
           {dualMap && mapKind && onToggleOverlayOther && (
@@ -103,7 +107,7 @@ export function MapToolbar({
           )}
         </>
       )}
-      {wb.state?.capabilities.can_edit_graph && (
+      {workbenchState?.capabilities.can_edit_graph && (
         <Button
           variant={editing ? 'default' : 'ghost'}
           size="sm"

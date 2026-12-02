@@ -1,37 +1,47 @@
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, Minimize2 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { EdgeProperties, GeoFeature, LineGeometry, NodeId, NodeProperties, PointGeometry } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
+import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { Button } from '@/components/ui/button';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { isSameEdge } from '@/domain/features';
+import { MAP_OVERLAY_COLORS } from '@/domain/palette';
+import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
+import type { MapHighlightState, MapPreviewLine } from '@/features/map/types';
+import { useSequentialInspection } from '@/features/shared/useSequentialInspection';
 import { cn } from '@/lib/utils';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { showStatus } from '@/state/notifications/useStatusStore';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, Minimize2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { graphQueryKeys } from './graphQueryKeys';
 import type { ComplexJunctionCluster, SharpTurnIssue } from './types';
 
-type DiagnosticGroup = 'sharp' | 'complex';
+export type DiagnosticGroup = 'sharp' | 'complex';
 type SharpFilter = 'short' | 'parking';
 
 interface TopologyDiagnosticsSectionProps {
   nodes: GeoFeature<PointGeometry, NodeProperties>[];
   edges: GeoFeature<LineGeometry, EdgeProperties>[];
-  onHighlightEdges(edges: GeoFeature<LineGeometry, EdgeProperties>[]): void;
+  openGroup: DiagnosticGroup | null;
+  onOpenGroupChange(group: DiagnosticGroup | null): void;
+  onSetMapHighlight(state: MapHighlightState): void;
   onLoadCollapse(nodeIds: NodeId[], autoPreview: boolean): void;
 }
 
 export function TopologyDiagnosticsSection({
   nodes,
   edges,
-  onHighlightEdges,
+  openGroup,
+  onOpenGroupChange,
+  onSetMapHighlight,
   onLoadCollapse,
 }: TopologyDiagnosticsSectionProps) {
-  const wb = useWorkbench();
-  const revision = wb.state?.revision ?? 0;
-  const canEdit = Boolean(wb.state?.capabilities.can_edit_graph);
+  const workbenchState = useWorkbenchState();
+  const topologyOpen = useEditorStore(store => store.topologyOpen);
+  const revision = workbenchState?.revision ?? 0;
+  const canEdit = Boolean(workbenchState?.capabilities.can_edit_graph);
 
-  const [openGroup, setOpenGroup] = useState<DiagnosticGroup | null>(null);
   const [sharpFilter, setSharpFilter] = useState<SharpFilter>('short');
   const [sharpCursor, setSharpCursor] = useState(0);
   const [complexCursor, setComplexCursor] = useState(0);
@@ -39,7 +49,7 @@ export function TopologyDiagnosticsSection({
   const diagnosticsQuery = useQuery({
     queryKey: graphQueryKeys.topologyDiagnostics(revision, 130, 60),
     queryFn: ({ signal }) => api.topologyDiagnostics({ max_turn_angle_deg: 130, short_edge_m: 60 }, signal),
-    enabled: Boolean(wb.topologyOpen && canEdit),
+    enabled: Boolean(topologyOpen && canEdit),
     staleTime: Infinity,
   });
 
@@ -71,24 +81,34 @@ export function TopologyDiagnosticsSection({
     [diagnosticsQuery.data?.complex_junctions],
   );
 
-  if (!canEdit) return null;
-
   const focusSharpTurn = (index: number, list: SharpTurnIssue[] = sharpTurns) => {
     const issue = list[index];
     if (!issue) return;
     setSharpCursor(index);
     const node = nodeById.get(issue.node_id);
-    const matchedEdges = edges.filter(
-      edge => isSameEdge(edge.properties, issue.edge_a) || isSameEdge(edge.properties, issue.edge_b),
-    );
-    onHighlightEdges(matchedEdges);
-    if (node) {
-      wb.dispatch({ type: 'selected', value: node, focus: true });
+    const nodeIdStr = String(issue.node_id);
+    const overlays: MapPreviewLine[] = [];
+    for (const edge of edges) {
+      const isBlocked = isSameEdge(edge.properties, issue.edge_a) || isSameEdge(edge.properties, issue.edge_b);
+      if (isBlocked) {
+        overlays.push({
+          geometry: edge.geometry,
+          color: MAP_OVERLAY_COLORS.blockedTurn,
+          emphasis: true,
+        });
+      } else if (String(edge.properties.u) === nodeIdStr || String(edge.properties.v) === nodeIdStr) {
+        overlays.push({
+          geometry: edge.geometry,
+          color: MAP_OVERLAY_COLORS.mutedContext,
+          emphasis: false,
+        });
+      }
     }
-    wb.dispatch({
-      type: 'status',
-      value: `受阻转角 ${index + 1} / ${list.length} · 节点 ${issue.node_id} · 转角 ${issue.turn_angle_deg.toFixed(1)}°`,
-    });
+    onSetMapHighlight({ overlays, suppressIncident: true });
+    if (node) {
+      editorActions.selectFeature({ value: node, focus: true });
+    }
+    showStatus(`受阻转角 ${index + 1} / ${list.length} · 节点 ${issue.node_id} · 转角 ${issue.turn_angle_deg.toFixed(1)}°`);
   };
 
   const focusComplexJunction = (index: number, list: ComplexJunctionCluster[] = complexJunctions) => {
@@ -99,20 +119,49 @@ export function TopologyDiagnosticsSection({
     const matchedEdges = edges.filter(
       edge => idSet.has(String(edge.properties.u)) && idSet.has(String(edge.properties.v)),
     );
-    onHighlightEdges(matchedEdges);
+    onSetMapHighlight({
+      overlays: matchedEdges.map(edge => ({
+        geometry: edge.geometry,
+        color: MAP_OVERLAY_COLORS.warningCluster,
+        emphasis: false,
+      })),
+    });
     const firstNode = nodeById.get(cluster.node_ids[0]);
     if (firstNode) {
-      wb.dispatch({ type: 'selected', value: firstNode, focus: true });
+      editorActions.selectFeature({ value: firstNode, focus: true });
     }
-    wb.dispatch({
-      type: 'status',
-      value: `复杂路口 ${index + 1} / ${list.length} · ${cluster.node_ids.length} 节点 · ${cluster.cycle_count} 环 · 直径 ${cluster.diameter_m}m`,
-    });
+    showStatus(`复杂路口 ${index + 1} / ${list.length} · ${cluster.node_ids.length} 节点 · ${cluster.cycle_count} 环 · 直径 ${cluster.diameter_m}m`);
   };
 
+  const closeDiagnostics = () => {
+    onOpenGroupChange(null);
+    onSetMapHighlight(EMPTY_MAP_HIGHLIGHT);
+    editorActions.selectFeature({ value: null });
+  };
+
+  const sharpInspection = useSequentialInspection({
+    count: sharpTurns.length,
+    cursor: sharpCursor,
+    active: Boolean(topologyOpen && canEdit && openGroup === 'sharp'),
+    category: '受阻转角巡检',
+    onSelect: index => focusSharpTurn(index),
+    onExit: closeDiagnostics,
+  });
+
+  const complexInspection = useSequentialInspection({
+    count: complexJunctions.length,
+    cursor: complexCursor,
+    active: Boolean(topologyOpen && canEdit && openGroup === 'complex'),
+    category: '复杂路口巡检',
+    onSelect: index => focusComplexJunction(index),
+    onExit: closeDiagnostics,
+  });
+
+  if (!canEdit) return null;
+
   const totalSharp = actionableSharpCount;
-  const safeSharpCursor = Math.min(sharpCursor, Math.max(0, sharpTurns.length - 1));
-  const safeComplexCursor = Math.min(complexCursor, Math.max(0, complexJunctions.length - 1));
+  const safeSharpCursor = sharpInspection.safeCursor;
+  const safeComplexCursor = complexInspection.safeCursor;
 
   const renderWindow = <T,>(items: T[], cursor: number) => {
     const pageSize = 40;
@@ -147,8 +196,7 @@ export function TopologyDiagnosticsSection({
             )}
             onClick={() => {
               if (openGroup === 'sharp') {
-                setOpenGroup(null);
-                onHighlightEdges([]);
+                closeDiagnostics();
               } else {
                 const initialFilter: SharpFilter =
                   sharpFilter === 'short' && shortTurns.length === 0 && parkingTurns.length > 0
@@ -159,7 +207,7 @@ export function TopologyDiagnosticsSection({
                 const initialList = initialFilter === 'short' ? shortTurns : parkingTurns;
                 const initialCursor = Math.min(sharpCursor, Math.max(0, initialList.length - 1));
                 setSharpFilter(initialFilter);
-                setOpenGroup('sharp');
+                onOpenGroupChange('sharp');
                 focusSharpTurn(initialCursor, initialList);
               }
             }}
@@ -196,7 +244,7 @@ export function TopologyDiagnosticsSection({
                       if (nextList.length > 0) {
                         focusSharpTurn(0, nextList);
                       } else {
-                        onHighlightEdges([]);
+                        onSetMapHighlight(EMPTY_MAP_HIGHLIGHT);
                       }
                     }}
                   >
@@ -218,8 +266,8 @@ export function TopologyDiagnosticsSection({
                         size="icon-xs"
                         className="h-5 w-5"
                         label="上一个受阻转角"
-                        disabled={safeSharpCursor <= 0}
-                        onClick={() => focusSharpTurn(safeSharpCursor - 1)}
+                        disabled={!sharpInspection.canPrev}
+                        onClick={sharpInspection.stepPrev}
                       >
                         <ChevronLeft className="h-3 w-3" />
                       </IconActionButton>
@@ -227,8 +275,8 @@ export function TopologyDiagnosticsSection({
                         size="icon-xs"
                         className="h-5 w-5"
                         label="下一个受阻转角"
-                        disabled={safeSharpCursor >= sharpTurns.length - 1}
-                        onClick={() => focusSharpTurn(safeSharpCursor + 1)}
+                        disabled={!sharpInspection.canNext}
+                        onClick={sharpInspection.stepNext}
                       >
                         <ChevronRight className="h-3 w-3" />
                       </IconActionButton>
@@ -284,10 +332,9 @@ export function TopologyDiagnosticsSection({
             )}
             onClick={() => {
               if (openGroup === 'complex') {
-                setOpenGroup(null);
-                onHighlightEdges([]);
+                closeDiagnostics();
               } else {
-                setOpenGroup('complex');
+                onOpenGroupChange('complex');
                 focusComplexJunction(safeComplexCursor);
               }
             }}
@@ -318,8 +365,8 @@ export function TopologyDiagnosticsSection({
                     size="icon-xs"
                     className="h-5 w-5"
                     label="上一个复杂路口"
-                    disabled={safeComplexCursor <= 0}
-                    onClick={() => focusComplexJunction(safeComplexCursor - 1)}
+                    disabled={!complexInspection.canPrev}
+                    onClick={complexInspection.stepPrev}
                   >
                     <ChevronLeft className="h-3 w-3" />
                   </IconActionButton>
@@ -327,8 +374,8 @@ export function TopologyDiagnosticsSection({
                     size="icon-xs"
                     className="h-5 w-5"
                     label="下一个复杂路口"
-                    disabled={safeComplexCursor >= complexJunctions.length - 1}
-                    onClick={() => focusComplexJunction(safeComplexCursor + 1)}
+                    disabled={!complexInspection.canNext}
+                    onClick={complexInspection.stepNext}
                   >
                     <ChevronRight className="h-3 w-3" />
                   </IconActionButton>

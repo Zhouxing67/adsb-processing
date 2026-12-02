@@ -43,10 +43,7 @@ PURE_DOMAIN_PACKAGES = {"airport_surface", "path_map"}
 FORBIDDEN_IN_PURE_DOMAIN = {"fastapi", "starlette", "uvicorn", "duckdb", "psycopg", "sqlalchemy"}
 
 MAX_FRONTEND_COMPONENT_LINES = 500
-OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST = {
-    "features/flights/FlightPanel.tsx",
-    "features/map/MapView.tsx",
-}
+OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST: set[str] = set()
 
 
 def _imported_top_modules(path: Path) -> set[str]:
@@ -153,6 +150,45 @@ def test_frontend_components_never_call_raw_fetch():
     assert not offenders, "Direct fetch() outside src/api/client.ts:\n" + "\n".join(offenders)
 
 
+def test_frontend_features_and_shared_state_do_not_depend_on_app():
+    """Application composition sits above features and shared client state."""
+    imports = re.compile(r"(?:\bfrom\s*|\bimport\s*\(\s*)['\"]([^'\"]+)['\"]")
+    forbidden = {
+        "features": {"app"},
+        "state": {"app", "features"},
+        "api": {"app", "features", "state"},
+        "domain": {"app", "features", "state"},
+    }
+    offenders: list[str] = []
+    for ts_file in FRONTEND_SRC.rglob("*.ts*"):
+        rel = ts_file.relative_to(FRONTEND_SRC)
+        blocked = forbidden.get(rel.parts[0], set())
+        for specifier in imports.findall(ts_file.read_text(encoding="utf-8")):
+            if specifier.startswith("@/"):
+                target = FRONTEND_SRC / specifier[2:]
+            elif specifier.startswith("."):
+                target = (ts_file.parent / specifier).resolve()
+            else:
+                continue
+            target_rel = target.relative_to(FRONTEND_SRC)
+            if target_rel.parts[0] in blocked:
+                offenders.append(f"{rel.as_posix()} -> {specifier}")
+    assert not offenders, "Frontend dependency direction violated:\n" + "\n".join(offenders)
+
+
+def test_frontend_client_state_subscriptions_are_explicit():
+    """Do not rebuild the all-purpose workbench context or subscribe to entire stores."""
+    broad_subscription = re.compile(
+        r"\b(?:useWorkbench|useWorkbenchUi)\s*\("
+        r"|\buse(?:Editor|Navigation|RouteInspection|Observation|MapLayer|MatchSelection|Status)Store\s*\(\s*\)"
+    )
+    offenders: list[str] = []
+    for ts_file in FRONTEND_SRC.rglob("*.ts*"):
+        if broad_subscription.search(ts_file.read_text(encoding="utf-8")):
+            offenders.append(ts_file.relative_to(FRONTEND_SRC).as_posix())
+    assert not offenders, "Broad frontend state subscription:\n" + "\n".join(offenders)
+
+
 def test_frontend_components_stay_focused():
     """Keep TSX components within 500 non-blank source lines, except known split targets."""
     oversized: list[str] = []
@@ -253,10 +289,28 @@ def test_frontend_table_views_share_workbench_shell():
     for tsx_file in (FRONTEND_SRC / "features").rglob("*.tsx"):
         rel = tsx_file.relative_to(FRONTEND_SRC).as_posix()
         text = tsx_file.read_text(encoding="utf-8")
-        if "<Table" not in text:
+        if not re.search(r"<Table(?:\s|>)", text):
             continue
         missing = [part for part in required_shell_parts if part not in text]
         if missing:
             offenders.append(f"{rel}: missing workbench-shell primitive(s) {missing}")
 
     assert not offenders, "Table view shell inconsistency:\n" + "\n".join(offenders)
+
+
+def test_frontend_global_keyboard_shortcuts_are_centralized():
+    """Global keydown listeners must go through components/ui/keyboard-shortcuts.tsx."""
+    global_keydown = re.compile(r"\b(?:window|document)\.addEventListener\s*\(\s*['\"]keydown['\"]")
+    offenders: list[str] = []
+
+    for ts_file in FRONTEND_SRC.rglob("*.ts*"):
+        rel = ts_file.relative_to(FRONTEND_SRC).as_posix()
+        if rel == "components/ui/keyboard-shortcuts.tsx":
+            continue
+        if global_keydown.search(ts_file.read_text(encoding="utf-8")):
+            offenders.append(rel)
+
+    assert not offenders, (
+        "Direct global keydown listener outside components/ui/keyboard-shortcuts.tsx:\n"
+        + "\n".join(offenders)
+    )

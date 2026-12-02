@@ -1,7 +1,5 @@
-import { useMemo } from 'react';
-import { create } from 'zustand';
-import { useShallow } from 'zustand/react/shallow';
 import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
+import type { MapLayerCollection, MapLayerInput } from '@/state/map/mapLayerCollection';
 import {
   addLayerBatch,
   clearLayerCollection,
@@ -14,8 +12,10 @@ import {
   replaceLayerBatch,
   toggleLayerVisible,
   upsertLayerEntry,
-} from './mapLayerCollection';
-import type { MapLayerCollection, MapLayerInput } from './mapLayerCollection';
+} from '@/state/map/mapLayerCollection';
+import { useMemo } from 'react';
+import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 
 export type MapFlightInput = MapLayerInput<MapFlightEntry>;
 export type MapRouteInput = MapLayerInput<MapRouteEntry>;
@@ -40,18 +40,6 @@ export type MapLayerAction =
   | { type: 'focus-route'; routeId: string; preserveView?: boolean }
   | { type: 'fit-map-routes'; preserveView?: boolean }
   | { type: 'toggle-map-routes-group' };
-
-const mapLayerActionTypes = new Set<MapLayerAction['type']>([
-  'map-flight', 'map-flights-batch', 'replace-map-flights-batch', 'clear-map-flights',
-  'isolate-flight', 'highlight-flight', 'focus-flight', 'fit-map-flights', 'toggle-map-flights-group',
-  'map-route', 'map-routes-batch', 'replace-map-routes-batch', 'remove-map-routes-batch',
-  'clear-map-routes', 'isolate-route', 'highlight-route', 'focus-route', 'fit-map-routes',
-  'toggle-map-routes-group',
-]);
-
-export function isMapLayerAction(action: { type: string }): action is MapLayerAction {
-  return mapLayerActionTypes.has(action.type as MapLayerAction['type']);
-}
 
 interface MapLayerState {
   flightsLayer: MapLayerCollection<MapFlightEntry>;

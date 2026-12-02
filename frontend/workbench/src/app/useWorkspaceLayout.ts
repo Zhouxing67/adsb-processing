@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import type { DragEvent } from 'react';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import type { AngleMeasureEdge } from '@/features/graph-editor/TopologyPanel';
-import type { MainView } from './WorkbenchContext';
+import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
+import type { MapHighlightState } from '@/features/map/types';
+import { editorActions } from '@/state/editor/useEditorStore';
+import type { MainView } from '@/state/workbench/types';
+import type { DragEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-type ViewDispatch = (action: { type: 'view'; value: MainView }) => void;
+type SelectView = (view: MainView) => void;
 
 interface WorkspaceLayoutOptions {
   flightMode: boolean;
@@ -13,7 +16,7 @@ interface WorkspaceLayoutOptions {
   hasRightContext: boolean;
   hasMapFlights: boolean;
   hasMapRoutes: boolean;
-  dispatch: ViewDispatch;
+  onSelectView: SelectView;
 }
 
 function readSplitLeftSize(): number {
@@ -32,11 +35,11 @@ export function useWorkspaceLayout({
   hasRightContext,
   hasMapFlights,
   hasMapRoutes,
-  dispatch,
+  onSelectView,
 }: WorkspaceLayoutOptions) {
   const [angleMeasureActive, setAngleMeasureActive] = useState(false);
   const [angleEdges, setAngleEdges] = useState<AngleMeasureEdge[]>([]);
-  const [inspectedClusterEdges, setInspectedClusterEdges] = useState<AngleMeasureEdge[]>([]);
+  const [mapHighlight, setMapHighlight] = useState<MapHighlightState>(EMPTY_MAP_HIGHLIGHT);
   const [reviewedClusterId, setReviewedClusterId] = useState<number | null>(null);
   const [zoomLocked, setZoomLocked] = useState(false);
   const [graphEditing, setGraphEditing] = useState(false);
@@ -79,24 +82,30 @@ export function useWorkspaceLayout({
 
   useEffect(() => {
     if (!dualMap) {
-      if (currentView === 'route-map') dispatch({ type: 'view', value: 'map' });
+      if (currentView === 'route-map') onSelectView('map');
       setSplitViews(current => (current && current.includes('route-map') ? null : current));
     }
-  }, [currentView, dispatch, dualMap]);
+  }, [currentView, onSelectView, dualMap]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     return () => window.cancelAnimationFrame(frame);
   }, [splitView, leftOpen, showRightRail, flightMode]);
 
+  const prevTopologyOpenRef = useRef(topologyOpen);
   useEffect(() => {
+    const wasOpen = prevTopologyOpenRef.current;
+    prevTopologyOpenRef.current = topologyOpen;
     if (topologyOpen) {
       setLeftOpen(true);
     } else {
       setAngleMeasureActive(false);
       setAngleEdges([]);
-      setInspectedClusterEdges([]);
+      setMapHighlight(EMPTY_MAP_HIGHLIGHT);
       setReviewedClusterId(null);
+      if (wasOpen) {
+        editorActions.selectFeature({ value: null });
+      }
     }
   }, [topologyOpen]);
 
@@ -168,7 +177,7 @@ export function useWorkspaceLayout({
       const other: MainView = currentView !== draggedView ? currentView : draggedView === 'map' ? 'flights' : 'map';
       return side === 'left' ? [draggedView, other] : [other, draggedView];
     });
-    dispatch({ type: 'view', value: draggedView });
+    onSelectView(draggedView);
     finishDrag();
   };
 
@@ -176,7 +185,7 @@ export function useWorkspaceLayout({
     if (!draggedView) return;
     event.preventDefault();
     setSplitViews(null);
-    dispatch({ type: 'view', value: draggedView });
+    onSelectView(draggedView);
     finishDrag();
   };
 
@@ -204,7 +213,7 @@ export function useWorkspaceLayout({
 
   return {
     angleMeasureActive, setAngleMeasureActive,
-    angleEdges, setAngleEdges, inspectedClusterEdges, setInspectedClusterEdges,
+    angleEdges, setAngleEdges, mapHighlight, setMapHighlight,
     reviewedClusterId, setReviewedClusterId,
     zoomLocked, setZoomLocked, graphEditing, setGraphEditing,
     algorithmDemoOpen, setAlgorithmDemoOpen, splitViews, splitView,

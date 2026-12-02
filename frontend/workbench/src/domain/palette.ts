@@ -109,6 +109,19 @@ export const STAND_CLUSTER_COLORS = [
 export const UNCLUSTERED_STAND_COLOR = '#94a3b8';
 export const MAP_SELECTION_COLOR = '#1d5fa7';
 
+export const MAP_OVERLAY_COLORS = {
+  blockedTurn: '#dc2626',
+  passableTurn: '#1d5fa7',
+  mutedContext: '#94a3b8',
+  reconnectedEdge: '#147a6e',
+  removedEdge: '#c84040',
+  hoveredEdge: '#c86428',
+  warningCluster: '#c86428',
+  clusterContext: '#1d5fa7',
+  clusterFocusEdge: '#db2777',
+  hubPoint: '#db2777',
+} as const;
+
 export const SOURCE_EDGE_COLORS = {
   osm: '#147a6e',
   manual: '#c86428',

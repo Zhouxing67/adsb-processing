@@ -1,12 +1,25 @@
+import { useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { useGraphCommands } from '@/features/graph-editor/useGraphCommands';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { showStatus } from '@/state/notifications/useStatusStore';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { GraphPostInput, GraphPostPath } from '../../api/client';
-import type { EdgeIdentity, EdgeProperties, GeoFeature, LineGeometry, NodeId, NodeProperties, PointGeometry, SelectedFeature } from '../../api/types';
-import { useWorkbench } from '../../app/WorkbenchContext';
-import type { EditorTool } from '../../app/WorkbenchContext';
+import type {
+  EdgeIdentity,
+  EdgeProperties,
+  GeoFeature,
+  LineGeometry,
+  NodeId,
+  NodeProperties,
+  PointGeometry,
+  SelectedFeature,
+} from '../../api/types';
+
+import type { EditorTool } from '@/state/workbench/types';
 import { isNodeFeature as isNode, isParkingEdgeFeature, isSameEdge } from '../../domain/features';
 import { nearestPointOnPolyline } from '../../domain/geometry';
 import type { Aeroway } from '../../domain/properties';
-import type { MapPreviewLine } from '../map/MapView';
+import type { MapPreviewLine } from '../map/types';
 import type { GraphDialogState } from './types';
 
 type DrawPoint = [number, number];
@@ -37,9 +50,12 @@ export function graphEditorReducer(state: GraphEditorState, event: MachineEvent)
 }
 
 export function useGraphEditorMachine() {
-  const wb = useWorkbench();
-  const { dispatch } = wb;
-  const [machine, send] = useReducer(graphEditorReducer, wb.tool, idle);
+  const editorTool = useEditorStore(store => store.tool);
+  const workbenchState = useWorkbenchState();
+  const graphConflictVersion = useEditorStore(store => store.graphConflictVersion);
+  const { runGraphCommand, previewGraphCommand } = useGraphCommands();
+
+  const [machine, send] = useReducer(graphEditorReducer, editorTool, idle);
   const [drawAeroway, setDrawAeroway] = useState<Aeroway>('taxiway');
   const [drawRef, setDrawRef] = useState('');
   const [clusterBoxSelect, setClusterBoxSelect] = useState(false);
@@ -56,10 +72,10 @@ export function useGraphEditorMachine() {
       hubPosition: [number, number] | null = null,
     ) => {
       if (nodeIds.length < 2) {
-        wb.dispatch({ type: 'status', value: '简化拓扑 · 请至少选择 2 个节点' });
+        showStatus('简化拓扑 · 请至少选择 2 个节点');
         return;
       }
-      const preview = await wb.previewGraphCommand('/api/collapse-nodes-preview', {
+      const preview = await previewGraphCommand('/api/collapse-nodes-preview', {
         node_ids: nodeIds,
         hub_node_id: hubNodeId,
         hub_position: hubPosition,
@@ -70,20 +86,20 @@ export function useGraphEditorMachine() {
         openDialog({ kind: 'collapse', preview });
       }
     },
-    [wb, openDialog],
+    [previewGraphCommand, openDialog],
   );
 
-  const nodesFeaturesRef = useRef(wb.state?.nodes.features);
+  const nodesFeaturesRef = useRef(workbenchState?.nodes.features);
   const previewCollapseRef = useRef(previewCollapse);
   useEffect(() => {
-    nodesFeaturesRef.current = wb.state?.nodes.features;
+    nodesFeaturesRef.current = workbenchState?.nodes.features;
     previewCollapseRef.current = previewCollapse;
-  }, [wb.state?.nodes.features, previewCollapse]);
+  }, [workbenchState?.nodes.features, previewCollapse]);
 
   useEffect(() => {
-    send({ type: 'RESET', tool: wb.tool });
-    if (wb.tool !== 'cluster') setClusterBoxSelect(false);
-    if (wb.tool !== 'collapse') {
+    send({ type: 'RESET', tool: editorTool });
+    if (editorTool !== 'cluster') setClusterBoxSelect(false);
+    if (editorTool !== 'collapse') {
       setCollapseBoxSelect(false);
       setCollapsePickingHub(false);
     } else if (pendingCollapseRef.current) {
@@ -93,37 +109,37 @@ export function useGraphEditorMachine() {
       const matched = (nodesFeaturesRef.current ?? []).filter(node => idSet.has(node.properties.id));
       if (matched.length > 0) {
         send({ type: 'SELECT', selection: matched });
-        dispatch({ type: 'focus-feature', value: matched[0] });
+        editorActions.focusFeature(matched[0]);
         if (pending.autoPreview && matched.length >= 2) {
           void previewCollapseRef.current(matched.map(item => item.properties.id));
         }
       }
     }
-  }, [wb.tool, dispatch]);
+  }, [editorTool, graphConflictVersion]);
 
   const reset = useCallback(() => {
     setCollapsePickingHub(false);
-    send({ type: 'RESET', tool: wb.tool });
-    wb.dispatch({ type: 'selected', value: null });
-  }, [wb]);
+    send({ type: 'RESET', tool: editorTool });
+    editorActions.selectFeature({ value: null });
+  }, [editorTool]);
   const confirmDialog = useCallback(async <P extends GraphPostPath,>(path: P, body: GraphPostInput<P>) => {
-    if (await wb.runGraphCommand(path, body) !== null) reset();
-  }, [wb, reset]);
+    if (await runGraphCommand(path, body) !== null) reset();
+  }, [runGraphCommand, reset]);
 
   const handleFeature = useCallback(async (feature: SelectedFeature, clickPoint?: [number, number]) => {
-    const state = wb.state;
-    if (!state?.capabilities.can_edit_graph || wb.tool === 'inspect') { wb.dispatch({ type: 'selected', value: feature }); return; }
-    if (wb.tool === 'delete') {
+    const state = workbenchState;
+    if (!state?.capabilities.can_edit_graph || editorTool === 'inspect') { editorActions.selectFeature({ value: feature }); return; }
+    if (editorTool === 'delete') {
       if (isNode(feature)) {
-        const preview = await wb.previewGraphCommand('/api/delete-node-preview', { node: feature.properties.id, pair_ids: [], discard_unpaired: false });
+        const preview = await previewGraphCommand('/api/delete-node-preview', { node: feature.properties.id, pair_ids: [], discard_unpaired: false });
         if (preview) openDialog({ kind: 'delete-node', preview, node: feature.properties.id });
       } else {
-        const preview = await wb.previewGraphCommand('/api/delete-edge-preview', { edge: feature.properties.id });
+        const preview = await previewGraphCommand('/api/delete-edge-preview', { edge: feature.properties.id });
         if (preview) openDialog({ kind: 'delete-edge', preview, edge: feature.properties.id });
       }
       return;
     }
-    if (wb.tool === 'split') {
+    if (editorTool === 'split') {
       if (!isNode(feature)) {
         const currentEdge =
           (machine.phase === 'selecting' || machine.phase === 'confirming') &&
@@ -134,7 +150,7 @@ export function useGraphEditorMachine() {
         const sameEdge = currentEdge !== null && isSameEdge(currentEdge.properties, feature.properties);
         if (sameEdge && clickPoint) {
           const [longitude, latitude] = clickPoint;
-          const preview = await wb.previewGraphCommand('/api/split-source-preview', {
+          const preview = await previewGraphCommand('/api/split-source-preview', {
             edge: feature.properties.id,
             longitude,
             latitude,
@@ -144,11 +160,11 @@ export function useGraphEditorMachine() {
           return;
         }
         send({ type: 'SELECT', selection: [feature] });
-        wb.dispatch({ type: 'status', value: '已选择目标边，请点击边上或附近切分位置' });
+        showStatus('已选择目标边，请点击边上或附近切分位置');
       }
       return;
     }
-    if (wb.tool === 'collapse') {
+    if (editorTool === 'collapse') {
       if (collapsePickingHub && machine.dialog?.kind === 'collapse') {
         const currentIds = machine.dialog.preview.node_ids;
         if (isNode(feature)) {
@@ -171,30 +187,27 @@ export function useGraphEditorMachine() {
         ? machine.selection.filter(item => !(isNode(item) && item.properties.id === feature.properties.id))
         : [...machine.selection, feature];
       send({ type: 'SELECT', selection });
-      wb.dispatch({
-        type: 'status',
-        value: selection.length
+      showStatus(selection.length
           ? `已选择 ${selection.length} 个待塌缩节点 · 点击「预览简化」检查转角并确认`
-          : '简化拓扑 · 点击或按住 Shift 框选待塌缩节点',
-      });
+          : '简化拓扑 · 点击或按住 Shift 框选待塌缩节点');
       return;
     }
-    if (wb.tool === 'draw') {
+    if (editorTool === 'draw') {
       if (!isNode(feature)) return;
-      if (!machine.selection.length) { send({ type: 'SELECT', selection: [feature] }); wb.dispatch({ type: 'status', value: '已选择起点，请选择终点' }); return; }
+      if (!machine.selection.length) { send({ type: 'SELECT', selection: [feature] }); showStatus('已选择起点，请选择终点'); return; }
       const start = machine.selection[0] as GeoFeature<PointGeometry, NodeProperties>;
       if (start.properties.id === feature.properties.id) {
-        wb.dispatch({ type: 'status', value: '起点和终点不能相同' });
+        showStatus('起点和终点不能相同');
         return;
       }
       const ref = drawRef.trim() || null;
-      const result = await wb.runGraphCommand('/api/draw-connection', { start: start.properties.id, end: feature.properties.id, intermediate_points: machine.drawPoints, aeroway: drawAeroway, ref });
+      const result = await runGraphCommand('/api/draw-connection', { start: start.properties.id, end: feature.properties.id, intermediate_points: machine.drawPoints, aeroway: drawAeroway, ref });
       if (result !== null) { setDrawRef(''); reset(); }
       return;
     }
-    if (wb.tool === 'cluster') {
+    if (editorTool === 'cluster') {
       if (!isParkingEdgeFeature(feature)) {
-        wb.dispatch({ type: 'status', value: '机位聚类 · 请点击停机位边（parking_position）' });
+        showStatus('机位聚类 · 请点击停机位边（parking_position）');
         return;
       }
       const matchesTarget = (item: SelectedFeature) => !isNode(item) && isSameEdge(item.properties, feature.properties);
@@ -203,36 +216,33 @@ export function useGraphEditorMachine() {
         ? machine.selection.filter(item => !matchesTarget(item))
         : [...machine.selection, feature];
       send({ type: 'SELECT', selection });
-      wb.dispatch({
-        type: 'status',
-        value: selection.length
+      showStatus(selection.length
           ? `已选择 ${selection.length} 条机位边 · 可新建类别或加入已有类别`
-          : '机位聚类 · 点击多条机位边加入新类别或已有类别',
-      });
+          : '机位聚类 · 点击多条机位边加入新类别或已有类别');
       return;
     }
-  }, [machine.phase, machine.selection, machine.drawPoints, machine.dialog, collapsePickingHub, drawAeroway, drawRef, wb, openDialog, previewCollapse, reset]);
+  }, [editorTool, workbenchState, machine.phase, machine.selection, machine.drawPoints, machine.dialog, collapsePickingHub, drawAeroway, drawRef, previewGraphCommand, runGraphCommand, openDialog, previewCollapse, reset]);
 
   const handleMapClick = useCallback(async (longitude: number, latitude: number) => {
-    if (wb.tool === 'collapse' && collapsePickingHub && machine.dialog?.kind === 'collapse') {
+    if (editorTool === 'collapse' && collapsePickingHub && machine.dialog?.kind === 'collapse') {
       await previewCollapse(machine.dialog.preview.node_ids, null, [longitude, latitude]);
       return;
     }
-    if (wb.tool === 'draw' && machine.phase === 'selecting') {
+    if (editorTool === 'draw' && machine.phase === 'selecting') {
       send({ type: 'ADD_POINT', point: [longitude, latitude] });
-      wb.dispatch({ type: 'status', value: `已添加 ${machine.drawPoints.length + 1} 个形状点，请选择终点` });
+      showStatus(`已添加 ${machine.drawPoints.length + 1} 个形状点，请选择终点`);
     }
     if (
-      wb.tool === 'split' &&
+      editorTool === 'split' &&
       (machine.phase === 'selecting' || machine.phase === 'confirming') &&
       machine.selection.length &&
       !isNode(machine.selection[0])
     ) {
       const edge = machine.selection[0] as GeoFeature<LineGeometry, EdgeProperties>;
-      const preview = await wb.previewGraphCommand('/api/split-source-preview', { edge: edge.properties.id, longitude, latitude, osm_node_id: null });
+      const preview = await previewGraphCommand('/api/split-source-preview', { edge: edge.properties.id, longitude, latitude, osm_node_id: null });
       if (preview) openDialog({ kind: 'split', preview, edge: edge.properties.id, longitude, latitude });
     }
-  }, [machine, wb, collapsePickingHub, previewCollapse, openDialog]);
+  }, [editorTool, machine, previewGraphCommand, collapsePickingHub, previewCollapse, openDialog]);
 
   const collapseNodeIds = machine.selection.reduce<NodeId[]>((ids, item) => {
     if (isNode(item)) ids.push(item.properties.id);
@@ -245,7 +255,7 @@ export function useGraphEditorMachine() {
   const addCollapseNodes = useCallback((incoming: SelectedFeature[]) => {
     const nodeIncoming = incoming.filter(isNode);
     if (!nodeIncoming.length) {
-      wb.dispatch({ type: 'status', value: '框选区域内未找到图节点' });
+      showStatus('框选区域内未找到图节点');
       return;
     }
     const next = [...machine.selection];
@@ -258,36 +268,32 @@ export function useGraphEditorMachine() {
       }
     }
     if (added > 0) send({ type: 'SELECT', selection: next });
-    wb.dispatch({
-      type: 'status',
-      value:
-        added > 0
+    showStatus(added > 0
           ? `框选新增 ${added} 个节点，共已选 ${next.length} 个待塌缩节点`
-          : `框选区域内 ${nodeIncoming.length} 个节点均已在选择中（共 ${next.length} 个）`,
-    });
-  }, [machine.selection, wb]);
+          : `框选区域内 ${nodeIncoming.length} 个节点均已在选择中（共 ${next.length} 个）`);
+  }, [machine.selection]);
   const loadNodesForCollapse = useCallback((nodeIds: NodeId[], autoPreview = true) => {
     setCollapsePickingHub(false);
-    if (wb.tool !== 'collapse') {
+    if (editorTool !== 'collapse') {
       pendingCollapseRef.current = { nodeIds, autoPreview };
-      wb.dispatch({ type: 'tool', value: 'collapse' });
+      editorActions.setTool('collapse');
       return;
     }
-    wb.dispatch({ type: 'selected', value: null });
+    editorActions.selectFeature({ value: null });
     const idSet = new Set(nodeIds);
-    const matched = (wb.state?.nodes.features ?? []).filter(node => idSet.has(node.properties.id));
+    const matched = (workbenchState?.nodes.features ?? []).filter(node => idSet.has(node.properties.id));
     if (matched.length > 0) {
       send({ type: 'SELECT', selection: matched });
-      wb.dispatch({ type: 'focus-feature', value: matched[0] });
+      editorActions.focusFeature(matched[0]);
       if (autoPreview && matched.length >= 2) {
         void previewCollapse(matched.map(item => item.properties.id));
       }
     }
-  }, [wb, previewCollapse]);
+  }, [editorTool, workbenchState?.nodes.features, previewCollapse]);
   const addClusterFeatures = useCallback((incoming: SelectedFeature[]) => {
     const parkingIncoming = incoming.filter(isParkingEdgeFeature);
     if (!parkingIncoming.length) {
-      wb.dispatch({ type: 'status', value: '框选区域内未找到停机位边' });
+      showStatus('框选区域内未找到停机位边');
       return;
     }
     const next = [...machine.selection];
@@ -301,30 +307,26 @@ export function useGraphEditorMachine() {
       }
     }
     if (added > 0) send({ type: 'SELECT', selection: next });
-    wb.dispatch({
-      type: 'status',
-      value:
-        added > 0
+    showStatus(added > 0
           ? `框选新增 ${added} 条，共已选 ${next.length} 条机位边`
-          : `框选区域内 ${parkingIncoming.length} 条机位边均已在选择中（共 ${next.length} 条）`,
-    });
-  }, [machine.selection, wb]);
+          : `框选区域内 ${parkingIncoming.length} 条机位边均已在选择中（共 ${next.length} 条）`);
+  }, [machine.selection]);
   const createCluster = useCallback(async (name: string): Promise<boolean> => {
     if (!clusterEdges.length) return false;
-    if (await wb.runGraphCommand('/api/stand-clusters/create', { edges: clusterEdges, name: name.trim() || null }) !== null) {
+    if (await runGraphCommand('/api/stand-clusters/create', { edges: clusterEdges, name: name.trim() || null }) !== null) {
       reset();
       return true;
     }
     return false;
-  }, [clusterEdges, wb, reset]);
+  }, [clusterEdges, runGraphCommand, reset]);
   const assignCluster = useCallback(async (cId: number | null): Promise<boolean> => {
     if (!clusterEdges.length) return false;
-    if (await wb.runGraphCommand('/api/stand-clusters/assign', { edges: clusterEdges, c_id: cId }) !== null) {
+    if (await runGraphCommand('/api/stand-clusters/assign', { edges: clusterEdges, c_id: cId }) !== null) {
       reset();
       return true;
     }
     return false;
-  }, [clusterEdges, wb, reset]);
+  }, [clusterEdges, runGraphCommand, reset]);
   const undoDrawPoint = useCallback(() => send({ type: 'UNDO_POINT' }), []);
   const setPreviewOverlays = useCallback((overlays: MapPreviewLine[]) => send({ type: 'SET_PREVIEW', overlays }), []);
 

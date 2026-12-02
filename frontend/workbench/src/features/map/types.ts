@@ -1,0 +1,63 @@
+import type { FocusFeatureRequest, FocusFlightRequest } from '@/state/workbench/types';
+import type {
+  LineGeometry,
+  MapFlightEntry,
+  MapRouteEntry,
+  PointGeometry,
+  SelectedFeature,
+  SourceEdgeFeature,
+  SourceEdgeFeatureCollection,
+  WorkbenchState,
+} from '../../api/types';
+import type { GeoBounds } from '../../domain/geometry';
+
+export interface MapPreviewLine {
+  geometry: LineGeometry | PointGeometry;
+  color?: string;
+  emphasis?: boolean;
+  dashed?: boolean;
+}
+
+export interface MapHighlightState {
+  overlays: MapPreviewLine[];
+  suppressIncident?: boolean;
+}
+
+export const EMPTY_MAP_HIGHLIGHT: MapHighlightState = { overlays: [] };
+
+export interface MapViewProps {
+  state: WorkbenchState;
+  flights: Map<string, MapFlightEntry>;
+  routes?: Map<string, MapRouteEntry>;
+  baseLayer?: 'none' | 'osm' | 'satellite';
+  showEdges?: boolean;
+  showSourceEdges?: boolean;
+  sourceEdges?: SourceEdgeFeatureCollection | null;
+  sourceEdgesInteractive?: boolean;
+  selectedSourceEdgeId?: string | null;
+  showParking?: boolean;
+  showNodes?: boolean;
+  spreadRoutes?: boolean;
+  colorByCluster?: boolean;
+  zoomLocked?: boolean;
+  boxSelectEnabled?: boolean;
+  boxSelectSticky?: boolean;
+  mapId?: string;
+  selected?: SelectedFeature[];
+  highlightOverlays?: MapPreviewLine[];
+  suppressIncidentHighlight?: boolean;
+  drawPoints?: Array<[number, number]>;
+  previewOverlays?: MapPreviewLine[];
+  focusFlightRequest?: FocusFlightRequest | null;
+  focusRouteRequest?: FocusFlightRequest | null;
+  focusFeatureRequest?: FocusFeatureRequest | null;
+  fitMapVersion?: number;
+  fitRoutesVersion?: number;
+  observationLocation?: [number, number] | null;
+  onFeature(feature: SelectedFeature, clickPoint?: [number, number]): void;
+  onSourceEdgeClick?(matches: SourceEdgeFeature[], clickPoint: [number, number]): void;
+  onMapClick(longitude: number, latitude: number): void;
+  onBoxSelect?(bounds: GeoBounds): void;
+  onFlightClick?(flightKey: string): void;
+  onRouteClick?(routeId: string): void;
+}

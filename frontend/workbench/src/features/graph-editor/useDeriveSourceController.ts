@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import type {
-  DeriveEndpointSpec,
-  DeriveSourcePreview,
-  SourceEdgeFeature,
-} from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
+import type { DeriveEndpointSpec, DeriveSourcePreview, SourceEdgeFeature } from '@/api/types';
+import { useGraphCommands } from '@/features/graph-editor/useGraphCommands';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { showStatus } from '@/state/notifications/useStatusStore';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
 import { SOURCE_EDGE_COLORS } from '@/domain/palette';
-import type { MapPreviewLine } from '@/features/map/MapView';
-import { graphQueryKeys } from './graphQueryKeys';
+import type { MapPreviewLine } from '@/features/map/types';
 import type { DerivePickMode } from './DeriveSourcePanel';
+import { graphQueryKeys } from './graphQueryKeys';
 
 export function useSourceEdgesLayer(
   revision: number | undefined,
@@ -44,7 +43,9 @@ export function useSourceEdgesLayer(
 }
 
 export function useDeriveSourceController() {
-  const wb = useWorkbench();
+  const editorTool = useEditorStore(store => store.tool);
+  const graphConflictVersion = useEditorStore(store => store.graphConflictVersion);
+  const { runGraphCommand, previewGraphCommand } = useGraphCommands();
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [inspectedSourceId, setInspectedSourceId] = useState<string | null>(null);
   const [startSpec, setStartSpec] = useState<DeriveEndpointSpec | null>(null);
@@ -63,12 +64,14 @@ export function useDeriveSourceController() {
   }, []);
 
   useEffect(() => {
-    if (wb.tool !== 'derive') {
+    if (editorTool !== 'derive') {
       clear();
     } else {
       setInspectedSourceId(null);
     }
-  }, [wb.tool, clear]);
+  }, [editorTool, clear]);
+
+  useEffect(() => { clear(); }, [graphConflictVersion, clear]);
 
   const requestPreview = useCallback(
     async (
@@ -76,7 +79,7 @@ export function useDeriveSourceController() {
       nextStart: DeriveEndpointSpec | null,
       nextEnd: DeriveEndpointSpec | null,
     ) => {
-      const result = await wb.previewGraphCommand('/api/derive-source-preview', {
+      const result = await previewGraphCommand('/api/derive-source-preview', {
         source_id: nextSourceId,
         start: nextStart,
         end: nextEnd,
@@ -89,7 +92,7 @@ export function useDeriveSourceController() {
       }
       return result;
     },
-    [wb],
+    [previewGraphCommand],
   );
 
   const selectSourceEdge = useCallback(
@@ -98,13 +101,10 @@ export function useDeriveSourceController() {
       const result = await requestPreview(nextSourceId, null, null);
       if (result) {
         setPickMode('start');
-        wb.dispatch({
-          type: 'status',
-          value: `已选中来源线 ${nextSourceId}（整线预览）· 可直接确认，或在地图点击设置起点/终点`,
-        });
+        showStatus(`已选中来源线 ${nextSourceId}（整线预览）· 可直接确认，或在地图点击设置起点/终点`);
       }
     },
-    [requestPreview, wb],
+    [requestPreview],
   );
 
   const pickPointOnSource = useCallback(
@@ -115,23 +115,23 @@ export function useDeriveSourceController() {
         const result = await requestPreview(sourceId, nextStart, endSpec);
         if (result) {
           setPickMode('end');
-          wb.dispatch({ type: 'status', value: '已设置起点 · 请点击来源线设置终点，或直接确认' });
+          showStatus('已设置起点 · 请点击来源线设置终点，或直接确认');
         }
       } else if (pickMode === 'end') {
         const nextEnd: DeriveEndpointSpec = { longitude, latitude, create_new_node: false };
         const result = await requestPreview(sourceId, startSpec, nextEnd);
         if (result) {
           setPickMode('start');
-          wb.dispatch({ type: 'status', value: '已设置终点 · 请在右侧面板检查并确认构造' });
+          showStatus('已设置终点 · 请在右侧面板检查并确认构造');
         }
       }
     },
-    [sourceId, pickMode, startSpec, endSpec, requestPreview, wb],
+    [sourceId, pickMode, startSpec, endSpec, requestPreview],
   );
 
   const handleSourceEdgeClick = useCallback(
     (matches: SourceEdgeFeature[], clickPoint: [number, number]): boolean => {
-      if (wb.tool === 'derive') {
+      if (editorTool === 'derive') {
         if (
           sourceId &&
           (pickMode === 'start' || pickMode === 'end') &&
@@ -142,7 +142,7 @@ export function useDeriveSourceController() {
         }
         if (matches.length > 1) {
           setOverlapCandidates(matches);
-          wb.dispatch({ type: 'status', value: `命中 ${matches.length} 条重叠来源线，请选择一条` });
+          showStatus(`命中 ${matches.length} 条重叠来源线，请选择一条`);
           return true;
         }
         if (matches.length === 1) {
@@ -151,58 +151,58 @@ export function useDeriveSourceController() {
         }
         return false;
       }
-      if (wb.tool === 'inspect') {
+      if (editorTool === 'inspect') {
         if (matches.length > 1) {
           setOverlapCandidates(matches);
-          wb.dispatch({ type: 'status', value: `命中 ${matches.length} 条重叠来源线，请选择一条查看` });
+          showStatus(`命中 ${matches.length} 条重叠来源线，请选择一条查看`);
           return true;
         }
         if (matches.length === 1) {
-          wb.dispatch({ type: 'selected', value: null });
+          editorActions.selectFeature({ value: null });
           setInspectedSourceId(matches[0].properties.source_id);
           setOverlapCandidates([]);
-          wb.dispatch({ type: 'status', value: `已选中原始来源线 ${matches[0].properties.source_id}` });
+          showStatus(`已选中原始来源线 ${matches[0].properties.source_id}`);
           return true;
         }
       }
       return false;
     },
-    [wb, sourceId, pickMode, pickPointOnSource, selectSourceEdge],
+    [editorTool, sourceId, pickMode, pickPointOnSource, selectSourceEdge],
   );
 
   const selectOverlapCandidate = useCallback(
     (feature: SourceEdgeFeature) => {
       setOverlapCandidates([]);
-      if (wb.tool === 'derive') {
+      if (editorTool === 'derive') {
         void selectSourceEdge(feature.properties.source_id);
       } else {
-        wb.dispatch({ type: 'selected', value: null });
+        editorActions.selectFeature({ value: null });
         setInspectedSourceId(feature.properties.source_id);
-        wb.dispatch({ type: 'status', value: `已选中原始来源线 ${feature.properties.source_id}` });
+        showStatus(`已选中原始来源线 ${feature.properties.source_id}`);
       }
     },
-    [wb, selectSourceEdge],
+    [editorTool, selectSourceEdge],
   );
 
   const startDeriveFromInspected = useCallback(
     (nextSourceId: string) => {
       setInspectedSourceId(null);
-      wb.dispatch({ type: 'tool', value: 'derive' });
+      editorActions.setTool('derive');
       void selectSourceEdge(nextSourceId);
     },
-    [wb, selectSourceEdge],
+    [selectSourceEdge],
   );
 
   const handleMapClick = useCallback(
     (longitude: number, latitude: number): boolean => {
-      if (wb.tool !== 'derive' || !sourceId) return false;
+      if (editorTool !== 'derive' || !sourceId) return false;
       if (pickMode === 'start' || pickMode === 'end') {
         void pickPointOnSource(longitude, latitude);
         return true;
       }
       return false;
     },
-    [wb.tool, sourceId, pickMode, pickPointOnSource],
+    [editorTool, sourceId, pickMode, pickPointOnSource],
   );
 
   const updateEndpoint = useCallback(
@@ -236,7 +236,7 @@ export function useDeriveSourceController() {
 
   const confirm = useCallback(async () => {
     if (!sourceId || !preview?.can_submit) return;
-    const result = await wb.runGraphCommand('/api/derive-source-confirm', {
+    const result = await runGraphCommand('/api/derive-source-confirm', {
       source_id: sourceId,
       start: startSpec,
       end: endSpec,
@@ -245,7 +245,7 @@ export function useDeriveSourceController() {
     if (result !== null) {
       clear();
     }
-  }, [sourceId, preview, startSpec, endSpec, wb, clear]);
+  }, [sourceId, preview, startSpec, endSpec, runGraphCommand, clear]);
 
   const previewOverlays = useMemo<MapPreviewLine[]>(() => {
     if (!preview) return [];

@@ -1,11 +1,14 @@
-import { useEffect } from 'react';
-import { Crosshair, Layers, Minimize2, PenLine, Route, Scissors, Trash2 } from 'lucide-react';
-import type { ComponentType } from 'react';
-import { useWorkbench } from '@/app/WorkbenchContext';
-import type { EditorTool } from '@/app/WorkbenchContext';
+import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { useGraphBusy, useGraphCommands } from '@/features/graph-editor/useGraphCommands';
 import { cn } from '@/lib/utils';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { showStatus } from '@/state/notifications/useStatusStore';
+import type { EditorTool } from '@/state/workbench/types';
+import { Crosshair, Layers, Minimize2, PenLine, Route, Scissors, Trash2 } from 'lucide-react';
+import type { ComponentType } from 'react';
 
 const tools: Array<{ key: EditorTool; shortcut: string; label: string; icon: ComponentType<{ className?: string }> }> = [
   { key: 'inspect', shortcut: '1', label: '查看', icon: Crosshair },
@@ -27,66 +30,66 @@ const toolMessages: Record<EditorTool, string> = {
   delete: '删除 / 简化 · 点击节点或边',
 };
 
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
-
 interface ToolDockProps {
-  hasDialog?: boolean;
   onResetSelection?(): void;
 }
 
-export function ToolDock({ hasDialog = false, onResetSelection }: ToolDockProps) {
-  const wb = useWorkbench();
-  const canEdit = Boolean(wb.state?.capabilities.can_edit_graph);
-  const canUndo = Boolean(wb.state?.can_undo);
-  const { busy, tool: activeTool, dispatch, runGraphCommand } = wb;
+export function ToolDock({ onResetSelection }: ToolDockProps) {
+  const workbenchState = useWorkbenchState();
+  const graphBusy = useGraphBusy();
+  const editorTool = useEditorStore(store => store.tool);
+  const { runGraphCommand } = useGraphCommands();
+  const canEdit = Boolean(workbenchState?.capabilities.can_edit_graph);
+  const canUndo = Boolean(workbenchState?.can_undo);
+  const busy = graphBusy;
+  const activeTool = editorTool;
 
-  useEffect(() => {
-    if (!canEdit) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing || isTypingTarget(event.target)) return;
-      const mod = event.ctrlKey || event.metaKey;
-      if (mod && !event.altKey) {
-        if (hasDialog) return;
-        const lower = event.key.toLowerCase();
-        if (lower === 'z' && !event.shiftKey) {
-          if (canUndo && !busy) {
-            event.preventDefault();
-            void runGraphCommand('/api/undo');
-          }
-          return;
-        }
-        if (lower === 's') {
-          event.preventDefault();
+  useKeyboardShortcuts(
+    [
+      {
+        key: 'z',
+        mod: true,
+        label: '撤销图编辑',
+        category: '编辑工具',
+        onTrigger: () => {
+          if (canUndo && !busy) void runGraphCommand('/api/undo');
+        },
+      },
+      {
+        key: 's',
+        mod: true,
+        label: '保存图修改',
+        category: '编辑工具',
+        onTrigger: () => {
           if (!busy) void runGraphCommand('/api/save');
-          return;
-        }
-        return;
-      }
-      if (event.altKey || event.shiftKey) return;
-      if (hasDialog) return;
-      if (event.key === 'Escape' && !hasDialog) {
-        if (activeTool !== 'inspect') {
-          event.preventDefault();
-          dispatch({ type: 'tool', value: 'inspect' });
-          dispatch({ type: 'status', value: toolMessages.inspect });
-          onResetSelection?.();
-        }
-        return;
-      }
-      const matched = tools.find(item => item.shortcut === event.key);
-      if (matched) {
-        event.preventDefault();
-        dispatch({ type: 'tool', value: matched.key });
-        dispatch({ type: 'status', value: toolMessages[matched.key] });
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canEdit, canUndo, busy, activeTool, hasDialog, dispatch, runGraphCommand, onResetSelection]);
+        },
+      },
+      ...(activeTool !== 'inspect'
+        ? [
+            {
+              key: 'Escape',
+              label: '退回查看模式',
+              category: '编辑工具',
+              onTrigger: () => {
+                editorActions.setTool('inspect');
+                showStatus(toolMessages.inspect);
+                onResetSelection?.();
+              },
+            },
+          ]
+        : []),
+      ...tools.map(item => ({
+        key: item.shortcut,
+        label: `切换工具：${item.label}`,
+        category: '编辑工具',
+        onTrigger: () => {
+          editorActions.setTool(item.key);
+          showStatus(toolMessages[item.key]);
+        },
+      })),
+    ],
+    { scope: 'editor', enabled: canEdit },
+  );
 
   if (!canEdit) return null;
 
@@ -95,7 +98,7 @@ export function ToolDock({ hasDialog = false, onResetSelection }: ToolDockProps)
       <nav className="flex flex-col gap-0.5" aria-label="编辑工具">
         {tools.map(tool => {
           const Icon = tool.icon;
-          const active = wb.tool === tool.key;
+          const active = editorTool === tool.key;
           const danger = tool.key === 'delete';
           return (
             <Button
@@ -112,8 +115,8 @@ export function ToolDock({ hasDialog = false, onResetSelection }: ToolDockProps)
                     : 'text-destructive hover:bg-red-50/70 hover:text-destructive'),
               )}
               onClick={() => {
-                wb.dispatch({ type: 'tool', value: tool.key });
-                wb.dispatch({ type: 'status', value: toolMessages[tool.key] });
+                editorActions.setTool(tool.key);
+                showStatus(toolMessages[tool.key]);
               }}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />

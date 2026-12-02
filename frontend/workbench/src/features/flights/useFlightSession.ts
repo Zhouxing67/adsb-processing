@@ -1,21 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import type { FlightDetail, MapFlightEntry, MatchStatus } from '@/api/types';
-import { useWorkbench } from '@/app/WorkbenchContext';
-import { useMapLayerStore } from '@/app/useMapLayerStore';
-import { useMatchSelectionStore } from '@/app/useMatchSelectionStore';
+import type { MapFlightEntry, MatchStatus } from '@/api/types';
+import { mapActions } from '@/state/map/mapActions';
+import { showError } from '@/state/notifications/useStatusStore';
+import { navigateTo } from '@/state/workbench/useNavigationStore';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
 import { runWithConcurrency } from '@/lib/async';
-import { patchStoredFlightState, readStoredFlightState } from './storage';
-import { flightQueryKeys } from './flightQueries';
+import { patchStoredFlightState, readStoredFlightState } from '@/state/flights/storage';
+import { matchSelectionActions, useMatchSelectionStore } from '@/state/flights/useMatchSelectionStore';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
+import { flightDetailOptions, flightGeometryOptions, flightQueryKeys } from './flightQueries';
 import { useMatchPolling } from './useMatchPolling';
 
 export function useFlightSession(enabled: boolean) {
-  const wb = useWorkbench();
+
   const queryClient = useQueryClient();
-  const dispatch = wb.dispatch;
+
   const saved = useMemo(readStoredFlightState, []);
-  const [detail, setDetail] = useState<FlightDetail | null>(null);
+  const [detailKey, setDetailKey] = useState<string | null>(null);
+  const detailRequestRef = useRef(0);
+  useEffect(() => () => { detailRequestRef.current += 1; }, []);
   const [matchRun, setMatchRun] = useState('');
   const [progress, setProgress] = useState<MatchStatus['progress'] | null>(null);
   const restoredRef = useRef(false);
@@ -39,17 +44,20 @@ export function useFlightSession(enabled: boolean) {
 
   const openFlightDetail = useCallback(
     async (flightKey: string, onError?: (message: string) => void) => {
+      const request = ++detailRequestRef.current;
       try {
-        const loaded = await api.detail(flightKey);
-        setDetail(loaded);
-        dispatch({ type: 'view', value: 'observations' });
+        await queryClient.fetchQuery(flightDetailOptions(flightKey));
+        if (request !== detailRequestRef.current) return;
+        setDetailKey(flightKey);
+        navigateTo('observations');
       } catch (failure) {
+        if (request !== detailRequestRef.current) return;
         const message = failure instanceof Error ? failure.message : '详情加载失败';
         if (onError) onError(message);
-        else dispatch({ type: 'error', value: message });
+        else showError(message);
       }
     },
-    [dispatch],
+    [queryClient],
   );
 
   useEffect(() => {
@@ -105,9 +113,14 @@ export function useFlightSession(enabled: boolean) {
     const controller = new AbortController();
 
     void (async () => {
-      const valid = new Set((await api.filteredFlights({})).flight_keys);
+      const selection = await queryClient.fetchQuery({
+        queryKey: flightQueryKeys.selection(),
+        queryFn: ({ signal }) => api.filteredFlights({}, signal),
+        staleTime: 0,
+      });
+      const valid = new Set(selection.flight_keys);
       if (controller.signal.aborted) return;
-      dispatch({ type: 'prune-match-selection', keys: [...valid] });
+      matchSelectionActions.pruneSelection([...valid]);
 
       const displayed = (saved.displayed ?? []).filter(item => valid.has(item.key));
       const restoredEntries: Array<{ key: string; value: MapFlightEntry }> = [];
@@ -116,7 +129,7 @@ export function useFlightSession(enabled: boolean) {
         5,
         async item => {
           try {
-            const geometry = await api.geometry(item.key, controller.signal);
+            const geometry = await queryClient.fetchQuery(flightGeometryOptions(item.key));
             if (controller.signal.aborted) return;
             restoredEntries.push({
               key: item.key,
@@ -137,11 +150,15 @@ export function useFlightSession(enabled: boolean) {
       if (!controller.signal.aborted) {
         restoreCompleteRef.current = true;
         if (restoredEntries.length && !userMutatedMapRef.current) {
-          dispatch({ type: 'map-flights-batch', entries: restoredEntries });
+          mapActions.addFlights({ entries: restoredEntries });
         }
       }
 
-      const status = await api.matchStatus();
+      const status = await queryClient.fetchQuery({
+        queryKey: flightQueryKeys.matchStatus('restore', {}),
+        queryFn: ({ signal }) => api.matchStatus({}, signal),
+        staleTime: 0,
+      });
       if (controller.signal.aborted) return;
       setProgress(status.progress);
       if (!status.progress.complete) {
@@ -150,7 +167,7 @@ export function useFlightSession(enabled: boolean) {
     })().catch(failure => {
       restoreCompleteRef.current = true;
       if ((failure as Error).name !== 'AbortError') {
-        dispatch({ type: 'error', value: failure instanceof Error ? failure.message : '会话恢复失败' });
+        showError(failure instanceof Error ? failure.message : '会话恢复失败');
       }
     });
 
@@ -160,10 +177,13 @@ export function useFlightSession(enabled: boolean) {
         restoredRef.current = false;
       }
     };
-  }, [enabled, saved, dispatch]);
+  }, [enabled, saved, queryClient]);
 
   const handleComplete = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
+    ]);
   }, [queryClient]);
 
   const handleStop = useCallback(() => {
@@ -172,9 +192,9 @@ export function useFlightSession(enabled: boolean) {
 
   const handleError = useCallback(
     (message: string) => {
-      dispatch({ type: 'error', value: message });
+      showError(message);
     },
-    [dispatch],
+    [],
   );
 
   useMatchPolling({
@@ -186,7 +206,7 @@ export function useFlightSession(enabled: boolean) {
   });
 
   return {
-    detail,
+    detailKey,
     openFlightDetail,
     matchRun,
     tracking: Boolean(matchRun),
