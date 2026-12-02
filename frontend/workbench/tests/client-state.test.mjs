@@ -57,7 +57,7 @@ test('map focus preserves split-view navigation and reuses collection focus tran
   assert.equal(useNavigationStore.getState().view, 'flights');
   assert.equal(useMapLayerStore.getState().routesLayer.focusRequest.key, 'R');
   mapActions.focusRoute({ routeId: 'R' });
-  assert.equal(useNavigationStore.getState().view, 'route-map');
+  assert.equal(useNavigationStore.getState().view, 'map');
   mapActions.focusFlight({ key: 'A' });
   assert.equal(useNavigationStore.getState().view, 'map');
   assert.equal(useMapLayerStore.getState().flightsLayer.focusRequest.key, 'A');

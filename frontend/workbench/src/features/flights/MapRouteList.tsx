@@ -38,7 +38,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
     <>
       <KeyboardShortcuts scope="inspection"
         enabled={
-          (splitView || currentView === 'map' || currentView === 'route-map') &&
+          (splitView || currentView === 'map') &&
           routesLayer.visible &&
           sortedRoutes.length > 0
         }

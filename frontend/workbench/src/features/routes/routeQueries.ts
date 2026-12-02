@@ -48,9 +48,10 @@ export const routeQueryKeys = {
   filteredSelection: (params: RouteSelectionQuery, snapshot: number) => [...routeQueryKeys.all, 'filtered-selection', params, snapshot] as const,
   geometry: (id: string) => [...routeQueryKeys.all, 'geometry', id] as const,
   coverage: () => [...routeQueryKeys.all, 'coverage'] as const,
-  flights: (routeId: string) => [...routeQueryKeys.all, 'flights', routeId] as const,
+  flightsAll: () => [...routeQueryKeys.all, 'flights'] as const,
+  flights: (routeId: string) => [...routeQueryKeys.flightsAll(), routeId] as const,
 };
 
 export function routeGeometryOptions(id: string) {
-  return queryOptions({ queryKey: routeQueryKeys.geometry(id), queryFn: ({ signal }) => api.routeGeometry(id, signal), staleTime: 0 });
+  return queryOptions({ queryKey: routeQueryKeys.geometry(id), queryFn: ({ signal }) => api.routeGeometry(id, signal), staleTime: 5 * 60_000 });
 }

@@ -1,5 +1,5 @@
 import type { EdgeProperties, GeoFeature, LineGeometry, SelectedFeature, StandCluster, WorkbenchState } from '@/api/types';
-import { formatClusterLabel, isNodeFeature, isParkingEdgeFeature, isSameEdge } from '@/domain/features';
+import { formatClusterLabel, isNodeFeature, isParkingEdgeFeature, isSameEdge, matchClusterEdges } from '@/domain/features';
 import { MAP_OVERLAY_COLORS } from '@/domain/palette';
 import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
 import type { MapHighlightState, MapPreviewLine } from '@/features/map/types';
@@ -39,9 +39,7 @@ export function useStandFocusActions({
 
   const reviewedClusterEdges: EdgeFeature[] = useMemo(() => {
     if (!reviewedCluster || !state) return [];
-    return state.edges.features.filter(edge =>
-      reviewedCluster.stands.some(standEdge => isSameEdge(edge.properties, standEdge)),
-    );
+    return matchClusterEdges(state.edges.features, reviewedCluster);
   }, [reviewedCluster, state]);
 
   const clusterHighlightOverlays: MapPreviewLine[] = useMemo(() => {
@@ -92,9 +90,7 @@ export function useStandFocusActions({
     if (!state) return;
     const cluster = (state.stand_clusters ?? []).find(item => item.c_id === clusterId);
     if (!cluster) return;
-    const matched = state.edges.features.filter(edge =>
-      cluster.stands.some(standEdge => isSameEdge(edge.properties, standEdge)),
-    );
+    const matched = matchClusterEdges(state.edges.features, cluster);
     focusEdgesOnMap(
       matched,
       matched.length
@@ -114,9 +110,7 @@ export function useStandFocusActions({
     const index = clusters.findIndex(item => item.c_id === clusterId);
     const cluster = index >= 0 ? clusters[index] : null;
     if (!cluster) return;
-    const matched = state.edges.features.filter(edge =>
-      cluster.stands.some(standEdge => isSameEdge(edge.properties, standEdge)),
-    );
+    const matched = matchClusterEdges(state.edges.features, cluster);
     setReviewedClusterId(clusterId);
     setMapHighlight(EMPTY_MAP_HIGHLIGHT);
     editorActions.selectFeature({ value: null });

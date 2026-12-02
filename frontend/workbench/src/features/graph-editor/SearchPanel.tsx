@@ -8,9 +8,10 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Label } from '@/components/ui/label';
 
-import { formatEdgeId } from '@/domain/features';
+import { formatEdgeId, isParkingEdgeFeature } from '@/domain/features';
 
 interface SearchPanelProps {
   leftOffset?: boolean;
@@ -23,6 +24,17 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
   const [stand, setStand] = useState('');
   const [edgeU, setEdgeU] = useState('');
   const [edgeV, setEdgeV] = useState('');
+
+  useKeyboardShortcuts(
+    [
+      {
+        key: 'Escape',
+        allowInInput: true,
+        onTrigger: () => editorActions.setPanel({ panel: 'searchOpen', value: false }),
+      },
+    ],
+    { scope: 'dialog', enabled: searchOpen },
+  );
 
   if (!searchOpen || !workbenchState) return null;
 
@@ -51,7 +63,9 @@ export function SearchPanel({ leftOffset = true }: SearchPanelProps) {
       return;
     }
     select(
-      workbenchState!.edges.features.find(item => String(item.properties.ref ?? '').toLocaleLowerCase() === needle),
+      workbenchState!.edges.features.find(
+        item => isParkingEdgeFeature(item) && String(item.properties.ref ?? '').toLocaleLowerCase() === needle,
+      ),
       `机位 ${stand.trim()}`,
     );
   };

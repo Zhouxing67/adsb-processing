@@ -48,3 +48,17 @@ export function isSameEdge(
     ((left.u === right.u && left.v === right.v) || (left.u === right.v && left.v === right.u))
   );
 }
+
+export function edgeCanonicalKey(edge: Pick<EdgeIdentity, 'u' | 'v' | 'key'>): string {
+  const [a, b] = edge.u <= edge.v ? [edge.u, edge.v] : [edge.v, edge.u];
+  return `${a}\0${b}\0${edge.key}`;
+}
+
+export function matchClusterEdges(
+  edges: GeoFeature<LineGeometry, EdgeProperties>[],
+  cluster: Pick<StandCluster, 'stands'>,
+): GeoFeature<LineGeometry, EdgeProperties>[] {
+  if (cluster.stands.length === 0) return [];
+  const standKeys = new Set(cluster.stands.map(edgeCanonicalKey));
+  return edges.filter(edge => standKeys.has(edgeCanonicalKey(edge.properties)));
+}

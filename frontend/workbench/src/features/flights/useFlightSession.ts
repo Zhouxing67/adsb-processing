@@ -183,6 +183,7 @@ export function useFlightSession(enabled: boolean) {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }),
     ]);
   }, [queryClient]);
 

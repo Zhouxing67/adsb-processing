@@ -29,7 +29,6 @@ interface RouteFlightsPanelProps {
   routeId: string;
   splitView: boolean;
   onOpenDetail(flightKey: string): Promise<void>;
-  onEnsureOverlay(): void;
   onClose(): void;
 }
 
@@ -37,7 +36,6 @@ export function RouteFlightsPanel({
   routeId,
   splitView,
   onOpenDetail,
-  onEnsureOverlay,
   onClose,
 }: RouteFlightsPanelProps) {
   const { issueKeys, issuesLoaded } = useMatchIssues();
@@ -74,7 +72,6 @@ export function RouteFlightsPanel({
       if (route) await ensureRouteOnMap(route, false);
       const value = await loadFlight({ flight_key: item.flight_key, label: item.flight_id, pathVisible: false });
       mapActions.setFlight({ key: item.flight_key, value });
-      onEnsureOverlay();
       mapActions.focusFlight({ key: item.flight_key, preserveView: splitView });
     } catch (failure) {
       if (!isAborted(failure)) showError(failure instanceof Error ? failure.message : '航班轨迹加载失败');
@@ -88,7 +85,6 @@ export function RouteFlightsPanel({
     fetchEntry: (item, signal) => loadFlight({ flight_key: item.flight_key, label: item.flight_id, pathVisible: false }, signal),
     onCommitAdd: entries => {
       mapActions.addFlights({ entries });
-      onEnsureOverlay();
       if (route?.matches_current_graph) mapActions.focusRoute({ routeId: route.route_id, preserveView: splitView });
     },
   });
@@ -103,7 +99,6 @@ export function RouteFlightsPanel({
       const existing = useMapLayerStore.getState().flightsLayer.entries;
       const pending = sample.filter(item => !existing.has(item.flight_key));
       if (!pending.length) {
-        onEnsureOverlay();
         if (route.matches_current_graph) mapActions.focusRoute({ routeId: route.route_id, preserveView: splitView });
         showStatus(`所选 ${sample.length} 架次支撑航班均已在地图中`);
       } else await mapLoader.loadItems(pending);

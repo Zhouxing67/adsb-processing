@@ -82,7 +82,6 @@ interface WorkspaceFooterProps {
   shellLeft: boolean;
   splitView: boolean;
   draggedView: MainView | null;
-  dualMap: boolean;
   splitViews: [MainView, MainView] | null;
   currentView: MainView;
   hasDetail: boolean;
@@ -99,7 +98,6 @@ export function WorkspaceFooter({
   shellLeft,
   splitView,
   draggedView,
-  dualMap,
   splitViews,
   currentView,
   hasDetail,
@@ -115,9 +113,8 @@ export function WorkspaceFooter({
   }
 
   const tabs = [
-    { key: 'map' as const, label: dualMap ? '航班地图' : '地图', visible: true },
+    { key: 'map' as const, label: '地图', visible: true },
     { key: 'flights' as const, label: '航班', visible: true },
-    { key: 'route-map' as const, label: '路径地图', visible: dualMap },
     { key: 'routes' as const, label: '路径库', visible: true },
     { key: 'observations' as const, label: '观测记录', visible: hasDetail },
   ];

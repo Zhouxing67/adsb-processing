@@ -1,21 +1,16 @@
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
-import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
-import { GitFork, Lock, Network, Pencil, Plane, Route, Search, Unlock } from 'lucide-react';
-
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { IconActionButton } from '@/components/ui/workbench-shell';
+import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { GitFork, Lock, Network, Pencil, Search, Unlock } from 'lucide-react';
 
 interface MapToolbarProps {
   editing: boolean;
   onEditing(): void;
   zoomLocked?: boolean;
   onToggleZoomLocked?(): void;
-  dualMap?: boolean;
-  mapKind?: 'flight' | 'route';
-  overlayOther?: boolean;
-  onToggleOverlayOther?(): void;
   spreadRoutes?: boolean;
   onToggleSpreadRoutes?(): void;
 }
@@ -25,10 +20,6 @@ export function MapToolbar({
   onEditing,
   zoomLocked = false,
   onToggleZoomLocked,
-  dualMap = false,
-  mapKind,
-  overlayOther = false,
-  onToggleOverlayOther,
   spreadRoutes = true,
   onToggleSpreadRoutes,
 }: MapToolbarProps) {
@@ -68,43 +59,20 @@ export function MapToolbar({
           {zoomLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
         </IconActionButton>
       )}
-      {workbenchState?.flight_mode && (
+      {workbenchState?.flight_mode && onToggleSpreadRoutes && (
         <>
           <Separator orientation="vertical" className="mx-0.5 h-5" />
-          {dualMap && mapKind && onToggleOverlayOther && (
-            <IconActionButton
-              variant={overlayOther ? 'secondary' : 'ghost'}
-              size="icon"
-              className={overlayOther ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}
-              aria-pressed={overlayOther}
-              label={mapKind === 'flight' ? '叠加路径库图层' : '叠加航班图层'}
-              tooltip={
-                mapKind === 'flight'
-                  ? overlayOther
-                    ? '取消叠加路径库图层'
-                    : '临时叠加路径库图层'
-                  : overlayOther
-                    ? '取消叠加航班图层'
-                    : '临时叠加航班图层'
-              }
-              onClick={onToggleOverlayOther}
-            >
-              {mapKind === 'flight' ? <Route className="h-4 w-4" /> : <Plane className="h-4 w-4" />}
-            </IconActionButton>
-          )}
-          {onToggleSpreadRoutes && (
-            <IconActionButton
-              variant={spreadRoutes ? 'secondary' : 'ghost'}
-              size="icon"
-              className={spreadRoutes ? 'text-accent-teal' : 'text-muted-foreground hover:text-foreground'}
-              aria-pressed={spreadRoutes}
-              label="重叠路径分束展开"
-              tooltip={spreadRoutes ? '关闭重叠路径分束（切回重合模式）' : '开启重叠路径分束展开'}
-              onClick={onToggleSpreadRoutes}
-            >
-              <GitFork className="h-4 w-4" />
-            </IconActionButton>
-          )}
+          <IconActionButton
+            variant={spreadRoutes ? 'secondary' : 'ghost'}
+            size="icon"
+            className={spreadRoutes ? 'text-accent-teal' : 'text-muted-foreground hover:text-foreground'}
+            aria-pressed={spreadRoutes}
+            label="重叠路径分束展开"
+            tooltip={spreadRoutes ? '关闭重叠路径分束（切回重合模式）' : '开启重叠路径分束展开'}
+            onClick={onToggleSpreadRoutes}
+          >
+            <GitFork className="h-4 w-4" />
+          </IconActionButton>
         </>
       )}
       {workbenchState?.capabilities.can_edit_graph && (

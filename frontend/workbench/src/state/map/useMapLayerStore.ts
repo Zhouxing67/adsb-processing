@@ -142,8 +142,6 @@ export function useWorkspaceMapLayers() {
   }, [routeVisible, isolatedRouteId, routeEntries]);
 
   return {
-    hasMapFlights: flightEntries.size > 0,
-    hasMapRoutes: routeEntries.size > 0,
     visibleMapFlights,
     visibleMapRoutes,
     flightFocusRequest,

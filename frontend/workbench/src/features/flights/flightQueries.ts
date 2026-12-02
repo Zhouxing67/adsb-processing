@@ -11,7 +11,8 @@ export const flightQueryKeys = {
     [...flightQueryKeys.details(), key, page, allFields] as const,
   selection: () => [...flightQueryKeys.all, 'selection'] as const,
   filteredSelection: (params: FlightSelectionQuery, snapshot: number) => [...flightQueryKeys.all, 'filtered-selection', params, snapshot] as const,
-  geometry: (key: string) => [...flightQueryKeys.all, 'geometry', key] as const,
+  geometries: () => [...flightQueryKeys.all, 'geometry'] as const,
+  geometry: (key: string) => [...flightQueryKeys.geometries(), key] as const,
   matchedGeometry: (key: string, taskId: string | null, status: string) =>
     [...flightQueryKeys.all, 'matched-geometry', key, taskId, status] as const,
   matchStatus: (matchRun: string, params: MatchStatusQuery) =>
@@ -30,6 +31,6 @@ export function flightGeometryOptions(key: string) {
   return queryOptions({
     queryKey: flightQueryKeys.geometry(key),
     queryFn: ({ signal }) => api.geometry(key, signal),
-    staleTime: 0,
+    staleTime: 5 * 60_000,
   });
 }

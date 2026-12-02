@@ -1,5 +1,5 @@
 import { api } from '@/api/client';
-import type { RouteItem, RouteList } from '@/api/types';
+import type { RouteGeometry, RouteItem, RouteList } from '@/api/types';
 import { useStandClusters } from '@/api/useWorkbenchQueries';
 import { isAborted } from '@/features/map/mapEntries';
 import { useMapEntries } from '@/features/map/useMapEntries';
@@ -57,7 +57,11 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     : '';
 
   const invalidateRoutes = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: routeQueryKeys.all });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
+      queryClient.invalidateQueries({ queryKey: routeQueryKeys.coverage() }),
+      queryClient.invalidateQueries({ queryKey: routeQueryKeys.flightsAll() }),
+    ]);
   }, [queryClient]);
 
   const batch = useRouteBatchSelection({
@@ -103,8 +107,11 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
           items: current.items.map(item => (item.route_id === updated.route_id ? updated : item)),
         };
       });
+      queryClient.setQueryData<RouteGeometry>(routeQueryKeys.geometry(updated.route_id), current =>
+        current ? { ...current, route: updated } : current,
+      );
       batch.clearSelection();
-      const existingMapRoute = mapRoutes.get(updated.route_id);
+      const existingMapRoute = useMapLayerStore.getState().routesLayer.entries.get(updated.route_id);
       if (existingMapRoute) {
         mapActions.setRoute({ routeId: updated.route_id, value: { ...existingMapRoute, geometry: { ...existingMapRoute.geometry, route: updated } } });
       }

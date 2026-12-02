@@ -1,0 +1,190 @@
+import type { SelectedFeature, SourceEdgeFeatureCollection, WorkbenchState } from '@/api/types';
+import type { GeoBounds } from '@/domain/geometry';
+import { lineIntersectsBounds } from '@/domain/geometry';
+import { EditorToolOverlay } from '@/features/graph-editor/EditorToolOverlay';
+import type { LayerSettings } from '@/features/graph-editor/Inspector';
+import { SourceOverlapPicker } from '@/features/graph-editor/SourceOverlapPicker';
+import { ToolDock } from '@/features/graph-editor/ToolDock';
+import type { AngleMeasureEdge } from '@/features/graph-editor/TopologyPanel';
+import type { useDeriveSourceController } from '@/features/graph-editor/useDeriveSourceController';
+import type { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMachine';
+import { MapToolbar } from '@/features/layout/MapToolbar';
+import { MapView } from '@/features/map/MapView';
+import type { MapPreviewLine } from '@/features/map/types';
+import { cn } from '@/lib/utils';
+import { useEditorStore } from '@/state/editor/useEditorStore';
+import { mapActions } from '@/state/map/mapActions';
+import { useWorkspaceMapLayers } from '@/state/map/useMapLayerStore';
+import { useObservationStore } from '@/state/map/useObservationStore';
+import { useMemo } from 'react';
+
+interface MapWorkspacePaneProps {
+  active: boolean;
+  state: WorkbenchState;
+  layers: LayerSettings;
+  showSourceEdges: boolean;
+  sourceEdges: SourceEdgeFeatureCollection | null;
+  graphEditing: boolean;
+  zoomLocked: boolean;
+  angleEdges: AngleMeasureEdge[];
+  highlightOverlays: MapPreviewLine[];
+  suppressIncidentHighlight: boolean;
+  editor: ReturnType<typeof useGraphEditorMachine>;
+  derive: ReturnType<typeof useDeriveSourceController>;
+  onToggleEditing(): void;
+  onToggleZoomLocked(): void;
+  onToggleSpreadRoutes(): void;
+  onPickAngleEdge(feature: SelectedFeature): boolean;
+  onOpenLeftRail(): void;
+}
+
+export function MapWorkspacePane({
+  active,
+  state,
+  layers,
+  showSourceEdges,
+  sourceEdges,
+  graphEditing,
+  zoomLocked,
+  angleEdges,
+  highlightOverlays,
+  suppressIncidentHighlight,
+  editor,
+  derive,
+  onToggleEditing,
+  onToggleZoomLocked,
+  onToggleSpreadRoutes,
+  onPickAngleEdge,
+  onOpenLeftRail,
+}: MapWorkspacePaneProps) {
+  const selectedFeature = useEditorStore(store => store.selected);
+  const topologyOpen = useEditorStore(store => store.topologyOpen);
+  const editorTool = useEditorStore(store => store.tool);
+  const focusFeatureRequest = useEditorStore(store => store.focusFeatureRequest);
+  const observationLocation = useObservationStore(store => store.location);
+  const {
+    visibleMapFlights,
+    visibleMapRoutes,
+    flightFocusRequest,
+    flightFitVersion,
+    routeFocusRequest,
+    routeFitVersion,
+  } = useWorkspaceMapLayers();
+
+  const selectedFeatures = useMemo(() => {
+    const base = selectedFeature ? [...editor.selection, selectedFeature] : [...editor.selection];
+    return angleEdges.length ? [...base, ...angleEdges] : base;
+  }, [editor.selection, selectedFeature, angleEdges]);
+
+  const handleMapFeature = (feature: SelectedFeature, clickPoint?: [number, number]) => {
+    derive.clearInspectedSource();
+    if (onPickAngleEdge(feature)) return;
+    void editor.handleFeature(feature, clickPoint);
+  };
+
+  const handleBoxSelect = (bounds: GeoBounds) => {
+    if (editorTool === 'collapse') {
+      const matchedNodes = state.nodes.features.filter(node => {
+        const [lng, lat] = node.geometry.coordinates;
+        return lng >= bounds.minLng && lng <= bounds.maxLng && lat >= bounds.minLat && lat <= bounds.maxLat;
+      });
+      editor.addCollapseNodes(matchedNodes);
+      return;
+    }
+    const matched = state.edges.features.filter(
+      edge =>
+        edge.properties.aeroway === 'parking_position' &&
+        lineIntersectsBounds(edge.geometry.coordinates, bounds),
+    );
+    editor.addClusterFeatures(matched);
+  };
+
+  return (
+    <section
+      className={cn(
+        'main-view map-view absolute inset-0 h-full w-full',
+        !active && 'hidden',
+      )}
+    >
+      <MapView
+        mapId="map"
+        state={state}
+        flights={visibleMapFlights}
+        routes={visibleMapRoutes}
+        baseLayer={layers.base}
+        showEdges={layers.edges}
+        showSourceEdges={showSourceEdges}
+        sourceEdges={sourceEdges}
+        sourceEdgesInteractive={editorTool === 'derive' || editorTool === 'inspect'}
+        selectedSourceEdgeId={derive.activeSourceId}
+        showParking={layers.parking || editorTool === 'cluster'}
+        showNodes={layers.nodes || topologyOpen || graphEditing}
+        spreadRoutes={layers.spreadRoutes}
+        colorByCluster={layers.colorByCluster || editorTool === 'cluster'}
+        zoomLocked={zoomLocked}
+        boxSelectEnabled={editorTool === 'cluster' || editorTool === 'collapse'}
+        boxSelectSticky={editorTool === 'cluster' ? editor.clusterBoxSelect : editor.collapseBoxSelect}
+        selected={selectedFeatures}
+        highlightOverlays={highlightOverlays}
+        suppressIncidentHighlight={editor.dialog?.kind === 'collapse' || suppressIncidentHighlight}
+        drawPoints={editor.drawPoints}
+        previewOverlays={derive.preview ? derive.previewOverlays : editor.previewOverlays}
+        focusFlightRequest={flightFocusRequest}
+        focusRouteRequest={routeFocusRequest}
+        focusFeatureRequest={focusFeatureRequest}
+        fitMapVersion={flightFitVersion}
+        fitRoutesVersion={routeFitVersion}
+        observationLocation={observationLocation}
+        onFeature={handleMapFeature}
+        onSourceEdgeClick={derive.handleSourceEdgeClick}
+        onMapClick={(lng, lat) => {
+          if (!derive.handleMapClick(lng, lat)) void editor.handleMapClick(lng, lat);
+        }}
+        onBoxSelect={handleBoxSelect}
+        onFlightClick={key => {
+          onOpenLeftRail();
+          mapActions.highlightFlight({ key });
+        }}
+        onRouteClick={routeId => {
+          onOpenLeftRail();
+          mapActions.highlightRoute({ routeId });
+        }}
+      />
+      <MapToolbar
+        editing={graphEditing}
+        onEditing={onToggleEditing}
+        zoomLocked={zoomLocked}
+        onToggleZoomLocked={onToggleZoomLocked}
+        spreadRoutes={layers.spreadRoutes}
+        onToggleSpreadRoutes={onToggleSpreadRoutes}
+      />
+      {!state.flight_mode && graphEditing && (
+        <ToolDock onResetSelection={() => { editor.reset(); derive.cancel(); }} />
+      )}
+      <SourceOverlapPicker
+        candidates={derive.overlapCandidates}
+        onSelect={derive.selectOverlapCandidate}
+        onClose={derive.clearOverlaps}
+      />
+      <EditorToolOverlay
+        collapseNodeIds={editor.collapseNodeIds}
+        collapseBoxSelect={editor.collapseBoxSelect}
+        clusterEdges={editor.clusterEdges}
+        standClusters={state.stand_clusters ?? []}
+        clusterBoxSelect={editor.clusterBoxSelect}
+        selectionCount={editor.selection.length}
+        drawAeroway={editor.drawAeroway}
+        drawRef={editor.drawRef}
+        onDrawAerowayChange={editor.setDrawAeroway}
+        onDrawRefChange={editor.setDrawRef}
+        onCollapseBoxSelectChange={editor.setCollapseBoxSelect}
+        onPreviewCollapse={editor.previewCollapse}
+        onClusterBoxSelectChange={editor.setClusterBoxSelect}
+        onCreateCluster={editor.createCluster}
+        onAssignCluster={editor.assignCluster}
+        onUndoDrawPoint={editor.undoDrawPoint}
+        onReset={editor.reset}
+      />
+    </section>
+  );
+}

@@ -34,7 +34,6 @@ interface WorkspaceRightRailProps {
   onSelectClusterEdge(edge: GeoFeature<LineGeometry, EdgeProperties>): void;
   onCloseClusterReview(): void;
   onOpenFlightDetail(key: string): Promise<void>;
-  onEnsureDualOverlay(): void;
   onClearInspectedClusterEdges(): void;
 }
 
@@ -55,7 +54,6 @@ export function WorkspaceRightRail({
   onSelectClusterEdge,
   onCloseClusterReview,
   onOpenFlightDetail,
-  onEnsureDualOverlay,
   onClearInspectedClusterEdges,
 }: WorkspaceRightRailProps) {
   const graphBusy = useGraphBusy();
@@ -110,7 +108,6 @@ export function WorkspaceRightRail({
         routeId={inspectedRouteId}
         splitView={splitView}
         onOpenDetail={onOpenFlightDetail}
-        onEnsureOverlay={onEnsureDualOverlay}
         onClose={() => routeInspectionActions.inspectFlights(null)}
       />
     );

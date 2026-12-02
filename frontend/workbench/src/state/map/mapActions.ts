@@ -9,11 +9,7 @@ type MapActionInput<T extends MapLayerAction['type']> = Omit<Extract<MapLayerAct
 function applyMapAction(action: MapLayerAction) {
   const before = useMapLayerStore.getState();
   before.dispatchMapLayer(action);
-  const after = useMapLayerStore.getState();
   const statusStore = useStatusStore.getState();
-  const routeMapView = after.flightsLayer.entries.size > 0 && after.routesLayer.entries.size > 0
-    ? 'route-map'
-    : 'map';
 
   switch (action.type) {
     case 'replace-map-flights-batch':
@@ -34,17 +30,17 @@ function applyMapAction(action: MapLayerAction) {
       statusStore.setStatus(before.flightsLayer.visible ? '已隐藏地图航班图层' : '已显示地图航班图层');
       break;
     case 'replace-map-routes-batch':
-      if (!action.preserveView) navigateTo(routeMapView);
+      if (!action.preserveView) navigateTo('map');
       break;
     case 'isolate-route':
       statusStore.setStatus(action.routeId ? '仅显示所选路径' : '已恢复全部地图路径');
       break;
     case 'focus-route':
-      if (!action.preserveView) navigateTo(routeMapView);
+      if (!action.preserveView) navigateTo('map');
       statusStore.setStatus('已定位路径');
       break;
     case 'fit-map-routes':
-      if (!action.preserveView) navigateTo(routeMapView);
+      if (!action.preserveView) navigateTo('map');
       statusStore.setStatus('已适配全部地图路径');
       break;
     case 'toggle-map-routes-group':

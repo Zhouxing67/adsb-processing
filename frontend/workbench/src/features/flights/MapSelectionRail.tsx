@@ -92,11 +92,6 @@ export function MapSelectionRail({
     if (flightsLayer.focusRequest) setTab('flights');
   }, [flightsLayer.focusRequest]);
 
-  useEffect(() => {
-    if (currentView === 'route-map') setTab('routes');
-    else if (currentView === 'map' && flightsLayer.entries.size > 0) setTab('flights');
-  }, [currentView, flightsLayer.entries.size]);
-
   const updateMapEntry = (key: string, patch: Partial<MapFlightEntry>) => {
     const entry = flightsLayer.entries.get(key);
     if (entry) mapActions.setFlight({ key, value: { ...entry, ...patch } });
@@ -184,7 +179,7 @@ export function MapSelectionRail({
           <KeyboardShortcuts scope="inspection"
             enabled={
               tab === 'flights' &&
-              (splitView || currentView === 'map' || currentView === 'route-map') &&
+              (splitView || currentView === 'map') &&
               flightsLayer.visible &&
               sortedFlights.length > 0
             }

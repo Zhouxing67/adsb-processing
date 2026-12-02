@@ -1,8 +1,4 @@
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
-import type { AngleMeasureEdge } from '@/features/graph-editor/TopologyPanel';
-import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
-import type { MapHighlightState } from '@/features/map/types';
-import { editorActions } from '@/state/editor/useEditorStore';
 import type { MainView } from '@/state/workbench/types';
 import type { DragEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -14,8 +10,6 @@ interface WorkspaceLayoutOptions {
   currentView: MainView;
   topologyOpen: boolean;
   hasRightContext: boolean;
-  hasMapFlights: boolean;
-  hasMapRoutes: boolean;
   onSelectView: SelectView;
 }
 
@@ -33,14 +27,8 @@ export function useWorkspaceLayout({
   currentView,
   topologyOpen,
   hasRightContext,
-  hasMapFlights,
-  hasMapRoutes,
   onSelectView,
 }: WorkspaceLayoutOptions) {
-  const [angleMeasureActive, setAngleMeasureActive] = useState(false);
-  const [angleEdges, setAngleEdges] = useState<AngleMeasureEdge[]>([]);
-  const [mapHighlight, setMapHighlight] = useState<MapHighlightState>(EMPTY_MAP_HIGHLIGHT);
-  const [reviewedClusterId, setReviewedClusterId] = useState<number | null>(null);
   const [zoomLocked, setZoomLocked] = useState(false);
   const [graphEditing, setGraphEditing] = useState(false);
   const [algorithmDemoOpen, setAlgorithmDemoOpen] = useState(false);
@@ -60,14 +48,10 @@ export function useWorkspaceLayout({
     spreadRoutes: true,
     colorByCluster: false,
   });
-  const [flightMapOverlayRoutes, setFlightMapOverlayRoutes] = useState(false);
-  const [routeMapOverlayFlights, setRouteMapOverlayFlights] = useState(false);
   const workspaceRef = useRef<HTMLElement>(null);
 
   const splitView = splitViews !== null;
-  const dualMap = flightMode && hasMapFlights && hasMapRoutes;
-  const effectiveRightContext = hasRightContext || reviewedClusterId !== null;
-  const showRightRail = flightMode ? rightOpen && effectiveRightContext : rightOpen;
+  const showRightRail = flightMode ? rightOpen && hasRightContext : rightOpen;
   const topologyLeft = leftOpen && topologyOpen;
   const flightLeft = flightMode && leftOpen && !topologyLeft;
   const shellLeft = topologyLeft || flightLeft;
@@ -81,38 +65,18 @@ export function useWorkspaceLayout({
           : 'minmax(0, 1fr)';
 
   useEffect(() => {
-    if (!dualMap) {
-      if (currentView === 'route-map') onSelectView('map');
-      setSplitViews(current => (current && current.includes('route-map') ? null : current));
-    }
-  }, [currentView, onSelectView, dualMap]);
-
-  useEffect(() => {
     const frame = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     return () => window.cancelAnimationFrame(frame);
   }, [splitView, leftOpen, showRightRail, flightMode]);
 
-  const prevTopologyOpenRef = useRef(topologyOpen);
   useEffect(() => {
-    const wasOpen = prevTopologyOpenRef.current;
-    prevTopologyOpenRef.current = topologyOpen;
-    if (topologyOpen) {
-      setLeftOpen(true);
-    } else {
-      setAngleMeasureActive(false);
-      setAngleEdges([]);
-      setMapHighlight(EMPTY_MAP_HIGHLIGHT);
-      setReviewedClusterId(null);
-      if (wasOpen) {
-        editorActions.selectFeature({ value: null });
-      }
-    }
+    if (topologyOpen) setLeftOpen(true);
   }, [topologyOpen]);
 
   useEffect(() => {
-    if (effectiveRightContext) setRightOpen(true);
+    if (hasRightContext) setRightOpen(true);
     else if (flightMode) setRightOpen(false);
-  }, [effectiveRightContext, flightMode]);
+  }, [hasRightContext, flightMode]);
 
   useEffect(() => {
     if (!splitViews || splitViews.includes(currentView)) return;
@@ -212,16 +176,11 @@ export function useWorkspaceLayout({
   };
 
   return {
-    angleMeasureActive, setAngleMeasureActive,
-    angleEdges, setAngleEdges, mapHighlight, setMapHighlight,
-    reviewedClusterId, setReviewedClusterId,
     zoomLocked, setZoomLocked, graphEditing, setGraphEditing,
     algorithmDemoOpen, setAlgorithmDemoOpen, splitViews, splitView,
     splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,
     leftOpen, setLeftOpen, rightOpen, setRightOpen, layers, setLayers,
-    flightMapOverlayRoutes, setFlightMapOverlayRoutes,
-    routeMapOverlayFlights, setRouteMapOverlayFlights, workspaceRef,
-    dualMap, showRightRail, topologyLeft, flightLeft, shellLeft, gridTemplateColumns,
+    workspaceRef, showRightRail, topologyLeft, flightLeft, shellLeft, gridTemplateColumns,
     startDrag, finishDrag, dropIntoWorkspace, returnToSingleView,
     handleSplitLayoutChange, handleWorkspaceDragOver, handleWorkspaceDragLeave,
   };
