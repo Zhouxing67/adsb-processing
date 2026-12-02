@@ -3,24 +3,27 @@
 from __future__ import annotations
 
 import os
+from array import array
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from time import perf_counter
 from typing import Any
 
 from pyproj import Proj
 
 from airport_surface import AirportGraph
-from flight import Flight
+from flight import Flight, FlightObservation
 
 from .matcher import Matcher
 from .models import MapMatchingError, MatchConfig
 from .path import EdgeId, Path
 
-DEFAULT_MAX_WORKERS = 8
-DEFAULT_CHUNK_SIZE = 16
+DEFAULT_MAX_WORKERS = 12
+DEFAULT_CHUNK_SIZE = 32
+_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 type FlightSource = Flight | Callable[[], Flight]
 type StopCheck = Callable[[], bool]
@@ -283,6 +286,60 @@ class _RawMatchOutcome:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class _RawMatchInput:
+    """Compact pickle-friendly flight payload carrying only matching fields."""
+
+    key: str
+    flight_id: str
+    movement: str | None
+    org_runway: str | None
+    dst_runway: str | None
+    dep_stand_position: str | None
+    arr_stand_position: str | None
+    od_error: str | None
+    longitudes: array[float]
+    latitudes: array[float]
+
+    @classmethod
+    def from_flight(cls, key: str, flight: Flight) -> _RawMatchInput:
+        obs = flight.observations
+        return cls(
+            key=key,
+            flight_id=flight.flight_id,
+            movement=flight.movement,
+            org_runway=flight.org_runway,
+            dst_runway=flight.dst_runway,
+            dep_stand_position=flight.dep_stand_position,
+            arr_stand_position=flight.arr_stand_position,
+            od_error=flight.od_error,
+            longitudes=array("d", (point.longitude for point in obs)),
+            latitudes=array("d", (point.latitude for point in obs)),
+        )
+
+    def to_flight(self) -> Flight:
+        flight_id = self.flight_id
+        observations = tuple(
+            FlightObservation.from_trusted(
+                flight_id=flight_id,
+                timestamp=_EPOCH_UTC,
+                longitude=lon,
+                latitude=lat,
+            )
+            for lon, lat in zip(self.longitudes, self.latitudes)
+        )
+        return Flight.from_database(
+            flight_id=flight_id,
+            movement=self.movement,
+            observations=observations,
+            org_runway=self.org_runway,
+            dst_runway=self.dst_runway,
+            dep_stand_position=self.dep_stand_position,
+            arr_stand_position=self.arr_stand_position,
+            od_error=self.od_error,
+        )
+
+
 _WORKER_MATCHER: Matcher | None = None
 
 
@@ -296,14 +353,15 @@ def _init_match_worker(graph_payload: tuple[Any, str], config: MatchConfig) -> N
 
 
 def _match_worker_chunk(
-    items: list[tuple[str, Flight]],
+    items: list[_RawMatchInput],
     capture_system_errors: bool,
 ) -> list[_RawMatchOutcome]:
     matcher = _WORKER_MATCHER
     assert matcher is not None
+    flights = ((item.key, item.to_flight()) for item in items)
     return [
         _RawMatchOutcome.from_outcome(outcome)
-        for outcome in match_batch(matcher, items, capture_system_errors=capture_system_errors)
+        for outcome in match_batch(matcher, flights, capture_system_errors=capture_system_errors)
     ]
 
 
@@ -384,6 +442,8 @@ class ParallelBatchMatcher:
 
     def _ensure_pool(self) -> ProcessPoolExecutor:
         if self._pool is None:
+            # Cap OpenBLAS threads in spawned workers to avoid ~1.5 GB/process commit charge.
+            os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
             payload = (self.airport_graph.graph, self.airport_graph.projection.srs)
             self._pool = ProcessPoolExecutor(
                 max_workers=self.workers,
@@ -419,7 +479,7 @@ class ParallelBatchMatcher:
         # Keep at most 2 chunks per worker (one running, one queued) for bounded memory.
         max_in_flight = self.workers * 2
         in_flight: set[_ChunkFuture] = set()
-        chunk: list[tuple[str, Flight]] = []
+        chunk: list[_RawMatchInput] = []
 
         def _drain_completed() -> Iterator[MatchOutcome]:
             nonlocal in_flight
@@ -433,7 +493,7 @@ class ParallelBatchMatcher:
             for key, flight in flights:
                 if should_stop is not None and should_stop():
                     return
-                chunk.append((key, flight))
+                chunk.append(_RawMatchInput.from_flight(key, flight))
                 if len(chunk) >= self.chunk_size:
                     in_flight.add(pool.submit(_match_worker_chunk, chunk, capture_system_errors))
                     chunk = []

@@ -32,6 +32,7 @@ class BatchSettings(BaseModel):
     output_dir: Path = Path("outputs/path_map")
     limit: NonNegativeInt | None = None
     workers: int | None = Field(default=None, ge=1)
+    progress_interval: NonNegativeInt = 100
 
 
 class WorkbenchSettings(BaseModel):

@@ -45,6 +45,17 @@ def run_batch(
             help="Override [batch].workers in config.local.toml (1 for serial).",
         ),
     ] = None,
+    progress_interval: Annotated[
+        int | None,
+        typer.Option(
+            "--progress-interval",
+            min=0,
+            help=(
+                "Override [batch].progress_interval in config.local.toml "
+                "(0 disables progress output)."
+            ),
+        ),
+    ] = None,
 ) -> None:
     """Run offline batch path matching against PostgreSQL and write report artifacts."""
     try:
@@ -63,6 +74,11 @@ def run_batch(
                     match_config=settings.matching,
                     limit=limit if limit is not None else settings.batch.limit,
                     workers=workers if workers is not None else settings.batch.workers,
+                    progress_interval=(
+                        progress_interval
+                        if progress_interval is not None
+                        else settings.batch.progress_interval
+                    ),
                 ).run()
             except database.database_error as error:
                 typer.secho(f"PostgreSQL: {error}", fg=typer.colors.RED, err=True)

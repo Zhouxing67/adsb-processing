@@ -372,3 +372,84 @@ def test_match_outcome_factories_and_match_batch_should_stop():
     )
     assert len(outcomes) == 1
     assert len(seen) == 1
+
+
+def test_raw_match_input_roundtrip_preserves_matching_fields():
+    from path_map.batch import _RawMatchInput
+
+    dep = Flight(
+        [
+            {
+                "flight_id": "CA100",
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "longitude": 116.591234,
+                "latitude": 40.072345,
+                "altitude": 120.0,
+                "dep_stand_position": "301",
+                "org_runway": "36R",
+            },
+            {
+                "flight_id": "CA100",
+                "timestamp": "2026-01-01T00:00:05+00:00",
+                "longitude": 116.592345,
+                "latitude": 40.073456,
+                "altitude": 125.0,
+                "dep_stand_position": "301",
+                "org_runway": "36R",
+            },
+        ],
+        movement="departure",
+    )
+    rebuilt = _RawMatchInput.from_flight("k1", dep).to_flight()
+    assert rebuilt.flight_id == "CA100"
+    assert rebuilt.movement == "departure"
+    assert rebuilt.stand_ref == "301"
+    assert rebuilt.runway_ref == "36R"
+    assert rebuilt.od_error is None
+    assert rebuilt.point_count == 2
+    assert [(p.longitude, p.latitude) for p in rebuilt.observations] == [
+        (116.591234, 40.072345),
+        (116.592345, 40.073456),
+    ]
+    assert all(p.metadata == {} for p in rebuilt.observations)
+
+    no_movement = Flight(
+        [
+            {
+                "flight_id": "NONE1",
+                "timestamp": "2026-01-01T00:00:00+00:00",
+                "longitude": 116.6,
+                "latitude": 40.07,
+            }
+        ],
+        movement=None,
+    )
+    rebuilt_none = _RawMatchInput.from_flight("k2", no_movement).to_flight()
+    assert rebuilt_none.movement is None
+    assert rebuilt_none.stand_ref is None
+    assert rebuilt_none.runway_ref is None
+
+
+def test_prefetch_flights_streams_and_propagates_errors():
+    from cli.batch_matching import _prefetch_flights
+
+    flights = list(flights_with_two_flights())
+    assert [f.flight_id for f in _prefetch_flights(iter(flights), maxsize=1)] == [
+        f.flight_id for f in flights
+    ]
+
+    # Early exit must stop producer cleanly without deadlocking.
+    gen = _prefetch_flights(iter(flights), maxsize=1)
+    first = next(gen)
+    gen.close()
+    assert first.flight_id == flights[0].flight_id
+
+    def failing_source():
+        yield flights[0]
+        raise RuntimeError("db disconnected")
+
+    collected: list[str] = []
+    with pytest.raises(RuntimeError, match="db disconnected"):
+        for item in _prefetch_flights(failing_source(), maxsize=1):
+            collected.append(item.flight_id)
+    assert collected == [flights[0].flight_id]

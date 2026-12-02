@@ -189,7 +189,7 @@ class Flight:
         cls,
         *,
         flight_id: str,
-        movement: str,
+        movement: str | None,
         observations: tuple[FlightObservation, ...],
         number: str | None = None,
         org_name: str | None = None,

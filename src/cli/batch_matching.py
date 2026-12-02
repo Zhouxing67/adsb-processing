@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import queue
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,6 +24,50 @@ from path_map import (
 )
 
 LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
+PREFETCH_QUEUE_SIZE = 512
+_END_OF_STREAM = object()
+
+
+def _prefetch_flights(
+    source: Iterator[Flight], *, maxsize: int = PREFETCH_QUEUE_SIZE
+) -> Iterator[Flight]:
+    """Read flights on a background thread so PostgreSQL I/O overlaps with matching."""
+    buffer: queue.Queue[Flight | BaseException | object] = queue.Queue(maxsize=maxsize)
+    stop_event = threading.Event()
+
+    def _put(item: Flight | BaseException | object) -> bool:
+        while not stop_event.is_set():
+            try:
+                buffer.put(item, timeout=0.1)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def _producer() -> None:
+        try:
+            for flight in source:
+                if not _put(flight):
+                    return
+        except BaseException as error:
+            _put(error)
+        finally:
+            _put(_END_OF_STREAM)
+
+    worker = threading.Thread(target=_producer, name="batch-flight-prefetch", daemon=True)
+    worker.start()
+    try:
+        while True:
+            item = buffer.get()
+            if item is _END_OF_STREAM:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            assert isinstance(item, Flight)
+            yield item
+    finally:
+        stop_event.set()
+        worker.join(timeout=2.0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +96,7 @@ class BatchMatchingRunner:
         match_config: MatchConfig | None = None,
         limit: int | None = None,
         workers: int | None = None,
+        progress_interval: int = 100,
     ) -> None:
         self.graph_path = graph_path
         self.output_dir = output_dir
@@ -58,6 +105,9 @@ class BatchMatchingRunner:
         self.workers = default_match_workers() if workers is None else workers
         if self.workers < 1:
             raise ValueError("workers must be >= 1")
+        if progress_interval < 0:
+            raise ValueError("progress_interval must be >= 0")
+        self.progress_interval = progress_interval
         self.datasets = datasets
 
     def _run_batch(
@@ -71,7 +121,8 @@ class BatchMatchingRunner:
     ) -> tuple[dict[str, Any], BatchStats]:
         started = time.perf_counter()
         stats = BatchStats()
-        inputs = ((flight.flight_id, flight) for flight in dataset.iterate(limit=self.limit))
+        flight_stream = _prefetch_flights(dataset.iterate(limit=self.limit))
+        inputs = ((flight.flight_id, flight) for flight in flight_stream)
         for number, outcome in enumerate(matcher.match_iter(inputs), start=1):
             stats.add(outcome.status, outcome.failure_type, outcome.elapsed_seconds)
             result: dict[str, Any] = {
@@ -111,7 +162,7 @@ class BatchMatchingRunner:
             match_file.write(
                 json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n"
             )
-            if number % 100 == 0:
+            if self.progress_interval > 0 and number % self.progress_interval == 0:
                 match_file.flush()
                 path_file.flush()
                 print(

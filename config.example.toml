@@ -8,7 +8,8 @@ dsn = 'postgresql+psycopg://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb'
 [batch]
 # output_dir = 'outputs/path_map'
 # limit = 10  # Maximum flights per direction. Omit for all flights.
-# workers = 8  # Parallel worker processes. Omit for auto (up to 8); set 1 for serial.
+# workers = 12  # Parallel worker processes. Omit for auto (up to 12); set 1 for serial.
+# progress_interval = 100  # Print progress and flush output every N flights (0 disables).
 
 [workbench]
 # host = '127.0.0.1'

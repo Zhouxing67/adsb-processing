@@ -292,7 +292,7 @@ class FlightObservationRepository:
             return list(OBSERVATION_COLUMNS), fields, inconsistent, observations, total
 
     def iterate(self, movement: str, limit: int | None) -> Iterator[Flight]:
-        batch_size = 200
+        batch_size = 1000
         with self._database.connection() as connection:
             sql = (
                 "SELECT flight_id FROM public.flights "
