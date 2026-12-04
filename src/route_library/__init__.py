@@ -7,6 +7,7 @@ from .airport_od import (
     AirportOdRow,
 )
 from .anomalies import (
+    DEFAULT_MAX_PUSHBACK_REVERSAL_DISTANCE_M,
     AnomalyCode,
     RouteAnomalyReason,
     RouteAnomalyReport,
@@ -46,6 +47,7 @@ __all__ = [
     "AirportOdRepository",
     "AirportOdRow",
     "AnomalyCode",
+    "DEFAULT_MAX_PUSHBACK_REVERSAL_DISTANCE_M",
     "HistoricalRouteLookup",
     "HistoricalRouteQuery",
     "ImportSummary",

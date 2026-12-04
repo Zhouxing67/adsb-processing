@@ -23,33 +23,56 @@ from airport_surface import (
 type DirectedEdgeId = EdgeId
 
 
-def find_closed_loop(edges: Sequence[DirectedEdge]) -> tuple[NodeId, int] | None:
-    """Detect a cycle of >= 3 edges (excludes 2-step pushback reversals ``A -> B -> A``).
+def _is_reverse_edge(left: DirectedEdge, right: DirectedEdge) -> bool:
+    return left.from_ == right.to_ and left.to_ == right.from_ and left.key_ == right.key_
 
-    Returns ``(node, cycle_edge_count)`` for the first detected closed loop, or ``None``.
+
+def collapse_backtracks(edges: Sequence[DirectedEdge]) -> tuple[DirectedEdge, ...]:
+    """Cancel consecutive reverse-same-edge backtracks (spurs) using a stack."""
+    stack: list[DirectedEdge] = []
+    for edge in edges:
+        if stack and _is_reverse_edge(stack[-1], edge):
+            stack.pop()
+        else:
+            stack.append(edge)
+    return tuple(stack)
+
+
+def find_closed_loop(edges: Sequence[DirectedEdge]) -> tuple[NodeId, int] | None:
+    """Detect a true closed cycle after collapsing reverse-same-edge backtracks.
+
+    Multi-edge pushback spurs (e.g. ``A -> B -> C -> B -> A``) collapse cleanly and
+    are not treated as closed loops. Returns ``(node, cycle_edge_count)`` for the
+    first detected cycle, or ``None``.
     """
-    if len(edges) < 3:
+    reduced = collapse_backtracks(edges)
+    if len(reduced) < 2:
         return None
-    first_seen: dict[NodeId, int] = {edges[0].from_: 0}
-    for step, edge in enumerate(edges, start=1):
+    first_seen: dict[NodeId, int] = {reduced[0].from_: 0}
+    for step, edge in enumerate(reduced, start=1):
         node = edge.to_
         previous = first_seen.get(node)
         if previous is not None:
             cycle_edges = step - previous
-            if cycle_edges >= 3:
+            if cycle_edges >= 2:
                 return node, cycle_edges
         else:
             first_seen[node] = step
     return None
 
 
+def find_reversal_indices(edges: Sequence[DirectedEdge]) -> tuple[int, ...]:
+    """Return start edge indices of consecutive 2-step reversals (``u -> v`` then ``v -> u``)."""
+    return tuple(
+        index
+        for index, (left, right) in enumerate(pairwise(edges))
+        if _is_reverse_edge(left, right)
+    )
+
+
 def find_reversals(edges: Sequence[DirectedEdge]) -> tuple[NodeId, ...]:
     """Return pivot nodes of consecutive 2-step reversals (``u -> v`` then ``v -> u``)."""
-    return tuple(
-        left.to_
-        for left, right in pairwise(edges)
-        if left.from_ == right.to_ and left.to_ == right.from_ and left.key_ == right.key_
-    )
+    return tuple(edges[index].to_ for index in find_reversal_indices(edges))
 
 
 @dataclass(frozen=True, slots=True)

@@ -21,7 +21,9 @@ from .path import (
     PathGraphMismatch,
     PathOD,
     PathRecord,
+    collapse_backtracks,
     find_closed_loop,
+    find_reversal_indices,
     find_reversals,
 )
 
@@ -43,6 +45,8 @@ __all__ = [
     "PathGraphMismatch",
     "PathOD",
     "PathRecord",
+    "collapse_backtracks",
     "find_closed_loop",
+    "find_reversal_indices",
     "find_reversals",
 ]

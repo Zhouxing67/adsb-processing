@@ -430,7 +430,7 @@ class RouteLibraryService:
             )
         if not entries:
             return {"checked_count": 0, "anomalous_count": 0, "items": []}
-        reports = detect_route_anomalies(entries)
+        reports = detect_route_anomalies(entries, airport_graph=self.airport_graph)
         by_id = {entry.route_id: entry for entry in entries}
         anomalous_items = []
         for report in reports:

@@ -89,6 +89,7 @@ export const ROUTE_SOURCE_LABELS: Record<string, string> = {
 
 export const ROUTE_ANOMALY_LABELS: Record<string, string> = {
   closed_loop: '闭合环路',
+  invalid_reversal: '异常折返',
 };
 
 export const STAND_CLUSTER_COLORS = [
