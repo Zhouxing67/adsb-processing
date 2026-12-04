@@ -25,6 +25,7 @@ outputs/
 
 # Local databases and configuration
 /config.local.toml
+ingest.toml
 *.duckdb
 *.duckdb.wal
 .duckdb_temp/

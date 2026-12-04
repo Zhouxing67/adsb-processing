@@ -1,9 +1,9 @@
-"""Tests for the standalone PEP 723 DuckDB + PostgreSQL CSV ingestion script."""
+"""Tests for the standalone config-driven DuckDB + PostgreSQL CSV ingestion script."""
 
 from __future__ import annotations
 
 import ast
-import json
+import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -51,16 +51,117 @@ def test_script_has_pep723_metadata_and_minimal_imports():
     assert imported.isdisjoint(forbidden), f"Unexpected imports: {sorted(imported & forbidden)}"
 
 
-def test_resolve_source_month_infers_and_validates():
-    assert ingest.resolve_source_month(Path("M_adsb_data_2024-06-2.csv"), None) == "2024-06"
-    assert ingest.resolve_source_month(Path("/data/2025-11_pek.csv.gz"), None) == "2025-11"
-    assert ingest.resolve_source_month(Path("raw.csv"), "2024-07") == "2024-07"
+def test_first_run_generates_default_config_and_exits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    cfg = tmp_path / "ingest.toml"
+    assert not cfg.exists()
 
-    with pytest.raises(ValueError, match="Invalid --source-month"):
-        ingest.resolve_source_month(Path("raw.csv"), "2024-13")
+    rc = ingest.main(["--config", str(cfg)])
+    assert rc == 0
+    assert cfg.is_file()
+    parsed = tomllib.loads(cfg.read_text(encoding="utf-8"))
+    assert parsed["airport"]["iata"] == "PEK"
+    assert parsed["options"]["skip_existing"] is True
+    assert len(parsed["batches"]) == 1
+    assert "Generated default config" in capsys.readouterr().out
 
-    with pytest.raises(ValueError, match="Cannot infer YYYY-MM"):
-        ingest.resolve_source_month(Path("raw_no_date.csv"), None)
+
+def test_load_config_resolves_relative_paths_and_validates_batches(tmp_path: Path):
+    boundary = tmp_path / "airport_boundary.geojson"
+    boundary.write_text("{}", encoding="utf-8")
+    sep = tmp_path / "adsb_data_2024-09-2.csv"
+    oct_ = tmp_path / "adsb_data_2024-10-2.csv"
+    sep.write_text("", encoding="utf-8")
+    oct_.write_text("", encoding="utf-8")
+
+    cfg_path = tmp_path / "ingest.toml"
+    cfg_path.write_text(
+        """
+[database]
+dsn = "postgresql://u:p@127.0.0.1:5432/adsb"
+
+[airport]
+name = "北京首都"
+iata = "PEK"
+boundary_path = "airport_boundary.geojson"
+max_groundspeed_kt = 28.0
+
+[options]
+skip_existing = false
+dry_run = false
+
+[[batches]]
+month = "2024-09"
+file = "adsb_data_2024-09-2.csv"
+note = "september batch"
+
+[[batches]]
+month = "2024-10"
+file = "adsb_data_2024-10-2.csv"
+""",
+        encoding="utf-8",
+    )
+
+    cfg = ingest.load_config(cfg_path, dry_run_override=True)
+    assert cfg.pg_dsn == "postgresql://u:p@127.0.0.1:5432/adsb"
+    assert cfg.boundary_path == boundary.resolve()
+    assert cfg.max_groundspeed_kt == 28.0
+    assert cfg.skip_existing is False
+    assert cfg.dry_run is True
+    assert cfg.batches == (
+        ingest.BatchSpec(month="2024-09", file=sep.resolve(), note="september batch"),
+        ingest.BatchSpec(month="2024-10", file=oct_.resolve(), note=None),
+    )
+
+    # Duplicate month fails fast
+    cfg_path.write_text(
+        """
+[airport]
+boundary_path = "airport_boundary.geojson"
+
+[[batches]]
+month = "2024-09"
+file = "adsb_data_2024-09-2.csv"
+
+[[batches]]
+month = "2024-09"
+file = "adsb_data_2024-10-2.csv"
+""",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Duplicate batch month"):
+        ingest.load_config(cfg_path)
+
+    # Invalid month format fails fast
+    cfg_path.write_text(
+        """
+[airport]
+boundary_path = "airport_boundary.geojson"
+
+[[batches]]
+month = "2024-13"
+file = "adsb_data_2024-09-2.csv"
+""",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="expected YYYY-MM"):
+        ingest.load_config(cfg_path)
+
+    # Missing CSV file fails fast
+    cfg_path.write_text(
+        """
+[airport]
+boundary_path = "airport_boundary.geojson"
+
+[[batches]]
+month = "2024-11"
+file = "missing_2024-11.csv"
+""",
+        encoding="utf-8",
+    )
+    with pytest.raises(FileNotFoundError, match="CSV file not found"):
+        ingest.load_config(cfg_path)
 
 
 def test_resolve_pg_dsn_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -72,29 +173,35 @@ def test_resolve_pg_dsn_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.delenv("ADSB_PG_DSN", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    assert ingest.resolve_pg_dsn(None, config_path=cfg) == "postgresql://u:p@127.0.0.1:5432/from_toml"
+    assert (
+        ingest.resolve_pg_dsn(None, fallback_config_path=cfg)
+        == "postgresql://u:p@127.0.0.1:5432/from_toml"
+    )
 
     monkeypatch.setenv("DATABASE_URL", "postgres://u:p@127.0.0.1:5432/from_database_url")
     assert (
-        ingest.resolve_pg_dsn(None, config_path=cfg)
+        ingest.resolve_pg_dsn(None, fallback_config_path=cfg)
         == "postgresql://u:p@127.0.0.1:5432/from_database_url"
     )
 
     monkeypatch.setenv("ADSB_PG_DSN", "postgresql://u:p@127.0.0.1:5432/from_adsb_env")
     assert (
-        ingest.resolve_pg_dsn(None, config_path=cfg)
+        ingest.resolve_pg_dsn(None, fallback_config_path=cfg)
         == "postgresql://u:p@127.0.0.1:5432/from_adsb_env"
     )
 
     assert (
-        ingest.resolve_pg_dsn("postgresql+psycopg://u:p@127.0.0.1:5432/from_cli", config_path=cfg)
-        == "postgresql://u:p@127.0.0.1:5432/from_cli"
+        ingest.resolve_pg_dsn(
+            "postgresql+psycopg://u:p@127.0.0.1:5432/from_ingest_toml",
+            fallback_config_path=cfg,
+        )
+        == "postgresql://u:p@127.0.0.1:5432/from_ingest_toml"
     )
 
     monkeypatch.delenv("ADSB_PG_DSN", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with pytest.raises(ValueError, match="Missing PostgreSQL DSN"):
-        ingest.resolve_pg_dsn(None, config_path=tmp_path / "missing.toml")
+        ingest.resolve_pg_dsn(None, fallback_config_path=tmp_path / "missing.toml")
 
 
 class _FakeResult:
@@ -115,14 +222,14 @@ class _FakeCursor:
 
 
 def test_verify_schema_ready_fails_fast_when_missing():
-    all_objects = {*ingest.REQUIRED_TABLES, ingest.REQUIRED_PARTITION_FUNC}
+    all_objects = set(ingest.REQUIRED_TABLES)
     ingest.verify_schema_ready(_FakeCursor(all_objects))
 
     with pytest.raises(RuntimeError, match="01_core_tables.sql"):
         ingest.verify_schema_ready(_FakeCursor({"public.flights"}))
 
 
-def test_duckdb_pipeline_filters_dedups_and_aggregates(tmp_path: Path):
+def test_duckdb_pipeline_filters_dedups_and_verifies_dominant_month(tmp_path: Path):
     csv_path = tmp_path / "M_adsb_data_2024-06.csv"
     csv_path.write_text(
         "\n".join(
@@ -138,7 +245,7 @@ def test_duckdb_pipeline_filters_dedups_and_aggregates(tmp_path: Path):
                 "CA1234,上海虹桥,北京首都,A320,b-1234,18L,36R,,501,"
                 "2024-05-31 23:00:00,2024-06-01 01:00:00,2024-05-31 23:05:00,2024-06-01 01:02:00,"
                 "2024-06-01 01:05:00,116.60,40.08,35,20,0,180",
-                # Second point for same arrival with conflicting stand 502 -> conflict recorded
+                # Second point for same arrival with conflicting stand 502
                 "CA1234,上海虹桥,北京首都,A320,b-1234,18L,36R,,502,"
                 "2024-05-31 23:00:00,2024-06-01 01:00:00,2024-05-31 23:05:00,2024-06-01 01:02:00,"
                 "2024-06-01 08:05:00,116.61,40.08,35,25,0,180",
@@ -166,41 +273,112 @@ def test_duckdb_pipeline_filters_dedups_and_aggregates(tmp_path: Path):
             SELECT 116.5 AS min_lon, 116.7 AS max_lon, 40.0 AS min_lat, 40.15 AS max_lat
             """
         )
-        summary = ingest.build_surface_tables(
-            con,
-            csv_path,
-            "2024-06",
-            spatial_predicate="TRUE",
-        )
+        summary = ingest.build_surface_observations(con, csv_path, spatial_predicate="TRUE")
 
-        assert summary.arr_flights == 1
-        assert summary.arr_rows == 2
-        assert summary.dep_flights == 0
-        assert summary.dep_rows == 0
-        assert summary.utc_months == (
-            datetime(2024, 5, 1, 0, 0, tzinfo=timezone.utc),
-            datetime(2024, 6, 1, 0, 0, tzinfo=timezone.utc),
-        )
+        assert summary == ingest.IngestSummary(arr_flights=1, arr_rows=2, dep_flights=0, dep_rows=0)
+        ingest.verify_dominant_month(con, "2024-06")
+        with pytest.raises(ValueError, match="Data month mismatch"):
+            ingest.verify_dominant_month(con, "2024-07")
 
-        flight_row = con.execute(
-            """
-            SELECT movement, flight_id, number, a_num, raw_stand_position, stand_count, stands,
-                   point_count
-            FROM flight_summaries
-            """
-        ).fetchone()
-        assert flight_row == (
-            "arrival",
-            "CA1234_20240601010200",
-            "CA1234",
-            "B-1234",
-            None,
-            2,
-            ["501", "502"],
-            2,
-        )
+        rows = con.execute(
+            "SELECT movement, flight_id, a_num, stand_raw FROM surface_obs ORDER BY ts"
+        ).fetchall()
+        assert rows == [
+            ("arrival", "CA1234_20240601010200", "B-1234", "501"),
+            ("arrival", "CA1234_20240601010200", "B-1234", "502"),
+        ]
 
-        conflicts = json.loads(
-            ingest._build_conflicts_json("arrival", ["CA1234"], ["501", "502"], ["18L"], ["36R"])
+
+def test_july_csv_without_registration_runways_or_stands(tmp_path: Path):
+    csv_path = tmp_path / "adsb_data_2024-07.csv"
+    csv_path.write_text(
+        "fid,fnum,org_name,dst_name,r_type,sche_dep,sche_arr,actual_dep,actual_arr,time_,"
+        "lon,lat,height,speed,vspeed,angle,org_tinezone,dst_tinezone,actual_deptime,"
+        "actual_arrtime,p_time\n"
+        "0331687cc3cc26db2b38d64bf6c5a2c5,CA863,北京首都,雅典,Airbus A350-941,"
+        "2024-07-01 02:30:00,2024-07-01 09:00:00,2024-07-01 03:53:00,2024-07-01 08:36:00,"
+        "2024-07-01 03:26:55,116.6035,40.0744,0.0,3.704,-128.0,129.0,28800,10800,"
+        "1719777180,1719794160,1719775615\n",
+        encoding="utf-8",
+    )
+    with duckdb.connect() as con:
+        con.execute(
+            "CREATE TEMP TABLE airport_boundary AS SELECT "
+            "116.5 AS min_lon, 116.7 AS max_lon, 40.0 AS min_lat, 40.15 AS max_lat"
         )
-        assert conflicts == {"arr_stand_position": ["501", "502"]}
+        summary = ingest.build_surface_observations(con, csv_path, spatial_predicate="TRUE")
+        assert summary == ingest.IngestSummary(arr_flights=0, arr_rows=0, dep_flights=1, dep_rows=1)
+        ingest.verify_dominant_month(con, "2024-07")
+        assert con.execute(
+            "SELECT flight_id, a_num, org_runway, dst_runway, stand_raw FROM surface_obs"
+        ).fetchone() == ("CA863_20240701035300", None, None, None, None)
+
+
+def test_cross_month_ingest_recomputes_flight_summary_across_months(tmp_path: Path):
+    from flight.flight_repository import FlightDatabase
+    from tests.flight_database_fixture import reset_test_database
+
+    dsn = reset_test_database()
+    pg_dsn = ingest._normalize_psycopg_dsn(dsn)
+
+    full_header = (
+        "fnum,org_name,dst_name,r_type,a_num,org_runway,dst_runway,"
+        "dep_stand_position,arr_stand_position,sche_dep,sche_arr,actual_dep,actual_arr,"
+        "time_,lon,lat,height,speed,vspeed,angle"
+    )
+    sparse_header = (
+        "fnum,org_name,dst_name,r_type,sche_dep,sche_arr,actual_dep,actual_arr,"
+        "time_,lon,lat,height,speed,vspeed,angle"
+    )
+    june_csv = tmp_path / "M_adsb_data_2024-06.csv"
+    june_csv.write_text(
+        "\n".join(
+            [
+                full_header,
+                "CA1234,上海虹桥,北京首都,A320,B-1234,18L,36R,,501,"
+                "2024-06-30 22:00:00,2024-06-30 23:55:00,2024-06-30 22:05:00,2024-06-30 23:58:00,"
+                "2024-06-30 23:59:00,116.60,40.08,35,20,0,180",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    july_csv = tmp_path / "M_adsb_data_2024-07.csv"
+    july_csv.write_text(
+        "\n".join(
+            [
+                sparse_header,
+                "CA1234,上海虹桥,北京首都,A320,"
+                "2024-06-30 22:00:00,2024-06-30 23:55:00,2024-06-30 22:05:00,2024-06-30 23:58:00,"
+                "2024-07-01 00:02:00,116.61,40.08,35,18,0,180",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    for csv_path, month in ((june_csv, "2024-06"), (july_csv, "2024-07")):
+        with duckdb.connect(":memory:") as con:
+            con.execute(
+                """
+                CREATE TEMP TABLE airport_boundary AS
+                SELECT 116.5 AS min_lon, 116.7 AS max_lon, 40.0 AS min_lat, 40.15 AS max_lat
+                """
+            )
+            summary = ingest.build_surface_observations(con, csv_path, spatial_predicate="TRUE")
+            ingest.verify_dominant_month(con, month)
+            ingest._write_to_postgres(con, pg_dsn, month, csv_path, summary)
+
+    flight_db = FlightDatabase(dsn)
+    try:
+        summaries = list(flight_db.catalogue.summaries())
+        assert len(summaries) == 1
+        assert summaries[0].flight_id == "CA1234_20240630235800"
+        assert summaries[0].point_count == 2
+        assert summaries[0].stand_position == "501"
+        assert summaries[0].runway == "36R"
+        assert summaries[0].start_time == datetime(2024, 6, 30, 15, 59, tzinfo=timezone.utc)
+        assert summaries[0].end_time == datetime(2024, 6, 30, 16, 2, tzinfo=timezone.utc)
+
+        loaded = flight_db.observations.flight("arrival", "CA1234_20240630235800")
+        assert len(loaded.observations) == 2
+    finally:
+        flight_db.close()

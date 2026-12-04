@@ -35,15 +35,14 @@ FROM public.flights
 WHERE conflict_fields <> '{}'::jsonb
 ORDER BY movement, flight_id;
 
--- 4. 分区分布健康检查（确认 adsb_observations_default 为 0 行）
+-- 4. 观测表容量与按月分布检查
 SELECT
-    c.relname AS partition_name,
-    pg_size_pretty(pg_total_relation_size(c.oid)) AS total_size
-FROM pg_inherits i
-JOIN pg_class c ON c.oid = i.inhrelid
-JOIN pg_class p ON p.oid = i.inhparent
-WHERE p.relname = 'adsb_observations'
-ORDER BY c.relname;
+    source_month,
+    COUNT(*) AS obs_rows,
+    pg_size_pretty(pg_total_relation_size('public.adsb_observations')) AS table_total_size
+FROM public.adsb_observations
+GROUP BY source_month
+ORDER BY source_month;
 
 -- 5. 验证航班集合（与 FlightCatalogueRepository.validation_flights 口径一致）
 WITH cohort AS (

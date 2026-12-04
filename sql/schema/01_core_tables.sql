@@ -93,37 +93,14 @@ CREATE TABLE IF NOT EXISTS public.adsb_observations (
     vertical_rate REAL,
     track         REAL,
     source_month  TEXT
-) PARTITION BY RANGE (ts);
-
-CREATE TABLE IF NOT EXISTS public.adsb_observations_default
-PARTITION OF public.adsb_observations DEFAULT;
+);
 
 CREATE INDEX IF NOT EXISTS idx_adsb_observations_flight_ts
 ON public.adsb_observations (flight_pk, ts);
 
-CREATE OR REPLACE FUNCTION public.ensure_observations_month_partition(target_ts TIMESTAMPTZ)
-RETURNS TEXT
-LANGUAGE plpgsql
-AS $$
-DECLARE
-    month_start TIMESTAMPTZ;
-    month_end   TIMESTAMPTZ;
-    part_name   TEXT;
-BEGIN
-    month_start := date_trunc('month', target_ts AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
-    month_end := month_start + INTERVAL '1 month';
-    part_name := format('adsb_observations_%s', to_char(month_start AT TIME ZONE 'UTC', 'YYYY_MM'));
-
-    EXECUTE format(
-        'CREATE TABLE IF NOT EXISTS public.%I PARTITION OF public.adsb_observations '
-        'FOR VALUES FROM (%L) TO (%L)',
-        part_name,
-        month_start,
-        month_end
-    );
-    RETURN part_name;
-END;
-$$;
+CREATE INDEX IF NOT EXISTS idx_adsb_observations_source_month
+ON public.adsb_observations (source_month)
+WHERE source_month IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.ingest_batches (
     source_month TEXT PRIMARY KEY,
