@@ -26,6 +26,7 @@ def test_root_help_lists_all_subcommands():
 def test_subcommand_help_pages():
     assert "build" in runner.invoke(app, ["surface", "--help"]).output
     assert "edit" in runner.invoke(app, ["surface", "--help"]).output
+    assert "export-od" in runner.invoke(app, ["surface", "--help"]).output
     assert "batch" in runner.invoke(app, ["match", "--help"]).output
     assert "workbench" in runner.invoke(app, ["match", "--help"]).output
     assert "import" in runner.invoke(app, ["routes", "--help"]).output
@@ -69,6 +70,57 @@ def test_surface_edit_dispatches_to_open_workbench(tmp_path: Path, monkeypatch):
     assert recorded["save_path"] == graph_file.resolve()
     assert recorded["port"] == 9999
     assert recorded["open_browser"] is False
+
+
+def test_surface_export_od_dispatches_to_repository(tmp_path: Path, monkeypatch):
+    graph_file = tmp_path / "zbaa_final.json"
+    graph_file.write_text("{}", encoding="utf-8")
+    closed: list[bool] = []
+    recorded: dict[str, Any] = {}
+
+    class FakeConnection:
+        database_error = RuntimeError
+
+        def __init__(self, dsn: str, *, read_only: bool) -> None:
+            recorded["dsn"] = dsn
+            recorded["read_only"] = read_only
+
+        def close(self) -> None:
+            closed.append(True)
+
+    class FakeRepo:
+        def __init__(self, connection: Any) -> None:
+            recorded["connection"] = connection
+
+        def sync_graph(self, graph: Any, *, replace: bool) -> Any:
+            recorded["graph"] = graph
+            recorded["replace"] = replace
+            return SimpleNamespace(
+                stands=351,
+                runways=6,
+                total=357,
+                inserted=357,
+                existing=0,
+                deleted=0,
+            )
+
+    settings = SimpleNamespace(
+        graph_path=graph_file,
+        database=SimpleNamespace(dsn="postgresql://test"),
+    )
+    monkeypatch.setattr(surface_cli, "load_settings", lambda: settings)
+    monkeypatch.setattr(surface_cli, "load_graph", lambda path: ("loaded", path))
+    monkeypatch.setattr(surface_cli, "PostgresConnection", FakeConnection)
+    monkeypatch.setattr(surface_cli, "AirportOdRepository", FakeRepo)
+
+    result = runner.invoke(app, ["surface", "export-od", "--append"])
+    assert result.exit_code == 0
+    assert recorded["dsn"] == "postgresql://test"
+    assert recorded["read_only"] is False
+    assert recorded["graph"] == ("loaded", graph_file.resolve())
+    assert recorded["replace"] is False
+    assert "stands=351 runways=6 total=357" in result.output
+    assert closed == [True]
 
 
 def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):

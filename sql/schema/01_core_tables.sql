@@ -196,3 +196,10 @@ CREATE TABLE IF NOT EXISTS public.route_flight_matches (
 
 CREATE INDEX IF NOT EXISTS idx_route_flight_matches_route
 ON public.route_flight_matches (route_id);
+
+CREATE TABLE IF NOT EXISTS public.airports_od (
+    odid BIGSERIAL PRIMARY KEY,
+    ref  TEXT NOT NULL CONSTRAINT chk_airports_od_ref_not_blank CHECK (btrim(ref) <> ''),
+    type TEXT NOT NULL CHECK (type IN ('stand', 'runway')),
+    UNIQUE (type, ref)
+);

@@ -60,7 +60,8 @@ def reset_test_database(dsn: str | None = None) -> str:
         with connection.cursor() as cur:
             cur.execute(
                 "TRUNCATE TABLE public.adsb_observations, public.flights, "
-                "public.ingest_batches, public.match_issues, public.route_library "
+                "public.ingest_batches, public.match_issues, public.route_library, "
+                "public.airports_od "
                 "RESTART IDENTITY CASCADE"
             )
         connection.commit()

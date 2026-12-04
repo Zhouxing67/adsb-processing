@@ -1,5 +1,11 @@
 """Airport taxi route library persisted in PostgreSQL."""
 
+from .airport_od import (
+    AIRPORTS_OD_TABLE,
+    AirportOdExportSummary,
+    AirportOdRepository,
+    AirportOdRow,
+)
 from .anomalies import (
     AnomalyCode,
     RouteAnomalyReason,
@@ -35,6 +41,10 @@ from .repository import (
 )
 
 __all__ = [
+    "AIRPORTS_OD_TABLE",
+    "AirportOdExportSummary",
+    "AirportOdRepository",
+    "AirportOdRow",
     "AnomalyCode",
     "HistoricalRouteLookup",
     "HistoricalRouteQuery",

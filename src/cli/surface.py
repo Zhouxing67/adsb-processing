@@ -8,6 +8,9 @@ from typing import Annotated
 import typer
 
 from airport_surface import DEFAULT_GRAPH_PATH, graph_id, load_graph, save_graph
+from config import load_settings
+from db import PostgresConnection
+from route_library import AirportOdRepository
 
 DEFAULT_OUTPUT_DIRECTORY = Path("data/graphs")
 
@@ -157,3 +160,49 @@ def edit_surface(
         port=port,
         open_browser=not no_browser,
     )
+
+
+@surface_app.command("export-od")
+def export_surface_od(
+    graph: Annotated[
+        Path | None,
+        typer.Option(
+            "--graph",
+            help="Input airport graph JSON path (defaults to graph_path in config).",
+        ),
+    ] = None,
+    append: Annotated[
+        bool,
+        typer.Option(
+            "--append",
+            help="Keep existing rows in public.airports_od instead of removing stale entries.",
+        ),
+    ] = False,
+) -> None:
+    """Export stand and runway OD refs from an AirportGraph into PostgreSQL public.airports_od."""
+    try:
+        settings = load_settings()
+        input_path = (graph if graph is not None else settings.graph_path).resolve()
+        if not input_path.is_file():
+            typer.secho(f"Input graph does not exist: {input_path}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=1)
+
+        airport_graph = load_graph(input_path)
+        connection = PostgresConnection(settings.database.dsn, read_only=False)
+        try:
+            repository = AirportOdRepository(connection)
+            try:
+                summary = repository.sync_graph(airport_graph, replace=not append)
+            except connection.database_error as error:
+                typer.secho(f"PostgreSQL: {error}", fg=typer.colors.RED, err=True)
+                raise typer.Exit(code=2) from error
+            typer.echo(
+                f"Exported public.airports_od from {input_path}: "
+                f"stands={summary.stands} runways={summary.runways} total={summary.total} "
+                f"inserted={summary.inserted} existing={summary.existing} deleted={summary.deleted}"
+            )
+        finally:
+            connection.close()
+    except (OSError, TypeError, ValueError) as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from error
