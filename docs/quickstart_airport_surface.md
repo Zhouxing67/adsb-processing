@@ -79,6 +79,6 @@ uv run adsb surface edit `
 ## 4. 编辑器操作要点
 
 - **查看与检查**：页面初始处于只读查看状态，可按节点、边端点或机位编号 `ref` 搜索，也可打开拓扑检查面板定位断头路、孤立节点与属性缺失。
-- **进入编辑**：点击「编辑图」后，左侧工具支持切分边、绘制缺失连接、恢复来源连接、合并重合节点、人工吸附和删除；属性浮层可修改 `aeroway`（`taxiway`、`runway`、`parking_position`）、`name` 和 `ref`。
+- **进入编辑**：点击「编辑图」后，左侧工具支持切分边、绘制缺失连接、从来源边派生连接、预览并收缩节点集合，以及删除节点或边；属性浮层可修改 `aeroway`（`taxiway`、`runway`、`parking_position`）、`name` 和 `ref`。
 - **保存生效**：「保存属性」仅应用到当前会话（支持「撤销」）；点击顶部「保存」或「完成」才会执行不变量校验并写入 JSON 文件。
 - **对接下游**：修订完成后，将最终图路径写入 `config.local.toml` 的 `graph_path = 'data/graphs/zbaa_final.json'`，即可供 [主线三：路径匹配](quickstart_matching.md) 使用。

@@ -77,39 +77,13 @@ Current thread 0x0000b35c (most recent call first):
   File "<string>", line 9 in <module>
 ```
 
-> 仓库中另有分层压测脚本 [scripts/isolate_native_crash.py](../scripts/isolate_native_crash.py) 与 [scripts/minimal_networkx_repro.py](../scripts/minimal_networkx_repro.py)，可用于在不同层做更长时间的压力对照。
+## 5. 已知范围与待验证原因
 
----
+上面的单线程脚本在当时的 Windows 环境中也能触发异常。这将排查范围缩小到了项目依赖之外，但现有记录不足以确定具体原因。保留解释器版本、运行次数和完整错误输出，再做两组对照：
 
-## 5. 根因分析
+1. 在同一机器上更换 Python 补丁版本，比较相同脚本的失败频率。
+2. 在另一台机器上使用相同解释器构建重复运行。结合两组结果判断下一步应检查解释器、系统环境还是硬件稳定性。有限轮次全部通过仍可能漏掉间歇故障。
 
-既然**零第三方 C 扩展、单线程纯 Python 代码**就能稳定复现 `access violation`、`_PyEval_EvalFrameDefault: Executing a cache.` 和 `ValueError: generator already executing`，根因只可能落在以下两个层面之一：
+## 6. 对当前项目的影响
 
-### 可能原因 A：CPython 3.13.15（Windows 构建）解释器自身缺陷
-- CPython 3.13 的自适应字节码特化器（PEP 659 inline cache）与高频嵌套生成器表达式（列表推导式内嵌 `any(<genexpr>)`）交互时，若存在字节码缓存/引用计数或帧复用缺陷，会导致 `_PyEval_EvalFrameDefault: Executing a cache.`、`generator already executing` 以及堆对象错位。
-- 为什么“导入更多标准库”更容易复现？因为加载大量模块后堆更满、内存布局更复杂，高频分配临时生成器对象时触发 GC 与内存页复用的概率大幅上升。
-
-### 可能原因 B：本机硬件/内存稳定性问题（不可忽视）
-- 在 Windows 台式机/笔记本上，**内存条不稳定（如 XMP 超频）、CPU 电压/微码不稳定（典型如 Intel 13/14 代 Raptor Lake 缩缸或欠压）**在单线程高密度指针追踪（Python 解释器循环 + GC 遍历正是典型的指针密集型负载）下，会表现为**完全一致的症状**：随机 `access violation`、偶发 `AttributeError`（指针位翻转）、`MemoryError` 和 `Executing a cache`。
-
-### 如何 1 分钟区分原因 A 与原因 B？
-
-直接拿第 4 节的最小复现脚本做两个对照实验：
-1. **换 Python 版本（同机对照）**：在本机安装另一个 Python 版本（如 Python 3.12 或其他 3.13 补丁版本）连跑 20 轮上述脚本。
-   - 若仅 `3.13.15` 崩、其他版本 20/20 全通过 → **基本确认是 CPython 3.13.15 构建问题**。
-   - 若多个 Python 版本在本机都随机崩 → **高度怀疑硬件/内存/CPU 稳定性**，建议跑 Windows 内存诊断 / MemTest86 / Prime95 或检查 BIOS 微码与 XMP 设置。
-2. **换机器（同版本对照）**：在另一台电脑上用相同 `Python 3.13.15` 跑 20 轮上述脚本。
-   - 若另一台电脑也复现 → **确认为 CPython 3.13.15 自身 bug**（可直接向 CPython 上游提 issue）。
-   - 若另一台电脑完全不复现 → **确认为当前机器硬件/系统环境问题**。
-
----
-
-## 6. 项目中的缓解与工程建议
-
-1. **消除无谓的 $O(N^2)$ 高频对象分配（已落地）**
-   - 原本 [validation.py](../src/airport_surface/validation.py)（原 `graph.py`）中的 `validate_source_intervals()` 对每条来源边（1,046 条）都全表扫描一遍图边（2,739 条），产生约 286 万次带嵌套生成器的迭代，极易引爆该问题。
-   - 改为单遍扫描 $O(|E| + |S|)$ 后，迭代降至 2,739 次，`scripts/build_airport_graph.py` 已稳定跑通且速度提升近千倍。
-2. **大批量匹配时的防御措施**
-   - 尽量避免在热循环中高频嵌套 `any(... for ...)` 生成器表达式（必要时展开为普通 `for` 循环减少帧对象分配）。
-   - 批处理入口（`uv run --extra stand-editing python -m src`）已按每 100 条航班刷新 JSONL；若单次全量跑出现进程崩溃，建议按 `[batch].limit` 分批或先完成第 5 节的版本/硬件排查以根治。
-   - **不建议在生产代码中全局 `gc.disable()`**：实测关闭 GC 只能降低崩溃频率，无法根除（仍会出现 `generator already executing`），且长时间运行会导致循环引用内存持续增长。
+来源区间验证已改为单遍归集图边，减少重复扫描。批处理入口为 `uv run adsb match batch`。排查时可用 `--workers 1 --limit 100` 缩小输入和并发范围。进度刷新会写出部分 JSONL，只有整次运行成功结束后才会写出 `summary.json`。

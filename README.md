@@ -17,7 +17,7 @@
 | 导入原始 CSV | `ADSB_PG_DSN=... uv run scripts/ingest_csv_to_postgres.py <csv>` | 独立单文件脚本（DuckDB `spatial` + `psycopg`，可拷至远程服务器运行）。 |
 | 构建前端 | `pnpm --dir frontend/workbench build` | 编译浏览器工作台静态资源（首次或前端更新后执行）。 |
 | 航班工作台 | `uv run adsb match workbench` | 筛选航班、编辑机位、提交匹配、轨迹对比与路径库审校（机场图只读）。 |
-| 批量匹配 | `uv run adsb match batch` | 离线顺序匹配全部航班，输出路径、结果与统计报告。 |
+| 批量匹配 | `uv run adsb match batch` | 按进港、离港分别匹配，输出图快照、路径、航班结果和统计报告。用 --workers 1 可串行运行。 |
 | 路径库入库 | `uv run adsb routes import outputs/path_map/<run_id>` | 将批匹配结果去重导入 PostgreSQL `public.route_library` 表（加 `--append` 可增量追加）。 |
 | 机场图编辑 | `uv run adsb surface edit` | 检查和修复机场路网 JSON（传 `--output` 可另存修订版）。 |
 

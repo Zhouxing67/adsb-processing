@@ -17,7 +17,7 @@ from route_library import HistoricalRouteQuery, RouteLibraryRepository
 
 settings = load_settings()
 airport_graph = load_graph(settings.graph_path)
-routes = RouteLibraryRepository(PostgresConnection(settings.database))
+routes = RouteLibraryRepository(PostgresConnection(settings.database.dsn))
 query = HistoricalRouteQuery(airport_graph, routes)
 
 # 1. 按计划 OD 字段查询（起飞前/落地前无轨迹场景）
@@ -34,10 +34,10 @@ paths = query.get_paths_by_od("departure", stand_ref="009", runway_ref="01")
 ```powershell
 # 默认模式：先清理当前 graph_id 下旧的 candidate 记录，再导入本批去重路径
 # （完整保留已人工审校的 verified / rejected / manual 记录及其他 graph_id 的数据）
-uv run python -m route_library import outputs/path_map/<run_id>
+uv run adsb routes import outputs/path_map/<run_id>
 
 # 增量追加模式：保留已有 candidate，仅追加本次新出现的路径
-uv run python -m route_library import --append outputs/path_map/<run_id>
+uv run adsb routes import --append outputs/path_map/<run_id>
 ```
 
 ## Python 常用入口

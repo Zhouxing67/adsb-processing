@@ -68,7 +68,7 @@ flowchart TD
 
 1. **Phase 1（纯轨迹优先）**：先不拼接虚拟 OD 边界层，直接执行转角约束解码（离港允许推出区内单次折返）。裁剪跑道本体边后由 `_is_valid_pure_path` 验收：首尾必须按方向命中合法机位边与跑道接口滑行道边，且若航班提供了 `stand_ref` / `runway_ref`，命中结果必须与标签一致。满足即直接返回，无标签高质量轨迹无需依赖 OD 元数据。
 2. **Phase 2（OD 边界层兜底）**：当 Phase 1 无解、因遮挡未触达边界，或与已有标签冲突时，退回在观测层首尾拼接零发射得分（`0.0`）的虚拟 `start_edges` / `end_edges` 边界层重跑（离港为机位边 → 跑道边界边，进港反之）。跑道边界边同时包含跑道接口 `taxiway` 边与对应跑道 `runway` 本体边；若 `runway_ref` 缺失，则从轨迹跑道端候选命中跑道边反推，未命中则报 `missing_od`。
-3. **跑道端头截断**：两个阶段解码完成后，均由 `trim_runway_edges` 从离港尾部（或进港头部）裁剪连续的 `runway` 本体边，使最终 `Path` 精确收敛在**机位边 ↔ 跑道接口 `taxiway` 边**之间。
+3. **跑道端头截断**：第一阶段裁剪离港尾部或进港头部的连续跑道边，再验证机位和跑道接口。第二阶段只裁剪目标跑道边，并检查剩余路径非空。
 
 ### 3.2 转角约束（及离港推出区单次折返）
 
@@ -192,10 +192,10 @@ flowchart LR
 | `length_scale_m` | 转移得分沿网最短距离正则尺度 $L_{\text{scale}}$ | 50.0 m |
 | `max_transition_turn_angle_deg` | 有向对偶图允许的最大局部转角 | 130.0° |
 | `turn_tangent_sample_m` | 边端局部切线采样长度 | 2.0 m |
-| `max_pushback_radius_m` | 离港允许原地推出折返的最大机位半径 | 250.0 m |
+| `max_pushback_radius_m` | 允许推出折返时上一层观测点到参考原点的最大距离 | 250.0 m |
 
 - **索引与缓存复用**：同一图快照上的所有航班共享同一个 `Matcher`（含 `CandidateIndex`、惰性构建的 `DirectedNetworkRouter` 与跑道边界 `lru_cache`）。匹配期间应保持图快照只读。
 - **流式与多进程批处理（`batch.py`）**：
   - 单进程流式执行调用 `match_batch()`，按需逐条产出 `MatchOutcome`，支持懒加载航班；
-  - 多进程批量执行调用 `ParallelBatchMatcher` / `match_batch_parallel()`：每个子进程通过 `_init_match_worker` 仅初始化一次图与对偶图 CSR 矩阵，任务按 `chunk_size`（默认 16）分片并限制最大在途任务数为 `workers * 2`（背压控制），跨进程仅回传轻量的 `_RawMatchOutcome`（边 ID 元组）再于主进程还原为 `Path`；
+  - 多进程批量执行调用 `ParallelBatchMatcher` / `match_batch_parallel()`：每个子进程通过 `_init_match_worker` 仅初始化一次图与对偶图 CSR 矩阵，任务按 `chunk_size`（默认 32）分片并限制最大在途任务数为 `workers * 2`（背压控制），跨进程仅回传轻量的 `_RawMatchOutcome`（边 ID 元组）再于主进程还原为 `Path`；
   - 所有调用方共用 `BatchStats` 汇总总数、成功率、失败分类与耗时。

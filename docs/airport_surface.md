@@ -147,7 +147,7 @@ flowchart TD
 ## 6. Schema v2 持久化与版本标识（`persistence.py`）
 
 - **唯一支持的格式**：只读写显式声明 `schema_version = 2` 的 JSON 文档，不隐式兼容旧版 v1 或外部 NetworkX 图格式。
-- **确定性内容标识 `graph_id`**：对除 `graph_id` 外的完整 JSON 载荷做 `sort_keys=True` 规范化序列化后计算 `sha256:...`。任何拓扑、几何或业务属性变化都会产生新的 `graph_id`，用于将批量匹配结果（`paths.jsonl`）精确绑定到对应的图快照。
+- **确定性内容标识 `graph_id`**：对排除 `graph_id` 和 `stand_clusters` 后的 JSON 载荷做 `sort_keys=True` 规范化序列化后计算 `sha256:...`。机位类别调整保留原 ID。批处理将此 ID 写入路径记录，用于关联对应的图快照。
 - **原子写入与加载校验**：`save_graph()` 先写入 `.tmp` 临时文件再原子替换目标文件；`load_graph()` 读取时会校验 `schema_version` 与 `graph_id` 哈希完整性，并自动重建 `stand_to_edges` 与 `runway_interfaces`。
 
 ---

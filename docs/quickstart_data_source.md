@@ -78,7 +78,7 @@ uv run ingest_csv_to_postgres.py /path/to/M_adsb_data_2024-06-2.csv
 
 1. **前置校验（fail-fast）**：先连接 PG 检查核心表与分区函数是否已就绪（未建表立刻报错退出），随后断开连接。
 2. **DuckDB 内存流式清洗**：通过 DuckDB `spatial` 扩展多线程读取原始 CSV，完成 bbox 预筛、`ST_Contains` 空间裁剪、低速过滤、北京时间转 UTC、轨迹点去重与按航班聚合（不产生本地中间文件）。
-3. **单事务原子入库**：确保对应 UTC 月分区存在后，在单事务内替换当月观测点（`DELETE` + `COPY FROM STDIN`）、upsert `public.flights` 并更新 `public.ingest_batches`。同一 `source_month` 可安全幂等重跑，**完整保留工作台人工修正的 `stand_override`**。
+3. **单事务原子入库**：确保对应 UTC 月分区存在后，在单事务内替换当月观测点（`DELETE` + `COPY FROM STDIN`）、upsert `public.flights` 并更新 `public.ingest_batches`。重导保留人工机位覆盖。
 
 ---
 

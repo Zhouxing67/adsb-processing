@@ -1,6 +1,6 @@
 # 边级状态对偶图 DTW（Edge-Anchored Dual-Graph DTW）算法文档
 
-本文档详细说明 [edge_dtw.py](file:///d:/code/adsb-processing/src/path_map/edge_dtw.py) 中实现的**边级状态对偶图 DTW** 地图匹配算法，包括其提出动机、数学建模、与通用 [viterbi.py](file:///d:/code/adsb-processing/src/path_map/viterbi.py) 及有向对偶图 [router.py](file:///d:/code/adsb-processing/src/path_map/router.py) 的协作方式、超参数物理意义，以及与原投影点 HMM（[hmm.py](file:///d:/code/adsb-processing/src/path_map/hmm.py)）在真实 ZBAA 航班上的对比结论。
+本文档详细说明 [edge_dtw.py](../src/path_map/edge_dtw.py) 中实现的**边级状态对偶图 DTW** 地图匹配算法，包括其提出动机、数学建模、与通用 [viterbi.py](../src/path_map/viterbi.py) 及有向对偶图 [router.py](../src/path_map/router.py) 的协作方式、超参数物理意义，以及与原投影点 HMM（历史实现）在真实 ZBAA 航班上的对比结论。
 
 ---
 
@@ -51,7 +51,7 @@ $$
 2. **发射项使用点到线段的完整 2D 距离** $\operatorname{dist}(z_t, e)$，同时吸收横向误差与超出端点的纵向误差；
 3. **转移项彻底抛弃 $|D - r|$**，改为**“同边驻留免费 + 跨边按对偶图沿网长度正则化”**。
 
-从图论视角看，这等价于在“时间步 $t \times$ 有向对偶图 $G_{\text{dual}}$”的乘积图上求解带长度正则的 **Graph-DTW 最优对齐路径**；在工程实现上，它依然是标准分层序列 DP，可以直接复用 [viterbi.py](file:///d:/code/adsb-processing/src/path_map/viterbi.py) 中的通用 `viterbi()`。
+从图论视角看，这等价于在“时间步 $t \times$ 有向对偶图 $G_{\text{dual}}$”的乘积图上求解带长度正则的 **Graph-DTW 最优对齐路径**；在工程实现上，它依然是标准分层序列 DP，可以直接复用 [viterbi.py](../src/path_map/viterbi.py) 中的通用 `viterbi()`。
 
 ```mermaid
 flowchart LR
@@ -68,7 +68,7 @@ flowchart LR
 
 ### 3.1 有向对偶线图 $G_{\text{dual}}$
 
-直接复用 [router.py](file:///d:/code/adsb-processing/src/path_map/router.py) 构建的 `DirectedNetworkRouter.graph`：
+直接复用 [router.py](../src/path_map/router.py) 构建的 `DirectedNetworkRouter.graph`：
 
 - **顶点集 $V_{\text{dual}}$**：原无向路网中所有非自环、非零长边 `(u, v, key)` 拆成的双向有向边 `(u, v, key)` 与 `(v, u, key)`。
 - **有向边集 $E_{\text{dual}}$**：对任意满足终点接起点的有向边对 $e_1 = (a \to b)$、$e_2 = (b \to c)$，若末端切线与起端切线夹角 $\theta(e_1, e_2) \le \theta_{\max}$（默认 $130^\circ$），则连边 $e_1 \to e_2$，边权为进入边的长度：
@@ -164,7 +164,7 @@ $$
 
 ## 4. 算法实现与路径重建
 
-完整实现位于 [edge_dtw.py](file:///d:/code/adsb-processing/src/path_map/edge_dtw.py)，共 5 个清晰步骤：
+完整实现位于 [edge_dtw.py](../src/path_map/edge_dtw.py)，共 5 个清晰步骤：
 
 1. **无向候选转双向边距离表**（`directed_edge_distances`）：
    - 将 `CandidateIndex` 召回的 Top-K 无向候选边展开为 `(u, v, key)` 和 `(v, u, key)`，记录每个有向边到当前观测点的最小 2D 距离 `distance`（丢弃 `offset`/`fraction`）。
@@ -176,7 +176,7 @@ $$
    - `_prepare()` 将上一层可达状态按阶段分为 `normal_p0`、`normal_p1`、`reversed_p0` 三组，并提前取出 `router.distances_from(edge)` 字典；
    - `best_predecessors()` 对当前层每个目标状态找到最优前驱得分与下标。
 4. **调用纯通用 Viterbi 解码**：
-   - 直接调用 [viterbi.py](file:///d:/code/adsb-processing/src/path_map/viterbi.py) 的 `viterbi(scored_layers, lambda item: item[1], step_scorers)`，返回最优 `EdgeState` 序列。
+   - 直接调用 [viterbi.py](../src/path_map/viterbi.py) 的 `viterbi(scored_layers, lambda item: item[1], step_scorers)`，返回最优 `EdgeState` 序列。
 5. **连续有向路径重建**（`reconstruct_edge_path`）：
    - 初始化 `output = [DirectedEdge(*states[0].edge)]`；
    - 对相邻状态 `(prev, curr)`：
@@ -204,7 +204,7 @@ $$
 | `gps_sigma` ($\sigma$) | `10.0 m` | ADS-B 2D 定位误差标准差 | 越大越宽容横向偏离，越倾向走短路径 |
 | `length_scale_m` ($L_{\text{scale}}$) | `50.0 m` | 路径长度正则尺度（每多走 $L_{\text{scale}}$ 米扣 $1.0$ 分） | **太小**（如 `10 m`）：迟滞过强，末端仅探入几米的边界边可能不切入；**太大**（如 `200 m`）：抑环与防路口抖动能力减弱 |
 | `max_transition_turn_angle_deg` ($\theta_{\max}$) | `130.0°` | 对偶图允许的最大局部切线转角 | 过滤非法急转与原地掉头 |
-| `max_pushback_radius_m` ($R_{\text{pushback}}$) | `250.0 m` | 离港允许执行单次推出折返的最大离机位半径 | 防止滑行中段误触发折返 |
+| `max_pushback_radius_m` ($R_{\text{pushback}}$) | `250.0 m` | 允许单次折返时上一层观测点到参考原点的最大距离 | 控制离港解码中可启用折返的观测层 |
 | `reversal_penalty_m` ($P_{\text{rev}}$) | `40.0 m` | 单次推出折返的等效路径长度惩罚 | 防止顺向直接滑出机位时误触发折返 |
 
 ---
@@ -213,7 +213,7 @@ $$
 
 ### 6.1 模型与工程复杂度对比
 
-| 维度 | 原投影点 HMM（[hmm.py](file:///d:/code/adsb-processing/src/path_map/hmm.py)） | 边级状态 Edge-DTW（[edge_dtw.py](file:///d:/code/adsb-processing/src/path_map/edge_dtw.py)） |
+| 维度 | 原投影点 HMM（历史实现） | 边级状态 Edge-DTW（[edge_dtw.py](../src/path_map/edge_dtw.py)） |
 |---|---|---|
 | 隐藏状态 | `(Candidate(edge, offset, fraction), phase)` | `(EdgeId, reversed_used)` |
 | 纵向抖动处理 | 依赖 `same_edge_jitter_m` + `_stand_edges` 特判 | 同边自环 $T(e \to e) = 0$，零特判 |

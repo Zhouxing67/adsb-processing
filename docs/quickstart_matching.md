@@ -6,7 +6,7 @@
 
 | 子模块 | 入口命令 | 定位与适用场景 |
 |---|---|---|
-| **Batch（离线批处理）** | `uv run adsb match batch` | 快速批量出结果：顺序匹配全部/限量航班，输出持久化报告并批量入库路径库。 |
+| **Batch（离线批处理）** | `uv run adsb match batch` | 离线匹配全部或限量航班，写出本地结果。随后可用 adsb routes import 导入路径库。 |
 | **Workbench（航班工作台）** | `uv run adsb match workbench` | 交互可视化与管理：筛选航班、地图对比轨迹、人工编辑机位、路径库审校与异常归档汇总。 |
 
 ---
@@ -39,7 +39,7 @@ dsn = 'postgresql+psycopg://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb'
 uv run adsb match batch
 ```
 
-- 批处理以只读连接依次处理进港和离港，按 `flight_id` 排序，每处理 100 条航班刷新进度；正常匹配失败会记录原因并继续下一条。
+- 批处理以只读连接依次处理进港和离港，按 `flight_id` 顺序读取输入。默认按 CPU 数选择 1–12 个工作进程，多进程结果按完成批次写出。默认每处理 100 条刷新进度，传 `--progress-interval 0` 可关闭进度输出；正常匹配失败会记录原因并继续下一条。
 - **小规模快速验证**：可直接传 `--limit 10`（或在 `config.local.toml` 的 `[batch]` 中设置 `limit = 10`；进、离港各最多 10 条；设为 `0` 生成零航班报告；省略则处理全量）。
 
 每次运行按北京时间在 `outputs/path_map/<YYYYMMDD_HHMMSS>/` 生成四类结果文件：
@@ -53,7 +53,7 @@ uv run adsb match batch
 
 ### 2.2 将批处理结果导入路径库（PostgreSQL 持久化）
 
-批处理完成后，可将指定输出目录中的去重路径导入 `public.route_library`（按 `(graph_id, movement, stand_ref, runway_ref)` 索引）：
+批处理完成后，将本次运行的去重路径导入 `public.route_library`（按 `(graph_id, movement, stand_ref, runway_ref)` 索引）：
 
 ```powershell
 # 默认模式：替换当前 graph_id 下旧的 candidate 路径，保留已审校/手动路径
@@ -63,7 +63,7 @@ uv run adsb routes import outputs/path_map/<YYYYMMDD_HHMMSS>
 uv run adsb routes import --append outputs/path_map/<YYYYMMDD_HHMMSS>
 ```
 
-命令会校验图版本（`graph_id`）与路径拓扑连续性后写入 PostgreSQL，并输出处理行数、去重路径数、清理旧候选数与新增计数。
+导入器按快照声明的 `graph_id` 解析路径，检查有向边是否存在、是否连续。导入完成后，命令会输出新增路径数和已有路径数。
 
 ---
 
