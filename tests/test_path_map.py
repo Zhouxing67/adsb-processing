@@ -773,3 +773,49 @@ def test_departure_pushback_radius_is_anchored_to_stand_when_early_observations_
         ("3", "4", 0),
         ("4", "5", 0),
     )
+
+
+def test_phase2_rejects_path_terminating_on_intersecting_other_runway():
+    projection = Proj(proj="utm", zone=50, ellps="WGS84")
+    to_wgs84 = Transformer.from_proj(projection, AirportGraph.wgs84, always_xy=True)
+    x0, y0 = 450_000.0, 4_428_000.0
+    coords = {
+        "1": (x0, y0),  # stand end
+        "2": (x0 + 60, y0),  # stand junction
+        "3": (x0 + 140, y0),  # interface onto runway 09/27
+        "4": (x0 + 260, y0),  # intersection of runway 09/27 and runway 18/36
+        "5": (x0 + 260, y0 - 160),  # runway 18/36 south end
+    }
+    graph = nx.MultiGraph()
+    for node, (x, y) in coords.items():
+        graph.add_node(node, pos=to_wgs84.transform(x, y))
+
+    def add_line(u: str, v: str, key: int, **attrs) -> None:
+        graph.add_edge(
+            u,
+            v,
+            key=key,
+            geometry=LineString([graph.nodes[u]["pos"], graph.nodes[v]["pos"]]),
+            **attrs,
+        )
+
+    add_line("1", "2", 0, aeroway="parking_position", ref="009")
+    add_line("2", "3", 0, aeroway="taxiway")
+    add_line("3", "4", 0, aeroway="runway", ref="09/27")
+    add_line("4", "5", 0, aeroway="runway", ref="18/36")
+    airport_graph = AirportGraph(graph, projection)
+
+    # Only path to reported runway 18 traverses runway 09/27 (3->4) into runway intersection 4.
+    # After trimming runway 18 edges, the path ends on runway 09/27 with od=None and must fail.
+    flight = make_flight(
+        to_wgs84,
+        [(x0 + 30, y0), (x0 + 100, y0), (x0 + 200, y0)],
+        movement="departure",
+    )
+    flight = Flight([{**row, "org_runway": "18"} for row in flight.rows], movement="departure")
+    matcher = Matcher(airport_graph, MatchConfig(candidate_radius=20))
+
+    with pytest.raises(MapMatchingError, match="target runway interface") as exc_info:
+        matcher.map_flight(flight)
+
+    assert exc_info.value.code is MapMatchingFailure.NO_LEGAL_PATH

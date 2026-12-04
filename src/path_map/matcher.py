@@ -210,6 +210,11 @@ class Matcher:
                 "Retained candidates have no along-network movement; "
                 "a directed path cannot be determined",
             )
+        if not self._is_valid_phase2_path(flight, trimmed, runway, is_departure):
+            raise MapMatchingError(
+                MapMatchingFailure.NO_LEGAL_PATH,
+                "Decoded path does not terminate at a valid target runway interface",
+            )
         return trimmed
 
     def _decode(
@@ -273,6 +278,28 @@ class Matcher:
             return False
         if flight.runway_ref and flight.runway_ref.upper() not in od.runway_refs:
             return False
+        return True
+
+    def _is_valid_phase2_path(
+        self,
+        flight: Flight,
+        path: Path,
+        runway: _RunwaySpec,
+        is_departure: bool,
+    ) -> bool:
+        """Accept a Phase 2 path iff its trimmed endpoints form a legal OD for the target runway."""
+        if not self._is_valid_pure_path(flight, path, is_departure):
+            return False
+        if not flight.runway_ref and runway.od.runway_ref:
+            od = path.od
+            assert od is not None
+            inferred_refs = {
+                ref.strip().upper()
+                for ref in runway.od.runway_ref.split("/")
+                if ref.strip()
+            }
+            if inferred_refs and not (inferred_refs & od.runway_refs):
+                return False
         return True
 
     # ------------------------------------------------------------------
