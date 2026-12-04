@@ -98,13 +98,14 @@ export const FlightPanel = memo(function FlightPanel({
       />
 
       <DataTableContainer loading={loading}>
-        <Table className="min-w-[740px]">
+        <Table className="min-w-[800px]">
           <TableHeader>
             <TableRow className="bg-muted hover:bg-muted">
               <TableHead>选择</TableHead>
               <TableHead>航班</TableHead>
               <TableHead>进出港</TableHead>
               <TableHead>机位</TableHead>
+              <TableHead>跑道</TableHead>
               <TableHead>状态</TableHead>
               <SortableTableHead
                 label="观测点"
@@ -166,6 +167,7 @@ export const FlightPanel = memo(function FlightPanel({
         dialog={confirmDialog}
         onClose={() => setConfirmDialog(null)}
         onConfirm={() => void executeConfirm()}
+        onForceChange={force => setConfirmDialog(prev => (prev ? { ...prev, force } : prev))}
       />
       <MapBatchConfirmDialog dialog={mapLoader.confirmDialog} onClose={mapLoader.dismissConfirm} />
     </section>

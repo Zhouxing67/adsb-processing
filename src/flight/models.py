@@ -281,3 +281,4 @@ class FlightSummary:
     point_count: int
     stand_position: str | None
     stand_count: int
+    runway: str | None = None

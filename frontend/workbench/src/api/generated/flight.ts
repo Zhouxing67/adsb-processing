@@ -482,6 +482,8 @@ export interface components {
             movement_type: string;
             /** Point Count */
             point_count: number;
+            /** Runway */
+            runway?: string | null;
             /** Source */
             source: string;
             /** Stand Position */
@@ -600,6 +602,8 @@ export interface components {
             movement_type: string;
             /** Point Count */
             point_count: number;
+            /** Runway */
+            runway?: string | null;
             /** Source */
             source: string;
             /** Stand Position */

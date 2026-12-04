@@ -94,6 +94,9 @@ export const FlightRow = memo(function FlightRow({
       <TableCell>
         <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
       </TableCell>
+      <TableCell className="tabular-nums text-foreground">
+        {item.runway || <span className="text-muted-foreground">—</span>}
+      </TableCell>
       <TableCell>
         <Badge variant={statusBadgeVariant(item.match.status)}>
           {statusLabels[item.match.status] || item.match.status}
@@ -137,11 +140,16 @@ export const FlightRow = memo(function FlightRow({
               <Crosshair className="h-3.5 w-3.5" />
             </IconActionButton>
           )}
-          {item.match.status === 'failed' && (
+          {(item.match.status === 'failed' || item.match.status === 'success') && (
             <IconActionButton
-              className="text-destructive hover:text-destructive"
-              label="重试"
-              tooltip="重新匹配"
+              reveal={item.match.status === 'success' ? 'table' : undefined}
+              className={
+                item.match.status === 'failed'
+                  ? 'text-destructive hover:text-destructive'
+                  : undefined
+              }
+              label={item.match.status === 'failed' ? '重试' : '重新匹配'}
+              tooltip={item.match.status === 'failed' ? '重新匹配' : '强制重新匹配'}
               onClick={() => onRetryMatch(item.flight_key)}
             >
               <RotateCw className="h-3.5 w-3.5" />
@@ -152,4 +160,3 @@ export const FlightRow = memo(function FlightRow({
     </TableRow>
   );
 });
-

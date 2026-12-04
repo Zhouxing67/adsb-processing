@@ -50,7 +50,7 @@ def _flight_order_by(sort_by: str | None, sort_dir: str | None) -> str:
 
 
 def _row_to_summary(row: tuple[Any, ...]) -> FlightSummary:
-    direction, identifier, number, numbers, start, end, points, stand, count = row
+    direction, identifier, number, numbers, start, end, points, stand, count, runway = row
     return FlightSummary(
         movement=str(direction),
         flight_id=str(identifier),
@@ -61,6 +61,7 @@ def _row_to_summary(row: tuple[Any, ...]) -> FlightSummary:
         point_count=int(points),
         stand_position=str(stand) if count <= 1 and stand is not None else None,
         stand_count=int(count),
+        runway=str(runway) if runway is not None else None,
     )
 
 
@@ -214,7 +215,8 @@ class FlightCatalogueRepository:
                     f.end_time,
                     f.point_count,
                     {_EFFECTIVE_STAND_SQL} AS stand,
-                    {_EFFECTIVE_STAND_COUNT_SQL} AS effective_stand_count
+                    {_EFFECTIVE_STAND_COUNT_SQL} AS effective_stand_count,
+                    {_EFFECTIVE_RUNWAY_SQL} AS runway
                 FROM public.flights f
                 WHERE {_FLIGHT_KEY_SQL} = ANY(:flight_keys)
                   AND f.start_time IS NOT NULL
@@ -284,7 +286,8 @@ class FlightCatalogueRepository:
                     f.end_time,
                     f.point_count,
                     {_EFFECTIVE_STAND_SQL} AS stand,
-                    {_EFFECTIVE_STAND_COUNT_SQL} AS effective_stand_count
+                    {_EFFECTIVE_STAND_COUNT_SQL} AS effective_stand_count,
+                    {_EFFECTIVE_RUNWAY_SQL} AS runway
                 FROM public.flights f
                 WHERE {where_sql}
                 ORDER BY {order_by}
@@ -377,7 +380,8 @@ class FlightCatalogueRepository:
                     f.end_time,
                     f.point_count,
                     {_EFFECTIVE_STAND_SQL} AS stand,
-                    {_EFFECTIVE_STAND_COUNT_SQL} AS effective_stand_count
+                    {_EFFECTIVE_STAND_COUNT_SQL} AS effective_stand_count,
+                    {_EFFECTIVE_RUNWAY_SQL} AS runway
                 FROM public.flights f
                 WHERE {where_sql}
                 ORDER BY f.movement, f.flight_id

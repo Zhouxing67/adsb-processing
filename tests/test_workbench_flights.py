@@ -639,6 +639,11 @@ def test_catalogue_and_selection_filter_by_multiple_runways_and_empty_runway() -
     try:
         full = workbench.catalogue()
         assert full["runway_options"] == ["01", "36R"]
+        assert {item["flight_id"]: item["runway"] for item in full["items"]} == {
+            "dep-01": "01",
+            "arr-36r": "36R",
+            "dep-empty": None,
+        }
 
         multi = workbench.catalogue(FlightFilter(runways=("01", "36R")))
         assert [item["flight_id"] for item in multi["items"]] == ["arr-36r", "dep-01"]

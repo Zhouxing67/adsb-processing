@@ -451,6 +451,7 @@ class FlightSummaryResponse(ApiModel):
     point_count: int
     inconsistent_fields: list[str]
     stand_position: str | None
+    runway: str | None = None
     can_edit_stand: bool
     is_issue: bool = False
     issue_reason: str | None = None

@@ -448,6 +448,17 @@
             "title": "Point Count",
             "type": "integer"
           },
+          "runway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runway"
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -802,6 +813,17 @@
           "point_count": {
             "title": "Point Count",
             "type": "integer"
+          },
+          "runway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runway"
           },
           "source": {
             "title": "Source",

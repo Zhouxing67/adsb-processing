@@ -50,6 +50,7 @@ class FlightCatalogItem:
     point_count: int
     inconsistent_fields: tuple[str, ...] = ()
     stand_position: str | None = None
+    runway: str | None = None
     can_edit_stand: bool = False
 
 
@@ -215,6 +216,7 @@ class FlightWorkbench:
             point_count=summary.point_count,
             inconsistent_fields=inconsistent,
             stand_position=summary.stand_position,
+            runway=summary.runway,
             can_edit_stand=not self.flight_database.read_only,
         )
 

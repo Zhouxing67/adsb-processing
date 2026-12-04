@@ -8,6 +8,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 
 export type ConfirmDialogState = { kind: 'match'; keys: string[]; force: boolean } | null;
 
@@ -15,9 +17,15 @@ interface FlightConfirmDialogProps {
   dialog: ConfirmDialogState;
   onClose(): void;
   onConfirm(): void;
+  onForceChange(force: boolean): void;
 }
 
-export function FlightConfirmDialog({ dialog, onClose, onConfirm }: FlightConfirmDialogProps) {
+export function FlightConfirmDialog({
+  dialog,
+  onClose,
+  onConfirm,
+  onForceChange,
+}: FlightConfirmDialogProps) {
   return (
     <AlertDialog open={dialog !== null} onOpenChange={open => { if (!open) onClose(); }}>
       <AlertDialogContent>
@@ -27,6 +35,14 @@ export function FlightConfirmDialog({ dialog, onClose, onConfirm }: FlightConfir
             {`确认提交 ${dialog?.keys.length ?? 0} 条航班进行路径匹配？`}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <Label className="inline-flex cursor-pointer items-center gap-2 text-xs font-normal text-foreground">
+          <Checkbox
+            aria-label="强制重跑已匹配成功的航班"
+            checked={Boolean(dialog?.force)}
+            onCheckedChange={checked => onForceChange(checked === true)}
+          />
+          <span>强制重跑已匹配成功的航班（忽略缓存）</span>
+        </Label>
         <AlertDialogFooter>
           <AlertDialogCancel>取消</AlertDialogCancel>
           <AlertDialogAction onClick={onConfirm}>确认提交</AlertDialogAction>
