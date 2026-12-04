@@ -19,10 +19,7 @@ Untitled*.ipynb
 .agents/
 
 # Local datasets and generated outputs
-data/ADS-B
-data/Geojson
-data/database
-data/graphs
+data/
 
 outputs/
 
