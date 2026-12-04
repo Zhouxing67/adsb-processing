@@ -1,7 +1,7 @@
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { useGraphCommands } from '@/features/graph-editor/useGraphCommands';
 import { useEditorStore } from '@/state/editor/useEditorStore';
-import { GitBranch, PanelLeft, PanelRight, Undo2 } from 'lucide-react';
+import { PanelLeft, PanelRight, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 
 import {
@@ -25,10 +25,9 @@ interface HeaderProps {
   showRightToggle?: boolean;
   onLeft(): void;
   onRight(): void;
-  onOpenAlgorithmDemo(): void;
 }
 
-export function Header({ editing, leftOpen, rightOpen, showRightToggle = true, onLeft, onRight, onOpenAlgorithmDemo }: HeaderProps) {
+export function Header({ editing, leftOpen, rightOpen, showRightToggle = true, onLeft, onRight }: HeaderProps) {
   const workbenchState = useWorkbenchState();
   const hasUnsavedChanges = useEditorStore(store => store.hasUnsavedChanges);
   const { runGraphCommand } = useGraphCommands();
@@ -74,15 +73,6 @@ export function Header({ editing, leftOpen, rightOpen, showRightToggle = true, o
       </div>
 
       <div className="ml-auto flex items-center gap-1.5">
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-1.5 text-xs"
-          onClick={onOpenAlgorithmDemo}
-        >
-          <GitBranch className="h-3.5 w-3.5 text-primary" />
-          算法演示
-        </Button>
         {state?.capabilities.can_edit_graph && editing && (
           <>
             <Button

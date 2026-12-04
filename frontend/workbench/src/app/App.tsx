@@ -21,17 +21,12 @@ import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore'
 import { type MainView } from '@/state/workbench/types';
 import { navigateTo, useNavigationStore } from '@/state/workbench/useNavigationStore';
 import { WorkbenchLifecycle } from '@/state/workbench/WorkbenchLifecycle';
-import { lazy, Suspense } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { MapWorkspacePane } from './MapWorkspacePane';
 import { useStandFocusActions } from './useStandFocusActions';
 import { useTopologySession } from './useTopologySession';
 import { useWorkspaceLayout } from './useWorkspaceLayout';
 import { WorkspaceRightRail } from './WorkspaceRightRail';
-
-const AlgorithmDemoView = lazy(() =>
-  import('@/features/algorithm-demo/AlgorithmDemoView').then(module => ({ default: module.AlgorithmDemoView })),
-);
 
 function Workspace() {
   const state = useWorkbenchState();
@@ -67,7 +62,7 @@ function Workspace() {
   });
   const {
     zoomLocked, setZoomLocked, graphEditing, setGraphEditing,
-    algorithmDemoOpen, setAlgorithmDemoOpen, splitViews, splitView,
+    splitViews, splitView,
     splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,
     leftOpen, setLeftOpen, setRightOpen, layers, setLayers,
     workspaceRef, showRightRail, topologyLeft, graphLeft, flightLeft, shellLeft, gridTemplateColumns,
@@ -164,7 +159,6 @@ function Workspace() {
         showRightToggle={hasRightContext}
         onLeft={() => setLeftOpen(value => !value)}
         onRight={() => setRightOpen(value => !value)}
-        onOpenAlgorithmDemo={() => setAlgorithmDemoOpen(true)}
       />
 
       {graphLeft ? (
@@ -335,12 +329,6 @@ function Workspace() {
         onDragEnd={layout.finishDrag}
         onSelectView={view => navigateTo(view)}
       />
-
-      {algorithmDemoOpen && (
-        <Suspense fallback={null}>
-          <AlgorithmDemoView onClose={() => setAlgorithmDemoOpen(false)} />
-        </Suspense>
-      )}
 
       {graphBusy && (
         <div className="absolute inset-0 z-[1500] grid cursor-wait place-items-center bg-background/35">

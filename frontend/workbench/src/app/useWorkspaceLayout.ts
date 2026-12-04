@@ -31,7 +31,6 @@ export function useWorkspaceLayout({
 }: WorkspaceLayoutOptions) {
   const [zoomLocked, setZoomLocked] = useState(false);
   const [graphEditing, setGraphEditing] = useState(false);
-  const [algorithmDemoOpen, setAlgorithmDemoOpen] = useState(false);
   const [splitViews, setSplitViews] = useState<[MainView, MainView] | null>(null);
   const [splitLeftSize, setSplitLeftSize] = useState(readSplitLeftSize);
   const [draggedView, setDraggedView] = useState<MainView | null>(null);
@@ -177,7 +176,7 @@ export function useWorkspaceLayout({
 
   return {
     zoomLocked, setZoomLocked, graphEditing, setGraphEditing,
-    algorithmDemoOpen, setAlgorithmDemoOpen, splitViews, splitView,
+    splitViews, splitView,
     splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,
     leftOpen, setLeftOpen, rightOpen, setRightOpen, layers, setLayers,
     workspaceRef, showRightRail, topologyLeft, graphLeft, flightLeft, shellLeft, gridTemplateColumns,

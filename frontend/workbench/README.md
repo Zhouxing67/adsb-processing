@@ -49,7 +49,6 @@ and never owns application state.
 | `features/map/MapView.tsx` | Leaflet lifecycle and graph rendering; traffic and preview layers live in dedicated hooks. |
 | `features/flights/FlightPanel.tsx`, `FlightRow.tsx`, `useFlightPanelController.ts` | Catalogue composition, row presentation and catalogue workflows respectively. |
 | `features/routes/` | Route-library filtering, coverage review, anomaly review, and batch actions. |
-| `features/algorithm-demo/` | Interactive matching trace, trellis, network stages, and scenario inspection. |
 | `domain/properties.ts` and `domain/geometry.ts` | Shared editable-field validation and geometry calculations. |
 | `styles/*.css` | Design tokens, legacy visual vocabulary, and React layout overrides. |
 

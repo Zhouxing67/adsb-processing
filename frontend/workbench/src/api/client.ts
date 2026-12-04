@@ -1,4 +1,4 @@
-import type { BatchRouteReviewResponse, DemoScenariosResponse, DemoTraceRequest, DemoTraceResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteFlights, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
+import type { BatchRouteReviewResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteFlights, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
 import type { components as GraphApi } from './generated/graph';
 import type { paths as GraphPaths } from './generated/graph';
 import type { components as FlightApi } from './generated/flight';
@@ -104,9 +104,6 @@ export const api = {
     );
   },
   sourceEdges: (signal?: AbortSignal) => request<GraphApi['schemas']['SourceEdgesResponse']>('/api/source-edges', { signal }),
-  demoScenarios: (signal?: AbortSignal) => request<DemoScenariosResponse>('/api/algorithm-demo/scenarios', { signal }),
-  demoTrace: (body: DemoTraceRequest, signal?: AbortSignal) =>
-    request<DemoTraceResponse>('/api/algorithm-demo/trace', { ...json('POST', body), signal }),
   graphCommand: <P extends GraphPostPath>(path: P, body: GraphPostRequest<P>) =>
     request<GraphPostResponse<P>>(path, json('POST', body)),
 };
