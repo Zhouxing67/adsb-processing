@@ -269,6 +269,10 @@ class Flight:
     def point_count(self) -> int:
         return len(self.observations)
 
+    @property
+    def effective_point_count(self) -> int:
+        return len({(obs.longitude, obs.latitude) for obs in self.observations})
+
 
 @dataclass(frozen=True, slots=True)
 class FlightSummary:
@@ -282,3 +286,4 @@ class FlightSummary:
     stand_position: str | None
     stand_count: int
     runway: str | None = None
+    effective_point_count: int = 0

@@ -7,9 +7,10 @@ from typing import Annotated
 
 import typer
 
+from airport_surface import graph_id, load_graph
 from config import load_settings
-from db import PostgresConnection
-from route_library.importer import import_batch_run
+from flight.flight_repository import open_flight_database
+from route_library.importer import import_match_results
 from route_library.repository import RouteLibraryRepository
 
 routes_app = typer.Typer(
@@ -20,15 +21,13 @@ routes_app = typer.Typer(
 
 @routes_app.command("import")
 def import_routes(
-    run_dir: Annotated[
-        Path,
-        typer.Argument(
-            help=(
-                "Path to a BatchMatchingRunner output directory "
-                "(containing graph.json, paths.jsonl, matches.jsonl)."
-            ),
+    graph: Annotated[
+        Path | None,
+        typer.Option(
+            "--graph",
+            help="Override graph_path in config.local.toml.",
         ),
-    ],
+    ] = None,
     append: Annotated[
         bool,
         typer.Option(
@@ -37,19 +36,25 @@ def import_routes(
         ),
     ] = False,
 ) -> None:
-    """Import deduplicated routes from a batch matching output directory into PostgreSQL."""
+    """Import deduplicated routes from persisted flight_match_results into route_library."""
     try:
         settings = load_settings()
-        connection = PostgresConnection(settings.database.dsn, read_only=False)
+        target_graph = graph if graph is not None else settings.graph_path
+        airport_graph = load_graph(target_graph)
+        identity = graph_id(airport_graph)
+        database = open_flight_database(settings.database, read_only=False)
         try:
-            repository = RouteLibraryRepository(connection)
+            repository = RouteLibraryRepository(database.postgres)
             try:
-                summary = import_batch_run(
-                    run_dir,
+                records = database.match_results.list_for_graph(identity)
+                summary = import_match_results(
+                    airport_graph,
+                    records,
                     repository,
+                    graph_identity=identity,
                     replace_candidates=not append,
                 )
-            except connection.database_error as error:
+            except database.database_error as error:
                 typer.secho(f"PostgreSQL: {error}", fg=typer.colors.RED, err=True)
                 raise typer.Exit(code=2) from error
             typer.echo(
@@ -61,7 +66,7 @@ def import_routes(
                 f"inserted={summary.inserted_routes} existing={summary.existing_routes}"
             )
         finally:
-            connection.close()
+            database.close()
     except (OSError, TypeError, ValueError) as error:
         typer.secho(str(error), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2) from error

@@ -110,6 +110,15 @@ def test_batch_infers_missing_stand_and_runway_from_path():
         def runways_for_edge(self, edge):
             return frozenset({"36R"}) if edge in (runway_edge_id, ("R1", "N1", 0)) else None
 
+        def runway_interface_at(self, node):
+            if node != "R1":
+                return None
+
+            class _Interface:
+                runway_refs = frozenset({"18L", "36R"})
+
+            return _Interface()
+
     fake_graph = FakeAirportGraph()
     dep_path = Path(
         fake_graph,  # type: ignore[arg-type]

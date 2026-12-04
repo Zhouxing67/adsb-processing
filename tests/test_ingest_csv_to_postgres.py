@@ -273,7 +273,16 @@ def test_duckdb_pipeline_filters_dedups_and_verifies_dominant_month(tmp_path: Pa
             SELECT 116.5 AS min_lon, 116.7 AS max_lon, 40.0 AS min_lat, 40.15 AS max_lat
             """
         )
-        summary = ingest.build_surface_observations(con, csv_path, spatial_predicate="TRUE")
+        # Default (no speed filter): keeps the 54 kt runway point too
+        unfiltered = ingest.build_surface_observations(con, csv_path, spatial_predicate="TRUE")
+        assert unfiltered == ingest.IngestSummary(
+            arr_flights=1, arr_rows=3, dep_flights=0, dep_rows=0
+        )
+
+        # Explicit speed cap: filters out the 54 kt point
+        summary = ingest.build_surface_observations(
+            con, csv_path, max_groundspeed_kt=30.0, spatial_predicate="TRUE"
+        )
 
         assert summary == ingest.IngestSummary(arr_flights=1, arr_rows=2, dep_flights=0, dep_rows=0)
         ingest.verify_dominant_month(con, "2024-06")
@@ -350,6 +359,11 @@ def test_cross_month_ingest_recomputes_flight_summary_across_months(tmp_path: Pa
                 "CA1234,上海虹桥,北京首都,A320,"
                 "2024-06-30 22:00:00,2024-06-30 23:55:00,2024-06-30 22:05:00,2024-06-30 23:58:00,"
                 "2024-07-01 00:02:00,116.61,40.08,35,18,0,180",
+                # Stationary duplicate coordinate at a later timestamp -> counts in point_count,
+                # not in effective_point_count.
+                "CA1234,上海虹桥,北京首都,A320,"
+                "2024-06-30 22:00:00,2024-06-30 23:55:00,2024-06-30 22:05:00,2024-06-30 23:58:00,"
+                "2024-07-01 00:03:00,116.61,40.08,35,0,0,180",
             ]
         ),
         encoding="utf-8",
@@ -372,13 +386,15 @@ def test_cross_month_ingest_recomputes_flight_summary_across_months(tmp_path: Pa
         summaries = list(flight_db.catalogue.summaries())
         assert len(summaries) == 1
         assert summaries[0].flight_id == "CA1234_20240630235800"
-        assert summaries[0].point_count == 2
+        assert summaries[0].point_count == 3
+        assert summaries[0].effective_point_count == 2
         assert summaries[0].stand_position == "501"
         assert summaries[0].runway == "36R"
         assert summaries[0].start_time == datetime(2024, 6, 30, 15, 59, tzinfo=timezone.utc)
-        assert summaries[0].end_time == datetime(2024, 6, 30, 16, 2, tzinfo=timezone.utc)
+        assert summaries[0].end_time == datetime(2024, 6, 30, 16, 3, tzinfo=timezone.utc)
 
         loaded = flight_db.observations.flight("arrival", "CA1234_20240630235800")
-        assert len(loaded.observations) == 2
+        assert len(loaded.observations) == 3
+        assert loaded.effective_point_count == 2
     finally:
         flight_db.close()

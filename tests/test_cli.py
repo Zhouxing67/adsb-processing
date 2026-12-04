@@ -135,7 +135,15 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
 
     class FakeRunner:
         def __init__(
-            self, graph_path, datasets, output_dir, *, match_config, limit, workers=None
+            self,
+            graph_path,
+            datasets,
+            output_dir,
+            *,
+            match_config,
+            limit,
+            workers=None,
+            progress_interval=100,
         ) -> None:
             recorded.update(
                 graph_path=graph_path,
@@ -144,6 +152,7 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
                 match_config=match_config,
                 limit=limit,
                 workers=workers,
+                progress_interval=progress_interval,
             )
 
         def run(self) -> None:
@@ -152,7 +161,9 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
     settings = SimpleNamespace(
         graph_path=tmp_path / "graph.json",
         database=SimpleNamespace(dsn="postgresql://test"),
-        batch=SimpleNamespace(output_dir=tmp_path / "default_out", limit=50, workers=None),
+        batch=SimpleNamespace(
+            output_dir=tmp_path / "default_out", limit=50, workers=None, progress_interval=100
+        ),
         matching=SimpleNamespace(),
     )
     monkeypatch.setattr(match_cli, "load_settings", lambda: settings)
@@ -174,24 +185,41 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
 
 def test_routes_import_dispatches_append_flag(tmp_path: Path, monkeypatch):
     recorded: dict[str, Any] = {}
+    graph_file = tmp_path / "graph.json"
 
-    class FakeConnection:
+    class FakeMatchResults:
+        def list_for_graph(self, gid: str) -> list[Any]:
+            recorded["queried_graph_id"] = gid
+            return ["row1"]
+
+    class FakeDatabase:
         database_error = RuntimeError
-
-        def __init__(self, dsn: str, *, read_only: bool = False) -> None:
-            recorded["dsn"] = dsn
-            recorded["read_only"] = read_only
+        postgres = "pg-conn"
+        match_results = FakeMatchResults()
 
         def close(self) -> None:
             recorded["closed"] = True
 
-    settings = SimpleNamespace(database=SimpleNamespace(dsn="postgresql://test"))
+    settings = SimpleNamespace(
+        graph_path=graph_file,
+        database=SimpleNamespace(dsn="postgresql://test"),
+    )
     monkeypatch.setattr(routes_cli, "load_settings", lambda: settings)
-    monkeypatch.setattr(routes_cli, "PostgresConnection", FakeConnection)
+    monkeypatch.setattr(routes_cli, "load_graph", lambda path: ("graph", path))
+    monkeypatch.setattr(routes_cli, "graph_id", lambda _graph: "sha256:abc")
+    monkeypatch.setattr(
+        routes_cli,
+        "open_flight_database",
+        lambda db, *, read_only: (
+            recorded.update(dsn=db.dsn, read_only=read_only) or FakeDatabase()
+        ),
+    )
     monkeypatch.setattr(routes_cli, "RouteLibraryRepository", lambda conn: ("repo", conn))
 
-    def fake_import(run_dir, repo, *, replace_candidates):
-        recorded["run_dir"] = run_dir
+    def fake_import(airport_graph, records, repo, *, graph_identity, replace_candidates):
+        recorded["graph"] = airport_graph
+        recorded["records"] = list(records)
+        recorded["graph_identity"] = graph_identity
         recorded["replace_candidates"] = replace_candidates
         return SimpleNamespace(
             graph_id="sha256:abc",
@@ -204,11 +232,13 @@ def test_routes_import_dispatches_append_flag(tmp_path: Path, monkeypatch):
             existing_routes=0,
         )
 
-    monkeypatch.setattr(routes_cli, "import_batch_run", fake_import)
+    monkeypatch.setattr(routes_cli, "import_match_results", fake_import)
 
-    result = runner.invoke(app, ["routes", "import", str(tmp_path), "--append"])
+    result = runner.invoke(app, ["routes", "import", "--graph", str(graph_file), "--append"])
     assert result.exit_code == 0
-    assert recorded["run_dir"] == tmp_path
+    assert recorded["graph"] == ("graph", graph_file)
+    assert recorded["queried_graph_id"] == "sha256:abc"
+    assert recorded["records"] == ["row1"]
     assert recorded["replace_candidates"] is False
     assert recorded["closed"] is True
     assert "Imported route library for graph sha256:abc" in result.output

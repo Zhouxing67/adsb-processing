@@ -11,6 +11,7 @@ from db import PostgresConnection
 from .flight_catalogue_repository import FlightCatalogueRepository
 from .flight_observation_repository import FlightObservationRepository
 from .match_issue_repository import MatchIssueRepository
+from .match_result_repository import FlightMatchResultRepository
 
 TURNAROUND_WINDOW_DAYS = 7
 
@@ -210,6 +211,7 @@ class FlightDatabase:
         self.observations = FlightObservationRepository(self._database)
         self.stands = StandRepository(self._database)
         self.issues = MatchIssueRepository(self._database)
+        self.match_results = FlightMatchResultRepository(self._database)
 
     @property
     def postgres(self) -> PostgresConnection:

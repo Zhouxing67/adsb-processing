@@ -29,8 +29,9 @@ CREATE TABLE IF NOT EXISTS public.flights (
     actual_arr         TIMESTAMPTZ,
     start_time         TIMESTAMPTZ,
     end_time           TIMESTAMPTZ,
-    point_count        INTEGER NOT NULL DEFAULT 0,
-    number_count       INTEGER NOT NULL DEFAULT 0,
+    point_count           INTEGER NOT NULL DEFAULT 0,
+    effective_point_count INTEGER NOT NULL DEFAULT 0,
+    number_count          INTEGER NOT NULL DEFAULT 0,
     stand_count        INTEGER NOT NULL DEFAULT 0,
     conflict_fields    JSONB NOT NULL DEFAULT '{}'::jsonb,
     source_month       TEXT,
@@ -57,6 +58,9 @@ WHERE actual_dep IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_flights_actual_arr
 ON public.flights (actual_arr)
 WHERE actual_arr IS NOT NULL;
+
+ALTER TABLE public.flights
+ADD COLUMN IF NOT EXISTS effective_point_count INTEGER NOT NULL DEFAULT 0;
 
 CREATE OR REPLACE FUNCTION public.flight_key_for(movement TEXT, flight_id TEXT)
 RETURNS TEXT
@@ -168,11 +172,61 @@ CREATE TABLE IF NOT EXISTS public.route_flight_matches (
     route_id  TEXT NOT NULL REFERENCES public.route_library(route_id) ON DELETE CASCADE,
     movement  TEXT NOT NULL CHECK (movement IN ('arrival', 'departure')),
     flight_id TEXT NOT NULL,
-    PRIMARY KEY (route_id, flight_id)
+    PRIMARY KEY (route_id, movement, flight_id)
 );
+
+DO $$
+DECLARE
+    pk_cols TEXT;
+BEGIN
+    SELECT string_agg(a.attname, ',' ORDER BY u.ord)
+      INTO pk_cols
+      FROM pg_constraint c
+      CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS u(attnum, ord)
+      JOIN pg_attribute a
+        ON a.attrelid = c.conrelid AND a.attnum = u.attnum
+     WHERE c.conrelid = 'public.route_flight_matches'::regclass
+       AND c.contype = 'p';
+    IF pk_cols IS NOT NULL AND pk_cols <> 'route_id,movement,flight_id' THEN
+        ALTER TABLE public.route_flight_matches
+            DROP CONSTRAINT route_flight_matches_pkey;
+        ALTER TABLE public.route_flight_matches
+            ADD PRIMARY KEY (route_id, movement, flight_id);
+    END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_route_flight_matches_route
 ON public.route_flight_matches (route_id);
+
+CREATE TABLE IF NOT EXISTS public.flight_match_results (
+    graph_id          TEXT NOT NULL,
+    movement          TEXT NOT NULL CHECK (movement IN ('arrival', 'departure')),
+    flight_id         TEXT NOT NULL,
+    status            TEXT NOT NULL CHECK (status IN ('success', 'failed')),
+    failure_type      TEXT,
+    error_kind        TEXT,
+    reason            TEXT,
+    stand_ref         TEXT,
+    runway_ref        TEXT,
+    edges_json        TEXT,
+    edge_count        INTEGER,
+    total_length_m    DOUBLE PRECISION,
+    observation_count INTEGER,
+    elapsed_seconds   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    source            TEXT NOT NULL DEFAULT 'batch',
+    config_json       JSONB NOT NULL DEFAULT '{}'::jsonb,
+    match_source      TEXT,
+    coverage_ratio    DOUBLE PRECISION,
+    max_gap_m         DOUBLE PRECISION,
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (graph_id, movement, flight_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_flight_match_results_graph_status
+ON public.flight_match_results (graph_id, status, failure_type);
+
+CREATE INDEX IF NOT EXISTS idx_flight_match_results_graph_od
+ON public.flight_match_results (graph_id, movement, stand_ref, runway_ref);
 
 CREATE TABLE IF NOT EXISTS public.airports_od (
     odid BIGSERIAL PRIMARY KEY,

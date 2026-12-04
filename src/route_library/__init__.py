@@ -17,7 +17,8 @@ from .importer import (
     ImportSummary,
     MatchedImportResult,
     MatchedRouteItem,
-    import_batch_run,
+    StoredMatchRecord,
+    import_match_results,
     import_matched_paths,
 )
 from .lookup import (
@@ -62,11 +63,12 @@ __all__ = [
     "RouteLibraryRepository",
     "RouteSource",
     "RouteStatus",
+    "StoredMatchRecord",
     "deserialize_edges",
     "detect_route_anomalies",
     "find_historical_routes",
     "get_his_path",
-    "import_batch_run",
+    "import_match_results",
     "import_matched_paths",
     "make_route_id",
     "serialize_edges",

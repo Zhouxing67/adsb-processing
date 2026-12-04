@@ -823,7 +823,7 @@ def normalize_error_detail(status_code: int, detail: Any) -> ErrorDetail:
     return error_detail(default_code, str(detail))
 
 
-ERROR_RESPONSES = {
+ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     "default": {"model": ErrorResponse, "description": "Error response"},
     "422": {"model": ErrorResponse, "description": "Request validation error"},
 }

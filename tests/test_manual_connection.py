@@ -23,7 +23,10 @@ def test_manual_curve_roundtrip_and_complete_undo(tmp_path):
     assert len(editor._history) == 1
     assert editor.graph.number_of_nodes() == 2
     data = next(iter(editor.graph.edges(data=True)))[2]
-    assert list(data["geometry"].coords) == [(0, 0), (0.001, 0.001), (0.002, 0)]
+    coords = list(data["geometry"].coords)
+    assert len(coords) == 3
+    for got, expected in zip(coords, [(0, 0), (0.001, 0.001), (0.002, 0)]):
+        assert got == pytest.approx(expected, abs=1e-12)
     assert data["source_type"] == "manual"
     assert data["aeroway"] == "taxiway"
     validate_edge_sources(editor.airport_graph)

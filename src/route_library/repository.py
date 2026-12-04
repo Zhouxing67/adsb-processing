@@ -181,7 +181,7 @@ class RouteLibraryRepository:
                     CAST(:movements AS TEXT[]),
                     CAST(:flight_ids AS TEXT[])
                 )
-                ON CONFLICT (route_id, flight_id) DO NOTHING
+                ON CONFLICT (route_id, movement, flight_id) DO NOTHING
                 """,
                 {
                     "route_ids": [item.route_id for item in chunk],

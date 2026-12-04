@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -88,7 +88,7 @@ class PostgresConnection:
         self._engine.dispose()
 
     @contextmanager
-    def connection(self, *, write: bool = False) -> Iterator[DatabaseSession]:
+    def connection(self, *, write: bool = False) -> Generator[DatabaseSession]:
         if write and self.read_only:
             raise PermissionError("Database connection is read-only")
         scope = self._engine.begin() if write else self._engine.connect()

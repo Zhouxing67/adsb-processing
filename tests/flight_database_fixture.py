@@ -60,8 +60,8 @@ def reset_test_database(dsn: str | None = None) -> str:
         with connection.cursor() as cur:
             cur.execute(
                 "TRUNCATE TABLE public.adsb_observations, public.flights, "
-                "public.ingest_batches, public.match_issues, public.route_library, "
-                "public.airports_od "
+                "public.ingest_batches, public.match_issues, public.flight_match_results, "
+                "public.route_library, public.airports_od "
                 "RESTART IDENTITY CASCADE"
             )
         connection.commit()
@@ -141,13 +141,13 @@ def create_flight_database(
                         org_name, dst_name, org_runway, dst_runway,
                         raw_stand_position, stand_count, conflict_fields,
                         sche_dep, sche_arr, actual_dep, actual_arr,
-                        start_time, end_time, point_count, source_month
+                        start_time, end_time, point_count, effective_point_count, source_month
                     ) VALUES (
                         %s, %s, %s, %s, %s, %s,
                         %s, %s, %s, %s,
                         %s, %s, %s::jsonb,
                         %s, %s, %s, %s,
-                        %s, %s, %s, %s
+                        %s, %s, %s, %s, %s
                     )
                     RETURNING flight_pk
                     """,
@@ -172,6 +172,7 @@ def create_flight_database(
                         start_time,
                         end_time,
                         len(flight.observations),
+                        flight.effective_point_count,
                         source_month,
                     ),
                 ).fetchone()

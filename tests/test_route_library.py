@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import json
-
 import networkx as nx
 import pandas as pd
 import pytest
@@ -24,7 +22,7 @@ from route_library import (
     RouteLibraryRepository,
     RouteSource,
     RouteStatus,
-    import_batch_run,
+    import_match_results,
 )
 from tests.flight_database_fixture import create_flight_database
 
@@ -146,23 +144,29 @@ def test_batch_matching_persists_od_and_imports_into_route_library(tmp_path):
     run_dirs = [path for path in output_dir.iterdir() if path.is_dir()]
     assert len(run_dirs) == 1
     run_dir = run_dirs[0]
+    assert (run_dir / "summary.json").is_file()
+    assert not (run_dir / "matches.jsonl").exists()
+    assert not (run_dir / "paths.jsonl").exists()
+    assert not (run_dir / "graph.json").exists()
 
-    # Verify matches.jsonl contains stand_ref and runway_ref.
-    match_rows = [
-        json.loads(line)
-        for line in (run_dir / "matches.jsonl").read_text(encoding="utf-8").splitlines()
-    ]
-    by_id = {row["flight_id"]: row for row in match_rows}
-    assert by_id["DEP1"]["stand_ref"] == "009"
-    assert by_id["DEP1"]["runway_ref"] == "01"
-    assert by_id["DEP_NO_RWY"]["stand_ref"] == "009"
-    assert by_id["DEP_NO_RWY"]["runway_ref"] == "01/19"
-    assert by_id["ARR1"]["stand_ref"] == "009"
-    assert by_id["ARR1"]["runway_ref"] == "01"
+    # Verify PostgreSQL flight_match_results contains stand_ref and runway_ref.
+    stored_rows = database.match_results.list_for_graph(expected_graph_id)
+    by_id = {row.flight_id: row for row in stored_rows}
+    assert by_id["DEP1"].stand_ref == "009"
+    assert by_id["DEP1"].runway_ref == "01"
+    assert by_id["DEP_NO_RWY"].stand_ref == "009"
+    assert by_id["DEP_NO_RWY"].runway_ref == "01/19"
+    assert by_id["ARR1"].stand_ref == "009"
+    assert by_id["ARR1"].runway_ref == "01"
+    db_summary = database.match_results.summarize(expected_graph_id)
+    assert db_summary["matched_flights"] == 4
+    assert db_summary["failed_flights"] == 0
 
     # First import: 4 matched rows collapse to 3 unique OD routes (DEP1 & DEP2 share one).
     routes = RouteLibraryRepository(database.postgres)
-    summary = import_batch_run(run_dir, routes)
+    summary = import_match_results(
+        airport_graph, stored_rows, routes, graph_identity=expected_graph_id
+    )
     assert summary.graph_id == expected_graph_id
     assert summary.total_match_rows == 4
     assert summary.matched_rows == 4
@@ -212,13 +216,21 @@ def test_batch_matching_persists_od_and_imports_into_route_library(tmp_path):
     assert updated.note == "Confirmed standard taxi route"
 
     # Default mode: 2 candidates replaced, 1 verified preserved.
-    second_summary = import_batch_run(run_dir, routes)
+    second_summary = import_match_results(
+        airport_graph, stored_rows, routes, graph_identity=expected_graph_id
+    )
     assert second_summary.deleted_candidates == 2
     assert second_summary.inserted_routes == 2
     assert second_summary.existing_routes == 1
 
     # Append mode: nothing deleted, all 3 existing skipped.
-    append_summary = import_batch_run(run_dir, routes, replace_candidates=False)
+    append_summary = import_match_results(
+        airport_graph,
+        stored_rows,
+        routes,
+        graph_identity=expected_graph_id,
+        replace_candidates=False,
+    )
     assert append_summary.deleted_candidates == 0
     assert append_summary.inserted_routes == 0
     assert append_summary.existing_routes == 3
@@ -306,19 +318,16 @@ def test_import_skips_legacy_match_rows_without_stand_ref(tmp_path):
         (DatabaseDataset("departure", MovementType.DEPARTURE, database),),
         output_dir,
     ).run()
-    run_dir = next(path for path in output_dir.iterdir() if path.is_dir())
+    # Strip stand_ref to simulate a match result without stand OD.
+    from dataclasses import replace
 
-    # Strip stand_ref to simulate a legacy matches.jsonl file.
-    matches_file = run_dir / "matches.jsonl"
-    legacy_rows = []
-    for line in matches_file.read_text(encoding="utf-8").splitlines():
-        row = json.loads(line)
-        row.pop("stand_ref", None)
-        legacy_rows.append(json.dumps(row))
-    matches_file.write_text("\n".join(legacy_rows) + "\n", encoding="utf-8")
+    stored_rows = [
+        replace(row, stand_ref=None)
+        for row in database.match_results.list_for_graph(graph_id(airport_graph))
+    ]
 
     routes = RouteLibraryRepository(database.postgres)
-    summary = import_batch_run(run_dir, routes)
+    summary = import_match_results(airport_graph, stored_rows, routes)
     assert summary.matched_rows == 1
     assert summary.skipped_missing_od == 1
     assert summary.unique_routes == 0
@@ -347,11 +356,12 @@ def test_replace_candidates_only_clears_same_graph_candidates(tmp_path):
         (DatabaseDataset("departure", MovementType.DEPARTURE, database),),
         output_dir,
     ).run()
-    run_dir = next(path for path in output_dir.iterdir() if path.is_dir())
-
     # Seed stale candidate (same graph), manual route (same graph), and other-graph candidate.
+    stored_rows = database.match_results.list_for_graph(expected_graph_id)
     routes = RouteLibraryRepository(database.postgres)
-    first_summary = import_batch_run(run_dir, routes)
+    first_summary = import_match_results(
+        airport_graph, stored_rows, routes, graph_identity=expected_graph_id
+    )
     assert first_summary.inserted_routes == 1
     base_entry = routes.find_by_od(graph_id=expected_graph_id)[0]
     base_path = base_entry.resolve(airport_graph)
@@ -388,7 +398,9 @@ def test_replace_candidates_only_clears_same_graph_candidates(tmp_path):
     routes.upsert_routes([stale_candidate, manual_entry, other_graph_candidate])
 
     routes = RouteLibraryRepository(database.postgres)
-    summary = import_batch_run(run_dir, routes)
+    summary = import_match_results(
+        airport_graph, stored_rows, routes, graph_identity=expected_graph_id
+    )
     # Both same-graph candidates (base_entry + stale_candidate) were deleted; only base_entry
     # is re-inserted from run_dir.
     assert summary.deleted_candidates == 2
@@ -488,12 +500,17 @@ def test_flight_count_is_idempotent_and_historical_lookup_falls_back_to_cluster(
         (DatabaseDataset("departure", MovementType.DEPARTURE, database),),
         output_dir,
     ).run()
-    run_dir = next(path for path in output_dir.iterdir() if path.is_dir())
-
+    stored_rows = database.match_results.list_for_graph(expected_graph_id)
     routes = RouteLibraryRepository(database.postgres)
-    import_batch_run(run_dir, routes)
+    import_match_results(airport_graph, stored_rows, routes, graph_identity=expected_graph_id)
     # Re-importing with append must keep flight_count strictly idempotent at 2.
-    import_batch_run(run_dir, routes, replace_candidates=False)
+    import_match_results(
+        airport_graph,
+        stored_rows,
+        routes,
+        graph_identity=expected_graph_id,
+        replace_candidates=False,
+    )
 
     fine = find_historical_routes(
         routes,
@@ -587,55 +604,41 @@ def test_import_matched_paths_deduplicates_before_entry_and_caches_edge_lengths(
     assert all(entry.total_length_m == pytest.approx(20.0, abs=0.1) for entry in entries)
 
 
-def test_import_batch_run_does_not_recompute_graph_id_per_path(tmp_path, monkeypatch):
+def test_import_match_results_does_not_recompute_graph_id_per_path(monkeypatch):
     import path_map.path as path_module
-    from path_map import PathRecord
+    from flight.match_result_repository import FlightMatchResultRecord
+    from route_library import serialize_edges
 
     airport_graph, _ = _persisted_od_graph()
-    save_graph(airport_graph, tmp_path / "graph.json")
     gid = graph_id(airport_graph)
 
-    dep_record = PathRecord(gid, (DirectedEdge("1", "2", 0), DirectedEdge("2", "3", 1)))
-    arr_record = PathRecord(gid, (DirectedEdge("3", "2", 1), DirectedEdge("2", "1", 0)))
-    (tmp_path / "paths.jsonl").write_text(
-        "\n".join(
-            [
-                json.dumps({"path_id": 1, "path": dep_record.to_dict()}),
-                json.dumps({"path_id": 2, "path": arr_record.to_dict()}),
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "matches.jsonl").write_text(
-        "\n".join(
-            [
-                json.dumps(
-                    {
-                        "flight_id": "F1",
-                        "movement_type": "departure",
-                        "stand_ref": "009",
-                        "runway_ref": "01",
-                        "path_id": 1,
-                    }
-                ),
-                json.dumps(
-                    {
-                        "flight_id": "F2",
-                        "movement_type": "arrival",
-                        "stand_ref": "009",
-                        "runway_ref": "01",
-                        "path_id": 2,
-                    }
-                ),
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    dep_edges = serialize_edges((DirectedEdge("1", "2", 0), DirectedEdge("2", "3", 1)))
+    arr_edges = serialize_edges((DirectedEdge("3", "2", 1), DirectedEdge("2", "1", 0)))
+    records = [
+        FlightMatchResultRecord(
+            graph_id=gid,
+            movement="departure",
+            flight_id="F1",
+            status="success",
+            stand_ref="009",
+            runway_ref="01",
+            edges_json=dep_edges,
+        ),
+        FlightMatchResultRecord(
+            graph_id=gid,
+            movement="arrival",
+            flight_id="F2",
+            status="success",
+            stand_ref="009",
+            runway_ref="01",
+            edges_json=arr_edges,
+        ),
+    ]
 
     def fail_if_called(_graph):
-        raise AssertionError("graph_id() must not be recomputed per path during import_batch_run")
+        raise AssertionError(
+            "graph_id() must not be recomputed per path during import_match_results"
+        )
 
     monkeypatch.setattr(path_module, "graph_id", fail_if_called)
 
@@ -643,6 +646,11 @@ def test_import_batch_run_does_not_recompute_graph_id_per_path(tmp_path, monkeyp
         def replace_candidates(self, _gid, entries, *, flight_matches=()):
             return 0, len(entries), 0
 
-    summary = import_batch_run(tmp_path, FakeRepo())  # type: ignore[arg-type]
+    summary = import_match_results(
+        airport_graph,
+        records,
+        FakeRepo(),  # type: ignore[arg-type]
+        graph_identity=gid,
+    )
     assert summary.unique_routes == 2
     assert summary.matched_rows == 2

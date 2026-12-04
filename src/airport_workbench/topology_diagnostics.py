@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from itertools import combinations
-from typing import Any
+from typing import Any, cast
 
 import networkx as nx
 from shapely.geometry import LineString, Point
@@ -76,7 +76,7 @@ def compute_topology_diagnostics(
     sharp_turns_by_node: dict[NodeId, int] = defaultdict(int)
     threshold = max_turn_angle_deg + ANGLE_COMPARISON_TOLERANCE_DEG
 
-    for node in sorted(graph.nodes, key=str):
+    for node in cast(list[NodeId], sorted(graph.nodes, key=str)):
         incident = [
             canonical_edge_id((u, v, key))
             for u, v, key in graph.edges(node, keys=True)
@@ -157,7 +157,7 @@ def compute_topology_diagnostics(
     for component in nx.connected_components(cycle_graph):
         if len(component) < 2:
             continue
-        members = sorted(component, key=str)
+        members = cast(list[NodeId], sorted(component, key=str))
         # Compute diameter in projected meters.
         diameter = max(
             (

@@ -6,22 +6,28 @@ import json
 import queue
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator, TextIO
+from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
-from airport_surface import graph_id, load_graph, save_graph
+from airport_surface import AirportGraph, EdgeId, graph_id, load_graph
 from flight import Flight, MovementType
 from flight.flight_repository import FlightDatabase, flight_source_name
+from flight.match_result_repository import (
+    BATCH_UPSERT_SIZE,
+    FlightMatchResultRecord,
+    FlightMatchResultRepository,
+)
 from path_map import (
     BatchStats,
+    DirectedEdge,
     MatchConfig,
     ParallelBatchMatcher,
-    PathRecord,
     default_match_workers,
 )
+from route_library import serialize_edges
 
 LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
 PREFETCH_QUEUE_SIZE = 512
@@ -84,8 +90,29 @@ class DatabaseDataset:
         yield from self.database.observations.iterate(self.movement_type.value, limit)
 
 
+def _cached_path_length(
+    airport_graph: AirportGraph,
+    edges: tuple[DirectedEdge, ...],
+    edge_lengths: dict[EdgeId, float],
+) -> float:
+    total = 0.0
+    for edge in edges:
+        key = edge.id
+        length = edge_lengths.get(key)
+        if length is None:
+            length = float(
+                airport_graph.length(
+                    airport_graph.graph.edges[edge.from_, edge.to_, edge.key_]["geometry"]
+                )
+            )
+            edge_lengths[key] = length
+            edge_lengths[(edge.to_, edge.from_, edge.key_)] = length
+        total += length
+    return total
+
+
 class BatchMatchingRunner:
-    """Match prepared datasets and persist the existing batch result format."""
+    """Match prepared datasets, persist results to PostgreSQL, and write summary.json."""
 
     def __init__(
         self,
@@ -97,6 +124,7 @@ class BatchMatchingRunner:
         limit: int | None = None,
         workers: int | None = None,
         progress_interval: int = 100,
+        result_repository: FlightMatchResultRepository | None = None,
     ) -> None:
         self.graph_path = graph_path
         self.output_dir = output_dir
@@ -109,66 +137,80 @@ class BatchMatchingRunner:
             raise ValueError("progress_interval must be >= 0")
         self.progress_interval = progress_interval
         self.datasets = datasets
+        self._result_repository = result_repository
+
+    def _resolve_repository(self) -> FlightMatchResultRepository:
+        if self._result_repository is not None:
+            return self._result_repository
+        if not self.datasets:
+            raise ValueError("At least one dataset or explicit result_repository is required")
+        return self.datasets[0].database.match_results
 
     def _run_batch(
         self,
         dataset: DatabaseDataset,
         matcher: ParallelBatchMatcher,
+        airport_graph: AirportGraph,
         graph_identity: str,
-        path_file: TextIO,
-        match_file: TextIO,
-        path_ids: dict[tuple[tuple[Any, Any, Any], ...], int],
+        repository: FlightMatchResultRepository,
+        config_dict: dict[str, Any],
+        edge_lengths: dict[EdgeId, float],
+        seen_paths: set[tuple[EdgeId, ...]],
     ) -> tuple[dict[str, Any], BatchStats]:
         started = time.perf_counter()
         stats = BatchStats()
+        pending: list[FlightMatchResultRecord] = []
         flight_stream = _prefetch_flights(dataset.iterate(limit=self.limit))
         inputs = ((flight.flight_id, flight) for flight in flight_stream)
         for number, outcome in enumerate(matcher.match_iter(inputs), start=1):
             stats.add(outcome.status, outcome.failure_type, outcome.elapsed_seconds)
-            result: dict[str, Any] = {
-                "flight_id": outcome.key,
-                "movement_type": dataset.movement_type.value,
-                "stand_ref": outcome.stand_ref,
-                "runway_ref": outcome.runway_ref,
-                "observation_count": outcome.observation_count,
-                "elapsed_seconds": outcome.elapsed_seconds,
-            }
             path = outcome.path
             if path is None:
-                result.update(
-                    path_id=None,
-                    failure_type=outcome.failure_type,
-                    reason=outcome.reason,
-                )
+                edges_json = None
+                edge_count = None
+                total_length_m = None
             else:
-                path_key = path.edge_ids
-                path_id = path_ids.get(path_key)
-                if path_id is None:
-                    path_id = len(path_ids) + 1
-                    path_ids[path_key] = path_id
-                    path_file.write(
-                        json.dumps(
-                            {
-                                "path_id": path_id,
-                                "path": PathRecord(graph_identity, path.edges).to_dict(),
-                            },
-                            ensure_ascii=False,
-                            separators=(",", ":"),
-                        )
-                        + "\n"
-                    )
-                result["path_id"] = path_id
+                seen_paths.add(path.edge_ids)
+                edges_json = serialize_edges(path.edges)
+                edge_count = len(path.edges)
+                total_length_m = _cached_path_length(airport_graph, path.edges, edge_lengths)
 
-            match_file.write(
-                json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n"
+            pending.append(
+                FlightMatchResultRecord(
+                    graph_id=graph_identity,
+                    movement=dataset.movement_type.value,
+                    flight_id=outcome.key,
+                    status=outcome.status,
+                    failure_type=outcome.failure_type,
+                    error_kind=outcome.error_kind,
+                    reason=outcome.reason,
+                    stand_ref=outcome.stand_ref,
+                    runway_ref=outcome.runway_ref,
+                    edges_json=edges_json,
+                    edge_count=edge_count,
+                    total_length_m=total_length_m,
+                    observation_count=outcome.observation_count,
+                    elapsed_seconds=outcome.elapsed_seconds,
+                    source="batch",
+                    config=config_dict,
+                )
             )
+            if len(pending) >= BATCH_UPSERT_SIZE:
+                repository.upsert_many(pending)
+                pending.clear()
+
             if self.progress_interval > 0 and number % self.progress_interval == 0:
-                match_file.flush()
-                path_file.flush()
+                if pending:
+                    repository.upsert_many(pending)
+                    pending.clear()
                 print(
                     f"[{dataset.name}] processed={number} "
                     f"matched={stats.counts['success']} failed={stats.counts['failed']}"
                 )
+
+        if pending:
+            repository.upsert_many(pending)
+            pending.clear()
 
         elapsed = time.perf_counter() - started
         summary = stats.summary()
@@ -188,33 +230,32 @@ class BatchMatchingRunner:
     def run(self) -> dict[str, Any]:
         if not self.graph_path.exists():
             raise FileNotFoundError(f"Airport graph does not exist: {self.graph_path}")
+        repository = self._resolve_repository()
         airport_graph = load_graph(self.graph_path)
         run_started_at = datetime.now(LOCAL_TIMEZONE)
         run_dir = self.output_dir / run_started_at.strftime("%Y%m%d_%H%M%S")
         run_dir.mkdir(parents=True, exist_ok=False)
-        graph_snapshot = run_dir / "graph.json"
-        save_graph(airport_graph, graph_snapshot)
         graph_identity = graph_id(airport_graph)
+        config_dict = asdict(self.match_config)
 
         summaries: list[dict[str, Any]] = []
         stats = BatchStats()
-        path_ids: dict[tuple[tuple[Any, Any, Any], ...], int] = {}
+        edge_lengths: dict[EdgeId, float] = {}
+        seen_paths: set[tuple[EdgeId, ...]] = set()
         started = time.perf_counter()
-        with (
-            ParallelBatchMatcher(
-                airport_graph, self.match_config, workers=self.workers
-            ) as matcher,
-            (run_dir / "paths.jsonl").open("w", encoding="utf-8") as path_file,
-            (run_dir / "matches.jsonl").open("w", encoding="utf-8") as match_file,
-        ):
+        with ParallelBatchMatcher(
+            airport_graph, self.match_config, workers=self.workers
+        ) as matcher:
             for dataset in self.datasets:
                 summary, batch_stats = self._run_batch(
                     dataset,
                     matcher,
+                    airport_graph,
                     graph_identity,
-                    path_file,
-                    match_file,
-                    path_ids,
+                    repository,
+                    config_dict,
+                    edge_lengths,
+                    seen_paths,
                 )
                 summaries.append(summary)
                 stats.merge(batch_stats)
@@ -225,7 +266,7 @@ class BatchMatchingRunner:
             "graph_id": graph_identity,
             "workers": self.workers,
             **stats.summary(),
-            "unique_paths": len(path_ids),
+            "unique_paths": len(seen_paths),
             "elapsed_seconds": time.perf_counter() - started,
             "batches": summaries,
         }

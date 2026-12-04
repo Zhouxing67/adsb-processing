@@ -57,10 +57,10 @@ def run_batch(
         ),
     ] = None,
 ) -> None:
-    """Run offline batch path matching against PostgreSQL and write report artifacts."""
+    """Run offline batch path matching, persist results to PostgreSQL, and write summary.json."""
     try:
         settings = load_settings()
-        database = open_flight_database(settings.database, read_only=True)
+        database = open_flight_database(settings.database, read_only=False)
         try:
             datasets = tuple(
                 DatabaseDataset(movement.value, movement, database)

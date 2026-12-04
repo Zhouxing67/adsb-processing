@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from typing import Protocol
 
-from airport_surface import AirportGraph, EdgeId, graph_id, load_graph
-from path_map import DirectedEdge, PathRecord
+from airport_surface import AirportGraph, EdgeId, graph_id
+from path_map import DirectedEdge
 from path_map import Path as MatchedPath
 
 from .models import (
     RouteEntry,
     RouteFlightMatch,
+    deserialize_edges,
     normalize_movement,
     normalize_runway_ref,
     normalize_stand_ref,
@@ -47,11 +47,27 @@ class MatchedImportResult:
     skipped_invalid_path: int
 
 
+class StoredMatchRecord(Protocol):
+    """Minimal structural contract for a persisted flight match row."""
+
+    @property
+    def flight_id(self) -> str: ...
+    @property
+    def movement(self) -> str: ...
+    @property
+    def status(self) -> str: ...
+    @property
+    def stand_ref(self) -> str | None: ...
+    @property
+    def runway_ref(self) -> str | None: ...
+    @property
+    def edges_json(self) -> str | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class ImportSummary:
-    """Counts produced when importing one batch matching output directory."""
+    """Counts produced when importing persisted flight match results into route_library."""
 
-    run_dir: Path
     graph_id: str
     total_match_rows: int
     matched_rows: int
@@ -170,85 +186,54 @@ def import_matched_paths(
     )
 
 
-def _require_file(path: Path) -> Path:
-    if not path.is_file():
-        raise FileNotFoundError(f"Required batch output file not found: {path}")
-    return path
-
-
-def import_batch_run(
-    run_dir: str | Path,
+def import_match_results(
+    airport_graph: AirportGraph,
+    records: Iterable[StoredMatchRecord],
     repository: RouteLibraryRepository,
     *,
+    graph_identity: str | None = None,
     replace_candidates: bool = True,
 ) -> ImportSummary:
-    """Read graph.json, paths.jsonl, and matches.jsonl and persist unique routes.
+    """Import deduplicated routes from persisted ``flight_match_results`` rows.
 
     By default replaces existing ``candidate`` routes for the same ``graph_id`` while
     preserving ``verified`` / ``rejected`` / ``manual`` entries. Pass
     ``replace_candidates=False`` to append incrementally without deleting candidates.
     """
-    directory = Path(run_dir)
-    graph_file = _require_file(directory / "graph.json")
-    paths_file = _require_file(directory / "paths.jsonl")
-    matches_file = _require_file(directory / "matches.jsonl")
-
-    raw_graph_doc = json.loads(graph_file.read_text(encoding="utf-8"))
-    airport_graph = load_graph(graph_file)
-    declared_id = raw_graph_doc.get("graph_id")
-    graph_identity = str(declared_id) if declared_id else graph_id(airport_graph)
-
-    resolved_paths: dict[int, MatchedPath] = {}
-    with paths_file.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            text = line.strip()
-            if not text:
-                continue
-            item = json.loads(text)
-            path_id = int(item["path_id"])
-            record = PathRecord.from_dict(item["path"])
-            resolved_paths[path_id] = record.resolve(
-                airport_graph, actual_graph_id=graph_identity
-            )
-
+    identity = graph_identity or graph_id(airport_graph)
+    resolved_cache: dict[str, MatchedPath] = {}
     total_match_rows = 0
     matched_items: list[MatchedRouteItem] = []
 
-    with matches_file.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            text = line.strip()
-            if not text:
+    for record in records:
+        total_match_rows += 1
+        if record.status != "success" or not record.edges_json:
+            continue
+        matched_path = resolved_cache.get(record.edges_json)
+        if matched_path is None:
+            edges = deserialize_edges(record.edges_json)
+            if not edges:
                 continue
-            total_match_rows += 1
-            item = json.loads(text)
-            path_id = item.get("path_id")
-            if path_id is None:
-                continue
-            matched_path = resolved_paths.get(int(path_id))
-            if matched_path is None:
-                raise ValueError(f"matches.jsonl references unknown path_id: {path_id!r}")
-            raw_flight_id = item.get("flight_id")
-            raw_stand = item.get("stand_ref")
-            raw_runway = item.get("runway_ref")
-            matched_items.append(
-                MatchedRouteItem(
-                    flight_id=str(raw_flight_id) if raw_flight_id is not None else None,
-                    movement=str(item["movement_type"]),
-                    stand_ref=str(raw_stand) if raw_stand is not None else None,
-                    runway_ref=str(raw_runway) if raw_runway is not None else None,
-                    path=matched_path,
-                )
+            matched_path = MatchedPath(airport_graph, edges, validate=False)
+            resolved_cache[record.edges_json] = matched_path
+        matched_items.append(
+            MatchedRouteItem(
+                flight_id=record.flight_id,
+                movement=record.movement,
+                stand_ref=record.stand_ref,
+                runway_ref=record.runway_ref,
+                path=matched_path,
             )
+        )
 
     result = import_matched_paths(
         airport_graph,
-        graph_identity,
+        identity,
         matched_items,
         repository,
         replace_candidates=replace_candidates,
     )
     return ImportSummary(
-        run_dir=directory,
         graph_id=result.graph_id,
         total_match_rows=total_match_rows,
         matched_rows=result.evaluated_flights,

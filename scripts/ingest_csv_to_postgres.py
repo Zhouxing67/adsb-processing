@@ -63,7 +63,8 @@ name = "北京首都"
 iata = "PEK"
 # 相对路径按本配置文件所在目录解析；留空时自动搜索默认位置
 boundary_path = "airport_boundary.geojson"
-max_groundspeed_kt = 30.0
+# 留空或注释掉表示入库阶段不做速度截断，由 sql/analysis/surface_filter_experiments.sql 统一实验过滤
+# max_groundspeed_kt = 80.0
 
 [options]
 skip_existing = true   # 已在 public.ingest_batches 记录的月份自动跳过
@@ -155,10 +156,7 @@ filtered AS (
       AND p.longitude BETWEEN b.min_lon AND b.max_lon
       AND p.latitude BETWEEN b.min_lat AND b.max_lat
       AND {spatial_predicate}
-      AND (
-          p.groundspeed IS NULL
-          OR (isfinite(p.groundspeed) AND p.groundspeed <= $max_groundspeed_kt)
-      )
+      AND {speed_predicate}
       AND p.number IS NOT NULL
       AND (p.dst_name = $airport_name OR p.org_name = $airport_name)
       AND p.ts_local IS NOT NULL
@@ -194,8 +192,8 @@ normalized AS (
 SELECT *
 FROM normalized
 QUALIFY ROW_NUMBER() OVER (
-    PARTITION BY movement, flight_id, ts, longitude, latitude
-    ORDER BY 1
+    PARTITION BY movement, flight_id, ts
+    ORDER BY longitude, latitude
 ) = 1
 """
 
@@ -253,7 +251,8 @@ WITH per_flight AS (
         CASE WHEN COUNT(DISTINCT actual_arr) = 1 THEN MIN(actual_arr) END AS actual_arr,
         MIN(ts) AS start_time,
         MAX(ts) AS end_time,
-        COUNT(*)::INTEGER AS point_count
+        COUNT(*)::INTEGER AS point_count,
+        COUNT(DISTINCT (longitude, latitude))::INTEGER AS effective_point_count
     FROM _staging_obs
     GROUP BY movement, flight_id
 )
@@ -262,7 +261,7 @@ INSERT INTO public.flights (
     org_name, dst_name, org_runway, dst_runway,
     raw_stand_position, stand_count, conflict_fields,
     sche_dep, sche_arr, actual_dep, actual_arr,
-    start_time, end_time, point_count, source_month
+    start_time, end_time, point_count, effective_point_count, source_month
 )
 SELECT
     movement, flight_id, number, number_count, a_num, r_type,
@@ -280,7 +279,7 @@ SELECT
         END
     )),
     sche_dep, sche_arr, actual_dep, actual_arr,
-    start_time, end_time, point_count, %(source_month)s
+    start_time, end_time, point_count, effective_point_count, %(source_month)s
 FROM per_flight
 ON CONFLICT (movement, flight_id) DO UPDATE SET
     number = COALESCE(EXCLUDED.number, public.flights.number),
@@ -335,7 +334,9 @@ agg AS (
         a.flight_pk,
         MIN(o.ts) AS start_time,
         MAX(o.ts) AS end_time,
-        COUNT(o.ts)::INTEGER AS point_count
+        COUNT(o.ts)::INTEGER AS point_count,
+        COUNT(DISTINCT (o.longitude, o.latitude)) FILTER (WHERE o.ts IS NOT NULL)::INTEGER
+            AS effective_point_count
     FROM affected a
     LEFT JOIN public.adsb_observations o ON o.flight_pk = a.flight_pk
     GROUP BY a.flight_pk
@@ -345,6 +346,7 @@ SET
     start_time = agg.start_time,
     end_time = agg.end_time,
     point_count = agg.point_count,
+    effective_point_count = agg.effective_point_count,
     updated_at = now()
 FROM agg
 WHERE f.flight_pk = agg.flight_pk
@@ -364,7 +366,7 @@ class IngestConfig:
     airport_name: str
     airport_iata: str
     boundary_path: Path
-    max_groundspeed_kt: float
+    max_groundspeed_kt: float | None
     skip_existing: bool
     dry_run: bool
     batches: tuple[BatchSpec, ...]
@@ -469,9 +471,13 @@ def load_config(config_path: Path, *, dry_run_override: bool = False) -> IngestC
     if not isinstance(raw_batches, list) or not raw_batches:
         raise ValueError(f"No [[batches]] entries configured in {config_path}.")
 
-    max_groundspeed_kt = float(airport_cfg.get("max_groundspeed_kt", 30.0))
-    if max_groundspeed_kt <= 0:
-        raise ValueError(f"[airport].max_groundspeed_kt must be > 0, got {max_groundspeed_kt}")
+    raw_max_speed = airport_cfg.get("max_groundspeed_kt")
+    if raw_max_speed is None or (isinstance(raw_max_speed, str) and not raw_max_speed.strip()):
+        max_groundspeed_kt: float | None = None
+    else:
+        max_groundspeed_kt = float(raw_max_speed)
+        if max_groundspeed_kt <= 0:
+            raise ValueError(f"[airport].max_groundspeed_kt must be > 0, got {max_groundspeed_kt}")
 
     boundary_path = resolve_boundary_path(airport_cfg.get("boundary_path"), base_dir=base_dir)
 
@@ -602,19 +608,30 @@ def build_surface_observations(
     csv_path: Path,
     *,
     airport_name: str = "北京首都",
-    max_groundspeed_kt: float = 30.0,
+    max_groundspeed_kt: float | None = None,
     spatial_predicate: str = "ST_Contains(b.geom, ST_Point(p.longitude, p.latitude))",
 ) -> IngestSummary:
     """Filter, normalize, and deduplicate raw CSV observations into TEMP TABLE surface_obs."""
     con.execute("SET TimeZone = 'UTC'")
+    params: dict[str, Any] = {
+        "kmh_to_kt": KMH_TO_KT,
+        "csv_path": str(csv_path),
+        "airport_name": airport_name,
+    }
+    if max_groundspeed_kt is None:
+        speed_predicate = "TRUE"
+    else:
+        speed_predicate = (
+            "(p.groundspeed IS NULL OR (isfinite(p.groundspeed) "
+            "AND p.groundspeed <= $max_groundspeed_kt))"
+        )
+        params["max_groundspeed_kt"] = max_groundspeed_kt
     con.execute(
-        _SQL_SURFACE_OBS.format(spatial_predicate=spatial_predicate),
-        {
-            "kmh_to_kt": KMH_TO_KT,
-            "csv_path": str(csv_path),
-            "airport_name": airport_name,
-            "max_groundspeed_kt": max_groundspeed_kt,
-        },
+        _SQL_SURFACE_OBS.format(
+            spatial_predicate=spatial_predicate,
+            speed_predicate=speed_predicate,
+        ),
+        params,
     )
     stats = con.execute(
         """

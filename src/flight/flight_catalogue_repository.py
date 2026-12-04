@@ -32,6 +32,7 @@ _EFFECTIVE_RUNWAY_SQL = (
 _FLIGHT_KEY_SQL = "public.flight_key_for(f.movement, f.flight_id)"
 FLIGHT_SORT_COLUMNS: dict[str, str] = {
     "point_count": "f.point_count",
+    "effective_point_count": "f.effective_point_count",
     "start_time": "f.start_time",
 }
 DEFAULT_FLIGHT_ORDER_BY = "f.movement, f.flight_id"
@@ -50,7 +51,19 @@ def _flight_order_by(sort_by: str | None, sort_dir: str | None) -> str:
 
 
 def _row_to_summary(row: tuple[Any, ...]) -> FlightSummary:
-    direction, identifier, number, numbers, start, end, points, stand, count, runway = row
+    (
+        direction,
+        identifier,
+        number,
+        numbers,
+        start,
+        end,
+        points,
+        effective_points,
+        stand,
+        count,
+        runway,
+    ) = row
     return FlightSummary(
         movement=str(direction),
         flight_id=str(identifier),
@@ -62,6 +75,7 @@ def _row_to_summary(row: tuple[Any, ...]) -> FlightSummary:
         stand_position=str(stand) if count <= 1 and stand is not None else None,
         stand_count=int(count),
         runway=str(runway) if runway is not None else None,
+        effective_point_count=int(effective_points),
     )
 
 
@@ -214,6 +228,7 @@ class FlightCatalogueRepository:
                     f.start_time,
                     f.end_time,
                     f.point_count,
+                    f.effective_point_count,
                     {_EFFECTIVE_STAND_SQL} AS stand,
                     {_EFFECTIVE_STAND_COUNT_SQL} AS effective_stand_count,
                     {_EFFECTIVE_RUNWAY_SQL} AS runway
@@ -285,6 +300,7 @@ class FlightCatalogueRepository:
                     f.start_time,
                     f.end_time,
                     f.point_count,
+                    f.effective_point_count,
                     {_EFFECTIVE_STAND_SQL} AS stand,
                     {_EFFECTIVE_STAND_COUNT_SQL} AS effective_stand_count,
                     {_EFFECTIVE_RUNWAY_SQL} AS runway
@@ -379,6 +395,7 @@ class FlightCatalogueRepository:
                     f.start_time,
                     f.end_time,
                     f.point_count,
+                    f.effective_point_count,
                     {_EFFECTIVE_STAND_SQL} AS stand,
                     {_EFFECTIVE_STAND_COUNT_SQL} AS effective_stand_count,
                     {_EFFECTIVE_RUNWAY_SQL} AS runway
