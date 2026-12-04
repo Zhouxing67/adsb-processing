@@ -382,6 +382,11 @@
             "title": "Can Edit Stand",
             "type": "boolean"
           },
+          "effective_point_count": {
+            "default": 0,
+            "title": "Effective Point Count",
+            "type": "integer"
+          },
           "end_time": {
             "title": "End Time",
             "type": "string"
@@ -750,6 +755,11 @@
           "can_edit_stand": {
             "title": "Can Edit Stand",
             "type": "boolean"
+          },
+          "effective_point_count": {
+            "default": 0,
+            "title": "Effective Point Count",
+            "type": "integer"
           },
           "end_time": {
             "title": "End Time",
@@ -2967,6 +2977,7 @@
                 {
                   "enum": [
                     "point_count",
+                    "effective_point_count",
                     "start_time"
                   ],
                   "type": "string"

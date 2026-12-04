@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from functools import cached_property
@@ -48,6 +49,7 @@ class FlightCatalogItem:
     start_time: str
     end_time: str
     point_count: int
+    effective_point_count: int = 0
     inconsistent_fields: tuple[str, ...] = ()
     stand_position: str | None = None
     runway: str | None = None
@@ -179,6 +181,9 @@ class FlightWorkbench:
             config=self.match_config,
             validate_keys=self._validate_keys,
             load_flights_batch=self._flights_batch,
+            result_repository=getattr(self.flight_database, "match_results", None),
+            resolve_flight_identity=self._flight_identity,
+            read_only=self.flight_database.read_only,
             workers=match_workers,
         )
         self.routes_service = RouteLibraryService(
@@ -214,6 +219,7 @@ class FlightWorkbench:
             start_time=summary.start_time.isoformat(),
             end_time=summary.end_time.isoformat(),
             point_count=summary.point_count,
+            effective_point_count=summary.effective_point_count,
             inconsistent_fields=inconsistent,
             stand_position=summary.stand_position,
             runway=summary.runway,
@@ -266,8 +272,14 @@ class FlightWorkbench:
         return snapshot
 
     @property
-    def results(self) -> dict[str, MatchResultItem]:
+    def results(self) -> Mapping[str, MatchResultItem]:
         return self.match_tasks.results
+
+    def _flight_identity(self, flight_key: str) -> tuple[str, str] | None:
+        item = self._resolve_item(flight_key)
+        if item is None:
+            return None
+        return (item.movement_type, item.flight_id)
 
     def close(self) -> None:
         self.match_tasks.close()
@@ -340,9 +352,7 @@ class FlightWorkbench:
                     name for name in current.inconsistent_fields if name != column
                 ),
             )
-            match_result = dict.get(self.match_tasks.results, key)
-            if match_result is not None and match_result.status not in {"queued", "matching"}:
-                del self.match_tasks.results[key]
+        self.match_tasks.invalidate(key, movement=movement_type, flight_id=flight_id)
         try:
             stats = self.flight_database.catalogue.dataset_stats(
                 display_timezone=self.display_timezone
@@ -361,14 +371,12 @@ class FlightWorkbench:
         if failure_type:
             if status and status != "failed":
                 return [], None
-            with self.lock:
-                return self.match_tasks.keys_with_failure_type(failure_type), None
+            return self.match_tasks.keys_with_failure_type(failure_type), None
         if not status:
             return None, None
-        with self.lock:
-            if status == "unmatched":
-                return None, self.match_tasks.non_unmatched_keys()
-            return self.match_tasks.keys_with_status(status), None
+        if status == "unmatched":
+            return None, self.match_tasks.non_unmatched_keys()
+        return self.match_tasks.keys_with_status(status), None
 
     def catalogue(
         self,
@@ -412,6 +420,7 @@ class FlightWorkbench:
             raise CataloguePageOutOfRange(page, 0)
 
         issue_map = self._issue_map()
+        match_map = self.match_tasks.results_public_batch([key for key, _ in page_pairs])
         rows = []
         with self.lock:
             for key, summary in page_pairs:
@@ -422,7 +431,7 @@ class FlightWorkbench:
                 row["end_time"] = summary.end_time.astimezone(self._display_tz).isoformat()
                 row["is_issue"] = key in issue_map
                 row["issue_reason"] = issue_map.get(key)
-                rows.append({**row, "match": self.match_tasks.result_public(key)})
+                rows.append({**row, "match": match_map[key]})
             stand_options = list(self._stand_options)
             runway_options = list(self._runway_options)
 
@@ -499,8 +508,7 @@ class FlightWorkbench:
         )
         fields = {name: to_json_value(value) for name, value in fields.items()}
         inconsistent = to_json_value(inconsistent)
-        with self.lock:
-            match_public = self.match_tasks.result_public(flight_key)
+        match_public = self.match_tasks.result_public(flight_key)
         observation_pages = ceil(observation_total / observation_page_size)
         if observation_pages and observation_page > observation_pages:
             raise CataloguePageOutOfRange(observation_page, observation_pages)
@@ -537,17 +545,16 @@ class FlightWorkbench:
         if item is None:
             raise KeyError("未知 flight_key")
         flight = self.flight_database.observations.flight(item.movement_type, item.flight_id)
-        with self.lock:
-            result = dict.get(self.match_tasks.results, flight_key)
-            valid = (
-                result is not None
-                and result.status == "success"
-                and result.graph_id == self.match_tasks.graph_id
-            )
-            path = result.path if valid and result is not None else None
-            match_public = (
-                result.public() if result is not None else MatchResultItem(flight_key).public()
-            )
+        result = self.match_tasks.get_result(flight_key)
+        valid = (
+            result is not None
+            and result.status == "success"
+            and result.graph_id == self.match_tasks.graph_id
+        )
+        path = result.path if valid and result is not None else None
+        match_public = (
+            result.public() if result is not None else MatchResultItem(flight_key).public()
+        )
         return {
             "flight_key": flight_key,
             "flight_id": item.flight_id,
@@ -583,9 +590,11 @@ class FlightWorkbench:
             reverse=True,
         )
         issue_map = self._issue_map()
+        page_entries = ordered[:limit]
+        match_map = self.match_tasks.results_public_batch([key for key, _ in page_entries])
         rows = []
         with self.lock:
-            for key, summary in ordered[:limit]:
+            for key, summary in page_entries:
                 item = self._summary_to_item(key, summary)
                 self._item_cache[key] = item
                 row = asdict(item)
@@ -593,7 +602,7 @@ class FlightWorkbench:
                 row["end_time"] = summary.end_time.astimezone(self._display_tz).isoformat()
                 row["is_issue"] = key in issue_map
                 row["issue_reason"] = issue_map.get(key)
-                rows.append({**row, "match": self.match_tasks.result_public(key)})
+                rows.append({**row, "match": match_map[key]})
         return {
             "route": self.routes_service._serialize(entry),
             "total": len(ordered),

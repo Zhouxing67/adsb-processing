@@ -415,7 +415,7 @@ class FlightFilterRequest(ApiModel):
 
 
 SortDir = Literal["asc", "desc"]
-FlightSortBy = Literal["point_count", "start_time"]
+FlightSortBy = Literal["point_count", "effective_point_count", "start_time"]
 RouteSortBy = Literal["flight_count", "total_length_m", "edge_count"]
 
 
@@ -449,6 +449,7 @@ class FlightSummaryResponse(ApiModel):
     start_time: str
     end_time: str
     point_count: int
+    effective_point_count: int = 0
     inconsistent_fields: list[str]
     stand_position: str | None
     runway: str | None = None

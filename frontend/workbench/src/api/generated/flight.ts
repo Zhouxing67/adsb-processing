@@ -460,6 +460,11 @@ export interface components {
         FlightCatalogueItemResponse: {
             /** Can Edit Stand */
             can_edit_stand: boolean;
+            /**
+             * Effective Point Count
+             * @default 0
+             */
+            effective_point_count: number;
             /** End Time */
             end_time: string;
             /** Flight Id */
@@ -581,6 +586,11 @@ export interface components {
         FlightSummaryResponse: {
             /** Can Edit Stand */
             can_edit_stand: boolean;
+            /**
+             * Effective Point Count
+             * @default 0
+             */
+            effective_point_count: number;
             /** End Time */
             end_time: string;
             /** Flight Id */
@@ -1284,7 +1294,7 @@ export interface operations {
                 issues_only?: boolean;
                 page?: number;
                 page_size?: number;
-                sort_by?: ("point_count" | "start_time") | null;
+                sort_by?: ("point_count" | "effective_point_count" | "start_time") | null;
                 sort_dir?: ("asc" | "desc") | null;
             };
             header?: never;

@@ -335,6 +335,16 @@ class FlightMatchResultRepository:
             "failure_counts": failures,
         }
 
+    def delete_one(self, graph_id: str, movement: str, flight_id: str) -> int:
+        with self._database.connection(write=True) as connection:
+            rows = connection.execute(
+                f"DELETE FROM {FLIGHT_MATCH_RESULTS_TABLE} "
+                "WHERE graph_id = :graph_id AND movement = :movement AND flight_id = :flight_id "
+                "RETURNING flight_id",
+                {"graph_id": graph_id, "movement": movement, "flight_id": flight_id},
+            ).fetchall()
+        return len(rows)
+
     def delete_for_graph(self, graph_id: str) -> int:
         with self._database.connection(write=True) as connection:
             rows = connection.execute(

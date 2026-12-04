@@ -654,3 +654,81 @@ def test_import_match_results_does_not_recompute_graph_id_per_path(monkeypatch):
     )
     assert summary.unique_routes == 2
     assert summary.matched_rows == 2
+
+
+def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp_path):
+    import time
+
+    from airport_workbench.flights import FlightFilter, FlightWorkbench
+
+    airport_graph, to_wgs84 = _persisted_od_graph()
+    graph_path = tmp_path / "graph.json"
+    save_graph(airport_graph, graph_path)
+    expected_graph_id = graph_id(airport_graph)
+
+    flights = [
+        _make_flight(
+            "DEP1", "departure", (450_001.0, 450_009.0, 450_019.0), to_wgs84, runway_ref="01"
+        ),
+        _make_flight(
+            "ARR1", "arrival", (450_019.0, 450_009.0, 450_001.0), to_wgs84, runway_ref="01"
+        ),
+    ]
+    database = create_flight_database(flights, movement_types=("departure", "arrival"))
+
+    # 1. Run CLI batch on arrival only -> writes to PostgreSQL flight_match_results.
+    BatchMatchingRunner(
+        graph_path,
+        (DatabaseDataset("arrival", MovementType.ARRIVAL, database),),
+        tmp_path / "outputs",
+    ).run()
+
+    # 2. Open Workbench #1: should immediately see CLI batch result for ARR1 and match DEP1.
+    wb1 = FlightWorkbench(airport_graph, database, match_workers=1)
+    try:
+        items = {item["flight_id"]: item for item in wb1.catalogue()["items"]}
+        assert items["ARR1"]["match"]["status"] == "success"
+        assert items["ARR1"]["match"]["has_path"] is True
+        assert items["DEP1"]["match"]["status"] == "unmatched"
+        assert items["DEP1"]["effective_point_count"] == 3
+
+        dep_key = items["DEP1"]["flight_key"]
+        wb1.submit([dep_key])
+        deadline = time.monotonic() + 10.0
+        while not wb1.task_status()["progress"]["complete"]:
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+
+        # Completed flight is persisted to PostgreSQL and evicted from in-flight memory.
+        assert dep_key not in wb1.match_tasks._active
+        assert dep_key not in wb1.match_tasks._ephemeral
+        stored = {
+            row.flight_id: row for row in database.match_results.list_for_graph(expected_graph_id)
+        }
+        assert stored["DEP1"].status == "success"
+        assert stored["DEP1"].source == "workbench"
+        assert stored["ARR1"].source == "batch"
+    finally:
+        wb1.match_tasks.close()
+
+    # 3. Open brand-new Workbench #2 (simulating restart): sees both persisted results & geometry.
+    wb2 = FlightWorkbench(airport_graph, database, match_workers=1)
+    try:
+        success_page = wb2.catalogue(FlightFilter(status="success"))
+        assert {item["flight_id"] for item in success_page["items"]} == {"DEP1", "ARR1"}
+        dep_key = next(
+            item["flight_key"] for item in success_page["items"] if item["flight_id"] == "DEP1"
+        )
+        geom = wb2.geometry(dep_key)
+        assert geom["path"] is not None
+        assert geom["match"]["status"] == "success"
+
+        # Editing stand invalidates the persisted match result in PostgreSQL.
+        wb2.update_stand(dep_key, "010")
+        assert wb2.match_tasks.result_public(dep_key)["status"] == "unmatched"
+        remaining = {
+            row.flight_id for row in database.match_results.list_for_graph(expected_graph_id)
+        }
+        assert remaining == {"ARR1"}
+    finally:
+        wb2.close()

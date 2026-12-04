@@ -1,19 +1,26 @@
-"""Background flight matching, lazy result caching and task history."""
+"""Background flight matching, PostgreSQL-backed result store, and task history."""
 
 from __future__ import annotations
 
 import hashlib
 import logging
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from functools import partial
-from typing import Any, Callable, Iterable, Iterator, Sequence
+from typing import Any
 
-from airport_surface import AirportGraph, graph_id
+from airport_surface import AirportGraph, EdgeId, graph_id
 from flight import Flight
+from flight.flight_repository import database_flight_key
+from flight.match_result_repository import (
+    FlightMatchResultRecord,
+    FlightMatchResultRepository,
+)
 from path_map import (
     BatchStats,
+    DirectedEdge,
     MatchConfig,
     Matcher,
     MatchOutcome,
@@ -22,10 +29,12 @@ from path_map import (
     default_match_workers,
     match_batch,
 )
+from route_library import deserialize_edges, serialize_edges
 
 _DEFAULT_MATCHER_CLS = Matcher
 PARALLEL_MIN_FLIGHTS = 64
 PARALLEL_WARM_MIN_FLIGHTS = 16
+BATCH_LOAD_SIZE = 200
 logger = logging.getLogger(__name__)
 
 
@@ -46,7 +55,6 @@ class MatchResultItem:
     updated_at: str | None = None
 
     def public(self) -> dict[str, Any]:
-        # Return a lightweight dictionary representation of match results for API responses.
         return {
             "flight_key": self.flight_key,
             "graph_id": self.graph_id,
@@ -62,13 +70,90 @@ class MatchResultItem:
         }
 
 
-class LazyMatchResults(dict[str, MatchResultItem]):
-    """Create MatchResultItem entries on demand so unmatched flights consume no RAM."""
+def _record_to_public(flight_key: str, record: FlightMatchResultRecord) -> dict[str, Any]:
+    return {
+        "flight_key": flight_key,
+        "graph_id": record.graph_id,
+        "config": dict(record.config),
+        "status": record.status,
+        "error": record.reason,
+        "error_kind": record.error_kind,
+        "failure_type": record.failure_type,
+        "elapsed_seconds": record.elapsed_seconds,
+        "task_id": None,
+        "updated_at": record.updated_at.isoformat() if record.updated_at is not None else None,
+        "has_path": bool(record.edges_json) and record.status == "success",
+    }
 
-    def __missing__(self, key: str) -> MatchResultItem:
-        item = MatchResultItem(key)
-        self[key] = item
-        return item
+
+def _record_to_item(
+    flight_key: str,
+    record: FlightMatchResultRecord,
+    airport_graph: AirportGraph,
+) -> MatchResultItem:
+    path: Path | None = None
+    if record.status == "success" and record.edges_json:
+        edges = deserialize_edges(record.edges_json)
+        if edges:
+            path = Path(airport_graph, edges, validate=False)
+    return MatchResultItem(
+        flight_key=flight_key,
+        graph_id=record.graph_id,
+        config=dict(record.config),
+        status=record.status,
+        path=path,
+        stand_ref=record.stand_ref,
+        runway_ref=record.runway_ref,
+        error=record.reason,
+        error_kind=record.error_kind,
+        failure_type=record.failure_type,
+        elapsed_seconds=record.elapsed_seconds,
+        task_id=None,
+        updated_at=record.updated_at.isoformat() if record.updated_at is not None else None,
+    )
+
+
+class _PersistentResultsView(Mapping[str, MatchResultItem]):
+    """Read-through mapping over in-flight tasks + PostgreSQL flight_match_results."""
+
+    def __init__(self, owner: FlightMatchTasks) -> None:
+        self._owner = owner
+
+    def get(self, key: object, default: Any = None) -> Any:
+        if not isinstance(key, str):
+            return default
+        item = self._owner.get_result(key)
+        return item if item is not None else default
+
+    def __getitem__(self, key: str) -> MatchResultItem:
+        with self._owner.lock:
+            active = self._owner._active.get(key)
+            if active is not None:
+                return active
+            ephemeral = self._owner._ephemeral.get(key)
+            if ephemeral is not None:
+                return ephemeral
+        existing = self._owner.get_result(key)
+        item = existing if existing is not None else MatchResultItem(key)
+        with self._owner.lock:
+            return self._owner._ephemeral.setdefault(key, item)
+
+    def __contains__(self, key: object) -> bool:
+        if not isinstance(key, str):
+            return False
+        return self._owner.get_result(key) is not None
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._owner._all_results_snapshot())
+
+    def __len__(self) -> int:
+        return len(self._owner._all_results_snapshot())
+
+    def items(self):  # type: ignore[override]
+        return self._owner._all_results_snapshot().items()
+
+    def values(self):  # type: ignore[override]
+        return self._owner._all_results_snapshot().values()
 
 
 @dataclass(slots=True)
@@ -137,11 +222,8 @@ class MatchTask:
     progress: TaskProgress = field(default_factory=TaskProgress)
 
 
-BATCH_LOAD_SIZE = 200
-
-
 class FlightMatchTasks:
-    """Own match results and the serial matching worker for one immutable graph."""
+    """Own in-flight task state and persist completed results to PostgreSQL."""
 
     def __init__(
         self,
@@ -152,6 +234,9 @@ class FlightMatchTasks:
         config: MatchConfig,
         validate_keys: Callable[[Sequence[str]], set[str]],
         load_flights_batch: Callable[[Sequence[str]], dict[str, Flight]] | None = None,
+        result_repository: FlightMatchResultRepository | None = None,
+        resolve_flight_identity: Callable[[str], tuple[str, str] | None] | None = None,
+        read_only: bool = False,
         workers: int | None = None,
     ) -> None:
         self.load_flight = load_flight
@@ -162,6 +247,9 @@ class FlightMatchTasks:
         self.match_config = config
         self.graph_id = graph_id(airport_graph)
         self.matcher = Matcher(airport_graph, self.match_config)
+        self._result_repository = result_repository
+        self._resolve_flight_identity = resolve_flight_identity
+        self._read_only = read_only
         self._workers = default_match_workers() if workers is None else workers
         if self._workers < 1:
             raise ValueError("workers must be >= 1")
@@ -169,7 +257,20 @@ class FlightMatchTasks:
         self._closing = False
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="flight-match")
         self.tasks: dict[str, MatchTask] = {}
-        self.results: dict[str, MatchResultItem] = LazyMatchResults()
+        # Active in-flight entries (queued / matching) only.
+        self._active: dict[str, MatchResultItem] = {}
+        # Ephemeral fallback used only when no writable PostgreSQL repository is attached.
+        self._ephemeral: dict[str, MatchResultItem] = {}
+        self._edge_lengths: dict[EdgeId, float] = {}
+        self.results: Mapping[str, MatchResultItem] = _PersistentResultsView(self)
+
+    @property
+    def _can_persist(self) -> bool:
+        return (
+            self._result_repository is not None
+            and self._resolve_flight_identity is not None
+            and not self._read_only
+        )
 
     def close(self) -> None:
         with self.lock:
@@ -181,30 +282,171 @@ class FlightMatchTasks:
             parallel_matcher.close(cancel_futures=True)
         with self.lock:
             for task in self.tasks.values():
-                self._fail_pending(task.flight_keys, task.task_id, "工作台已关闭")
+                self._fail_pending(task.flight_keys, task.task_id, "工作台已关闭", persist=False)
+
+    # ------------------------------------------------------------------
+    # Result queries (active memory + PostgreSQL)
+    # ------------------------------------------------------------------
+
+    def get_result(self, flight_key: str) -> MatchResultItem | None:
+        with self.lock:
+            active = self._active.get(flight_key)
+            if active is not None:
+                return active
+            ephemeral = self._ephemeral.get(flight_key)
+            if ephemeral is not None:
+                return ephemeral
+        if self._result_repository is None:
+            return None
+        stored = self._result_repository.get_by_keys(self.graph_id, [flight_key]).get(flight_key)
+        if stored is None:
+            return None
+        return _record_to_item(flight_key, stored, self.airport_graph)
 
     def result_public(self, flight_key: str) -> dict[str, Any]:
-        existing = dict.get(self.results, flight_key)
-        if existing is None:
-            return MatchResultItem(flight_key).public()
-        return existing.public()
+        return self.results_public_batch([flight_key])[flight_key]
+
+    def results_public_batch(self, flight_keys: Sequence[str]) -> dict[str, dict[str, Any]]:
+        unique_keys = list(dict.fromkeys(flight_keys))
+        output: dict[str, dict[str, Any]] = {}
+        missing: list[str] = []
+        with self.lock:
+            for key in unique_keys:
+                active = self._active.get(key)
+                if active is not None:
+                    output[key] = active.public()
+                    continue
+                ephemeral = self._ephemeral.get(key)
+                if ephemeral is not None:
+                    output[key] = ephemeral.public()
+                    continue
+                missing.append(key)
+        if missing and self._result_repository is not None:
+            stored = self._result_repository.get_by_keys(self.graph_id, missing)
+            for key in missing:
+                record = stored.get(key)
+                output[key] = (
+                    _record_to_public(key, record)
+                    if record is not None
+                    else MatchResultItem(key).public()
+                )
+        else:
+            for key in missing:
+                output[key] = MatchResultItem(key).public()
+        return output
+
+    def _all_results_snapshot(self) -> dict[str, MatchResultItem]:
+        snapshot: dict[str, MatchResultItem] = {}
+        if self._result_repository is not None:
+            for record in self._result_repository.list_for_graph(self.graph_id):
+                key = database_flight_key(record.movement, record.flight_id)
+                snapshot[key] = _record_to_item(key, record, self.airport_graph)
+        with self.lock:
+            snapshot.update(self._ephemeral)
+            snapshot.update(self._active)
+        return snapshot
 
     def keys_with_status(self, status: str) -> list[str]:
-        return [key for key, item in self.results.items() if item.status == status]
+        with self.lock:
+            active_keys = set(self._active)
+            matched_active = [
+                key for key, item in self._active.items() if item.status == status
+            ]
+            matched_ephemeral = [
+                key
+                for key, item in self._ephemeral.items()
+                if key not in active_keys and item.status == status
+            ]
+        if status in {"queued", "matching"}:
+            return matched_active
+        stored_keys: list[str] = []
+        if self._result_repository is not None:
+            stored_keys = [
+                key
+                for key in self._result_repository.query_flight_keys(self.graph_id, status=status)
+                if key not in active_keys
+            ]
+        return list(dict.fromkeys([*stored_keys, *matched_ephemeral]))
 
     def keys_with_failure_type(self, failure_type: str) -> list[str]:
-        return [
-            key
-            for key, item in self.results.items()
-            if item.status == "failed" and item.failure_type == failure_type
-        ]
+        with self.lock:
+            active_keys = set(self._active)
+            matched_ephemeral = [
+                key
+                for key, item in self._ephemeral.items()
+                if key not in active_keys
+                and item.status == "failed"
+                and item.failure_type == failure_type
+            ]
+        stored_keys: list[str] = []
+        if self._result_repository is not None:
+            stored_keys = [
+                key
+                for key in self._result_repository.query_flight_keys(
+                    self.graph_id, status="failed", failure_type=failure_type
+                )
+                if key not in active_keys
+            ]
+        return list(dict.fromkeys([*stored_keys, *matched_ephemeral]))
 
     def non_unmatched_keys(self) -> list[str]:
-        return [key for key, item in self.results.items() if item.status != "unmatched"]
+        with self.lock:
+            mem_keys = [
+                key
+                for key, item in (*self._active.items(), *self._ephemeral.items())
+                if item.status != "unmatched"
+            ]
+        stored_keys: list[str] = []
+        if self._result_repository is not None:
+            stored_keys = self._result_repository.query_flight_keys(self.graph_id)
+        return list(dict.fromkeys([*stored_keys, *mem_keys]))
+
+    def invalidate(
+        self,
+        flight_key: str,
+        *,
+        movement: str | None = None,
+        flight_id: str | None = None,
+    ) -> None:
+        with self.lock:
+            if flight_key in self._active:
+                return
+            self._ephemeral.pop(flight_key, None)
+        if self._can_persist and self._result_repository is not None:
+            if movement is None or flight_id is None:
+                identity = (
+                    self._resolve_flight_identity(flight_key)
+                    if self._resolve_flight_identity is not None
+                    else None
+                )
+                if identity is not None:
+                    movement, flight_id = identity
+            if movement is not None and flight_id is not None:
+                self._result_repository.delete_one(self.graph_id, movement, flight_id)
+
+    # ------------------------------------------------------------------
+    # Task submission & execution
+    # ------------------------------------------------------------------
 
     @staticmethod
     def _now() -> str:
         return datetime.now(timezone.utc).isoformat()
+
+    def _cached_path_length(self, edges: tuple[DirectedEdge, ...]) -> float:
+        total = 0.0
+        for edge in edges:
+            key = edge.id
+            length = self._edge_lengths.get(key)
+            if length is None:
+                length = float(
+                    self.airport_graph.length(
+                        self.airport_graph.graph.edges[edge.from_, edge.to_, edge.key_]["geometry"]
+                    )
+                )
+                self._edge_lengths[key] = length
+                self._edge_lengths[(edge.to_, edge.from_, edge.key_)] = length
+            total += length
+        return total
 
     def submit(self, flight_keys: Sequence[str], *, force: bool = False) -> dict[str, Any]:
         keys = list(dict.fromkeys(flight_keys))
@@ -217,44 +459,56 @@ class FlightMatchTasks:
             f"{self.graph_id}:{keys}:{self._now()}".encode()
         ).hexdigest()[:20]
         config = asdict(self.match_config)
-        pending = []
+
+        stored_records: dict[str, FlightMatchResultRecord] = {}
+        if not force and self._result_repository is not None:
+            stored_records = self._result_repository.get_by_keys(self.graph_id, keys)
+
+        pending: list[str] = []
         skipped: list[dict[str, str]] = []
         with self.lock:
             if self._closing:
                 raise ValueError("航班工作台正在关闭")
             for key in keys:
-                result = self.results[key]
-                if result.status in {"queued", "matching"}:
+                active = self._active.get(key)
+                ephemeral = self._ephemeral.get(key)
+                if (active is not None and active.status in {"queued", "matching"}) or (
+                    ephemeral is not None and ephemeral.status in {"queued", "matching"}
+                ):
                     skipped.append({"flight_key": key, "reason": "already_running"})
                     continue
-                cache_hit = (
-                    not force
-                    and result.status == "success"
-                    and result.graph_id == self.graph_id
-                    and result.config == config
+                if not force:
+                    stored = stored_records.get(key)
+                    if (
+                        ephemeral is not None
+                        and ephemeral.status == "success"
+                        and ephemeral.graph_id == self.graph_id
+                        and ephemeral.config == config
+                    ) or (
+                        stored is not None
+                        and stored.status == "success"
+                        and stored.graph_id == self.graph_id
+                        and dict(stored.config) == config
+                    ):
+                        skipped.append({"flight_key": key, "reason": "current_success"})
+                        continue
+
+                self._ephemeral.pop(key, None)
+                self._active[key] = MatchResultItem(
+                    flight_key=key,
+                    graph_id=self.graph_id,
+                    config=config,
+                    status="queued",
+                    task_id=task_id,
+                    updated_at=self._now(),
                 )
-                if cache_hit:
-                    skipped.append({"flight_key": key, "reason": "current_success"})
-                    continue
-                result.graph_id = self.graph_id
-                result.config = config
-                result.status = "queued"
-                result.path = None
-                result.stand_ref = None
-                result.runway_ref = None
-                result.error = None
-                result.error_kind = None
-                result.failure_type = None
-                result.elapsed_seconds = 0.0
-                result.task_id = task_id
-                result.updated_at = self._now()
                 pending.append(key)
             task_progress = TaskProgress(waiting=len(pending))
             self.tasks[task_id] = MatchTask(
                 task_id,
                 tuple(pending),
                 self._now(),
-                {key: self.results[key].public() for key in pending},
+                {key: self._active[key].public() for key in pending},
                 task_progress,
             )
             if pending:
@@ -372,7 +626,8 @@ class FlightMatchTasks:
                 if self._closing:
                     return
                 for key in chunk:
-                    if self.results[key].task_id == task_id:
+                    active = self._active.get(key)
+                    if active is not None and active.task_id == task_id:
                         active_chunk.append(key)
             if not active_chunk:
                 continue
@@ -389,12 +644,12 @@ class FlightMatchTasks:
         with self.lock:
             if self._closing:
                 return "stop"
-            result = self.results[key]
-            if result.task_id != task_id:
+            result = self._active.get(key)
+            if result is None or result.task_id != task_id:
                 return "skip"
             result.status = "matching"
             result.updated_at = self._now()
-            self._snapshot_task_result(key, task_id)
+            self._snapshot_task_result(key, task_id, result)
             return "ok"
 
     def _run_parallel(self, task_id: str, keys: tuple[str, ...]) -> None:
@@ -440,11 +695,61 @@ class FlightMatchTasks:
                 flight = preloaded.pop(key, None)
                 yield key, flight if flight is not None else partial(self.load_flight, key)
 
+    def _persist_result(
+        self,
+        key: str,
+        result: MatchResultItem,
+        *,
+        observation_count: int | None = None,
+    ) -> bool:
+        if not self._can_persist:
+            return False
+        assert self._result_repository is not None
+        assert self._resolve_flight_identity is not None
+        identity = self._resolve_flight_identity(key)
+        if identity is None:
+            return False
+        movement, flight_id = identity
+        path = result.path
+        if path is not None and result.status == "success":
+            edges_json = serialize_edges(path.edges)
+            edge_count = len(path.edges)
+            total_length_m = self._cached_path_length(path.edges)
+        else:
+            edges_json = None
+            edge_count = None
+            total_length_m = None
+        record = FlightMatchResultRecord(
+            graph_id=self.graph_id,
+            movement=movement,
+            flight_id=flight_id,
+            status=result.status,
+            failure_type=result.failure_type,
+            error_kind=result.error_kind,
+            reason=result.error,
+            stand_ref=result.stand_ref,
+            runway_ref=result.runway_ref,
+            edges_json=edges_json,
+            edge_count=edge_count,
+            total_length_m=total_length_m,
+            observation_count=observation_count,
+            elapsed_seconds=result.elapsed_seconds,
+            source="workbench",
+            config=result.config,
+            updated_at=datetime.now(timezone.utc),
+        )
+        try:
+            self._result_repository.upsert_many([record])
+            return True
+        except Exception:
+            logger.exception("Failed to persist workbench match result for %s", key)
+            return False
+
     def _complete(self, task_id: str, outcome: MatchOutcome) -> None:
         key = outcome.key
         with self.lock:
-            result = self.results[key]
-            if result.task_id != task_id:
+            result = self._active.get(key)
+            if result is None or result.task_id != task_id:
                 return
             result.status = outcome.status
             result.path = outcome.path
@@ -455,27 +760,58 @@ class FlightMatchTasks:
             result.failure_type = outcome.failure_type
             result.elapsed_seconds = outcome.elapsed_seconds
             result.updated_at = self._now()
-            self._snapshot_task_result(key, task_id)
+            self._snapshot_task_result(key, task_id, result)
 
-    def _fail_pending(self, keys: Sequence[str], task_id: str, error: str) -> None:
+        persisted = self._persist_result(
+            key, result, observation_count=outcome.observation_count
+        )
+        with self.lock:
+            if self._active.get(key) is result:
+                del self._active[key]
+                if not persisted:
+                    self._ephemeral[key] = result
+
+    def _fail_pending(
+        self,
+        keys: Sequence[str],
+        task_id: str,
+        error: str,
+        *,
+        persist: bool = True,
+    ) -> None:
+        to_persist: list[tuple[str, MatchResultItem]] = []
         with self.lock:
             for key in keys:
-                result = self.results[key]
-                if result.task_id == task_id and result.status in {"queued", "matching"}:
+                result = self._active.get(key)
+                if (
+                    result is not None
+                    and result.task_id == task_id
+                    and result.status in {"queued", "matching"}
+                ):
                     result.status = "failed"
                     result.error = error
                     result.error_kind = "system"
                     result.failure_type = "system"
                     result.updated_at = self._now()
-                    self._snapshot_task_result(key, task_id)
+                    self._snapshot_task_result(key, task_id, result)
+                    to_persist.append((key, result))
+        for key, result in to_persist:
+            persisted = self._persist_result(key, result) if persist else False
+            with self.lock:
+                if self._active.get(key) is result:
+                    del self._active[key]
+                    if not persisted:
+                        self._ephemeral[key] = result
 
-    def _snapshot_task_result(self, key: str, task_id: str | None) -> None:
+    def _snapshot_task_result(
+        self, key: str, task_id: str | None, result: MatchResultItem
+    ) -> None:
         """Copy the latest flight result into its owning task's immutable history."""
         if task_id is None:
             return
         task = self.tasks.get(task_id)
         if task is not None and key in task.results:
             previous = task.results[key]
-            updated = self.results[key].public()
+            updated = result.public()
             task.results[key] = updated
             task.progress.transition(previous, updated)
