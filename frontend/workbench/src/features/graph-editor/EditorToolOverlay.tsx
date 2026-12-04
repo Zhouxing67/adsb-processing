@@ -93,7 +93,7 @@ export function EditorToolOverlay({
             aria-pressed={collapseBoxSelect}
             onClick={() => onCollapseBoxSelectChange(!collapseBoxSelect)}
             aria-label="框选节点"
-            title="开启后直接左键拖拽框选区域内节点；关闭时也可按住 Shift + 拖拽框选"
+            title="框选节点（Shift + 拖拽）"
           >
             <SquareDashedMousePointer className="h-3.5 w-3.5" />
             <span>框选节点</span>
@@ -123,7 +123,7 @@ export function EditorToolOverlay({
             aria-pressed={clusterBoxSelect}
             onClick={() => onClusterBoxSelectChange(!clusterBoxSelect)}
             aria-label="框选区域"
-            title="开启后直接左键拖拽框选区域内机位；关闭时也可按住 Shift + 拖拽框选"
+            title="框选机位（Shift + 拖拽）"
           >
             <SquareDashedMousePointer className="h-3.5 w-3.5" />
             <span>框选区域</span>

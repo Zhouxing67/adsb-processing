@@ -23,8 +23,8 @@ test('graph editor is a single React application and edits properties', async ({
 
 test('topology panel and inspector layer controls remain available', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('radio', { name: '无底图（精细编辑）' })).toBeChecked();
-  await expect(page.getByRole('checkbox', { name: /图节点/ })).not.toBeChecked();
+  await expect(page.getByRole('radio', { name: '无底图' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /中间节点/ })).not.toBeChecked();
   await page.getByRole('button', { name: /拓扑检查/ }).click();
   await expect(page.getByRole('heading', { name: '拓扑概览' })).toBeVisible();
   await page.getByRole('button', { name: '编辑图', exact: true }).click();
@@ -33,7 +33,7 @@ test('topology panel and inspector layer controls remain available', async ({ pa
   await page.getByRole('button', { name: '开启转角测量', exact: true }).click();
   await expect(page.getByRole('button', { name: '关闭转角测量', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('tab', { name: '图层' }).click();
-  await expect(page.getByRole('radio', { name: '无底图（精细编辑）' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: '无底图' })).toBeChecked();
 });
 
 test('editing auto-opens collapsed right rail on selection and guards empty search', async ({ page }) => {
@@ -51,7 +51,7 @@ test('editing auto-opens collapsed right rail on selection and guards empty sear
 
 test('direct map click selects both edges and top-pane nodes without pointer interception', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('checkbox', { name: /图节点/ }).click();
+  await page.getByRole('checkbox', { name: /中间节点/ }).click();
   const nodePath = page.locator('.leaflet-nodes-pane svg path.leaflet-interactive').first();
   await expect(nodePath).toBeVisible();
   await nodePath.click();

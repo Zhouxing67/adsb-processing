@@ -402,7 +402,7 @@ export function TopologyDiagnosticsSection({
                       <IconActionButton
                         size="icon-xs"
                         className="h-6 w-6 shrink-0"
-                        label="一键载入简化拓扑"
+                        label="载入简化"
                         onClick={() => onLoadCollapse(cluster.node_ids, true)}
                       >
                         <Minimize2 className="h-3 w-3" />

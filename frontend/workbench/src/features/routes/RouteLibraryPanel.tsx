@@ -121,7 +121,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
         {!loading && data && !data.has_route_library ? (
           <Empty className="py-16">
             <EmptyTitle>当前数据库尚未初始化路径库</EmptyTitle>
-            <EmptyDescription>批量匹配完成后，可在工作台一键入库或通过 CLI 导入去重路径：</EmptyDescription>
+            <EmptyDescription>可从工作台入库或通过 CLI 导入：</EmptyDescription>
             <code className="rounded bg-muted px-2.5 py-1 font-mono text-[11px] text-foreground">
               adsb routes import outputs/path_map/&lt;run_id&gt;
             </code>

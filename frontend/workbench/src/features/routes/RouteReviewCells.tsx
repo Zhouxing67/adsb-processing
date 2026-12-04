@@ -133,7 +133,7 @@ export function RouteNoteCell({ item, canEdit, saving, onSave }: RouteReviewCell
         <PopoverContent align="start" className="w-64 space-y-2.5 p-3">
           <div className="text-xs font-semibold text-foreground">编辑备注</div>
           <Input
-            placeholder="填写备注（留空清空）"
+            placeholder="备注"
             value={draft}
             onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {

@@ -38,6 +38,11 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
     - Every data-table view must use `ViewHeader`, `DataTableContainer`, and `PaginationFooter` (never wrap `<Table>` in Radix `ScrollArea`).
     - Use semantic CSS tokens (`bg-primary`, `bg-muted`, `bg-accent`, `text-accent-amber`, `text-accent-teal`, `text-foreground`, `border-border`) from `src/styles/index.css` (Slate + 3-color semantic accents: cobalt `#1d5fa7`, amber `#c86428`, teal `#147a6e`); never introduce off-theme `zinc-*`/`gray-*`/`violet-*` classes or fragmented arbitrary font sizes (`text-[10px]`/`text-[12px]`/`text-[14px]`).
     - Use `InlineEditTrigger` for inline-editable table cells and `IconActionButton` for icon-only actions (enforcing `aria-label` + shadcn `Tooltip`).
+  - **UI Copywriting Discipline (Restrained, Minimalist Style)**:
+    - Keep all frontend UI text concise, restrained, and austere; let layout, icons, and visual hierarchy communicate functionality rather than explaining it in prose.
+    - Never add parenthetical over-explanations (e.g. `无底图（精细编辑）` → `无底图`), redundant legend prefixes (`虚线＝原始轨迹` → `原始轨迹`), marketing/hype phrasing (`一键驳回` → `全部驳回`), or multi-line instructional subtitles inside menus, popovers, and tooltips.
+    - Keep tooltips to a crisp action label plus optional shortcut (e.g. `通过 (V)`), and keep empty states and status messages short and factual.
+    - Preserve hard factual data (counts, physical thresholds/units, keyboard shortcuts) and brief factual consequence statements in destructive confirmation dialogs.
   - Keep individual `.tsx` components at ≤ 500 non-blank source lines; temporary exceptions live in `OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST` and must be removed as each component is split.
 - **Database DDL Single Source of Truth**:
   - All PostgreSQL `CREATE TABLE` / `CREATE INDEX` / schema DDL lives exclusively in `sql/schema/`.

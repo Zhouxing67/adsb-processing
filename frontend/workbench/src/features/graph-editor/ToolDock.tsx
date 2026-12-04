@@ -21,13 +21,13 @@ const tools: Array<{ key: EditorTool; shortcut: string; label: string; icon: Com
 ];
 
 const toolMessages: Record<EditorTool, string> = {
-  inspect: '查看模式 · 点击节点或派生边查看详情',
-  split: '补充分割点 · 选择边后点击边上或附近切分位置',
-  draw: '直接绘制连接 · 选择起点、点击地图添加形状点、再选择终点',
-  derive: '从来源构造 · 点击原始来源线（默认整线），可再点选起止区间',
-  collapse: '简化拓扑 · 点击或按住 Shift 框选待塌缩节点，再预览并选择汇聚中心',
-  cluster: '机位聚类 · 点击多选机位边，或按住 Shift + 拖拽（/开启框选）批量选择',
-  delete: '删除 / 简化 · 点击节点或边',
+  inspect: '查看',
+  split: '补充分割点',
+  draw: '直接绘制连接',
+  derive: '从来源构造',
+  collapse: '简化拓扑',
+  cluster: '机位聚类',
+  delete: '删除',
 };
 
 interface ToolDockProps {

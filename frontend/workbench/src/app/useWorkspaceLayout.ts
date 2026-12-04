@@ -40,10 +40,12 @@ export function useWorkspaceLayout({
   const [rightOpen, setRightOpen] = useState(true);
   const [layers, setLayers] = useState<LayerSettings>({
     base: 'none',
-    edges: true,
+    taxiways: true,
+    runways: true,
+    runwayInterfaces: false,
     sourceEdges: false,
     parking: true,
-    nodes: false,
+    intermediateNodes: false,
     spreadRoutes: true,
     colorByCluster: false,
   });

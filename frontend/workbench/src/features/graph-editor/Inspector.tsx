@@ -1,4 +1,5 @@
 import { Crosshair } from 'lucide-react';
+import { useMemo } from 'react';
 import type { WorkbenchState } from '@/api/types';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty } from '@/components/ui/empty';
@@ -6,14 +7,17 @@ import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
+import { partitionAirportGraph } from '@/features/map/graphLayers';
 import { StandClusterPanel } from './StandClusterPanel';
 
 export interface LayerSettings {
   base: 'none' | 'osm' | 'satellite';
-  edges: boolean;
+  taxiways: boolean;
+  runways: boolean;
+  runwayInterfaces: boolean;
   sourceEdges: boolean;
   parking: boolean;
-  nodes: boolean;
+  intermediateNodes: boolean;
   spreadRoutes: boolean;
   colorByCluster: boolean;
 }
@@ -37,10 +41,9 @@ export function Inspector({
   onFocusCluster,
   embedded = false,
 }: InspectorProps) {
-  const parkingEdges = state.edges.features.filter(item => item.properties.aeroway === 'parking_position');
-  const parking = parkingEdges.length;
-  const clusteredParking = parkingEdges.filter(item => item.properties.cluster_id != null).length;
-  const derived = state.edges.features.length - parking;
+  const partition = useMemo(() => partitionAirportGraph(state), [state]);
+  const parking = partition.parkingEdges.length;
+  const clusteredParking = partition.parkingEdges.filter(item => item.properties.cluster_id != null).length;
   const topology = state.topology;
   const standClusters = state.stand_clusters ?? [];
 
@@ -120,26 +123,31 @@ export function Inspector({
                 <span>ESRI 卫星</span>
               </Label>
               <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
-                <RadioGroupItem value="none" aria-label="无底图（精细编辑）" />
-                <span>无底图（精细编辑）</span>
+                <RadioGroupItem value="none" aria-label="无底图" />
+                <span>无底图</span>
               </Label>
             </RadioGroup>
             <Separator className="my-1" />
             <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
               <Checkbox
-                checked={layers.edges}
-                onCheckedChange={checked => onLayers({ ...layers, edges: checked === true })}
+                checked={layers.taxiways}
+                onCheckedChange={checked => onLayers({ ...layers, taxiways: checked === true })}
               />
-              <span>派生边（{derived}）</span>
+              <span>滑行道（{partition.taxiwayEdges.length}）</span>
             </Label>
             <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
               <Checkbox
-                checked={layers.sourceEdges}
-                onCheckedChange={checked => onLayers({ ...layers, sourceEdges: checked === true })}
+                checked={layers.runways}
+                onCheckedChange={checked => onLayers({ ...layers, runways: checked === true })}
               />
-              <span>
-                原始来源线{sourceEdgeCount !== undefined ? `（${sourceEdgeCount}）` : ''}
-              </span>
+              <span>跑道（{partition.runwayEdges.length}）</span>
+            </Label>
+            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
+              <Checkbox
+                checked={layers.runwayInterfaces}
+                onCheckedChange={checked => onLayers({ ...layers, runwayInterfaces: checked === true })}
+              />
+              <span>跑道接口（{partition.runwayInterfaceNodes.length}）</span>
             </Label>
             <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
               <Checkbox
@@ -157,20 +165,20 @@ export function Inspector({
             </Label>
             <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
               <Checkbox
-                checked={layers.nodes}
-                onCheckedChange={checked => onLayers({ ...layers, nodes: checked === true })}
+                checked={layers.intermediateNodes}
+                onCheckedChange={checked => onLayers({ ...layers, intermediateNodes: checked === true })}
               />
-              <span>图节点（{state.node_count}）</span>
+              <span>中间节点（{partition.intermediateNodes.length}）</span>
             </Label>
-            {state.flight_mode && (
-              <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
-                <Checkbox
-                  checked={layers.spreadRoutes}
-                  onCheckedChange={checked => onLayers({ ...layers, spreadRoutes: checked === true })}
-                />
-                <span>重叠路径分束展开</span>
-              </Label>
-            )}
+            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
+              <Checkbox
+                checked={layers.sourceEdges}
+                onCheckedChange={checked => onLayers({ ...layers, sourceEdges: checked === true })}
+              />
+              <span>
+                原始来源线{sourceEdgeCount !== undefined ? `（${sourceEdgeCount}）` : ''}
+              </span>
+            </Label>
           </div>
         </section>
 
@@ -178,12 +186,12 @@ export function Inspector({
           <h3 className="m-0 text-xs font-semibold text-foreground">地图图例</h3>
           <div className="grid gap-2 text-[11px] text-muted-foreground">
             <span className="flex items-center gap-2.5">
-              <i className="h-2 w-2 rounded-full bg-[#416878]" />
-              普通节点
+              <i className="h-[3px] w-4 rounded-full bg-[#9a684d]" />
+              滑行道
             </span>
             <span className="flex items-center gap-2.5">
-              <i className="h-[3px] w-4 rounded-full bg-[#dc6b32]" />
-              停机位
+              <i className="h-[3px] w-4 rounded-full bg-[#1d5fa7]" />
+              跑道
             </span>
             <span className="flex items-center gap-2.5">
               <i className="grid h-4 w-4 place-items-center rounded-[3px] bg-[#d78816] text-[10px] font-bold not-italic text-white">
@@ -192,22 +200,26 @@ export function Inspector({
               跑道接口
             </span>
             <span className="flex items-center gap-2.5">
-              <i className="h-[3px] w-4 rounded-full bg-[#9a684d]" />
-              派生边
+              <i className="h-[3px] w-4 rounded-full bg-[#dc6b32]" />
+              停机位
+            </span>
+            <span className="flex items-center gap-2.5">
+              <i className="h-2 w-2 rounded-full bg-[#416878]" />
+              中间节点
             </span>
             <span className="flex items-center gap-2.5">
               <i className="h-0 w-4 border-t-[3px] border-dashed border-accent-teal" />
-              虚线＝原始来源线（只读参考）
+              原始来源线
             </span>
             {state.flight_mode && (
               <>
                 <span className="flex items-center gap-2.5">
                   <i className="h-0 w-4 border-t-[3px] border-dashed border-[#0072b2]" />
-                  虚线＝原始轨迹
+                  原始轨迹
                 </span>
                 <span className="flex items-center gap-2.5">
                   <i className="h-[3px] w-4 rounded-full bg-[#c2185b]" />
-                  实线＝匹配路径
+                  匹配路径
                 </span>
               </>
             )}

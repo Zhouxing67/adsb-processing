@@ -78,7 +78,7 @@ export function RailResizer({ side }: { side: Side }) {
       role="separator"
       aria-label={side === 'left' ? '调整左侧栏宽度' : '调整右侧栏宽度'}
       aria-orientation="vertical"
-      title="拖动调整侧栏宽度 · 方向键微调 · 双击恢复"
+      title="调整宽度（双击恢复）"
       onPointerDown={event => {
         drag.current = { x: event.clientX, width: currentWidth() };
         event.currentTarget.setPointerCapture(event.pointerId);

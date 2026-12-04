@@ -337,7 +337,7 @@ export function FlightFilterBar({
             {catalogue && (
               <Label
                 className="flex cursor-pointer items-center gap-2 font-normal text-foreground"
-                title="仅显示已归档到 match_issues 表的异常航班"
+                title="仅显示异常归档"
               >
                 <Checkbox
                   checked={draft.issues}

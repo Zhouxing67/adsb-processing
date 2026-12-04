@@ -32,13 +32,15 @@ export interface MapViewProps {
   routes?: Map<string, MapRouteEntry>;
   comparisonTrajectories?: Map<string, RouteComparisonTrajectory>;
   baseLayer?: 'none' | 'osm' | 'satellite';
-  showEdges?: boolean;
+  showTaxiways?: boolean;
+  showRunways?: boolean;
+  showRunwayInterfaces?: boolean;
   showSourceEdges?: boolean;
   sourceEdges?: SourceEdgeFeatureCollection | null;
   sourceEdgesInteractive?: boolean;
   selectedSourceEdgeId?: string | null;
   showParking?: boolean;
-  showNodes?: boolean;
+  showIntermediateNodes?: boolean;
   spreadRoutes?: boolean;
   colorByCluster?: boolean;
   zoomLocked?: boolean;

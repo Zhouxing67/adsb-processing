@@ -41,7 +41,7 @@ export function FlightConfirmDialog({
             checked={Boolean(dialog?.force)}
             onCheckedChange={checked => onForceChange(checked === true)}
           />
-          <span>强制重跑已匹配成功的航班（忽略缓存）</span>
+          <span>重跑已匹配航班</span>
         </Label>
         <AlertDialogFooter>
           <AlertDialogCancel>取消</AlertDialogCancel>

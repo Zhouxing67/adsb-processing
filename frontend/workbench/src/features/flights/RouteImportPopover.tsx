@@ -113,7 +113,7 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
         >
           <Label className="flex cursor-pointer items-center gap-2 font-normal">
             <RadioGroupItem value="all" disabled={importing} />
-            <span>全部已匹配成功航班</span>
+            <span>全部已匹配航班</span>
           </Label>
           <Label
             className={cn(
@@ -124,7 +124,7 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
             )}
           >
             <RadioGroupItem value="selected" disabled={importing || selectedCount === 0} />
-            <span>仅当前已勾选航班（{selectedCount} 条）</span>
+            <span>已勾选航班（{selectedCount}）</span>
           </Label>
         </RadioGroup>
         <Label className="flex cursor-pointer items-center gap-2 border-t border-border pt-2 font-normal">
@@ -133,7 +133,7 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
             disabled={importing}
             onCheckedChange={checked => setReplaceCandidates(checked === true)}
           />
-          <span>先清理当前图旧的待审校候选（保留已审校）</span>
+          <span>清理旧待审校候选</span>
         </Label>
         {error && (
           <Alert variant="destructive" className="px-2.5 py-1.5 text-xs">

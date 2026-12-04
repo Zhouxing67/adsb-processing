@@ -11,6 +11,7 @@ import type { useDeriveSourceController } from '@/features/graph-editor/useDeriv
 import type { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMachine';
 import { MapToolbar } from '@/features/layout/MapToolbar';
 import { MapView } from '@/features/map/MapView';
+import { exportAirportMap, type MapExportFormat } from '@/features/map/mapExport';
 import type { MapPreviewLine } from '@/features/map/types';
 import { cn } from '@/lib/utils';
 import { useEditorStore } from '@/state/editor/useEditorStore';
@@ -19,7 +20,7 @@ import { useWorkspaceMapLayers, useMapLayerStore } from '@/state/map/useMapLayer
 import { useObservationStore } from '@/state/map/useObservationStore';
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
 
@@ -107,6 +108,44 @@ export function MapWorkspacePane({
     editor.addClusterFeatures(matched);
   };
 
+  const [exporting, setExporting] = useState(false);
+
+  const effectiveShowTaxiways = layers.taxiways;
+  const effectiveShowRunways = layers.runways;
+  const effectiveShowRunwayInterfaces = layers.runwayInterfaces || topologyOpen || graphEditing;
+  const effectiveShowParking = layers.parking || editorTool === 'cluster';
+  const effectiveShowIntermediateNodes = layers.intermediateNodes || topologyOpen || graphEditing;
+  const effectiveColorByCluster = layers.colorByCluster || editorTool === 'cluster';
+
+  const handleExportImage = async (format: MapExportFormat) => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await exportAirportMap(
+        {
+          state,
+          flights: visibleMapFlights,
+          routes: visibleMapRoutes,
+          comparisonTrajectories: visibleComparisonTrajectories,
+          sourceEdges,
+          visibility: {
+            taxiways: effectiveShowTaxiways,
+            runways: effectiveShowRunways,
+            runwayInterfaces: effectiveShowRunwayInterfaces,
+            parking: effectiveShowParking,
+            intermediateNodes: effectiveShowIntermediateNodes,
+            sourceEdges: showSourceEdges,
+          },
+          colorByCluster: effectiveColorByCluster,
+          spreadRoutes: layers.spreadRoutes,
+        },
+        format,
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <section
       className={cn(
@@ -121,15 +160,17 @@ export function MapWorkspacePane({
         routes={visibleMapRoutes}
         comparisonTrajectories={visibleComparisonTrajectories}
         baseLayer={layers.base}
-        showEdges={layers.edges}
+        showTaxiways={effectiveShowTaxiways}
+        showRunways={effectiveShowRunways}
+        showRunwayInterfaces={effectiveShowRunwayInterfaces}
         showSourceEdges={showSourceEdges}
         sourceEdges={sourceEdges}
         sourceEdgesInteractive={editorTool === 'derive' || editorTool === 'inspect'}
         selectedSourceEdgeId={derive.activeSourceId}
-        showParking={layers.parking || editorTool === 'cluster'}
-        showNodes={layers.nodes || topologyOpen || graphEditing}
+        showParking={effectiveShowParking}
+        showIntermediateNodes={effectiveShowIntermediateNodes}
         spreadRoutes={layers.spreadRoutes}
-        colorByCluster={layers.colorByCluster || editorTool === 'cluster'}
+        colorByCluster={effectiveColorByCluster}
         zoomLocked={zoomLocked}
         boxSelectEnabled={editorTool === 'cluster' || editorTool === 'collapse'}
         boxSelectSticky={editorTool === 'cluster' ? editor.clusterBoxSelect : editor.collapseBoxSelect}
@@ -166,6 +207,8 @@ export function MapWorkspacePane({
         onToggleZoomLocked={onToggleZoomLocked}
         spreadRoutes={layers.spreadRoutes}
         onToggleSpreadRoutes={onToggleSpreadRoutes}
+        exporting={exporting}
+        onExportImage={format => void handleExportImage(format)}
       />
       {!state.flight_mode && graphEditing && (
         <ToolDock onResetSelection={() => { editor.reset(); derive.cancel(); }} />

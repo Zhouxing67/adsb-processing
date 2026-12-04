@@ -110,7 +110,7 @@ export function FlightBulkBar({
             variant="outline"
             size="sm"
             disabled={!pageCount || Boolean(addingProgress)}
-            title="清空当前地图航班，加载本页全部航班并进入逐条巡检"
+            title="巡检本页航班"
             onClick={onReplacePageToMap}
           >
             <RefreshCw className="h-3.5 w-3.5" />

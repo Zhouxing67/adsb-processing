@@ -187,7 +187,7 @@ function EndpointCard({
           <RadioGroup value={topologyValue} onValueChange={handleTopologyChange} className="gap-1.5">
             <Label className="flex cursor-pointer items-start gap-2 rounded-md border border-border bg-background p-2 font-normal">
               <RadioGroupItem value="__create__" className="mt-0.5" />
-              <span className="text-xs text-foreground">独立新建节点（不接入既有节点/边）</span>
+              <span className="text-xs text-foreground">独立新建节点</span>
             </Label>
             {endpoint.reusable_nodes.map(node => (
               <Label

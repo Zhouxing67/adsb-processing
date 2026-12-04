@@ -152,7 +152,7 @@ export function RouteFlightsPanel({
                 size="xs"
                 className="h-7 gap-1 px-2 text-xs"
                 disabled={batchLoading || items.length === 0}
-                title="快捷键 T：叠加或清除当前路径前 5 条比对轨迹（不加入航班侧栏）"
+                title="比对轨迹 (T)"
                 onClick={() => void handleOverlayTop()}
               >
                 {batchLoading ? <Spinner className="h-3 w-3" /> : <Layers className="h-3.5 w-3.5" />}
@@ -185,7 +185,7 @@ export function RouteFlightsPanel({
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <Label
               className="flex cursor-pointer items-center gap-1.5 text-[11px] font-normal text-muted-foreground hover:text-foreground"
-              title="切换巡检路径（↑/↓）时自动叠加新路径前 5 条比对轨迹"
+              title="切换路径时自动叠加比对轨迹"
             >
               <Checkbox
                 checked={autoOverlayOnStep}
@@ -269,7 +269,7 @@ export function RouteFlightsPanel({
                         variant={overlaid ? 'secondary' : 'ghost'}
                         disabled={busy}
                         label={overlaid ? '取消叠加比对轨迹' : '叠加比对轨迹'}
-                        tooltip={overlaid ? '取消叠加比对轨迹' : '叠加原始轨迹用于路径比对（不加入航班侧栏）'}
+                        tooltip={overlaid ? '取消叠加比对轨迹' : '叠加比对轨迹'}
                         onClick={() => void handleToggleFlight(item)}
                       >
                         {overlaid ? <MapPinOff className="h-3 w-3" /> : <MapPinPlus className="h-3 w-3" />}

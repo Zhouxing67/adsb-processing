@@ -101,7 +101,7 @@ export function RouteBulkBar({
           variant="outline"
           size="sm"
           disabled={!selectablePageCount || Boolean(addingProgress)}
-          title="清空当前地图路径，加载本页全部可叠加路径并进入逐条巡检"
+          title="巡检本页路径"
           onClick={onReplacePageToMap}
         >
           <RefreshCw className="h-3.5 w-3.5" />
@@ -159,7 +159,7 @@ export function RouteBulkBar({
                 </div>
                 <RouteStatusRadioGroup value={draftStatus} onValueChange={setDraftStatus} />
                 <Input
-                  placeholder="可选备注（留空保留原备注）"
+                  placeholder="备注（可选）"
                   value={draftNote}
                   onChange={event => setDraftNote(event.target.value)}
                   onKeyDown={event => {
@@ -187,7 +187,7 @@ export function RouteBulkBar({
           variant="outline"
           size="sm"
           disabled={!selectedCount || Boolean(addingProgress) || detectingAnomalies}
-          title="对已选路径检测明显闭合环路（≥ 3 条边回到已访问节点）"
+          title="检测闭合环路"
           onClick={onDetectSelectedAnomalies}
         >
           <ShieldAlert className="h-3.5 w-3.5" />

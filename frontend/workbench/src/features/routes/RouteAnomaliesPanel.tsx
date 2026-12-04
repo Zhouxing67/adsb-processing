@@ -124,7 +124,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
           >
             <Ban className="h-3.5 w-3.5" />
             <span>
-              {rejectableIds.length === 0 ? '均已驳回' : `一键驳回（${rejectableIds.length}）`}
+              {rejectableIds.length === 0 ? '均已驳回' : `全部驳回（${rejectableIds.length}）`}
             </span>
           </Button>
         </div>
@@ -133,7 +133,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
       <ScrollArea className="min-h-0 flex-1 bg-background">
         {result.items.length === 0 ? (
           <Empty className="py-12">
-            <EmptyDescription>未发现明显异常路径</EmptyDescription>
+            <EmptyDescription>无异常路径</EmptyDescription>
           </Empty>
         ) : (
           <div className="divide-y divide-border/60 px-2 py-1">

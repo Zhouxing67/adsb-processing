@@ -81,7 +81,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
     const activeRouteId = routesLayer.isolatedKey;
     if (!activeRouteId) {
       if (sortedRoutes.length > 0) {
-        showStatus('请先单独显示一条路径（↑/↓），再按 V 通过或 R 驳回');
+        showStatus('请先单选路径');
       }
       return;
     }
@@ -92,7 +92,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
     const activeRouteId = routesLayer.isolatedKey;
     if (!activeRouteId) {
       if (sortedRoutes.length > 0) {
-        showStatus('请先单独显示一条路径（↑/↓），再按 T 叠加比对轨迹');
+        showStatus('请先单选路径');
       }
       return;
     }
@@ -103,7 +103,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
     const activeRouteId = routesLayer.isolatedKey;
     if (!activeRouteId) {
       if (sortedRoutes.length > 0) {
-        showStatus('请先单独显示一条路径（↑/↓），再按 F 查看支撑航班');
+        showStatus('请先单选路径');
       }
       return;
     }
@@ -219,7 +219,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                     <Badge
                       variant="secondary"
                       className="h-4 shrink-0 px-1 text-[11px] font-normal text-primary tabular-nums"
-                      title="当前已叠加比对轨迹（按 T 切换）"
+                      title="比对轨迹 (T)"
                     >
                       {activeComparisonCount} 轨
                     </Badge>
@@ -278,7 +278,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                           : 'hover:text-accent-teal',
                       )}
                       label={`通过路径 ${entry.label}`}
-                      tooltip="审校通过（巡检时按 V 通过并跳下一条）"
+                      tooltip="通过 (V)"
                       onClick={() => void reviewRoute(routeId, 'verified', false)}
                     >
                       <Check />
@@ -295,7 +295,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                           : 'hover:text-destructive',
                       )}
                       label={`驳回路径 ${entry.label}`}
-                      tooltip="审校驳回（巡检时按 R 驳回并跳下一条）"
+                      tooltip="驳回 (R)"
                       onClick={() => void reviewRoute(routeId, 'rejected', false)}
                     >
                       <Ban />
