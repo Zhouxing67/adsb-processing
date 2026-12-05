@@ -1,0 +1,19 @@
+import type { RouteListQuery, RouteSelectionQuery } from './client';
+import { api } from './client';
+import { queryOptions } from '@tanstack/react-query';
+
+export const routeQueryKeys = {
+  all: ['routes'] as const,
+  libraries: () => [...routeQueryKeys.all, 'library'] as const,
+  libraryLists: () => [...routeQueryKeys.libraries(), 'list'] as const,
+  library: (params: RouteListQuery) => [...routeQueryKeys.libraryLists(), params] as const,
+  filteredSelection: (params: RouteSelectionQuery) => [...routeQueryKeys.libraries(), 'filtered-selection', params] as const,
+  geometry: (id: string) => [...routeQueryKeys.all, 'geometry', id] as const,
+  coverage: () => [...routeQueryKeys.all, 'coverage'] as const,
+  flightsAll: () => [...routeQueryKeys.all, 'flights'] as const,
+  flights: (routeId: string) => [...routeQueryKeys.flightsAll(), routeId] as const,
+};
+
+export function routeGeometryOptions(id: string) {
+  return queryOptions({ queryKey: routeQueryKeys.geometry(id), queryFn: ({ signal }) => api.routeGeometry(id, signal), staleTime: 5 * 60_000 });
+}

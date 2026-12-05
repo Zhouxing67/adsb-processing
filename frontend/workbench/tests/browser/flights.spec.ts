@@ -39,6 +39,83 @@ test('filter draft is committed explicitly and reset restores catalogue', async 
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
 });
 
+test('flight session restores only saved flight keys', async ({ page }) => {
+  const catalogue = await (await page.request.get('/api/flights?page_size=1')).json();
+  const savedKey = catalogue.items[0].flight_key as string;
+  await page.addInitScript(key => {
+    sessionStorage.setItem('airport-flight-workbench:default', JSON.stringify({
+      matchSelection: [key, 'missing-flight'],
+    }));
+  }, savedKey);
+  const validation = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/flight-selection',
+  );
+  await page.goto('/');
+  const response = await validation;
+  expect(response.request().method()).toBe('POST');
+  expect(response.request().postDataJSON()).toEqual({ flight_keys: [savedKey, 'missing-flight'] });
+  expect(await response.json()).toEqual({ flight_keys: [savedKey], count: 1 });
+});
+
+test('dense map traffic loads WebGL on demand', async ({ page }) => {
+  const webglRequests: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/\/webgl-runtime-.*\.js$/.test(path)) webglRequests.push(path);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '地图', exact: true }).click();
+  await expect(page.locator('#map.leaflet-container')).toBeVisible();
+  expect(webglRequests).toHaveLength(0);
+
+  await page.evaluate(() => {
+    const displayed = Array.from({ length: 31 }, (_, slot) => ({
+      key: `dense-${slot}`, label: `Dense ${slot}`, slot, trajectoryVisible: true, pathVisible: false,
+    }));
+    sessionStorage.setItem('airport-flight-workbench:default', JSON.stringify({ displayed }));
+  });
+  await page.route('**/api/flight-selection', route => {
+    const { flight_keys } = route.request().postDataJSON();
+    return route.fulfill({ json: { flight_keys, count: flight_keys.length } });
+  });
+  await page.route('**/api/flights/dense-*/geometry', route => {
+    const key = new URL(route.request().url()).pathname.split('/').at(-2);
+    return route.fulfill({ json: {
+      flight_key: key, flight_id: key, match: { status: 'unmatched' }, path: null,
+      flight: { type: 'FeatureCollection', features: [{
+        type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[116, 40], [116.001, 40]] },
+      }] },
+    } });
+  });
+  await page.reload();
+  await page.getByRole('button', { name: '地图', exact: true }).click();
+  await expect(page.locator('.map-selection .selected-chip')).toHaveCount(31);
+  await expect(page.locator('#map .deck-webgl-overlay canvas')).toBeAttached();
+  expect(webglRequests).toHaveLength(1);
+});
+
+test('route interface filter searches and selects multiple IDs', async ({ page }) => {
+  const listing = await (await page.request.get('/api/routes')).json();
+  await page.route('**/api/routes?**', route => route.fulfill({
+    json: { ...listing, runway_interface_options: ['12', '34', '56'] },
+  }));
+  await page.goto('/');
+  await page.getByRole('button', { name: '路径库', exact: true }).click();
+  await page.getByRole('button', { name: '跑道口 ID', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: '搜索跑道口 ID…' });
+  await search.fill('12');
+  await expect(page.getByRole('checkbox', { name: '34', exact: true })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: '12', exact: true }).click();
+  await search.fill('56');
+  const filtered = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/routes'
+      && url.searchParams.getAll('runway_interface_nodes').join(',') === '12,56';
+  });
+  await page.getByRole('checkbox', { name: '56', exact: true }).click();
+  await filtered;
+});
+
 test('flight mode restores topology, drag split view and resizable rails', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /拓扑检查/ }).click();
@@ -104,8 +181,11 @@ test('match one flight directly from the map sidebar', async ({ page }) => {
   await match.click();
   expect((await submitted).postDataJSON().flight_keys).toHaveLength(1);
   // The fixture has no runway. The failed result must reach the map and allow retry.
-  await expect(match).toHaveAttribute('title', /上次匹配失败/);
   await expect(match).toBeEnabled();
+  await expect(match).toHaveClass(/text-destructive/);
+  await chip.hover({ position: { x: 3, y: 3 } });
+  await match.hover();
+  await expect(page.getByRole('tooltip')).toContainText('上次匹配失败');
   await expect(page.locator('.map-view')).toBeVisible();
 });
 
@@ -113,15 +193,23 @@ test('all filtered flights can be displayed without a ten-flight cap', async ({ 
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   const detailRequests: string[] = [];
+  const batchRequests: string[][] = [];
   page.on('request', request => {
     const pathname = new URL(request.url()).pathname;
-    if (/^\/api\/flights\/[^/]+$/.test(pathname)) detailRequests.push(pathname);
+    if (request.method() === 'GET' && /^\/api\/flights\/[^/]+$/.test(pathname)) {
+      detailRequests.push(pathname);
+    }
+    if (request.method() === 'POST' && pathname === '/api/flights/geometry-batch') {
+      batchRequests.push(request.postDataJSON().flight_keys);
+    }
   });
   await page.getByRole('checkbox', { name: '选择全部结果', exact: true }).click();
   await expect(page.getByText('已选 23 条')).toBeVisible();
   await page.getByRole('button', { name: '所选加入地图', exact: true }).click();
   await expect(page.locator('.map-selection .selected-chip')).toHaveCount(23);
   expect(detailRequests).toHaveLength(0);
+  expect(batchRequests).toHaveLength(1);
+  expect(batchRequests[0]).toHaveLength(23);
 });
 
 test('cross-page select all excludes flights outside the filter', async ({ page }) => {
@@ -138,12 +226,31 @@ test('cross-page select all excludes flights outside the filter', async ({ page 
     url.searchParams.set('page_size', '5');
     return route.continue({ url: url.toString() });
   });
+  let releaseSelection!: () => void;
+  const selectionPending = new Promise<void>(resolve => { releaseSelection = resolve; });
+  await page.route('**/api/flight-selection?**', async route => {
+    await selectionPending;
+    await route.continue();
+  });
+  const selectionRequest = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/flight-selection' && url.searchParams.get('q') === 'F0';
+  });
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: '选择本页航班' })).toBeChecked();
   const selectAll = page.getByRole('checkbox', { name: '选择全部结果' });
   await expect(selectAll).not.toBeChecked();
   await selectAll.click();
+  await selectionRequest;
+  const nextPage = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/flights' && url.searchParams.get('page') === '2';
+  });
+  await page.getByRole('button', { name: '下一页', exact: true }).click();
+  await nextPage;
+  await expect(page.getByRole('button', { name: '上一页', exact: true })).toBeEnabled();
+  releaseSelection();
   await expect(page.getByText('已选 11 条')).toBeVisible();
   await expect(selectAll).toBeChecked();
 });
@@ -263,12 +370,20 @@ test('flight mode keeps right rail on-demand, hosts layers in left rail, and sup
   await expect(page.locator('.right-rail')).toHaveCount(0);
   await page.getByRole('tab', { name: '图层' }).click();
   await expect(page.getByText('图层与底图')).toBeVisible();
+  const routeTab = page.getByRole('button', { name: '路径库', exact: true });
+  await routeTab.click();
+  const routeSearch = page.getByRole('textbox', { name: '搜索路径库' });
+  await routeSearch.fill('R01');
   await page.getByRole('button', { name: '航班', exact: true }).click();
-  await page.getByRole('button', { name: '路径库', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
+  await routeTab.dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
   await expect(page.locator('#flight-sheet')).toBeVisible();
   await expect(page.locator('.route-library-panel')).toBeVisible();
   await expect(page.getByTestId('workspace-split-handle')).toBeVisible();
   await expect(page.getByRole('button', { name: '路径地图', exact: true })).toHaveCount(0);
+  await expect(routeSearch).toHaveValue('R01');
+  await routeTab.dragTo(page.getByRole('navigation', { name: '航班主视图' }));
+  await expect(page.getByTestId('workspace-split-handle')).toHaveCount(0);
+  await expect(routeSearch).toHaveValue('R01');
 });
 
 test('split view keeps filter controls unclipped within narrow pane', async ({ page }) => {

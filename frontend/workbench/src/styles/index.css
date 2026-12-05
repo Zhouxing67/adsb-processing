@@ -139,7 +139,7 @@
   border: 1.5px solid #ffffff;
   border-radius: 4px;
   color: #ffffff;
-  background: #d78816;
+  background: var(--accent-amber);
   font-size: 10px;
   font-weight: 700;
   opacity: 0.9;

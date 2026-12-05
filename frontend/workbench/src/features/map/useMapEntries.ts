@@ -1,7 +1,9 @@
-import { useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { workbenchStateOptions } from '@/api/workbenchQueries';
+import type { EdgeCollectionLike, EdgeGeometryIndex, NodeCollectionLike } from '@/domain/edgeGeometryIndex';
 import { buildEdgeGeometryIndex } from '@/domain/edgeGeometryIndex';
+import type { QueryClient } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { FlightLoadTarget, RouteLoadTarget } from './mapEntries';
 import {
   ensureRouteOnMap,
@@ -10,6 +12,17 @@ import {
   loadRouteEntriesBatch,
   loadRouteEntry,
 } from './mapEntries';
+
+const indexes = new WeakMap<EdgeCollectionLike, { nodes: NodeCollectionLike; index: EdgeGeometryIndex }>();
+
+async function getEdgeIndex(client: QueryClient): Promise<EdgeGeometryIndex> {
+  const { edges, nodes } = await client.ensureQueryData(workbenchStateOptions());
+  const cached = indexes.get(edges);
+  if (cached?.nodes === nodes) return cached.index;
+  const index = buildEdgeGeometryIndex(edges, nodes);
+  indexes.set(edges, { nodes, index });
+  return index;
+}
 
 function combineSignals(primary: AbortSignal, secondary?: AbortSignal): AbortSignal {
   if (!secondary) return primary;
@@ -30,11 +43,6 @@ function combineSignals(primary: AbortSignal, secondary?: AbortSignal): AbortSig
 /** Cancels consumers on unmount/scope changes; shared Query reads keep their own lifetime. */
 export function useMapEntries(scope?: string) {
   const client = useQueryClient();
-  const workbenchState = useWorkbenchState();
-  const edgeIndex = useMemo(
-    () => buildEdgeGeometryIndex(workbenchState?.edges, workbenchState?.nodes),
-    [workbenchState?.edges, workbenchState?.nodes],
-  );
   const controllerRef = useRef<AbortController | null>(null);
   const getSignal = useCallback(() => {
     if (!controllerRef.current) controllerRef.current = new AbortController();
@@ -60,14 +68,20 @@ export function useMapEntries(scope?: string) {
     [client, getSignal],
   );
   const loadFlightsBatch = useCallback(
-    (items: FlightLoadTarget[], signal?: AbortSignal) =>
-      loadFlightEntriesBatch(items, edgeIndex, combineSignals(getSignal(), signal)),
-    [edgeIndex, getSignal],
+    async (items: FlightLoadTarget[], signal?: AbortSignal) => {
+      const consumer = combineSignals(getSignal(), signal);
+      consumer.throwIfAborted();
+      return loadFlightEntriesBatch(items, await getEdgeIndex(client), consumer);
+    },
+    [client, getSignal],
   );
   const loadRoutesBatch = useCallback(
-    (items: RouteLoadTarget[], signal?: AbortSignal) =>
-      loadRouteEntriesBatch(items, edgeIndex, combineSignals(getSignal(), signal)),
-    [edgeIndex, getSignal],
+    async (items: RouteLoadTarget[], signal?: AbortSignal) => {
+      const consumer = combineSignals(getSignal(), signal);
+      consumer.throwIfAborted();
+      return loadRouteEntriesBatch(items, await getEdgeIndex(client), consumer);
+    },
+    [client, getSignal],
   );
   const ensureRoute = useCallback(
     (item: RouteLoadTarget) => ensureRouteOnMap(client, item, getSignal()),

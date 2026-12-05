@@ -9,8 +9,8 @@ export const flightQueryKeys = {
   details: () => [...flightQueryKeys.all, 'detail'] as const,
   detail: (key: string, page: number, allFields: boolean) =>
     [...flightQueryKeys.details(), key, page, allFields] as const,
-  selection: () => [...flightQueryKeys.all, 'selection'] as const,
-  filteredSelection: (params: FlightSelectionQuery, snapshot: number) => [...flightQueryKeys.all, 'filtered-selection', params, snapshot] as const,
+  existingKeys: (keys: string[]) => [...flightQueryKeys.all, 'existing-keys', keys] as const,
+  filteredSelection: (params: FlightSelectionQuery) => [...flightQueryKeys.catalogues(), 'filtered-selection', params] as const,
   geometries: () => [...flightQueryKeys.all, 'geometry'] as const,
   geometry: (key: string) => [...flightQueryKeys.geometries(), key] as const,
   matchedGeometry: (key: string, taskId: string | null, status: string) =>

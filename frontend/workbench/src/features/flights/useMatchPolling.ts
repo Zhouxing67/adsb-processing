@@ -4,7 +4,7 @@ import { useMatchedFlightGeometry } from '@/features/flights/useMatchedFlightGeo
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { flightQueryKeys } from './flightQueries';
+import { flightQueryKeys } from '@/api/flightQueries';
 
 interface UseMatchPollingOptions {
   matchRun: string;

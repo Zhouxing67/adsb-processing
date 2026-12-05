@@ -256,7 +256,7 @@ export function MapSelectionRail({
                         </TooltipContent>
                       </Tooltip>
                       <div className="flex shrink-0 items-center gap-0.5">
-                        <Button
+                        <IconActionButton
                           variant="ghost"
                           size="icon-xs"
                           className={cn(
@@ -265,14 +265,14 @@ export function MapSelectionRail({
                               ? 'bg-primary text-primary-foreground opacity-100 hover:bg-primary/90 hover:text-primary-foreground'
                               : RAIL_ACTION_REVEAL,
                           )}
-                          aria-label={isolated ? '恢复全部航班' : `仅显示 ${entry.label}`}
+                          label={isolated ? '恢复全部航班' : `仅显示 ${entry.label}`}
                           aria-pressed={isolated}
-                          title={isolated ? '恢复全部地图航班' : '仅显示此航班'}
+                          tooltip={isolated ? '恢复全部地图航班' : '仅显示此航班'}
                           onClick={() => mapActions.isolateFlight({ key: isolated ? null : key })}
                         >
                           <Eye className="h-3 w-3" />
-                        </Button>
-                        <Button
+                        </IconActionButton>
+                        <IconActionButton
                           variant="ghost"
                           size="icon-xs"
                           className={cn(
@@ -283,14 +283,14 @@ export function MapSelectionRail({
                                 ? 'text-primary opacity-100'
                                 : RAIL_ACTION_REVEAL,
                           )}
-                          aria-label={`${matchLabel} ${entry.label}`}
-                          title={match.status === 'failed' && !matching ? `上次匹配失败：${match.error ?? '未生成路径'}。点击重试` : matchLabel}
+                          label={`${matchLabel} ${entry.label}`}
+                          tooltip={match.status === 'failed' && !matching ? `上次匹配失败：${match.error ?? '未生成路径'}。点击重试` : matchLabel}
                           disabled={matching}
                           onClick={() => void matchFlight(key, entry.label)}
                         >
                           {matching ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Route className="h-3 w-3" />}
-                        </Button>
-                        <Button
+                        </IconActionButton>
+                        <IconActionButton
                           variant="ghost"
                           size="icon-xs"
                           className={cn(
@@ -299,24 +299,24 @@ export function MapSelectionRail({
                               ? 'text-destructive opacity-100 hover:text-destructive/80'
                               : cn(RAIL_ACTION_REVEAL, 'hover:text-destructive'),
                           )}
-                          aria-label={issueKeys.has(key) ? `将 ${entry.label} 移出异常归档` : `将 ${entry.label} 加入异常归档`}
+                          label={issueKeys.has(key) ? `将 ${entry.label} 移出异常归档` : `将 ${entry.label} 加入异常归档`}
                           aria-pressed={issueKeys.has(key)}
-                          title={issueKeys.has(key) ? '已在异常归档中（点击移出）' : '加入异常归档'}
+                          tooltip={issueKeys.has(key) ? '已在异常归档中（点击移出）' : '加入异常归档'}
                           disabled={togglingIssue.has(key)}
                           onClick={() => void toggleIssue(key, entry.label, match.error)}
                         >
                           <Flag className={cn('h-3 w-3', issueKeys.has(key) && 'fill-current')} />
-                        </Button>
-                        <Button
+                        </IconActionButton>
+                        <IconActionButton
                           variant="ghost"
                           size="icon-xs"
                           className={cn('flight-remove-action h-5 w-5', RAIL_ACTION_REVEAL, 'hover:text-destructive')}
-                          aria-label={`移除 ${entry.label}`}
-                          title="移出地图"
+                          label={`移除 ${entry.label}`}
+                          tooltip="移出地图"
                           onClick={() => mapActions.setFlight({ key, value: null })}
                         >
                           <X className="h-3 w-3" />
-                        </Button>
+                        </IconActionButton>
                       </div>
                     </div>
 

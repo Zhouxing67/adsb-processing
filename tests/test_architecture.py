@@ -219,7 +219,7 @@ def test_frontend_features_and_shared_state_do_not_depend_on_app():
         "features": {"app"},
         "state": {"app", "features"},
         "api": {"app", "features", "state"},
-        "domain": {"app", "features", "state"},
+        "domain": {"api", "app", "features", "state"},
     }
     offenders: list[str] = []
     for ts_file in FRONTEND_SRC.rglob("*.ts*"):
@@ -292,17 +292,11 @@ def test_frontend_palettes_live_only_in_domain_palette():
     )
 
 
-RAW_BUTTON_ALLOWLIST = {
-    "features/layout/WorkspaceFooter.tsx",  # Draggable main-view tab buttons for split-screen DnD
-    "features/layout/RailResizer.tsx",  # Specialized pointer-capture drag separator
-}
-
-
 def test_frontend_uses_shadcn_primitives_not_raw_html():
     """App and feature components must use src/components/ui/ primitives instead of raw HTML."""
-    forbidden_tags = ("table", "label", "input", "select", "textarea")
+    forbidden_tags = ("button", "table", "label", "input", "select", "textarea")
     tag_pattern = re.compile(r"<(" + "|".join(forbidden_tags) + r")\b")
-    button_pattern = re.compile(r"<button\b")
+    icon_button = re.compile(r'<Button\b(?:(?!</?Button\b)[\s\S])*?\bsize="icon(?:-xs|-sm)?"')
     offenders: list[str] = []
 
     for tsx_file in FRONTEND_SRC.rglob("*.tsx"):
@@ -313,9 +307,9 @@ def test_frontend_uses_shadcn_primitives_not_raw_html():
         bad_tags = sorted(set(tag_pattern.findall(text)))
         if bad_tags:
             offenders.append(f"{rel}: raw HTML tag(s) {bad_tags}")
-        if rel not in RAW_BUTTON_ALLOWLIST and button_pattern.search(text):
+        if icon_button.search(text):
             offenders.append(
-                f"{rel}: raw <button> (use Button, Toggle, InlineEditTrigger, or IconActionButton)"
+                f"{rel}: use IconActionButton for icon-only buttons"
             )
 
     assert not offenders, "Non-shadcn raw HTML controls found:\n" + "\n".join(offenders)
@@ -335,10 +329,9 @@ def test_frontend_respects_slate_tokens_and_typography():
         bad_colors = sorted(set(off_theme_colors.findall(text)))
         if bad_colors:
             offenders.append(f"{rel}: off-theme color classes {bad_colors}")
-        if rel != "features/graph-editor/Inspector.tsx":
-            bad_sizes = sorted(set(bad_font_sizes.findall(text)))
-            if bad_sizes:
-                offenders.append(f"{rel}: fragmented font sizes {bad_sizes}")
+        bad_sizes = sorted(set(bad_font_sizes.findall(text)))
+        if bad_sizes:
+            offenders.append(f"{rel}: fragmented font sizes {bad_sizes}")
 
     assert not offenders, "Design token / typography drift detected:\n" + "\n".join(offenders)
 

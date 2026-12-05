@@ -7,7 +7,7 @@ import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/
 import type { QueryClient } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { routeQueryKeys } from './routeQueries';
+import { routeQueryKeys } from '@/api/routeQueries';
 
 export const ROUTE_COMPARISON_LIMIT = 5;
 

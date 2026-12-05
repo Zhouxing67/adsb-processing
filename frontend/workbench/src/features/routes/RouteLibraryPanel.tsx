@@ -16,21 +16,18 @@ import {
 } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
-import { cn } from '@/lib/utils';
 import { BarChart3, Crosshair, Layers, MapPinOff, MapPinPlus, ShieldAlert } from 'lucide-react';
 import { memo } from 'react';
 import { RouteBulkBar } from './RouteBulkBar';
 import { RouteFilterBar } from './RouteFilterBar';
 import { RouteNoteCell, RouteStatusCell } from './RouteReviewCells';
-import { useRouteLibraryController } from './useRouteLibraryController';
+import type { useRouteLibraryController } from './useRouteLibraryController';
 
 interface RouteLibraryPanelProps {
-  active?: boolean;
-  splitView?: boolean;
+  controller: ReturnType<typeof useRouteLibraryController>;
 }
 
-export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true, splitView = false }: RouteLibraryPanelProps) {
-  const ctrl = useRouteLibraryController(active, splitView);
+export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: ctrl }: RouteLibraryPanelProps) {
   const routeAnomalyResult = useRouteInspectionStore(store => store.routeAnomalyResult);
   const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
   const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
@@ -40,10 +37,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
 
   return (
     <section
-      className={cn(
-        'main-view route-library-panel absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background',
-        !active && 'hidden',
-      )}
+      className="main-view route-library-panel absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
     >
       <ViewHeader>
         <h2 className="m-0 text-[15px] font-semibold text-foreground">路径库</h2>
@@ -212,7 +206,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
                           size="xs"
                           className="font-mono text-muted-foreground"
                           aria-label={`筛选跑道口 ${item.runway_interface_node}`}
-                          onClick={() => ctrl.applyImmediatePatch({ runwayInterfaceNode: item.runway_interface_node })}
+                          onClick={() => ctrl.applyImmediatePatch({ runwayInterfaceNodes: [item.runway_interface_node] })}
                         >
                           {item.runway_interface_node}
                         </Button>

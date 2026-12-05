@@ -10,7 +10,7 @@ import { runWithConcurrency } from '@/lib/async';
 import { patchStoredFlightState, readStoredFlightState } from '@/state/flights/storage';
 import { matchSelectionActions, useMatchSelectionStore } from '@/state/flights/useMatchSelectionStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { flightDetailOptions, flightGeometryOptions, flightQueryKeys } from './flightQueries';
+import { flightDetailOptions, flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
 import { useMatchPolling } from './useMatchPolling';
 
 export function useFlightSession(enabled: boolean) {
@@ -21,9 +21,9 @@ export function useFlightSession(enabled: boolean) {
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const detailRequestRef = useRef(0);
   useEffect(() => () => { detailRequestRef.current += 1; }, []);
+  const submittedMatch = useRef(false);
   const [matchRun, setMatchRun] = useState('');
   const [progress, setProgress] = useState<MatchStatus['progress'] | null>(null);
-  const restoredRef = useRef(false);
   const restoreCompleteRef = useRef(false);
   const userMutatedMapRef = useRef(false);
 
@@ -39,6 +39,7 @@ export function useFlightSession(enabled: boolean) {
 
   const submitMatches = useCallback(async (keys: string[], force: boolean) => {
     const result = await api.submitMatches(keys, force);
+    submittedMatch.current = true;
     setMatchRun(result.task_id);
   }, []);
 
@@ -108,23 +109,24 @@ export function useFlightSession(enabled: boolean) {
   }, [enabled]);
 
   useEffect(() => {
-    if (!enabled || restoredRef.current) return;
-    restoredRef.current = true;
+    if (!enabled || restoreCompleteRef.current) return;
     const controller = new AbortController();
 
     void (async () => {
       const savedDisplayed = saved.displayed ?? [];
-      const hasSavedSelection = useMatchSelectionStore.getState().matchSelection.size > 0;
+      const savedSelection = useMatchSelectionStore.getState().matchSelection;
+      const hasSavedSelection = savedSelection.size > 0;
       if (hasSavedSelection || savedDisplayed.length > 0) {
+        const savedKeys = [...new Set([...savedSelection, ...savedDisplayed.map(item => item.key)])];
         const selection = await queryClient.fetchQuery({
-          queryKey: flightQueryKeys.selection(),
-          queryFn: ({ signal }) => api.filteredFlights({}, signal),
+          queryKey: flightQueryKeys.existingKeys(savedKeys),
+          queryFn: ({ signal }) => api.existingFlightKeys(savedKeys, signal),
           staleTime: 0,
         });
         const valid = new Set(selection.flight_keys);
         if (controller.signal.aborted) return;
         if (hasSavedSelection) {
-          matchSelectionActions.pruneSelection([...valid]);
+          matchSelectionActions.removeSelection([...savedSelection].filter(key => !valid.has(key)));
         }
 
         const displayed = savedDisplayed.filter(item => valid.has(item.key));
@@ -162,31 +164,41 @@ export function useFlightSession(enabled: boolean) {
         restoreCompleteRef.current = true;
       }
 
-      const restoreStatusParams = { include_items: false };
-      const status = await queryClient.fetchQuery({
-        queryKey: flightQueryKeys.matchStatus('restore', restoreStatusParams),
-        queryFn: ({ signal }) => api.matchStatus(restoreStatusParams, signal),
-        staleTime: 0,
-      });
-      if (controller.signal.aborted) return;
-      setProgress(status.progress);
-      if (!status.progress.complete) {
-        setMatchRun(status.tasks.at(-1)?.task_id || 'restored');
-      }
     })().catch(failure => {
+      if (controller.signal.aborted) return;
       restoreCompleteRef.current = true;
       if ((failure as Error).name !== 'AbortError') {
         showError(failure instanceof Error ? failure.message : '会话恢复失败');
       }
     });
 
-    return () => {
-      controller.abort();
-      if (!restoreCompleteRef.current) {
-        restoredRef.current = false;
-      }
-    };
+    return () => controller.abort();
   }, [enabled, saved, queryClient]);
+
+  const matchStatusRestored = useRef(false);
+  useEffect(() => {
+    if (!enabled || matchStatusRestored.current || submittedMatch.current) return;
+    const controller = new AbortController();
+    void (async () => {
+      const restoreStatusParams = { include_items: false };
+      const status = await queryClient.fetchQuery({
+        queryKey: flightQueryKeys.matchStatus('restore', restoreStatusParams),
+        queryFn: ({ signal }) => api.matchStatus(restoreStatusParams, signal),
+        staleTime: 0,
+      });
+      if (controller.signal.aborted || submittedMatch.current) return;
+      matchStatusRestored.current = true;
+      setProgress(status.progress);
+      if (!status.progress.complete) {
+        setMatchRun(status.tasks.at(-1)?.task_id || 'restored');
+      }
+    })().catch(failure => {
+      if (!controller.signal.aborted && !submittedMatch.current) {
+        showError(failure instanceof Error ? failure.message : '匹配状态恢复失败');
+      }
+    });
+    return () => controller.abort();
+  }, [enabled, queryClient]);
 
   const handleComplete = useCallback(async () => {
     await Promise.all([

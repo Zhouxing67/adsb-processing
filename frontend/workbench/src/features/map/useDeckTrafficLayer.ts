@@ -10,12 +10,12 @@ import {
 } from '@/domain/palette';
 import type { Layer } from '@deck.gl/core';
 import { IconLayer, PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
-import type { RefObject } from 'react';
+import type { Map as LeafletMap } from 'leaflet';
+import type { MutableRefObject, RefObject } from 'react';
 import { useEffect, useMemo, useState } from 'react';
-import type { DeckLeafletOverlay, DeckPickPayload } from './deckOverlay';
+import type { DeckPickPayload } from './deckOverlay';
+import { DeckLeafletOverlay } from './deckOverlay';
 import { escapeHtml } from './mapFormatting';
-
-export const WEBGL_TRAFFIC_THRESHOLD = 30;
 
 const ARROW_ICON_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">' +
@@ -95,7 +95,7 @@ export function buildDirectedArrows(paths: ReadonlyArray<{ path: Array<[number, 
  * Renders large route/flight collections on the GPU via deck.gl PathLayer/ScatterplotLayer/IconLayer/TextLayer,
  * preserving halos, hover/click bring-to-front highlight, directed-edge arrows, and numbered flight origins.
  */
-export function useDeckTrafficLayer({
+function useDeckTrafficLayer({
   overlayRef,
   flights,
   routes,
@@ -462,4 +462,28 @@ export function useDeckTrafficLayer({
     flightClickHandler,
     routeClickHandler,
   ]);
+}
+
+interface DeckTrafficProps extends DeckTrafficLayerOptions {
+  mapRef: RefObject<LeafletMap>;
+  overlayRef: MutableRefObject<DeckLeafletOverlay | null>;
+  onReadyChange(ready: boolean): void;
+}
+
+export function DeckTraffic({ mapRef, onReadyChange, ...options }: DeckTrafficProps) {
+  const { overlayRef } = options;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const overlay = new DeckLeafletOverlay(map, onReadyChange);
+    overlayRef.current = overlay;
+    return () => {
+      if (overlayRef.current !== overlay) return;
+      overlay.destroy();
+      overlayRef.current = null;
+      onReadyChange(false);
+    };
+  }, [mapRef, onReadyChange, overlayRef]);
+  useDeckTrafficLayer(options);
+  return null;
 }

@@ -1,3 +1,4 @@
+import { AEROWAY_EDGE_COLORS, FLIGHT_COLORS, INTERMEDIATE_NODE_COLOR } from '@/domain/palette';
 import { Crosshair } from 'lucide-react';
 import { useMemo } from 'react';
 import type { WorkbenchState } from '@/api/types';
@@ -186,25 +187,25 @@ export function Inspector({
           <h3 className="m-0 text-xs font-semibold text-foreground">地图图例</h3>
           <div className="grid gap-2 text-[11px] text-muted-foreground">
             <span className="flex items-center gap-2.5">
-              <i className="h-[3px] w-4 rounded-full bg-[#9a684d]" />
+              <i className="h-[3px] w-4 rounded-full" style={{ backgroundColor: AEROWAY_EDGE_COLORS.taxiway }} />
               滑行道
             </span>
             <span className="flex items-center gap-2.5">
-              <i className="h-[3px] w-4 rounded-full bg-[#1d5fa7]" />
+              <i className="h-[3px] w-4 rounded-full" style={{ backgroundColor: AEROWAY_EDGE_COLORS.runway }} />
               跑道
             </span>
             <span className="flex items-center gap-2.5">
-              <i className="grid h-4 w-4 place-items-center rounded-[3px] bg-[#d78816] text-[10px] font-bold not-italic text-white">
+              <i className="grid h-4 w-4 place-items-center rounded-[3px] bg-accent-amber text-xs font-bold not-italic text-primary-foreground">
                 R
               </i>
               跑道接口
             </span>
             <span className="flex items-center gap-2.5">
-              <i className="h-[3px] w-4 rounded-full bg-[#dc6b32]" />
+              <i className="h-[3px] w-4 rounded-full" style={{ backgroundColor: AEROWAY_EDGE_COLORS.parking_position }} />
               停机位
             </span>
             <span className="flex items-center gap-2.5">
-              <i className="h-2 w-2 rounded-full bg-[#416878]" />
+              <i className="h-2 w-2 rounded-full" style={{ backgroundColor: INTERMEDIATE_NODE_COLOR }} />
               中间节点
             </span>
             <span className="flex items-center gap-2.5">
@@ -214,11 +215,11 @@ export function Inspector({
             {state.flight_mode && (
               <>
                 <span className="flex items-center gap-2.5">
-                  <i className="h-0 w-4 border-t-[3px] border-dashed border-[#0072b2]" />
+                  <i className="h-0 w-4 border-t-[3px] border-dashed" style={{ borderColor: FLIGHT_COLORS[0] }} />
                   原始轨迹
                 </span>
                 <span className="flex items-center gap-2.5">
-                  <i className="h-[3px] w-4 rounded-full bg-[#c2185b]" />
+                  <i className="h-[3px] w-4 rounded-full" style={{ backgroundColor: FLIGHT_COLORS[0] }} />
                   匹配路径
                 </span>
               </>

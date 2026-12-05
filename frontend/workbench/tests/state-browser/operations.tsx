@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '@/api/client';
 import type { RouteAnomalyResult } from '@/api/types';
-import { flightQueryKeys } from '@/features/flights/flightQueries';
+import { flightQueryKeys } from '@/api/flightQueries';
 import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
 import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
@@ -19,7 +19,7 @@ export function OperationsHarness() {
   const [filter, setFilter] = useState('A');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const selection = useFilteredSelection({
-    queryKey: flightQueryKeys.filteredSelection({ q: filter }, 0),
+    queryKey: flightQueryKeys.filteredSelection({ q: filter }),
     fetchKeys: async signal => {
       const result = await api.filteredFlights({ q: filter }, signal);
       return { keys: result.flight_keys, count: result.count };

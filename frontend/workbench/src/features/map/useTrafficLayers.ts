@@ -198,6 +198,7 @@ export function useTrafficLayers({
       const point = geometry.flight.features.find(feature => feature.geometry.type === 'Point');
       if (entry.trajectoryVisible && point?.geometry.type === 'Point') {
         const marker = L.marker([point.geometry.coordinates[1], point.geometry.coordinates[0]], {
+          pane: 'flightMarkersPane',
           icon: L.divIcon({
             className: 'flight-map-label',
             html: `<b style="background:${color}">${entry.slot + 1}</b>`,

@@ -5,8 +5,8 @@ import {
   buildPathFeatureCollectionFromEdges,
 } from '@/domain/edgeGeometryIndex';
 import { formatRouteOd } from '@/domain/features';
-import { flightGeometryOptions } from '@/features/flights/flightQueries';
-import { routeGeometryOptions } from '@/features/routes/routeQueries';
+import { flightGeometryOptions } from '@/api/flightQueries';
+import { routeGeometryOptions } from '@/api/routeQueries';
 import { mapActions } from '@/state/map/mapActions';
 import type { MapFlightInput, MapRouteInput } from '@/state/map/useMapLayerStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';

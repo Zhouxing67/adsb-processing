@@ -1,3 +1,4 @@
+import { resolveIntermediateNodeColor } from './graphLayers';
 import type {
   MapFlightEntry,
   MapRouteEntry,
@@ -7,7 +8,7 @@ import type {
 import { extractFlightObservationCoords } from '../../domain/edgeGeometryIndex';
 import type { LngLat } from '../../domain/geometry';
 import { segmentScreenAngleDegrees } from '../../domain/geometry';
-import { FLIGHT_COLORS, ROUTE_COLORS } from '../../domain/palette';
+import { FLIGHT_COLORS, ROUTE_COLORS, RUNWAY_INTERFACE_COLOR } from '../../domain/palette';
 import type { RouteComparisonTrajectory } from '../../state/routes/useRouteInspectionStore';
 import {
   partitionAirportGraph,
@@ -331,7 +332,7 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
       const [lng, lat] = node.geometry.coordinates;
       const pt = toSvg(lng, lat);
       const radius = Math.max(Number(node.properties.radius) || 0, 3.2) * STROKE_SCALE;
-      const fill = String(node.properties.color || '#416878');
+      const fill = resolveIntermediateNodeColor(node.properties.color);
       return `<circle cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="${fmt(radius)}" fill="${escapeHtml(fill)}" fill-opacity="0.88" stroke="#ffffff" stroke-width="1.1"/>`;
     });
     layers.push(`<g id="layer-intermediate-nodes">${circles.join('')}</g>`);
@@ -345,7 +346,7 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
       const pt = toSvg(lng, lat);
       return (
         `<g transform="translate(${fmt(pt.x)} ${fmt(pt.y)})">` +
-        `<rect x="${-half}" y="${-half}" width="${size}" height="${size}" rx="3.5" fill="#d78816" stroke="#ffffff" stroke-width="1.5"/>` +
+        `<rect x="${-half}" y="${-half}" width="${size}" height="${size}" rx="3.5" fill="${RUNWAY_INTERFACE_COLOR}" stroke="#ffffff" stroke-width="1.5"/>` +
         `<text x="0" y="0.5" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="11" font-weight="700">R</text>` +
         `</g>`
       );

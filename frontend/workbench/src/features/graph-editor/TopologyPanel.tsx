@@ -458,14 +458,14 @@ export function TopologyPanel({
     <aside className="relative z-[900] col-start-1 row-start-2 flex h-full min-h-0 min-w-0 flex-col border-r border-border bg-muted">
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
         <h2 className="m-0 text-[15px] font-semibold text-foreground">拓扑概览</h2>
-        <Button
+        <IconActionButton
           variant="ghost"
           size="icon-xs"
-          aria-label="关闭拓扑概览"
+          label="关闭拓扑概览"
           onClick={() => editorActions.setPanel({ panel: 'topologyOpen', value: false })}
         >
           <X className="h-4 w-4" />
-        </Button>
+        </IconActionButton>
       </div>
       {body}
     </aside>

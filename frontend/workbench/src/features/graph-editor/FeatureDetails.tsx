@@ -1,3 +1,4 @@
+import { IconActionButton } from '@/components/ui/workbench-shell';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { useGraphBusy, useGraphCommands } from '@/features/graph-editor/useGraphCommands';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
@@ -157,14 +158,14 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
             {node ? '节点' : '边'}
           </Badge>
         </div>
-        <Button
+        <IconActionButton
           variant="ghost"
           size="icon-xs"
-          aria-label="关闭要素详情"
+          label="关闭要素详情"
           onClick={() => editorActions.selectFeature({ value: null })}
         >
           <X className="h-4 w-4" />
-        </Button>
+        </IconActionButton>
       </div>
       {onBack && (
         <div className="shrink-0 border-b border-border bg-muted/40 px-4 py-1.5">

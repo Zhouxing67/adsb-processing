@@ -65,6 +65,8 @@ export const api = {
   state: (signal?: AbortSignal) => request<WorkbenchState>('/api/state', { signal }),
   catalogue: (params: FlightCatalogueQuery, signal?: AbortSignal) => request<FlightCatalogue>(`/api/flights?${queryString(params)}`, { signal }),
   filteredFlights: (params: FlightSelectionQuery, signal?: AbortSignal) => request<FlightApi['schemas']['FlightSelectionResponse']>(`/api/flight-selection?${queryString(params)}`, { signal }),
+  existingFlightKeys: (flight_keys: string[], signal?: AbortSignal) =>
+    request<FlightApi['schemas']['FlightSelectionResponse']>('/api/flight-selection', { ...json('POST', { flight_keys }), signal }),
   geometry: (key: string, signal?: AbortSignal) => request<FlightGeometry>(`/api/flights/${encodeURIComponent(key)}/geometry`, { signal }),
   flightGeometriesBatch: (flight_keys: string[], signal?: AbortSignal) =>
     request<FlightGeometryBatchResponse>('/api/flights/geometry-batch', { ...json('POST', { flight_keys }), signal }),

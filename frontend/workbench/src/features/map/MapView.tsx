@@ -1,23 +1,26 @@
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import type { Map as LeafletMap, LeafletMouseEvent } from 'leaflet';
 import L from 'leaflet';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import type { MapRouteEntry, SelectedFeature, SourceEdgeFeature } from '../../api/types';
-import { DeckLeafletOverlay } from './deckOverlay';
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import type { MapRouteEntry, SelectedFeature, SourceEdgeFeature } from '@/api/types';
+import type { DeckLeafletOverlay } from './deckOverlay';
 import {
   formatGraphFeatureTooltip,
   partitionAirportGraph,
   resolveEdgeColor,
   resolveEdgeWeight,
+  resolveIntermediateNodeColor,
   resolveParkingColor,
 } from './graphLayers';
-import { fitGeoJsonEntries } from './pathOverlay';
 import { findOverlappingSourceEdges, sourceEdgeStyle, sourceEdgeTooltip } from './sourceEdgeLayer';
 import type { MapPreviewLine, MapViewProps } from './types';
-import { useDeckTrafficLayer, WEBGL_TRAFFIC_THRESHOLD } from './useDeckTrafficLayer';
 import { useMapBoxSelect } from './useMapBoxSelect';
+import { useMapFocus } from './useMapFocus';
 import { useMapPreviewLayers } from './useMapPreviewLayers';
 import { useTrafficLayers } from './useTrafficLayers';
+
+const WEBGL_TRAFFIC_THRESHOLD = 30;
+const DeckTraffic = lazy(async () => ({ default: (await import('./useDeckTrafficLayer')).DeckTraffic }));
 
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
@@ -60,6 +63,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const routeGroup = useRef<L.LayerGroup | null>(null);
   const previewGroup = useRef<L.LayerGroup | null>(null);
   const [mapZoom, setMapZoom] = useState(17.5);
+  const [mapReady, setMapReady] = useState(false);
   const [deckReady, setDeckReady] = useState(false);
   const baseLayers = useRef<Record<'osm' | 'satellite', L.TileLayer> | null>(null);
   const fitted = useRef(false);
@@ -143,6 +147,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     const nodesPane = map.createPane('nodesPane');
     nodesPane.style.zIndex = '620';
     nodesPane.style.pointerEvents = 'none';
+    map.createPane('flightMarkersPane').style.zIndex = '625';
     const previewPane = map.createPane('previewPane');
     previewPane.style.zIndex = '630';
     previewPane.style.pointerEvents = 'none';
@@ -179,8 +184,8 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       if (deckOverlayRef.current?.handleMapClick(event)) return;
       mapClickHandler.current(event.latlng.lng, event.latlng.lat);
     });
-    deckOverlayRef.current = new DeckLeafletOverlay(map, setDeckReady);
     mapRef.current = map;
+    setMapReady(true);
     let resizeFrame = 0;
     const resizeObserver = new ResizeObserver(() => {
       window.cancelAnimationFrame(resizeFrame);
@@ -204,6 +209,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       window.cancelAnimationFrame(resizeFrame);
       deckOverlayRef.current?.destroy();
       deckOverlayRef.current = null;
+      setMapReady(false);
       setDeckReady(false);
       map.remove();
       mapRef.current = null;
@@ -332,7 +338,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
             radius: Math.max(Number(p.radius) || 0, 3.2),
             color: '#fff',
             weight: 1,
-            fillColor: String(p.color || '#416878'),
+            fillColor: resolveIntermediateNodeColor(p.color),
             fillOpacity: 0.85,
           });
         },
@@ -454,64 +460,11 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     routeClickHandler,
   });
 
-  useDeckTrafficLayer({
-    overlayRef: deckOverlayRef,
-    flights,
-    routes,
-    useWebGLFlights: wantWebGLFlights,
-    useWebGLRoutes: wantWebGLRoutes,
-    flightClickHandler,
-    routeClickHandler,
+  useMapFocus({
+    mapRef, routesRef, flightsRef, zoomLockedRef,
+    focusRouteRequest, fitRoutesVersion, focusFlightRequest, fitMapVersion,
+    focusFeatureRequest, observationLocation,
   });
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || (!focusRouteRequest && fitRoutesVersion === 0)) return;
-    fitGeoJsonEntries(map, routesRef.current, focusRouteRequest?.key, entry => entry.geometry.path, {
-      single: 20,
-      all: 19,
-    });
-  }, [focusRouteRequest, fitRoutesVersion]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || (!focusFlightRequest && fitMapVersion === 0)) return;
-    fitGeoJsonEntries(map, flightsRef.current, focusFlightRequest?.key, entry => entry.geometry.flight, {
-      single: 21,
-      all: 20,
-    });
-  }, [focusFlightRequest, fitMapVersion]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !focusFeatureRequest) return;
-    map.invalidateSize({ animate: false, pan: false });
-    const { feature } = focusFeatureRequest;
-    if (feature.geometry.type === 'Point') {
-      const [lng, lat] = feature.geometry.coordinates;
-      if (zoomLockedRef.current) {
-        map.panTo([lat, lng], { animate: false });
-      } else {
-        map.setView([lat, lng], Math.max(map.getZoom(), 18), { animate: false });
-      }
-    } else {
-      const bounds = L.geoJSON(feature as never).getBounds();
-      if (bounds.isValid()) {
-        if (zoomLockedRef.current) {
-          map.panTo(bounds.getCenter(), { animate: false });
-        } else {
-          map.fitBounds(bounds, { padding: [80, 80], maxZoom: 18.5, animate: false });
-        }
-      }
-    }
-  }, [focusFeatureRequest]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !observationLocation) return;
-    map.invalidateSize({ animate: false, pan: false });
-    map.setView(observationLocation, Math.max(map.getZoom(), 18), { animate: false });
-  }, [observationLocation]);
 
   useMapPreviewLayers({ previewGroup, previewRendererRef, selected, highlightOverlays, suppressIncidentHighlight, drawPoints, previewOverlays, observationLocation, state });
 
@@ -523,5 +476,24 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     sticky: boxSelectSticky,
   });
 
-  return <div ref={element} id={mapId} className="h-full w-full" aria-label="机场工作台地图" />;
+  return (
+    <>
+      <div ref={element} id={mapId} className="h-full w-full" aria-label="机场工作台地图" />
+      {mapReady && (wantWebGLFlights || wantWebGLRoutes) && (
+        <Suspense fallback={null}>
+          <DeckTraffic
+            mapRef={mapRef}
+            overlayRef={deckOverlayRef}
+            onReadyChange={setDeckReady}
+            flights={flights}
+            routes={routes}
+            useWebGLFlights={wantWebGLFlights}
+            useWebGLRoutes={wantWebGLRoutes}
+            flightClickHandler={flightClickHandler}
+            routeClickHandler={routeClickHandler}
+          />
+        </Suspense>
+      )}
+    </>
+  );
 });

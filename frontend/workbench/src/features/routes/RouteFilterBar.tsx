@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { MultiSelectFilter } from '@/components/ui/multi-select-filter';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Toggle } from '@/components/ui/toggle';
-import { FilterBar } from '@/components/ui/workbench-shell';
+import { IconActionButton, FilterBar } from '@/components/ui/workbench-shell';
 import { ROUTE_STATUS_LABELS as statusLabels } from '@/domain/palette';
 import { cn } from '@/lib/utils';
 
@@ -23,7 +23,7 @@ export interface RouteFilters {
   clusterIds: number[];
   stands: string[];
   runways: string[];
-  runwayInterfaceNode: string;
+  runwayInterfaceNodes: string[];
   status: string;
   allGraphs: boolean;
 }
@@ -34,7 +34,7 @@ export const defaultRouteFilters: RouteFilters = {
   clusterIds: [],
   stands: [],
   runways: [],
-  runwayInterfaceNode: '',
+  runwayInterfaceNodes: [],
   status: '',
   allGraphs: false,
 };
@@ -86,6 +86,11 @@ export function RouteFilterBar({
   const runwayOptions = useMemo(
     () => (data?.runway_options ?? []).map(rwy => ({ value: rwy, label: rwy })),
     [data?.runway_options],
+  );
+
+  const runwayInterfaceOptions = useMemo(
+    () => (data?.runway_interface_options ?? []).map(node => ({ value: node, label: node })),
+    [data?.runway_interface_options],
   );
 
   return (
@@ -151,34 +156,32 @@ export function RouteFilterBar({
           className="w-[120px] shrink-0"
         />
 
-        <Input
-          aria-label="跑道口 ID"
-          placeholder="跑道口 ID"
+        <MultiSelectFilter
+          options={runwayInterfaceOptions}
+          value={draft.runwayInterfaceNodes}
+          onChange={next => onImmediatePatch({ runwayInterfaceNodes: next })}
+          placeholder="全部跑道口"
+          searchPlaceholder="搜索跑道口 ID…"
+          ariaLabel="跑道口 ID"
           className="w-[136px] shrink-0"
-          value={draft.runwayInterfaceNode}
-          onChange={event => onDraftChange(current => ({ ...current, runwayInterfaceNode: event.target.value }))}
-          onKeyDown={event => {
-            if (event.key === 'Enter') onApply();
-          }}
         />
 
         <Button variant="default" size="default" className="shrink-0" onClick={onApply}>
           过滤
         </Button>
-        <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-foreground" title="重置筛选" aria-label="重置筛选" onClick={onReset}>
+        <IconActionButton variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-foreground" label="重置筛选" onClick={onReset}>
           <RotateCcw className="h-3.5 w-3.5" />
-        </Button>
-        <Button
+        </IconActionButton>
+        <IconActionButton
           variant="ghost"
           size="icon"
           className="shrink-0 text-muted-foreground hover:text-foreground"
-          title="刷新路径库"
-          aria-label="刷新路径库"
+          label="刷新路径库"
           disabled={loading}
           onClick={onRefresh}
         >
           <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-        </Button>
+        </IconActionButton>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">

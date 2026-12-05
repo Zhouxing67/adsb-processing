@@ -97,9 +97,9 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
             已检测 {result.checked_count} 条，发现 {result.anomalous_count} 条异常
           </p>
         </div>
-        <Button variant="ghost" size="icon-xs" aria-label="关闭异常检测" onClick={onClose}>
+        <IconActionButton variant="ghost" size="icon-xs" label="关闭异常检测" onClick={onClose}>
           <X className="h-4 w-4" />
-        </Button>
+        </IconActionButton>
       </div>
 
       {addingAll && <Button variant="ghost" size="sm" onClick={mapLoader.cancel}>取消加载</Button>}

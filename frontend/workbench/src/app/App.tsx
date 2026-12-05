@@ -15,6 +15,7 @@ import { Header } from '@/features/layout/Header';
 import { RailResizer, RestoreRailWidth } from '@/features/layout/RailResizer';
 import { FlightStatusBanner, LoadingFallback, WorkspaceFooter } from '@/features/layout/WorkspaceFooter';
 import { RouteLibraryPanel } from '@/features/routes/RouteLibraryPanel';
+import { useRouteLibraryController } from '@/features/routes/useRouteLibraryController';
 import { cn } from '@/lib/utils';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
@@ -67,6 +68,10 @@ function Workspace() {
     leftOpen, setLeftOpen, setRightOpen, layers, setLayers,
     workspaceRef, showRightRail, topologyLeft, graphLeft, flightLeft, shellLeft, gridTemplateColumns,
   } = layout;
+  const routes = useRouteLibraryController(
+    flightMode && (splitViews ? splitViews.includes('routes') : currentView === 'routes'),
+    splitView,
+  );
   const showSourceEdges = layers.sourceEdges || editorTool === 'derive';
   const { sourceEdges: sourceEdgesCollection, inspectedSourceEdge } = useSourceEdgesLayer(
     state?.revision, showSourceEdges, derive.inspectedSourceId, derive.clearInspectedSource, derive.clearOverlaps,
@@ -140,7 +145,7 @@ function Workspace() {
   const renderSplitPane = (view: MainView) => {
     if (view === 'map') return renderMapPane(true);
     if (view === 'flights') return renderFlightPanel(true, true);
-    if (view === 'routes') return <RouteLibraryPanel active splitView />;
+    if (view === 'routes') return <RouteLibraryPanel controller={routes} />;
     return <ObservationView key={session.detailKey} flightKey={session.detailKey} splitView />;
   };
 
@@ -256,13 +261,12 @@ function Workspace() {
               </ResizablePanel>
             </ResizablePanelGroup>
             {!splitViews.includes('flights') && renderFlightPanel(false, true)}
-            {!splitViews.includes('routes') && <RouteLibraryPanel active={false} splitView />}
           </>
         ) : (
           <>
             {renderMapPane(currentView === 'map')}
             {state.flight_mode && renderFlightPanel(currentView === 'flights', false)}
-            {state.flight_mode && <RouteLibraryPanel active={currentView === 'routes'} splitView={false} />}
+            {state.flight_mode && currentView === 'routes' && <RouteLibraryPanel controller={routes} />}
             {state.flight_mode && currentView === 'observations' && (
               <ObservationView key={session.detailKey} flightKey={session.detailKey} splitView={false} />
             )}

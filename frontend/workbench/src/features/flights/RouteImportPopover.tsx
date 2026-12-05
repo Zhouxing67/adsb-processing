@@ -11,11 +11,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { PopoverFooter } from '@/components/ui/workbench-shell';
-import { routeQueryKeys } from '@/features/routes/routeQueries';
+import { IconActionButton, PopoverFooter } from '@/components/ui/workbench-shell';
+import { routeQueryKeys } from '@/api/routeQueries';
 import { cn } from '@/lib/utils';
 import { useMatchSelectionStore } from '@/state/flights/useMatchSelectionStore';
-import { flightQueryKeys } from './flightQueries';
+import { flightQueryKeys } from '@/api/flightQueries';
 
 interface RouteImportPopoverProps {
   disabled: boolean;
@@ -71,14 +71,14 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
-            <Button
+            <IconActionButton
               variant="outline"
               size="icon-sm"
               disabled={disabled || importing}
-              aria-label="入路径库"
+              label="入路径库"
             >
               {importing ? <Spinner className="h-3.5 w-3.5" /> : <Database className="h-3.5 w-3.5" />}
-            </Button>
+            </IconActionButton>
           </PopoverTrigger>
         </TooltipTrigger>
         <TooltipContent side="bottom">{importing ? '入库中…' : '入路径库'}</TooltipContent>

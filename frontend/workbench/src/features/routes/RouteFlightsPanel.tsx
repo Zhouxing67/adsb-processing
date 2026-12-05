@@ -21,7 +21,7 @@ import { formatRouteOd } from '@/domain/features';
 import { FLIGHT_COLORS as colors, ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { routeQueryKeys } from './routeQueries';
+import { routeQueryKeys } from '@/api/routeQueries';
 import { ROUTE_COMPARISON_LIMIT, useRouteComparisonOverlay } from './useRouteComparisonOverlay';
 
 interface RouteFlightsPanelProps {
@@ -118,9 +118,9 @@ export function RouteFlightsPanel({
           >
             <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
           </IconActionButton>
-          <Button variant="ghost" size="icon-xs" aria-label="关闭支撑航班" onClick={onClose}>
+          <IconActionButton variant="ghost" size="icon-xs" label="关闭支撑航班" onClick={onClose}>
             <X className="h-4 w-4" />
-          </Button>
+          </IconActionButton>
         </div>
       </div>
 

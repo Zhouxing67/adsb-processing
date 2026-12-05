@@ -225,7 +225,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                     </Badge>
                   )}
                   <div className="flex shrink-0 items-center gap-0.5">
-                    <Button
+                    <IconActionButton
                       variant="ghost"
                       size="icon-xs"
                       className={cn(
@@ -234,23 +234,23 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                           ? 'bg-primary text-primary-foreground opacity-100 hover:bg-primary/90 hover:text-primary-foreground'
                           : RAIL_ACTION_REVEAL,
                       )}
-                      aria-label={isolated ? '恢复全部路径' : `仅显示 ${entry.label}`}
+                      label={isolated ? '恢复全部路径' : `仅显示 ${entry.label}`}
                       aria-pressed={isolated}
-                      title={isolated ? '恢复全部地图路径' : '仅显示此路径'}
+                      tooltip={isolated ? '恢复全部地图路径' : '仅显示此路径'}
                       onClick={() => handleIsolateRoute(isolated ? null : routeId)}
                     >
                       <Eye className="h-3 w-3" />
-                    </Button>
-                    <Button
+                    </IconActionButton>
+                    <IconActionButton
                       variant="ghost"
                       size="icon-xs"
                       className={cn('h-5 w-5', RAIL_ACTION_REVEAL, 'hover:text-destructive')}
-                      aria-label={`移除路径 ${entry.label}`}
-                      title="移出地图"
+                      label={`移除路径 ${entry.label}`}
+                      tooltip="移出地图"
                       onClick={() => mapActions.setRoute({ routeId, value: null })}
                     >
                       <X className="h-3 w-3" />
-                    </Button>
+                    </IconActionButton>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">

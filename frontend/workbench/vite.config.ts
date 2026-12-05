@@ -16,5 +16,17 @@ export default defineConfig({
     target: 'es2022',
     outDir: '../../src/airport_workbench/web_dist',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          // Keep the shared dynamic-import helper out of the on-demand WebGL chunk.
+          if (id.includes('vite/preload-helper')) return 'ui-runtime';
+          if (/\/node_modules\/(?:react|react-dom|scheduler|@radix-ui\/[^/]+)\//.test(id)) {
+            return 'ui-runtime';
+          }
+          if (id.includes('/node_modules/@luma.gl/')) return 'webgl-runtime';
+        },
+      },
+    },
   },
 });

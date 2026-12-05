@@ -1,4 +1,4 @@
-import { flightDetailOptions } from '@/features/flights/flightQueries';
+import { flightDetailOptions } from '@/api/flightQueries';
 import { setObservationLocation, useObservationStore } from '@/state/map/useObservationStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';

@@ -2,6 +2,7 @@ import type { WorkbenchState } from '../../api/types';
 import { formatEdgeId } from '../../domain/features';
 import {
   AEROWAY_EDGE_COLORS,
+  INTERMEDIATE_NODE_COLOR,
   standClusterColor,
   UNCLUSTERED_STAND_COLOR,
 } from '../../domain/palette';
@@ -124,4 +125,8 @@ export function partitionAirportGraph(
     parkingEndpointNodes,
     intermediateNodes,
   };
+}
+
+export function resolveIntermediateNodeColor(color: unknown): string {
+  return String(color || INTERMEDIATE_NODE_COLOR);
 }

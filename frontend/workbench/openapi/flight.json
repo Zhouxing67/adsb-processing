@@ -942,6 +942,23 @@
         "title": "FlightGeometryResponse",
         "type": "object"
       },
+      "FlightKeysRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "flight_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flight Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "flight_keys"
+        ],
+        "title": "FlightKeysRequest",
+        "type": "object"
+      },
       "FlightSelectionResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2308,6 +2325,13 @@
             "title": "Page Size",
             "type": "integer"
           },
+          "runway_interface_options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Runway Interface Options",
+            "type": "array"
+          },
           "runway_options": {
             "items": {
               "type": "string"
@@ -2345,6 +2369,7 @@
           "can_edit",
           "stand_options",
           "runway_options",
+          "runway_interface_options",
           "status_counts",
           "total",
           "total_pages",
@@ -2991,6 +3016,52 @@
           }
         },
         "summary": "Flight Selection"
+      },
+      "post": {
+        "operationId": "existing_flight_keys_api_flight_selection_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlightKeysRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightSelectionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Existing Flight Keys"
       }
     },
     "/api/flights": {
@@ -3933,6 +4004,18 @@
           },
           {
             "in": "query",
+            "name": "runway_interface_nodes",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Runway Interface Nodes",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
@@ -4093,6 +4176,18 @@
                 }
               ],
               "title": "Runway Interface Node"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runway_interface_nodes",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Runway Interface Nodes",
+              "type": "array"
             }
           },
           {

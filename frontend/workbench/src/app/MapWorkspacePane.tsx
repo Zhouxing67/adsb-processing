@@ -10,8 +10,8 @@ import type { AngleMeasureEdge } from '@/features/graph-editor/TopologyPanel';
 import type { useDeriveSourceController } from '@/features/graph-editor/useDeriveSourceController';
 import type { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMachine';
 import { MapToolbar } from '@/features/layout/MapToolbar';
-import { MapView } from '@/features/map/MapView';
-import { exportAirportMap, type MapExportFormat } from '@/features/map/mapExport';
+import { Spinner } from '@/components/ui/spinner';
+import type { MapExportFormat } from '@/features/map/mapExport';
 import type { MapPreviewLine } from '@/features/map/types';
 import { cn } from '@/lib/utils';
 import { useEditorStore } from '@/state/editor/useEditorStore';
@@ -20,7 +20,9 @@ import { useWorkspaceMapLayers, useMapLayerStore } from '@/state/map/useMapLayer
 import { useObservationStore } from '@/state/map/useObservationStore';
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
+
+const MapView = lazy(async () => ({ default: (await import('@/features/map/MapView')).MapView }));
 
 const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
 
@@ -109,6 +111,8 @@ export function MapWorkspacePane({
   };
 
   const [exporting, setExporting] = useState(false);
+  const [mapOpened, setMapOpened] = useState(active);
+  if (active && !mapOpened) setMapOpened(true);
 
   const effectiveShowTaxiways = layers.taxiways;
   const effectiveShowRunways = layers.runways;
@@ -121,6 +125,7 @@ export function MapWorkspacePane({
     if (exporting) return;
     setExporting(true);
     try {
+      const { exportAirportMap } = await import('@/features/map/mapExport');
       await exportAirportMap(
         {
           state,
@@ -153,53 +158,55 @@ export function MapWorkspacePane({
         !active && 'hidden',
       )}
     >
-      <MapView
-        mapId="map"
-        state={state}
-        flights={visibleMapFlights}
-        routes={visibleMapRoutes}
-        comparisonTrajectories={visibleComparisonTrajectories}
-        baseLayer={layers.base}
-        showTaxiways={effectiveShowTaxiways}
-        showRunways={effectiveShowRunways}
-        showRunwayInterfaces={effectiveShowRunwayInterfaces}
-        showSourceEdges={showSourceEdges}
-        sourceEdges={sourceEdges}
-        sourceEdgesInteractive={editorTool === 'derive' || editorTool === 'inspect'}
-        selectedSourceEdgeId={derive.activeSourceId}
-        showParking={effectiveShowParking}
-        showIntermediateNodes={effectiveShowIntermediateNodes}
-        spreadRoutes={layers.spreadRoutes}
-        colorByCluster={effectiveColorByCluster}
-        zoomLocked={zoomLocked}
-        boxSelectEnabled={editorTool === 'cluster' || editorTool === 'collapse'}
-        boxSelectSticky={editorTool === 'cluster' ? editor.clusterBoxSelect : editor.collapseBoxSelect}
-        selected={selectedFeatures}
-        highlightOverlays={highlightOverlays}
-        suppressIncidentHighlight={editor.dialog?.kind === 'collapse' || suppressIncidentHighlight}
-        drawPoints={editor.drawPoints}
-        previewOverlays={derive.preview ? derive.previewOverlays : editor.previewOverlays}
-        focusFlightRequest={flightFocusRequest}
-        focusRouteRequest={routeFocusRequest}
-        focusFeatureRequest={focusFeatureRequest}
-        fitMapVersion={flightFitVersion}
-        fitRoutesVersion={routeFitVersion}
-        observationLocation={observationLocation}
-        onFeature={handleMapFeature}
-        onSourceEdgeClick={derive.handleSourceEdgeClick}
-        onMapClick={(lng, lat) => {
-          if (!derive.handleMapClick(lng, lat)) void editor.handleMapClick(lng, lat);
-        }}
-        onBoxSelect={handleBoxSelect}
-        onFlightClick={key => {
-          onOpenLeftRail();
-          mapActions.highlightFlight({ key });
-        }}
-        onRouteClick={routeId => {
-          onOpenLeftRail();
-          mapActions.highlightRoute({ routeId });
-        }}
-      />
+      {(active || mapOpened) && <Suspense fallback={<div className="grid h-full place-items-center"><Spinner /></div>}>
+        <MapView
+          mapId="map"
+          state={state}
+          flights={visibleMapFlights}
+          routes={visibleMapRoutes}
+          comparisonTrajectories={visibleComparisonTrajectories}
+          baseLayer={layers.base}
+          showTaxiways={effectiveShowTaxiways}
+          showRunways={effectiveShowRunways}
+          showRunwayInterfaces={effectiveShowRunwayInterfaces}
+          showSourceEdges={showSourceEdges}
+          sourceEdges={sourceEdges}
+          sourceEdgesInteractive={editorTool === 'derive' || editorTool === 'inspect'}
+          selectedSourceEdgeId={derive.activeSourceId}
+          showParking={effectiveShowParking}
+          showIntermediateNodes={effectiveShowIntermediateNodes}
+          spreadRoutes={layers.spreadRoutes}
+          colorByCluster={effectiveColorByCluster}
+          zoomLocked={zoomLocked}
+          boxSelectEnabled={editorTool === 'cluster' || editorTool === 'collapse'}
+          boxSelectSticky={editorTool === 'cluster' ? editor.clusterBoxSelect : editor.collapseBoxSelect}
+          selected={selectedFeatures}
+          highlightOverlays={highlightOverlays}
+          suppressIncidentHighlight={editor.dialog?.kind === 'collapse' || suppressIncidentHighlight}
+          drawPoints={editor.drawPoints}
+          previewOverlays={derive.preview ? derive.previewOverlays : editor.previewOverlays}
+          focusFlightRequest={flightFocusRequest}
+          focusRouteRequest={routeFocusRequest}
+          focusFeatureRequest={focusFeatureRequest}
+          fitMapVersion={flightFitVersion}
+          fitRoutesVersion={routeFitVersion}
+          observationLocation={observationLocation}
+          onFeature={handleMapFeature}
+          onSourceEdgeClick={derive.handleSourceEdgeClick}
+          onMapClick={(lng, lat) => {
+            if (!derive.handleMapClick(lng, lat)) void editor.handleMapClick(lng, lat);
+          }}
+          onBoxSelect={handleBoxSelect}
+          onFlightClick={key => {
+            onOpenLeftRail();
+            mapActions.highlightFlight({ key });
+          }}
+          onRouteClick={routeId => {
+            onOpenLeftRail();
+            mapActions.highlightRoute({ routeId });
+          }}
+        />
+      </Suspense>}
       <MapToolbar
         editing={graphEditing}
         onEditing={onToggleEditing}

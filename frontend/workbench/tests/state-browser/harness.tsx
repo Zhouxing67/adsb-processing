@@ -8,7 +8,7 @@ import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { useFlightSession } from '@/features/flights/useFlightSession';
 import { ObservationView } from '@/features/flights/ObservationView';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { flightQueryKeys } from '@/features/flights/flightQueries';
+import { flightQueryKeys } from '@/api/flightQueries';
 import type { FlightCatalogue, FlightGeometry } from '@/api/types';
 import '@/styles/index.css';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';

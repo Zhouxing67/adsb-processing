@@ -71,16 +71,16 @@ export function FlightBulkBar({
             />
             <span>选择全部结果</span>
           </Label>
-          <Button
+          <IconActionButton
             variant="ghost"
             size="icon-xs"
-            aria-label="清空所选航班"
-            title="清空所选航班"
+            label="清空所选航班"
+
             disabled={!selectedCount}
             onClick={onClearSelection}
           >
             <X className="h-3.5 w-3.5" />
-          </Button>
+          </IconActionButton>
           <span className="text-[11px] text-muted-foreground tabular-nums">已选 {selectedCount} 条</span>
         </div>
 

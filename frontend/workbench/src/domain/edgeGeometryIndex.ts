@@ -1,4 +1,11 @@
-import type { GeoJsonFeatureCollection } from '@/api/types';
+interface GeometryFeatureCollection {
+  type: 'FeatureCollection';
+  features: Array<{
+    type: 'Feature';
+    geometry: EdgeFeatureLike['geometry'] | NodeFeatureLike['geometry'];
+    properties: Record<string, unknown>;
+  }>;
+}
 
 export type CompactEdgeTuple = [string, string, number];
 
@@ -94,8 +101,8 @@ export function buildPathFeatureCollectionFromEdges(
   edges: ReadonlyArray<CompactEdgeTuple>,
   index: EdgeGeometryIndex,
   flightKey?: string | null,
-): GeoJsonFeatureCollection {
-  const features: GeoJsonFeatureCollection['features'] = [];
+): GeometryFeatureCollection {
+  const features: GeometryFeatureCollection['features'] = [];
   for (let sequence = 0; sequence < edges.length; sequence += 1) {
     const [u, v, key] = edges[sequence];
     const coords = index.get(directedEdgeKey(u, v, key));
@@ -128,8 +135,8 @@ export function buildFlightFeatureCollectionFromCompact(
   trajectory: ReadonlyArray<[number, number]>,
   origin: [number, number] | null | undefined,
   flightKey: string,
-): GeoJsonFeatureCollection {
-  const features: GeoJsonFeatureCollection['features'] = [];
+): GeometryFeatureCollection {
+  const features: GeometryFeatureCollection['features'] = [];
   if (trajectory.length >= 2) {
     features.push({
       type: 'Feature',

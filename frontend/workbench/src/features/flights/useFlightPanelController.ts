@@ -29,7 +29,7 @@ import {
   toFlightDraft as toDraft,
   validateFlightDraft,
 } from './flightFilterHelpers';
-import { flightQueryKeys } from './flightQueries';
+import { flightQueryKeys } from '@/api/flightQueries';
 
 import type { FlightPanelProps } from './flightPanelTypes';
 
@@ -303,7 +303,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
 
   const selectionParams = paramsFor(filters, standClusters);
   const filteredSelection = useFilteredSelection({
-    queryKey: flightQueryKeys.filteredSelection(selectionParams, catalogueQuery.dataUpdatedAt),
+    queryKey: flightQueryKeys.filteredSelection(selectionParams),
     fetchKeys: async signal => {
       const result = await api.filteredFlights(selectionParams, signal);
       return { keys: result.flight_keys, count: result.count };

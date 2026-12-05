@@ -1,6 +1,6 @@
 import { api } from '@/api/client';
 import type { MatchStatus } from '@/api/types';
-import { flightQueryKeys } from '@/features/flights/flightQueries';
+import { flightQueryKeys } from '@/api/flightQueries';
 import { createConcurrencyLimiter } from '@/lib/async';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useQueries } from '@tanstack/react-query';

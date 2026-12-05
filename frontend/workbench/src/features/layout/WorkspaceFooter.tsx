@@ -1,3 +1,4 @@
+import { IconActionButton } from '@/components/ui/workbench-shell';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -37,15 +38,15 @@ export function FlightStatusBanner({ flightMode }: { flightMode: boolean }) {
       role={error ? 'alert' : 'status'}
     >
       <span>{error || status}</span>
-      <Button
+      <IconActionButton
         variant="ghost"
         size="icon-xs"
         className="h-5 w-5 text-current opacity-70 hover:opacity-100"
-        aria-label="关闭提示"
+        label="关闭提示"
         onClick={() => setStatus('航班工作台')}
       >
         <X className="h-3.5 w-3.5" />
-      </Button>
+      </IconActionButton>
     </Alert>
   );
 }
@@ -63,15 +64,15 @@ function GraphStatusBar() {
     >
       <span>{error || status}</span>
       {error && (
-        <Button
+        <IconActionButton
           variant="ghost"
           size="icon-xs"
           className="h-5 w-5 text-destructive hover:bg-destructive/10"
-          aria-label="清除错误"
+          label="清除错误"
           onClick={clearError}
         >
           <X className="h-3 w-3" />
-        </Button>
+        </IconActionButton>
       )}
     </div>
   );
@@ -131,13 +132,15 @@ export function WorkspaceFooter({
       onDrop={onDrop}
     >
       {tabs.filter(tab => tab.visible).map(tab => (
-        <button
+        <Button
           key={tab.key}
+          variant="ghost"
+          size={null}
           type="button"
           draggable
           title={tabTitle}
           className={cn(
-            'min-w-[88px] cursor-grab border-x border-border/70 px-5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 active:cursor-grabbing',
+            'h-full min-w-[88px] rounded-none cursor-grab border-x border-border/70 px-5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 active:cursor-grabbing',
             (splitViews ? splitViews.includes(tab.key) : currentView === tab.key)
               ? 'bg-background text-foreground shadow-[inset_0_-2px_0_0_var(--primary)]'
               : 'bg-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground',
@@ -147,7 +150,7 @@ export function WorkspaceFooter({
           onClick={() => onSelectView(tab.key)}
         >
           {tab.label}
-        </button>
+        </Button>
       ))}
     </nav>
   );

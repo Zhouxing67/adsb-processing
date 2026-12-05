@@ -1,24 +1,25 @@
-import type {
-  EdgeIdentity,
-  EdgeProperties,
-  GeoFeature,
-  LineGeometry,
-  NodeProperties,
-  PointGeometry,
-  SelectedFeature,
-  StandCluster,
-} from '@/api/types';
+import type { EdgeFeatureLike } from './edgeGeometryIndex';
 
-export function isNodeFeature(
-  feature: SelectedFeature,
-): feature is GeoFeature<PointGeometry, NodeProperties> {
+type PointFeature = { geometry: { type: 'Point' } };
+type LineFeature = { geometry: { type: 'LineString' }; properties: { aeroway?: string | null } };
+type EdgeIdentity = EdgeFeatureLike['properties'];
+type StandCluster = {
+  c_id: number;
+  name?: string | null;
+  stands: EdgeIdentity[];
+  stand_refs: string[];
+};
+
+export function isNodeFeature<T extends PointFeature | LineFeature>(
+  feature: T,
+): feature is Extract<T, PointFeature> {
   return feature.geometry.type === 'Point';
 }
 
-export function isParkingEdgeFeature(
-  feature: SelectedFeature,
-): feature is GeoFeature<LineGeometry, EdgeProperties> {
-  return !isNodeFeature(feature) && feature.properties.aeroway === 'parking_position';
+export function isParkingEdgeFeature<T extends PointFeature | LineFeature>(
+  feature: T,
+): feature is Extract<T, LineFeature> {
+  return !isNodeFeature(feature) && 'properties' in feature && feature.properties.aeroway === 'parking_position';
 }
 
 export function formatEdgeId(id: Pick<EdgeIdentity, 'u' | 'v' | 'key'>): string {
@@ -54,10 +55,10 @@ export function edgeCanonicalKey(edge: Pick<EdgeIdentity, 'u' | 'v' | 'key'>): s
   return `${a}\0${b}\0${edge.key}`;
 }
 
-export function matchClusterEdges(
-  edges: GeoFeature<LineGeometry, EdgeProperties>[],
+export function matchClusterEdges<T extends { properties: EdgeIdentity }>(
+  edges: readonly T[],
   cluster: Pick<StandCluster, 'stands'>,
-): GeoFeature<LineGeometry, EdgeProperties>[] {
+): T[] {
   if (cluster.stands.length === 0) return [];
   const standKeys = new Set(cluster.stands.map(edgeCanonicalKey));
   return edges.filter(edge => standKeys.has(edgeCanonicalKey(edge.properties)));
@@ -69,7 +70,7 @@ const UNMATCHED_CLUSTER_STAND_SENTINEL = '__unmatched_cluster__';
 export function resolveEffectiveStands(
   stands: readonly string[],
   clusterIds: readonly number[],
-  standClusters: readonly StandCluster[],
+  standClusters: readonly Pick<StandCluster, 'c_id' | 'stand_refs'>[],
 ): string[] {
   if (clusterIds.length === 0) return [...stands];
   const selectedClusters = new Set(clusterIds);

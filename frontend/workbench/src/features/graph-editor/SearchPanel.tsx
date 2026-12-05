@@ -1,3 +1,4 @@
+import { IconActionButton } from '@/components/ui/workbench-shell';
 import type { EdgeProperties, GeoFeature, LineGeometry, SelectedFeature } from '@/api/types';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { Badge } from '@/components/ui/badge';
@@ -143,14 +144,14 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="m-0 text-[15px] font-semibold text-foreground">搜索图要素</h2>
-        <Button
+        <IconActionButton
           variant="ghost"
           size="icon-xs"
-          aria-label="关闭搜索面板"
+          label="关闭搜索面板"
           onClick={() => editorActions.setPanel({ panel: 'searchOpen', value: false })}
         >
           <X className="h-4 w-4" />
-        </Button>
+        </IconActionButton>
       </div>
 
       <Label className="grid gap-1.5 font-normal text-muted-foreground">

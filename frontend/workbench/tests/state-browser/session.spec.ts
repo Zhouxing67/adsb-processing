@@ -14,7 +14,12 @@ function detail(key: string, page: number, expanded: boolean) {
 async function setup(page: Page) {
   await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, revision: 1 } }));
   await page.route('**/api/match-issues', route => route.fulfill({ json: { count: 0, flight_keys: [] } }));
-  await page.route('**/api/flight-selection?**', route => route.fulfill({ json: { count: 2, flight_keys: ['A', 'B'] } }));
+  await page.route('**/api/flight-selection', route => {
+    expect(route.request().method()).toBe('POST');
+    const body = route.request().postDataJSON() as { flight_keys: string[] };
+    const flight_keys = body.flight_keys.filter(key => key === 'A' || key === 'B');
+    return route.fulfill({ json: { count: flight_keys.length, flight_keys } });
+  });
   await page.route('**/api/matches**', route => route.fulfill({ json: { graph_id: 'g', progress, tasks: [] } }));
 }
 

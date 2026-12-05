@@ -5,8 +5,7 @@ export type MatchSelectionAction =
   | { type: 'toggle-match'; key: string; checked: boolean }
   | { type: 'set-match-selection'; keys: string[] }
   | { type: 'merge-match-selection'; keys: string[] }
-  | { type: 'remove-match-selection'; keys: string[] }
-  | { type: 'prune-match-selection'; keys: string[] };
+  | { type: 'remove-match-selection'; keys: string[] };
 
 interface MatchSelectionState {
   matchSelection: Set<string>;
@@ -48,16 +47,6 @@ export const useMatchSelectionStore = create<MatchSelectionState>(set => ({
         }
         return changed ? { matchSelection: next } : state;
       }
-      case 'prune-match-selection': {
-        const valid = new Set(action.keys);
-        let changed = false;
-        const next = new Set<string>();
-        for (const key of state.matchSelection) {
-          if (valid.has(key)) next.add(key);
-          else changed = true;
-        }
-        return changed ? { matchSelection: next } : state;
-      }
     }
   }),
 }));
@@ -67,5 +56,4 @@ export const matchSelectionActions = {
   setSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'set-match-selection', keys }),
   mergeSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'merge-match-selection', keys }),
   removeSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'remove-match-selection', keys }),
-  pruneSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'prune-match-selection', keys }),
 };

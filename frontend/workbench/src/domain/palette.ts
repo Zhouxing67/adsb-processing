@@ -62,6 +62,9 @@ export const AEROWAY_EDGE_COLORS = {
   other: '#64748b',
 } as const;
 
+export const INTERMEDIATE_NODE_COLOR = '#416878';
+export const RUNWAY_INTERFACE_COLOR = '#c86428';
+
 export const PAIR_PREVIEW_COLORS = [
   '#1d5fa7',
   '#147a6e',

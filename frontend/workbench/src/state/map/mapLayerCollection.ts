@@ -59,6 +59,7 @@ export function upsertLayerEntry<TEntry extends { slot: number }>(
 export function addLayerBatch<TEntry extends { slot: number }>(
   collection: MapLayerCollection<TEntry>,
   items: Array<{ key: string; value: MapLayerInput<TEntry> }>,
+  options: { preserveVisibility?: boolean } = {},
 ): MapLayerCollection<TEntry> {
   if (!items.length) return collection;
   const next = new Map(collection.entries);
@@ -70,7 +71,7 @@ export function addLayerBatch<TEntry extends { slot: number }>(
   return {
     ...collection,
     entries: next,
-    visible: true,
+    visible: options.preserveVisibility ? collection.visible : true,
   };
 }
 

@@ -14,7 +14,8 @@ export interface paths {
         /** Flight Selection */
         get: operations["flight_selection_api_flight_selection_get"];
         put?: never;
-        post?: never;
+        /** Existing Flight Keys */
+        post: operations["existing_flight_keys_api_flight_selection_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -673,6 +674,11 @@ export interface components {
             match: components["schemas"]["MatchResultResponse"];
             path: components["schemas"]["GeoJsonFeatureCollection"] | null;
         };
+        /** FlightKeysRequest */
+        FlightKeysRequest: {
+            /** Flight Keys */
+            flight_keys: string[];
+        };
         /** FlightSelectionResponse */
         FlightSelectionResponse: {
             /** Count */
@@ -1167,6 +1173,8 @@ export interface components {
             page: number;
             /** Page Size */
             page_size: number;
+            /** Runway Interface Options */
+            runway_interface_options: string[];
             /** Runway Options */
             runway_options: string[];
             /** Stand Options */
@@ -1345,6 +1353,48 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlightSelectionResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    existing_flight_keys_api_flight_selection_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlightKeysRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -1864,6 +1914,7 @@ export interface operations {
                 runway_ref?: string | null;
                 runway_refs?: string[];
                 runway_interface_node?: string | null;
+                runway_interface_nodes?: string[];
                 status?: string | null;
                 all_graphs?: boolean;
             };
@@ -1912,6 +1963,7 @@ export interface operations {
                 runway_ref?: string | null;
                 runway_refs?: string[];
                 runway_interface_node?: string | null;
+                runway_interface_nodes?: string[];
                 status?: string | null;
                 all_graphs?: boolean;
                 sort_by?: ("flight_count" | "total_length_m" | "edge_count") | null;

@@ -6,7 +6,7 @@ import { QueryClient } from '@tanstack/react-query';
 const { executeGraphCommand } = await import('../src/features/graph-editor/graphCommands.ts');
 const { api, ApiError } = await import('../src/api/client.ts');
 const { workbenchQueryKeys } = await import('../src/api/workbenchQueries.ts');
-const { flightDetailOptions } = await import('../src/features/flights/flightQueries.ts');
+const { flightDetailOptions } = await import('../src/api/flightQueries.ts');
 const { createConcurrencyLimiter } = await import('../src/lib/async.ts');
 
 const deferred = () => {

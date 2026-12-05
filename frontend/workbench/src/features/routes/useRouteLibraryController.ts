@@ -20,7 +20,8 @@ import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import type { RouteFilters } from './RouteFilterBar';
 import { defaultRouteFilters } from './RouteFilterBar';
 import type { RouteSortColumn } from './routeQueries';
-import { routeListParams, routeQueryKeys, routeSelectionParams } from './routeQueries';
+import { routeQueryKeys } from '@/api/routeQueries';
+import { routeListParams, routeSelectionParams } from './routeQueries';
 import { useRouteBatchSelection } from './useRouteBatchSelection';
 import { invalidateRouteCaches, useBatchUpdateRouteReview, useUpdateRouteReview } from './useRouteReviewMutations';
 
@@ -106,7 +107,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
 
   const selectionParams = routeSelectionParams(filters, standClusters);
   const filteredSelection = useFilteredSelection({
-    queryKey: routeQueryKeys.filteredSelection(selectionParams, routesQuery.dataUpdatedAt),
+    queryKey: routeQueryKeys.filteredSelection(selectionParams),
     fetchKeys: async signal => {
       const result = await api.filteredRoutes(selectionParams, signal);
       return { keys: result.route_ids, count: result.count };

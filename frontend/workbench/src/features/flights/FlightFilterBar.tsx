@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Calendar as CalendarIcon, Filter, RotateCcw, Search, X } from 'lucide-react';
 import { format, isValid, parseISO } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
@@ -7,14 +7,14 @@ import { formatClusterLabel } from '@/domain/features';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Calendar } from '@/components/ui/calendar';
+import { Spinner } from '@/components/ui/spinner';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MultiSelectFilter } from '@/components/ui/multi-select-filter';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { FilterBar, PopoverFooter } from '@/components/ui/workbench-shell';
+import { IconActionButton, FilterBar, PopoverFooter } from '@/components/ui/workbench-shell';
 import {
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
   MATCH_STATUS_LABELS as statusLabels,
@@ -54,6 +54,8 @@ export interface ActiveFilterChip {
   label: string;
   clear(): void;
 }
+
+const Calendar = lazy(async () => ({ default: (await import('@/components/ui/calendar')).Calendar }));
 
 interface FlightFilterBarProps {
   draft: DraftFilters;
@@ -301,18 +303,20 @@ export function FlightFilterBar({
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-auto p-0">
-                  <Calendar
-                    mode="range"
-                    defaultMonth={toDate(draft.start) ?? toDate(catalogue?.dataset_min_date ?? '')}
-                    selected={{ from: toDate(draft.start), to: toDate(draft.end) } as DateRange}
-                    onSelect={range => {
-                      onDraftChange(current => ({
-                        ...current,
-                        start: toIsoDate(range?.from),
-                        end: toIsoDate(range?.to ?? range?.from),
-                      }));
-                    }}
-                  />
+                  <Suspense fallback={<div className="grid h-64 w-64 place-items-center"><Spinner /></div>}>
+                    <Calendar
+                      mode="range"
+                      defaultMonth={toDate(draft.start) ?? toDate(catalogue?.dataset_min_date ?? '')}
+                      selected={{ from: toDate(draft.start), to: toDate(draft.end) } as DateRange}
+                      onSelect={range => {
+                        onDraftChange(current => ({
+                          ...current,
+                          start: toIsoDate(range?.from),
+                          end: toIsoDate(range?.to ?? range?.from),
+                        }));
+                      }}
+                    />
+                  </Suspense>
                   <div className="flex items-center justify-between border-t border-border px-3 py-2">
                     <Button
                       variant="ghost"
@@ -390,15 +394,15 @@ export function FlightFilterBar({
           {activeChips.map(chip => (
             <Badge key={chip.id} variant="outline" className="gap-1 bg-background pr-1 text-[11px] font-normal">
               <span>{chip.label}</span>
-              <Button
+              <IconActionButton
                 variant="ghost"
                 size="icon-xs"
-                aria-label={`移除筛选 ${chip.label}`}
+                label={`移除筛选 ${chip.label}`}
                 className="h-3.5 w-3.5 rounded-sm text-muted-foreground hover:text-foreground [&_svg]:size-2.5"
                 onClick={chip.clear}
               >
                 <X />
-              </Button>
+              </IconActionButton>
             </Badge>
           ))}
           <Button variant="ghost" size="xs" className="h-5 px-1.5 text-[11px] text-muted-foreground" onClick={onReset}>

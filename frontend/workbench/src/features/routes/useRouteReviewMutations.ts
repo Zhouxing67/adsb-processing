@@ -1,13 +1,14 @@
 import { api } from '@/api/client';
 import type { BatchRouteReviewResponse, RouteGeometry, RouteItem, RouteList } from '@/api/types';
-import { flightQueryKeys } from '@/features/flights/flightQueries';
+import { flightQueryKeys } from '@/api/flightQueries';
 import { mapActions } from '@/state/map/mapActions';
+import type { MapRouteInput } from '@/state/map/useMapLayerStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { showError } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import type { QueryClient } from '@tanstack/react-query';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { routeQueryKeys } from './routeQueries';
+import { routeQueryKeys } from '@/api/routeQueries';
 
 export interface UpdateRouteReviewVariables {
   routeId: string;
@@ -44,7 +45,7 @@ function syncAnomalyStatuses(routeIds: ReadonlySet<string>, status: string) {
 }
 
 function syncSingleRouteReview(queryClient: QueryClient, updated: RouteItem) {
-  queryClient.setQueriesData<RouteList>({ queryKey: routeQueryKeys.libraries() }, current => {
+  queryClient.setQueriesData<RouteList>({ queryKey: routeQueryKeys.libraryLists() }, current => {
     if (!current) return current;
     const previous = current.items.find(item => item.route_id === updated.route_id);
     if (!previous) return current;
@@ -78,6 +79,7 @@ function syncBatchRouteReview(
   note: string | null | undefined,
 ) {
   const mapEntries = useMapLayerStore.getState().routesLayer.entries;
+  const updates: Array<{ routeId: string; value: MapRouteInput }> = [];
   for (const routeId of summary.route_ids) {
     const existingMapRoute = mapEntries.get(routeId);
     if (existingMapRoute) {
@@ -86,7 +88,7 @@ function syncBatchRouteReview(
         status: summary.status,
         ...(note !== undefined ? { note } : {}),
       };
-      mapActions.setRoute({
+      updates.push({
         routeId,
         value: { ...existingMapRoute, geometry: { ...existingMapRoute.geometry, route: nextRoute } },
       });
@@ -104,6 +106,7 @@ function syncBatchRouteReview(
         : current,
     );
   }
+  mapActions.addRoutes({ entries: updates, preserveVisibility: true });
   syncAnomalyStatuses(new Set(summary.route_ids), summary.status);
 }
 

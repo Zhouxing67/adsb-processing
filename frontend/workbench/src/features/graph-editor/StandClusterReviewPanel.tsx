@@ -82,9 +82,9 @@ export function StandClusterReviewPanel({
             {sortedEdges.length} 机位
           </Badge>
         </div>
-        <Button variant="ghost" size="icon-xs" aria-label="结束机位聚类检查" onClick={onClose}>
+        <IconActionButton variant="ghost" size="icon-xs" label="结束机位聚类检查" onClick={onClose}>
           <X className="h-4 w-4" />
-        </Button>
+        </IconActionButton>
       </div>
 
       {stats && (

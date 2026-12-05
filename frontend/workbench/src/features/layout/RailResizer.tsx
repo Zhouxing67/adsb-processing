@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { useEffect, useRef } from 'react';
 
 type Side = 'left' | 'right';
@@ -66,10 +67,12 @@ export function RailResizer({ side }: { side: Side }) {
     Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(cssVar(side))) || defaultWidth;
 
   return (
-    <button
+    <Button
+      variant={null}
+      size={null}
       ref={handle}
       type="button"
-      className="group fixed top-14 bottom-[34px] z-[2000] hidden w-2.5 cursor-col-resize touch-none border-0 bg-transparent p-0 outline-none md:block"
+      className="group fixed top-14 bottom-[34px] z-[2000] hidden h-auto w-2.5 rounded-none cursor-col-resize touch-none border-0 bg-transparent p-0 outline-none md:block"
       style={
         side === 'left'
           ? { left: 'calc(var(--left-sidebar-width, var(--sidebar-width)) - 5px)' }
@@ -112,7 +115,7 @@ export function RailResizer({ side }: { side: Side }) {
         updateAria(setWidth(side, currentWidth() + delta));
       }}
     >
-      <span className="pointer-events-none absolute inset-y-0 left-1 w-0.5 bg-transparent transition-colors group-hover:bg-slate-400 group-focus-visible:bg-slate-500" />
-    </button>
+      <span className="pointer-events-none absolute inset-y-0 left-1 w-0.5 bg-transparent transition-colors group-hover:bg-muted-foreground/60 group-focus-visible:bg-muted-foreground" />
+    </Button>
   );
 }

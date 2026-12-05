@@ -1,3 +1,4 @@
+import { IconActionButton } from '@/components/ui/workbench-shell';
 import type { GraphPostInput, GraphPostPath } from '@/api/client';
 import type { NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
@@ -258,9 +259,9 @@ function StandardGraphDialog({
     <aside className="details relative flex h-full w-full flex-col bg-background">
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5">
         <h2 className="m-0 text-[15px] font-semibold text-foreground">{dialogTitles[dialog.kind]}</h2>
-        <Button variant="ghost" size="icon-xs" aria-label="关闭" onClick={onClose}>
+        <IconActionButton variant="ghost" size="icon-xs" label="关闭" onClick={onClose}>
           <X className="h-4 w-4" />
-        </Button>
+        </IconActionButton>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
