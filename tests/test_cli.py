@@ -242,3 +242,44 @@ def test_routes_import_dispatches_append_flag(tmp_path: Path, monkeypatch):
     assert recorded["replace_candidates"] is False
     assert recorded["closed"] is True
     assert "Imported route library for graph sha256:abc" in result.output
+
+
+def test_routes_import_exits_without_wiping_candidates_when_no_match_results(
+    tmp_path: Path, monkeypatch
+):
+    called: list[str] = []
+    graph_file = tmp_path / "graph.json"
+
+    class EmptyMatchResults:
+        def list_for_graph(self, _gid: str) -> list[Any]:
+            return []
+
+    class FakeDatabase:
+        database_error = RuntimeError
+        postgres = "pg-conn"
+        match_results = EmptyMatchResults()
+
+        def close(self) -> None:
+            called.append("closed")
+
+    settings = SimpleNamespace(
+        graph_path=graph_file,
+        database=SimpleNamespace(dsn="postgresql://test"),
+    )
+    monkeypatch.setattr(routes_cli, "load_settings", lambda: settings)
+    monkeypatch.setattr(routes_cli, "load_graph", lambda _path: "graph")
+    monkeypatch.setattr(routes_cli, "graph_id", lambda _graph: "sha256:empty")
+    monkeypatch.setattr(
+        routes_cli, "open_flight_database", lambda _db, *, read_only: FakeDatabase()
+    )
+    monkeypatch.setattr(routes_cli, "RouteLibraryRepository", lambda _conn: "repo")
+    monkeypatch.setattr(
+        routes_cli,
+        "import_match_results",
+        lambda *_args, **_kwargs: called.append("imported"),
+    )
+
+    result = runner.invoke(app, ["routes", "import", "--graph", str(graph_file)])
+    assert result.exit_code == 2
+    assert "imported" not in called
+    assert "closed" in called

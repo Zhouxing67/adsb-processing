@@ -20,7 +20,6 @@ from flight.match_result_repository import (
 )
 from path_map import (
     BatchStats,
-    DirectedEdge,
     MatchConfig,
     Matcher,
     MatchOutcome,
@@ -28,6 +27,7 @@ from path_map import (
     Path,
     default_match_workers,
     match_batch,
+    path_total_length,
 )
 from route_library import deserialize_edges, serialize_edges
 
@@ -349,6 +349,7 @@ class FlightMatchTasks:
     def keys_with_status(self, status: str) -> list[str]:
         with self.lock:
             active_keys = set(self._active)
+            override_keys = active_keys | set(self._ephemeral)
             matched_active = [
                 key for key, item in self._active.items() if item.status == status
             ]
@@ -364,13 +365,14 @@ class FlightMatchTasks:
             stored_keys = [
                 key
                 for key in self._result_repository.query_flight_keys(self.graph_id, status=status)
-                if key not in active_keys
+                if key not in override_keys
             ]
         return list(dict.fromkeys([*stored_keys, *matched_ephemeral]))
 
     def keys_with_failure_type(self, failure_type: str) -> list[str]:
         with self.lock:
             active_keys = set(self._active)
+            override_keys = active_keys | set(self._ephemeral)
             matched_ephemeral = [
                 key
                 for key, item in self._ephemeral.items()
@@ -385,20 +387,29 @@ class FlightMatchTasks:
                 for key in self._result_repository.query_flight_keys(
                     self.graph_id, status="failed", failure_type=failure_type
                 )
-                if key not in active_keys
+                if key not in override_keys
             ]
         return list(dict.fromkeys([*stored_keys, *matched_ephemeral]))
 
     def non_unmatched_keys(self) -> list[str]:
         with self.lock:
+            active_keys = set(self._active)
+            override_keys = active_keys | set(self._ephemeral)
             mem_keys = [
                 key
-                for key, item in (*self._active.items(), *self._ephemeral.items())
+                for key, item in (
+                    *self._active.items(),
+                    *((k, v) for k, v in self._ephemeral.items() if k not in active_keys),
+                )
                 if item.status != "unmatched"
             ]
         stored_keys: list[str] = []
         if self._result_repository is not None:
-            stored_keys = self._result_repository.query_flight_keys(self.graph_id)
+            stored_keys = [
+                key
+                for key in self._result_repository.query_flight_keys(self.graph_id)
+                if key not in override_keys
+            ]
         return list(dict.fromkeys([*stored_keys, *mem_keys]))
 
     def invalidate(
@@ -431,22 +442,6 @@ class FlightMatchTasks:
     @staticmethod
     def _now() -> str:
         return datetime.now(timezone.utc).isoformat()
-
-    def _cached_path_length(self, edges: tuple[DirectedEdge, ...]) -> float:
-        total = 0.0
-        for edge in edges:
-            key = edge.id
-            length = self._edge_lengths.get(key)
-            if length is None:
-                length = float(
-                    self.airport_graph.length(
-                        self.airport_graph.graph.edges[edge.from_, edge.to_, edge.key_]["geometry"]
-                    )
-                )
-                self._edge_lengths[key] = length
-                self._edge_lengths[(edge.to_, edge.from_, edge.key_)] = length
-            total += length
-        return total
 
     def submit(self, flight_keys: Sequence[str], *, force: bool = False) -> dict[str, Any]:
         keys = list(dict.fromkeys(flight_keys))
@@ -714,7 +709,7 @@ class FlightMatchTasks:
         if path is not None and result.status == "success":
             edges_json = serialize_edges(path.edges)
             edge_count = len(path.edges)
-            total_length_m = self._cached_path_length(path.edges)
+            total_length_m = path_total_length(self.airport_graph, path.edges, self._edge_lengths)
         else:
             edges_json = None
             edge_count = None

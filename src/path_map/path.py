@@ -330,3 +330,26 @@ class PathRecord:
             graph_id=str(value["graph_id"]),
             edges=tuple(DirectedEdge(*edge) for edge in value["edges"]),
         )
+
+
+def path_total_length(
+    airport_graph: AirportGraph,
+    edges: Sequence[DirectedEdge],
+    edge_lengths: dict[EdgeId, float] | None = None,
+) -> float:
+    """Compute total metric length of ``edges`` with an optional caller-owned edge length cache."""
+    cache = edge_lengths if edge_lengths is not None else {}
+    total = 0.0
+    for edge in edges:
+        key = edge.id
+        length = cache.get(key)
+        if length is None:
+            length = float(
+                airport_graph.length(
+                    airport_graph.graph.edges[edge.from_, edge.to_, edge.key_]["geometry"]
+                )
+            )
+            cache[key] = length
+            cache[(edge.to_, edge.from_, edge.key_)] = length
+        total += length
+    return total

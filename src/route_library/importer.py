@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from airport_surface import AirportGraph, EdgeId, graph_id
-from path_map import DirectedEdge
+from path_map import DirectedEdge, path_total_length
 from path_map import Path as MatchedPath
 
 from .models import (
@@ -96,22 +96,6 @@ def import_matched_paths(
     edge_lengths: dict[EdgeId, float] = {}
     flight_matches: list[RouteFlightMatch] = []
 
-    def _path_total_length(edges: tuple[DirectedEdge, ...]) -> float:
-        total = 0.0
-        for edge in edges:
-            key = edge.id
-            length = edge_lengths.get(key)
-            if length is None:
-                length = float(
-                    airport_graph.length(
-                        airport_graph.graph.edges[edge.from_, edge.to_, edge.key_]["geometry"]
-                    )
-                )
-                edge_lengths[key] = length
-                edge_lengths[(edge.to_, edge.from_, edge.key_)] = length
-            total += length
-        return total
-
     for item in items:
         evaluated_flights += 1
         stand_ref = item.stand_ref.strip() if item.stand_ref else ""
@@ -146,7 +130,7 @@ def import_matched_paths(
                     stand_ref=normalized_stand,
                     runway_ref=normalized_runway,
                     graph_identity=graph_identity,
-                    total_length_m=_path_total_length(edges),
+                    total_length_m=path_total_length(airport_graph, edges, edge_lengths),
                 )
             except ValueError:
                 skipped_invalid_path += 1

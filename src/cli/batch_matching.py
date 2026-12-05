@@ -22,10 +22,10 @@ from flight.match_result_repository import (
 )
 from path_map import (
     BatchStats,
-    DirectedEdge,
     MatchConfig,
     ParallelBatchMatcher,
     default_match_workers,
+    path_total_length,
 )
 from route_library import serialize_edges
 
@@ -90,27 +90,6 @@ class DatabaseDataset:
         yield from self.database.observations.iterate(self.movement_type.value, limit)
 
 
-def _cached_path_length(
-    airport_graph: AirportGraph,
-    edges: tuple[DirectedEdge, ...],
-    edge_lengths: dict[EdgeId, float],
-) -> float:
-    total = 0.0
-    for edge in edges:
-        key = edge.id
-        length = edge_lengths.get(key)
-        if length is None:
-            length = float(
-                airport_graph.length(
-                    airport_graph.graph.edges[edge.from_, edge.to_, edge.key_]["geometry"]
-                )
-            )
-            edge_lengths[key] = length
-            edge_lengths[(edge.to_, edge.from_, edge.key_)] = length
-        total += length
-    return total
-
-
 class BatchMatchingRunner:
     """Match prepared datasets, persist results to PostgreSQL, and write summary.json."""
 
@@ -173,7 +152,7 @@ class BatchMatchingRunner:
                 seen_paths.add(path.edge_ids)
                 edges_json = serialize_edges(path.edges)
                 edge_count = len(path.edges)
-                total_length_m = _cached_path_length(airport_graph, path.edges, edge_lengths)
+                total_length_m = path_total_length(airport_graph, path.edges, edge_lengths)
 
             pending.append(
                 FlightMatchResultRecord(

@@ -87,6 +87,10 @@ WHERE f.flight_pk = agg.flight_pk
 -- -----------------------------------------------------------------------------
 BEGIN;
 
+CREATE TEMP TABLE _affected_flights (
+    flight_pk BIGINT PRIMARY KEY
+) ON COMMIT DROP;
+
 WITH params AS (
     SELECT
         80.0::real AS max_gs_kt,
@@ -98,11 +102,13 @@ deleted AS (
     WHERE (p.max_gs_kt IS NOT NULL AND o.groundspeed IS NOT NULL AND o.groundspeed > p.max_gs_kt)
        OR (p.max_alt IS NOT NULL AND o.altitude IS NOT NULL AND o.altitude > p.max_alt)
     RETURNING o.flight_pk
-),
-affected AS (
-    SELECT DISTINCT flight_pk FROM deleted
-),
-agg AS (
+)
+INSERT INTO _affected_flights (flight_pk)
+SELECT DISTINCT flight_pk
+FROM deleted;
+
+-- 独立语句重新聚合（新语句快照严格可见已删除结果）
+WITH agg AS (
     SELECT
         a.flight_pk,
         MIN(o.ts) AS start_time,
@@ -110,7 +116,7 @@ agg AS (
         COUNT(o.ts)::INTEGER AS point_count,
         COUNT(DISTINCT (o.longitude, o.latitude)) FILTER (WHERE o.ts IS NOT NULL)::INTEGER
             AS effective_point_count
-    FROM affected a
+    FROM _affected_flights a
     LEFT JOIN public.adsb_observations o ON o.flight_pk = a.flight_pk
     GROUP BY a.flight_pk
 )

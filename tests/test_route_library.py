@@ -730,5 +730,20 @@ def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp
             row.flight_id for row in database.match_results.list_for_graph(expected_graph_id)
         }
         assert remaining == {"ARR1"}
+
+        # Ephemeral failure override must exclude the flight from DB success filter.
+        arr_key = next(
+            item["flight_key"] for item in success_page["items"] if item["flight_id"] == "ARR1"
+        )
+        wb2.results[arr_key].status = "failed"
+        wb2.results[arr_key].failure_type = "no_legal_path"
+        assert wb2.catalogue(FlightFilter(status="success"))["items"] == []
+        failed_ids = [
+            item["flight_id"]
+            for item in wb2.catalogue(
+                FlightFilter(status="failed", failure_type="no_legal_path")
+            )["items"]
+        ]
+        assert failed_ids == ["ARR1"]
     finally:
         wb2.close()

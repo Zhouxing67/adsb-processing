@@ -47,6 +47,14 @@ def import_routes(
             repository = RouteLibraryRepository(database.postgres)
             try:
                 records = database.match_results.list_for_graph(identity)
+                if not records:
+                    typer.secho(
+                        f"No match results found in public.flight_match_results for graph "
+                        f"{identity}. Run `adsb match batch` first.",
+                        fg=typer.colors.RED,
+                        err=True,
+                    )
+                    raise typer.Exit(code=2)
                 summary = import_match_results(
                     airport_graph,
                     records,

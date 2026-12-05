@@ -236,6 +236,13 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
   for (const entry of comparisonTrajectories.values()) {
     collectGeoJsonCoords(entry.geometry.flight, includeCoord);
   }
+  if (visibility.sourceEdges && sourceEdges?.features.length) {
+    for (const feature of sourceEdges.features) {
+      for (const [lng, lat] of feature.geometry.coordinates) {
+        includeCoord(lng, lat);
+      }
+    }
+  }
 
   if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
     return {

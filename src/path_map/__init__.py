@@ -25,6 +25,7 @@ from .path import (
     find_closed_loop,
     find_reversal_indices,
     find_reversals,
+    path_total_length,
 )
 
 __all__ = [
@@ -49,4 +50,5 @@ __all__ = [
     "find_closed_loop",
     "find_reversal_indices",
     "find_reversals",
+    "path_total_length",
 ]
