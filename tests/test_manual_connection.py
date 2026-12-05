@@ -58,6 +58,57 @@ def test_revision_conflict():
     assert not editor.airport_graph.source_edges
 
 
+def test_add_node_and_stub_connection_with_atomic_undo(tmp_path):
+    editor = session()
+    added = editor.add_node(0.003, 0.001, expected_revision=0)
+    assert added.revision == 1
+    assert editor.graph.has_node(added.value)
+    assert editor.graph.nodes[added.value]["source_type"] == "manual"
+
+    # Draw a stub taxiway edge from existing node "1" to a brand-new free endpoint.
+    stub = editor.draw_connection(
+        "1",
+        None,
+        [(0.0005, 0.0005)],
+        end_position=(0.001, 0.0015),
+        aeroway="taxiway",
+        ref="PB1",
+        expected_revision=1,
+    )
+    assert stub.revision == 2
+    assert editor.graph.number_of_nodes() == 4
+    assert editor.graph.number_of_edges() == 1
+    validate_edge_sources(editor.airport_graph)
+
+    # One undo removes both the stub edge and its newly created terminal node.
+    editor.undo(expected_revision=2)
+    assert editor.graph.number_of_nodes() == 3
+    assert editor.graph.number_of_edges() == 0
+
+    # HTTP API supports /api/add-node and /api/draw-connection with end_position.
+    app = create_app(editor, tmp_path / "stub.json")
+    with TestClient(app) as client:
+        res_node = client.post(
+            "/api/add-node",
+            json={"longitude": 0.004, "latitude": 0.002, "expected_revision": editor.revision},
+        )
+        assert res_node.status_code == 200
+        res_stub = client.post(
+            "/api/draw-connection",
+            json={
+                "start": "1",
+                "end": None,
+                "end_position": [0.0015, 0.002],
+                "intermediate_points": [],
+                "aeroway": "taxiway",
+                "ref": "PB2",
+                "expected_revision": res_node.json()["revision"],
+            },
+        )
+        assert res_stub.status_code == 200
+        assert editor.graph.number_of_edges() == 1
+
+
 def test_api_and_read_only(flight_samples, flight_database_factory):
     payload = {
         "start": "1",

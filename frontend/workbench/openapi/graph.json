@@ -1,6 +1,29 @@
 {
   "components": {
     "schemas": {
+      "AddNodeRequest": {
+        "properties": {
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "longitude",
+          "latitude"
+        ],
+        "title": "AddNodeRequest",
+        "type": "object"
+      },
       "AssignStandClusterRequest": {
         "properties": {
           "c_id": {
@@ -1210,7 +1233,35 @@
             "type": "string"
           },
           "end": {
-            "$ref": "#/components/schemas/NodeIdField"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeIdField"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_position": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Position"
           },
           "expected_revision": {
             "title": "Expected Revision",
@@ -1251,8 +1302,7 @@
         },
         "required": [
           "expected_revision",
-          "start",
-          "end"
+          "start"
         ],
         "title": "DrawConnectionRequest",
         "type": "object"
@@ -2608,6 +2658,54 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/add-node": {
+      "post": {
+        "operationId": "add_node_api_add_node_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddNodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphCommandResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Add Node"
+      }
+    },
     "/api/collapse-nodes-confirm": {
       "post": {
         "operationId": "collapse_nodes_confirm_api_collapse_nodes_confirm_post",

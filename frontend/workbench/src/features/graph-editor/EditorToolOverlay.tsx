@@ -1,6 +1,6 @@
 import { useGraphBusy } from '@/features/graph-editor/useGraphCommands';
 import { useEditorStore } from '@/state/editor/useEditorStore';
-import { SquareDashedMousePointer } from 'lucide-react';
+import { PlusCircle, SquareDashedMousePointer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type { EdgeIdentity, NodeId, StandCluster } from '@/api/types';
@@ -21,8 +21,11 @@ interface EditorToolOverlayProps {
   standClusters: StandCluster[];
   clusterBoxSelect: boolean;
   selectionCount: number;
+  drawPointCount: number;
+  drawAddNodeMode: boolean;
   drawAeroway: Aeroway;
   drawRef: string;
+  onDrawAddNodeModeChange(value: boolean): void;
   onDrawAerowayChange(value: Aeroway): void;
   onDrawRefChange(value: string): void;
   onCollapseBoxSelectChange(value: boolean): void;
@@ -31,6 +34,7 @@ interface EditorToolOverlayProps {
   onCreateCluster(name: string): Promise<boolean>;
   onAssignCluster(cId: number | null): Promise<boolean>;
   onUndoDrawPoint(): void;
+  onFinishStubConnection(): Promise<void>;
   onReset(): void;
 }
 
@@ -41,8 +45,11 @@ export function EditorToolOverlay({
   standClusters,
   clusterBoxSelect,
   selectionCount,
+  drawPointCount,
+  drawAddNodeMode,
   drawAeroway,
   drawRef,
+  onDrawAddNodeModeChange,
   onDrawAerowayChange,
   onDrawRefChange,
   onCollapseBoxSelectChange,
@@ -51,6 +58,7 @@ export function EditorToolOverlay({
   onCreateCluster,
   onAssignCluster,
   onUndoDrawPoint,
+  onFinishStubConnection,
   onReset,
 }: EditorToolOverlayProps) {
   const editorTool = useEditorStore(store => store.tool);
@@ -185,6 +193,20 @@ export function EditorToolOverlay({
       )}
       {editorTool === 'draw' && (
         <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
+          {selectionCount === 0 && (
+            <Toggle
+              variant="outline"
+              size="default"
+              pressed={drawAddNodeMode}
+              aria-pressed={drawAddNodeMode}
+              onClick={() => onDrawAddNodeModeChange(!drawAddNodeMode)}
+              aria-label="新建节点"
+              title="点击地图空白处新建节点"
+            >
+              <PlusCircle className="h-3.5 w-3.5" />
+              <span>新建节点</span>
+            </Toggle>
+          )}
           <Select value={drawAeroway} onValueChange={value => onDrawAerowayChange(value as Aeroway)}>
             <SelectTrigger aria-label="绘制边类型" className="h-7 w-[140px] text-xs">
               <SelectValue />
@@ -199,13 +221,23 @@ export function EditorToolOverlay({
           </Select>
           <Input
             aria-label="绘制边编号"
-            placeholder="编号 ref（可选）"
+            placeholder="编号 ref"
             className="h-7 w-32 text-xs"
             value={drawRef}
             onChange={event => onDrawRefChange(event.target.value)}
           />
+          {selectionCount > 0 && drawPointCount > 0 && (
+            <Button
+              variant="default"
+              size="sm"
+              disabled={graphBusy}
+              onClick={() => void onFinishStubConnection()}
+            >
+              完成为断尾边
+            </Button>
+          )}
           {selectionCount > 0 && (
-            <Button variant="outline" size="sm" onClick={onUndoDrawPoint}>
+            <Button variant="outline" size="sm" disabled={drawPointCount === 0} onClick={onUndoDrawPoint}>
               撤销形状点
             </Button>
           )}

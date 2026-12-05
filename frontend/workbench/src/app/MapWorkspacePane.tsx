@@ -226,8 +226,11 @@ export function MapWorkspacePane({
         standClusters={state.stand_clusters ?? []}
         clusterBoxSelect={editor.clusterBoxSelect}
         selectionCount={editor.selection.length}
+        drawPointCount={editor.drawPoints.length}
+        drawAddNodeMode={editor.drawAddNodeMode}
         drawAeroway={editor.drawAeroway}
         drawRef={editor.drawRef}
+        onDrawAddNodeModeChange={editor.setDrawAddNodeMode}
         onDrawAerowayChange={editor.setDrawAeroway}
         onDrawRefChange={editor.setDrawRef}
         onCollapseBoxSelectChange={editor.setCollapseBoxSelect}
@@ -236,6 +239,7 @@ export function MapWorkspacePane({
         onCreateCluster={editor.createCluster}
         onAssignCluster={editor.assignCluster}
         onUndoDrawPoint={editor.undoDrawPoint}
+        onFinishStubConnection={editor.finishStubConnection}
         onReset={editor.reset}
       />
     </section>

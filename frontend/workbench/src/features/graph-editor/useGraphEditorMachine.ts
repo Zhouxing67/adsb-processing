@@ -58,6 +58,7 @@ export function useGraphEditorMachine() {
   const [machine, send] = useReducer(graphEditorReducer, editorTool, idle);
   const [drawAeroway, setDrawAeroway] = useState<Aeroway>('taxiway');
   const [drawRef, setDrawRef] = useState('');
+  const [drawAddNodeMode, setDrawAddNodeMode] = useState(false);
   const [clusterBoxSelect, setClusterBoxSelect] = useState(false);
   const [collapseBoxSelect, setCollapseBoxSelect] = useState(false);
   const [collapsePickingHub, setCollapsePickingHub] = useState(false);
@@ -98,6 +99,7 @@ export function useGraphEditorMachine() {
 
   useEffect(() => {
     send({ type: 'RESET', tool: editorTool });
+    if (editorTool !== 'draw') setDrawAddNodeMode(false);
     if (editorTool !== 'cluster') setClusterBoxSelect(false);
     if (editorTool !== 'collapse') {
       setCollapseBoxSelect(false);
@@ -228,9 +230,15 @@ export function useGraphEditorMachine() {
       await previewCollapse(machine.dialog.preview.node_ids, null, [longitude, latitude]);
       return;
     }
-    if (editorTool === 'draw' && machine.phase === 'selecting') {
-      send({ type: 'ADD_POINT', point: [longitude, latitude] });
-      showStatus(`已添加 ${machine.drawPoints.length + 1} 个形状点，请选择终点`);
+    if (editorTool === 'draw') {
+      if (machine.phase === 'idle' && drawAddNodeMode) {
+        await runGraphCommand('/api/add-node', { longitude, latitude });
+        return;
+      }
+      if (machine.phase === 'selecting') {
+        send({ type: 'ADD_POINT', point: [longitude, latitude] });
+        showStatus(`已添加 ${machine.drawPoints.length + 1} 个点`);
+      }
     }
     if (
       editorTool === 'split' &&
@@ -242,7 +250,7 @@ export function useGraphEditorMachine() {
       const preview = await previewGraphCommand('/api/split-source-preview', { edge: edge.properties.id, longitude, latitude, osm_node_id: null });
       if (preview) openDialog({ kind: 'split', preview, edge: edge.properties.id, longitude, latitude });
     }
-  }, [editorTool, machine, previewGraphCommand, collapsePickingHub, previewCollapse, openDialog]);
+  }, [editorTool, machine, drawAddNodeMode, runGraphCommand, previewGraphCommand, collapsePickingHub, previewCollapse, openDialog]);
 
   const collapseNodeIds = machine.selection.reduce<NodeId[]>((ids, item) => {
     if (isNode(item)) ids.push(item.properties.id);
@@ -328,6 +336,28 @@ export function useGraphEditorMachine() {
     return false;
   }, [clusterEdges, runGraphCommand, reset]);
   const undoDrawPoint = useCallback(() => send({ type: 'UNDO_POINT' }), []);
+  const finishStubConnection = useCallback(async () => {
+    if (editorTool !== 'draw' || machine.phase !== 'selecting' || !machine.selection.length || !machine.drawPoints.length) {
+      return;
+    }
+    const start = machine.selection[0];
+    if (!isNode(start)) return;
+    const endPosition = machine.drawPoints[machine.drawPoints.length - 1];
+    const intermediatePoints = machine.drawPoints.slice(0, -1);
+    const ref = drawRef.trim() || null;
+    const result = await runGraphCommand('/api/draw-connection', {
+      start: start.properties.id,
+      end: null,
+      end_position: endPosition,
+      intermediate_points: intermediatePoints,
+      aeroway: drawAeroway,
+      ref,
+    });
+    if (result !== null) {
+      setDrawRef('');
+      reset();
+    }
+  }, [editorTool, machine.phase, machine.selection, machine.drawPoints, drawAeroway, drawRef, runGraphCommand, reset]);
   const setPreviewOverlays = useCallback((overlays: MapPreviewLine[]) => send({ type: 'SET_PREVIEW', overlays }), []);
 
   return {
@@ -338,6 +368,8 @@ export function useGraphEditorMachine() {
     setDrawAeroway,
     drawRef,
     setDrawRef,
+    drawAddNodeMode,
+    setDrawAddNodeMode,
     clusterBoxSelect,
     setClusterBoxSelect,
     collapseBoxSelect,
@@ -359,6 +391,7 @@ export function useGraphEditorMachine() {
     assignCluster,
     confirmDialog,
     undoDrawPoint,
+    finishStubConnection,
     setPreviewOverlays,
   };
 }

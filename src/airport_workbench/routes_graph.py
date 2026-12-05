@@ -28,9 +28,15 @@ class VersionedRequest(BaseModel):
     expected_revision: StrictInt
 
 
+class AddNodeRequest(VersionedRequest):
+    longitude: float
+    latitude: float
+
+
 class DrawConnectionRequest(VersionedRequest):
     start: NodeIdField
-    end: NodeIdField
+    end: NodeIdField | None = None
+    end_position: tuple[float, float] | None = None
     intermediate_points: list[tuple[float, float]] = Field(default_factory=list, max_length=10000)
     aeroway: str = "taxiway"
     ref: str | None = None
@@ -123,6 +129,21 @@ def build_graph_router(
 ) -> APIRouter:
     router = APIRouter()
 
+    @router.post("/api/add-node")
+    def add_node(item: AddNodeRequest) -> GraphCommandResponse:
+        try:
+            result = session.add_node(
+                item.longitude,
+                item.latitude,
+                expected_revision=item.expected_revision,
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        return GraphCommandResponse(
+            message=f"已添加节点 {result.value}，可撤销；点击保存持久化",
+            revision=result.revision,
+        )
+
     @router.post("/api/draw-connection")
     def draw_connection(item: DrawConnectionRequest) -> GraphCommandResponse:
         try:
@@ -130,6 +151,7 @@ def build_graph_router(
                 item.start,
                 item.end,
                 item.intermediate_points,
+                end_position=item.end_position,
                 aeroway=item.aeroway,
                 ref=item.ref,
                 expected_revision=item.expected_revision,

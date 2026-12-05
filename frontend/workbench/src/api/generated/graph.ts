@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/add-node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Node */
+        post: operations["add_node_api_add_node_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collapse-nodes-confirm": {
         parameters: {
             query?: never;
@@ -399,6 +416,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AddNodeRequest */
+        AddNodeRequest: {
+            /** Expected Revision */
+            expected_revision: number;
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+        };
         /** AssignStandClusterRequest */
         AssignStandClusterRequest: {
             /** C Id */
@@ -758,7 +784,12 @@ export interface components {
              * @default taxiway
              */
             aeroway: string;
-            end: components["schemas"]["NodeIdField"];
+            end?: components["schemas"]["NodeIdField"] | null;
+            /** End Position */
+            end_position?: [
+                number,
+                number
+            ] | null;
             /** Expected Revision */
             expected_revision: number;
             /** Intermediate Points */
@@ -1255,6 +1286,48 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    add_node_api_add_node_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddNodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphCommandResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     collapse_nodes_confirm_api_collapse_nodes_confirm_post: {
         parameters: {
             query?: never;
