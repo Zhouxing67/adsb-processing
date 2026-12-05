@@ -172,6 +172,8 @@ class BatchMatchingRunner:
                     elapsed_seconds=outcome.elapsed_seconds,
                     source="batch",
                     config=config_dict,
+                    coverage_ratio=outcome.coverage_ratio,
+                    max_gap_m=outcome.max_gap_m,
                 )
             )
             if len(pending) >= BATCH_UPSERT_SIZE:

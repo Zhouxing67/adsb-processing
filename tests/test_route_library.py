@@ -707,7 +707,11 @@ def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp
         }
         assert stored["DEP1"].status == "success"
         assert stored["DEP1"].source == "workbench"
+        assert stored["DEP1"].coverage_ratio == pytest.approx(1.0, abs=1e-3)
+        assert stored["DEP1"].max_gap_m is not None
         assert stored["ARR1"].source == "batch"
+        assert stored["ARR1"].coverage_ratio == pytest.approx(1.0, abs=1e-3)
+        assert stored["ARR1"].max_gap_m is not None
     finally:
         wb1.match_tasks.close()
 

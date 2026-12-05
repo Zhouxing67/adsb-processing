@@ -696,6 +696,8 @@ class FlightMatchTasks:
         result: MatchResultItem,
         *,
         observation_count: int | None = None,
+        coverage_ratio: float | None = None,
+        max_gap_m: float | None = None,
     ) -> bool:
         if not self._can_persist:
             return False
@@ -731,6 +733,8 @@ class FlightMatchTasks:
             elapsed_seconds=result.elapsed_seconds,
             source="workbench",
             config=result.config,
+            coverage_ratio=coverage_ratio,
+            max_gap_m=max_gap_m,
             updated_at=datetime.now(timezone.utc),
         )
         try:
@@ -758,7 +762,11 @@ class FlightMatchTasks:
             self._snapshot_task_result(key, task_id, result)
 
         persisted = self._persist_result(
-            key, result, observation_count=outcome.observation_count
+            key,
+            result,
+            observation_count=outcome.observation_count,
+            coverage_ratio=outcome.coverage_ratio,
+            max_gap_m=outcome.max_gap_m,
         )
         with self.lock:
             if self._active.get(key) is result:

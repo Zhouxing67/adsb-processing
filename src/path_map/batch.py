@@ -20,6 +20,7 @@ from flight import Flight, FlightObservation
 from .matcher import Matcher
 from .models import MapMatchingError, MatchConfig
 from .path import EdgeId, Path
+from .quality import evaluate_path_coverage
 
 DEFAULT_MAX_WORKERS = 12
 DEFAULT_CHUNK_SIZE = 32
@@ -51,6 +52,8 @@ class MatchOutcome:
     error_kind: str | None = None
     stand_ref: str | None = None
     runway_ref: str | None = None
+    coverage_ratio: float | None = None
+    max_gap_m: float | None = None
 
     @property
     def status(self) -> str:
@@ -66,6 +69,8 @@ class MatchOutcome:
         elapsed_seconds: float,
         stand_ref: str | None = None,
         runway_ref: str | None = None,
+        coverage_ratio: float | None = None,
+        max_gap_m: float | None = None,
     ) -> MatchOutcome:
         return cls(
             key=key,
@@ -74,6 +79,8 @@ class MatchOutcome:
             path=path,
             stand_ref=stand_ref,
             runway_ref=runway_ref,
+            coverage_ratio=coverage_ratio,
+            max_gap_m=max_gap_m,
         )
 
     @classmethod
@@ -185,6 +192,15 @@ def _match_one(
                 stand_ref = od.stand_ref
             if not runway_ref:
                 runway_ref = od.runway_ref
+        coverage_ratio: float | None = None
+        max_gap_m: float | None = None
+        if isinstance(path, Path) and hasattr(path.airport_graph, "project"):
+            try:
+                coverage = evaluate_path_coverage(path, flight)
+                coverage_ratio = coverage.coverage_ratio
+                max_gap_m = coverage.max_gap_m
+            except (AttributeError, KeyError, ValueError):
+                pass
     except MapMatchingError as error:
         return MatchOutcome.from_matching_error(
             key,
@@ -212,6 +228,8 @@ def _match_one(
         elapsed_seconds=perf_counter() - started,
         stand_ref=stand_ref,
         runway_ref=runway_ref,
+        coverage_ratio=coverage_ratio,
+        max_gap_m=max_gap_m,
     )
 
 
@@ -252,6 +270,8 @@ class _RawMatchOutcome:
     error_kind: str | None = None
     stand_ref: str | None = None
     runway_ref: str | None = None
+    coverage_ratio: float | None = None
+    max_gap_m: float | None = None
 
     @classmethod
     def from_outcome(cls, outcome: MatchOutcome) -> _RawMatchOutcome:
@@ -265,6 +285,8 @@ class _RawMatchOutcome:
             error_kind=outcome.error_kind,
             stand_ref=outcome.stand_ref,
             runway_ref=outcome.runway_ref,
+            coverage_ratio=outcome.coverage_ratio,
+            max_gap_m=outcome.max_gap_m,
         )
 
     def materialize(self, airport_graph: AirportGraph) -> MatchOutcome:
@@ -283,6 +305,8 @@ class _RawMatchOutcome:
             error_kind=self.error_kind,
             stand_ref=self.stand_ref,
             runway_ref=self.runway_ref,
+            coverage_ratio=self.coverage_ratio,
+            max_gap_m=self.max_gap_m,
         )
 
 

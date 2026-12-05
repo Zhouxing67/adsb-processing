@@ -27,6 +27,7 @@ from .path import (
     find_reversals,
     path_total_length,
 )
+from .quality import DEFAULT_COVERAGE_BUFFER_M, PathCoverage, evaluate_path_coverage
 
 __all__ = [
     "BatchStats",
@@ -35,6 +36,7 @@ __all__ = [
     "default_match_workers",
     "match_batch",
     "match_batch_parallel",
+    "DEFAULT_COVERAGE_BUFFER_M",
     "DirectedEdge",
     "FlightOD",
     "get_od",
@@ -43,10 +45,12 @@ __all__ = [
     "Matcher",
     "MatchConfig",
     "Path",
+    "PathCoverage",
     "PathGraphMismatch",
     "PathOD",
     "PathRecord",
     "collapse_backtracks",
+    "evaluate_path_coverage",
     "find_closed_loop",
     "find_reversal_indices",
     "find_reversals",
