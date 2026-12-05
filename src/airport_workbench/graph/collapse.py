@@ -32,11 +32,11 @@ from airport_surface.source_chain import (
     trim_source_chain_tail,
 )
 
-from .edge_ops import finalize_derived_edge_data, remap_stand_clusters
-from .topology_diagnostics import (
+from .diagnostics import (
     ANGLE_COMPARISON_TOLERANCE_DEG,
     DEFAULT_MAX_TURN_ANGLE_DEG,
 )
+from .edge_ops import finalize_derived_edge_data, remap_stand_clusters
 
 
 @dataclass

@@ -1,5 +1,7 @@
 import { api } from '@/api/client';
 import type { BatchRouteReviewResponse, RouteGeometry, RouteItem, RouteList } from '@/api/types';
+import { workbenchQueryKeys } from '@/api/workbenchQueries';
+import { flightQueryKeys } from '@/features/flights/flightQueries';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { showError } from '@/state/notifications/useStatusStore';
@@ -25,6 +27,8 @@ export async function invalidateRouteCaches(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.coverage() }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.flightsAll() }),
+    queryClient.invalidateQueries({ queryKey: workbenchQueryKeys.issues() }),
+    queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
   ]);
 }
 

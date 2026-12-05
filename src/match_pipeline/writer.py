@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import queue
+import threading
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
@@ -176,3 +178,77 @@ class MatchResultWriter:
 
     def __exit__(self, *_exc: object) -> None:
         self.flush()
+
+
+_WRITER_STOP = object()
+
+
+class AsyncMatchResultWriter:
+    """Decoupled background-thread PostgreSQL batch writer with bounded backpressure."""
+
+    def __init__(self, writer: MatchResultWriter, *, max_pending_batches: int = 4) -> None:
+        self._writer = writer
+        self._pending: list[FlightMatchResultRecord] = []
+        self._queue: queue.Queue[list[FlightMatchResultRecord] | object] = queue.Queue(
+            maxsize=max(1, max_pending_batches)
+        )
+        self._error: BaseException | None = None
+        self._thread = threading.Thread(
+            target=self._run,
+            name="match-pipeline-writer",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def _run(self) -> None:
+        repository = self._writer.repository
+        while True:
+            item = self._queue.get()
+            if item is _WRITER_STOP:
+                return
+            assert isinstance(item, list)
+            if self._error is not None or not self._writer.can_persist or repository is None:
+                continue
+            try:
+                repository.upsert_many(item)
+            except BaseException as error:
+                self._error = error
+
+    def _check_error(self) -> None:
+        if self._error is not None:
+            raise self._error
+
+    def add_outcome(self, movement: str, flight_id: str, outcome: MatchOutcome) -> None:
+        """Build a record and enqueue a batch asynchronously once ``batch_size`` is reached."""
+        self._check_error()
+        record = self._writer.build_from_outcome(movement, flight_id, outcome)
+        if record is None:
+            return
+        self._pending.append(record)
+        if len(self._pending) >= self._writer.batch_size:
+            self.enqueue_pending()
+
+    def enqueue_pending(self) -> None:
+        """Hand off currently buffered records to the background writer thread without blocking."""
+        self._check_error()
+        if not self._pending:
+            return
+        batch = self._pending
+        self._pending = []
+        self._queue.put(batch)
+
+    def close(self) -> None:
+        """Flush remaining records, wait for the writer thread, and propagate any DB error."""
+        if self._pending:
+            batch = self._pending
+            self._pending = []
+            self._queue.put(batch)
+        self._queue.put(_WRITER_STOP)
+        self._thread.join()
+        self._check_error()
+
+    def __enter__(self) -> AsyncMatchResultWriter:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()

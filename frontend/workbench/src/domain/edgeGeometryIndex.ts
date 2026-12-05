@@ -18,27 +18,69 @@ export interface EdgeCollectionLike {
   features: ReadonlyArray<EdgeFeatureLike>;
 }
 
+export interface NodeFeatureLike {
+  geometry: {
+    type: 'Point';
+    coordinates: [number, number];
+  };
+  properties: {
+    id: string | number;
+  };
+}
+
+export interface NodeCollectionLike {
+  features: ReadonlyArray<NodeFeatureLike>;
+}
+
 export type EdgeGeometryIndex = Map<string, Array<[number, number]>>;
 
 export function directedEdgeKey(u: string | number, v: string | number, key: number): string {
   return `${String(u)}|${String(v)}|${key}`;
 }
 
+function coordDist(a: [number, number], b: [number, number]): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}
+
 /**
  * Builds a bidirectional lookup from directed edge `(u, v, key)` to oriented `[lng, lat][]` coordinates.
- * Reversed traversals `(v, u, key)` store a pre-reversed coordinate array for zero-copy reuse.
+ * When `nodes` are supplied, stored coordinates are verified against endpoint node positions so
+ * reversed undirected graph geometries are oriented cleanly along `u -> v` (and `v -> u` in reverse).
  */
-export function buildEdgeGeometryIndex(edges: EdgeCollectionLike | null | undefined): EdgeGeometryIndex {
+export function buildEdgeGeometryIndex(
+  edges: EdgeCollectionLike | null | undefined,
+  nodes?: NodeCollectionLike | null,
+): EdgeGeometryIndex {
   const index: EdgeGeometryIndex = new Map();
   if (!edges) return index;
+  const nodePositions = new Map<string, [number, number]>();
+  if (nodes) {
+    for (const node of nodes.features) {
+      nodePositions.set(String(node.properties.id), node.geometry.coordinates);
+    }
+  }
   for (const feature of edges.features) {
     const coords = feature.geometry.coordinates;
     if (coords.length < 2) continue;
     const { u, v, key } = feature.properties;
-    index.set(directedEdgeKey(u, v, key), coords);
+    let forward = coords;
+    let reversed: Array<[number, number]> | null = null;
+    const uPos = nodePositions.get(String(u));
+    const vPos = nodePositions.get(String(v));
+    if (uPos && vPos) {
+      const start = coords[0];
+      const end = coords[coords.length - 1];
+      const dForward = coordDist(start, uPos) + coordDist(end, vPos);
+      const dReverse = coordDist(start, vPos) + coordDist(end, uPos);
+      if (dReverse < dForward) {
+        forward = [...coords].reverse();
+        reversed = coords;
+      }
+    }
+    index.set(directedEdgeKey(u, v, key), forward);
     const reverseKey = directedEdgeKey(v, u, key);
     if (!index.has(reverseKey)) {
-      index.set(reverseKey, [...coords].reverse());
+      index.set(reverseKey, reversed ?? [...forward].reverse());
     }
   }
   return index;
@@ -118,6 +160,28 @@ export function buildFlightFeatureCollectionFromCompact(
     });
   }
   return { type: 'FeatureCollection', features };
+}
+
+/**
+ * Returns every observation `[lng, lat]` point for a flight trajectory, falling back to
+ * the `LineString` vertices when a compact batch flight omits per-observation `Point` features.
+ */
+export function extractFlightObservationCoords(
+  collection: { features: ReadonlyArray<{ geometry: { type: string; coordinates: unknown } }> } | null | undefined,
+): Array<[number, number]> {
+  if (!collection) return [];
+  const points: Array<[number, number]> = [];
+  let lineCoords: Array<[number, number]> | null = null;
+  for (const feature of collection.features) {
+    if (feature.geometry.type === 'Point') {
+      points.push(feature.geometry.coordinates as [number, number]);
+    } else if (feature.geometry.type === 'LineString' && lineCoords === null) {
+      lineCoords = feature.geometry.coordinates as Array<[number, number]>;
+    }
+  }
+  if (points.length > 1) return points;
+  if (lineCoords && lineCoords.length > 1) return lineCoords;
+  return points;
 }
 
 function sameCoord(a: [number, number], b: [number, number]): boolean {

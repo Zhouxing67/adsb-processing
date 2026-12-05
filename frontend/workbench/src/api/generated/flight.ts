@@ -1847,6 +1847,7 @@ export interface operations {
                 stand_refs?: string[];
                 runway_ref?: string | null;
                 runway_refs?: string[];
+                runway_interface_node?: string | null;
                 status?: string | null;
                 all_graphs?: boolean;
             };
@@ -1894,6 +1895,7 @@ export interface operations {
                 stand_refs?: string[];
                 runway_ref?: string | null;
                 runway_refs?: string[];
+                runway_interface_node?: string | null;
                 status?: string | null;
                 all_graphs?: boolean;
                 sort_by?: ("flight_count" | "total_length_m" | "edge_count") | null;

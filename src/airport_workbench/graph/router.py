@@ -10,7 +10,9 @@ from pydantic import BaseModel, Field, StrictInt
 
 from utils.json_value import to_json_value
 
-from .api_models import (
+from ..shared.identifiers import EdgeIdentity, NodeIdField
+from .editor import EditorSession
+from .schemas import (
     CollapseNodesPreviewResponse,
     DeleteEdgePreviewResponse,
     DeleteNodePreviewResponse,
@@ -20,8 +22,6 @@ from .api_models import (
     SplitSourcePreviewResponse,
     TopologyDiagnosticsResponse,
 )
-from .editor import EditorSession
-from .identifiers import EdgeIdentity, NodeIdField
 
 
 class VersionedRequest(BaseModel):

@@ -212,3 +212,59 @@ test('buildDirectedArrows deduplicates same-direction segments, keeps opposite d
   assert.equal(Math.abs(Math.round(arrows[1].angle)), 180);
   assert.equal(Math.round(arrows[2].angle), 90);
 });
+
+test('buildAirportMapSvg draws all observation dots for compact batch flights', async () => {
+  const { buildFlightFeatureCollectionFromCompact } = await import('../src/domain/edgeGeometryIndex.ts');
+  const { buildAirportMapSvg } = await import('../src/features/map/mapExport.ts');
+  const compactFlight = buildFlightFeatureCollectionFromCompact(
+    [
+      [116.58, 40.07],
+      [116.585, 40.072],
+      [116.59, 40.074],
+      [116.595, 40.076],
+    ],
+    [116.58, 40.07],
+    'departure:F001',
+  );
+  const flights = new Map([
+    [
+      'departure:F001',
+      {
+        label: 'F001',
+        slot: 0,
+        trajectoryVisible: true,
+        pathVisible: false,
+        geometry: { flight: compactFlight, path: null },
+      },
+    ],
+  ]);
+  const emptyState = {
+    nodes: { type: 'FeatureCollection', features: [] },
+    edges: { type: 'FeatureCollection', features: [] },
+    stand_clusters: [],
+  };
+  const result = buildAirportMapSvg({
+    state: emptyState,
+    flights,
+    routes: new Map(),
+    comparisonTrajectories: new Map(),
+    visibility: {
+      sourceEdges: false,
+      taxiwayEdges: false,
+      runwayEdges: false,
+      parkingEdges: false,
+      runwayInterfaceNodes: false,
+      parkingEndpointNodes: false,
+      intermediateNodes: false,
+      flightTrajectories: true,
+      flightPaths: false,
+      routes: false,
+    },
+    colorByCluster: false,
+    spreadRoutes: false,
+  });
+
+  // 4 observation dots (fill="#ffffff") + 1 origin badge circle
+  const observationDots = result.svg.match(/<circle cx="[^"]+" cy="[^"]+" r="[^"]+" fill="#ffffff"/g) ?? [];
+  assert.equal(observationDots.length, 4);
+});

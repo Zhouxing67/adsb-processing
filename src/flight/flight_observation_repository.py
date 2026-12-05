@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import timezone
+from datetime import datetime, timezone
 from itertools import groupby
 from typing import Any, Iterator
 
 from db import PostgresConnection
 
 from .models import Flight, FlightObservation
+
+_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 OBSERVATION_COLUMNS = [
     "timestamp",
@@ -178,8 +180,18 @@ class FlightObservationRepository:
             ).mappings()
             return _build_flight_from_db(flight_row, obs_rows)
 
-    def flights_batch(self, movement: str, identifiers: Sequence[str]) -> dict[str, Flight]:
-        """Load multiple flights for one movement in two indexed queries."""
+    def flights_batch(
+        self,
+        movement: str,
+        identifiers: Sequence[str],
+        *,
+        lightweight: bool = False,
+    ) -> dict[str, Flight]:
+        """Load multiple flights for one movement in two indexed queries.
+
+        When ``lightweight=True``, fetches only ``(flight_pk, longitude, latitude)`` and
+        skips per-observation metadata/timestamp parsing (ideal for map matching).
+        """
         unique_ids = list(dict.fromkeys(identifiers))
         if not unique_ids:
             return {}
@@ -194,6 +206,43 @@ class FlightObservationRepository:
             pk_to_row: dict[int, Mapping[str, Any]] = {
                 int(row["flight_pk"]): row for row in flight_rows
             }
+            if lightweight:
+                obs_tuples = connection.execute(
+                    """
+                    SELECT flight_pk, longitude, latitude
+                    FROM public.adsb_observations
+                    WHERE flight_pk = ANY(:flight_pks)
+                    ORDER BY flight_pk, ts, ctid
+                    """,
+                    {"flight_pks": list(pk_to_row.keys())},
+                ).fetchall()
+                result: dict[str, Flight] = {}
+                for fpk, group in groupby(obs_tuples, key=lambda r: int(r[0])):
+                    row_meta = pk_to_row[fpk]
+                    fid = str(row_meta["flight_id"])
+                    effective_stand = row_meta["effective_stand"]
+                    observations = tuple(
+                        FlightObservation.from_trusted(
+                            flight_id=fid,
+                            timestamp=_EPOCH_UTC,
+                            longitude=float(row[1]),
+                            latitude=float(row[2]),
+                        )
+                        for row in group
+                    )
+                    if observations:
+                        result[fid] = Flight.from_database(
+                            flight_id=fid,
+                            movement=movement,
+                            observations=observations,
+                            org_runway=row_meta["org_runway"],
+                            dst_runway=row_meta["dst_runway"],
+                            dep_stand_position=effective_stand if movement == "departure" else None,
+                            arr_stand_position=effective_stand if movement == "arrival" else None,
+                            od_error=_od_error_for_row(row_meta),
+                        )
+                return result
+
             obs_rows = connection.execute(
                 """
                 SELECT flight_pk, ts, longitude, latitude, altitude, groundspeed,
@@ -204,7 +253,7 @@ class FlightObservationRepository:
                 """,
                 {"flight_pks": list(pk_to_row.keys())},
             ).mappings()
-            result: dict[str, Flight] = {}
+            result = {}
             for fpk, group in groupby(obs_rows, key=lambda r: int(r["flight_pk"])):
                 row_meta = pk_to_row[fpk]
                 obs_list = list(group)
@@ -296,7 +345,14 @@ class FlightObservationRepository:
             inconsistent = _active_conflicts(flight_row)
             return list(OBSERVATION_COLUMNS), fields, inconsistent, observations, total
 
-    def iterate(self, movement: str, limit: int | None) -> Iterator[Flight]:
+    def iterate(
+        self,
+        movement: str,
+        limit: int | None,
+        *,
+        exclude_flight_ids: set[str] | frozenset[str] | None = None,
+        lightweight: bool = False,
+    ) -> Iterator[Flight]:
         batch_size = 1000
         with self._database.connection() as connection:
             sql = (
@@ -304,14 +360,19 @@ class FlightObservationRepository:
                 "WHERE movement = :movement ORDER BY flight_id"
             )
             params: dict[str, Any] = {"movement": movement}
-            if limit is not None:
+            if limit is not None and not exclude_flight_ids:
                 sql += " LIMIT :limit"
                 params["limit"] = limit
             flight_ids = [str(row[0]) for row in connection.execute(sql, params).fetchall()]
 
+        if exclude_flight_ids:
+            flight_ids = [fid for fid in flight_ids if fid not in exclude_flight_ids]
+            if limit is not None:
+                flight_ids = flight_ids[:limit]
+
         for start in range(0, len(flight_ids), batch_size):
             chunk_ids = flight_ids[start : start + batch_size]
-            loaded = self.flights_batch(movement, chunk_ids)
+            loaded = self.flights_batch(movement, chunk_ids, lightweight=lightweight)
             for fid in chunk_ids:
                 flight = loaded.get(fid)
                 if flight is not None:

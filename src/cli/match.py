@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import faulthandler
 from pathlib import Path
 from typing import Annotated
 
@@ -56,8 +57,16 @@ def run_batch(
             ),
         ),
     ] = None,
+    resume: Annotated[
+        bool,
+        typer.Option(
+            "--resume",
+            help="Skip flights that already have a persisted match result for the current graph.",
+        ),
+    ] = False,
 ) -> None:
     """Run offline batch path matching, persist results to PostgreSQL, and write summary.json."""
+    faulthandler.enable()
     try:
         settings = load_settings()
         database = open_flight_database(settings.database, read_only=False)
@@ -79,6 +88,7 @@ def run_batch(
                         if progress_interval is not None
                         else settings.batch.progress_interval
                     ),
+                    resume=resume,
                 ).run()
             except database.database_error as error:
                 typer.secho(f"PostgreSQL: {error}", fg=typer.colors.RED, err=True)

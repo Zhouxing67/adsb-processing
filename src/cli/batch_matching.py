@@ -30,8 +30,18 @@ class DatabaseDataset:
     def source(self) -> str:
         return flight_source_name(self.movement_type.value)
 
-    def iterate(self, limit: int | None = None) -> Iterator[Flight]:
-        yield from self.database.observations.iterate(self.movement_type.value, limit)
+    def iterate(
+        self,
+        limit: int | None = None,
+        *,
+        exclude_flight_ids: set[str] | frozenset[str] | None = None,
+    ) -> Iterator[Flight]:
+        yield from self.database.observations.iterate(
+            self.movement_type.value,
+            limit,
+            exclude_flight_ids=exclude_flight_ids,
+            lightweight=True,
+        )
 
 
 class BatchMatchingRunner:
@@ -48,6 +58,7 @@ class BatchMatchingRunner:
         workers: int | None = None,
         progress_interval: int = 100,
         result_repository: FlightMatchResultRepository | None = None,
+        resume: bool = False,
     ) -> None:
         self.graph_path = graph_path
         self.output_dir = output_dir
@@ -61,6 +72,7 @@ class BatchMatchingRunner:
         self.progress_interval = progress_interval
         self.datasets = datasets
         self._result_repository = result_repository
+        self.resume = resume
 
     def _resolve_repository(self) -> FlightMatchResultRepository:
         if self._result_repository is not None:
@@ -102,9 +114,17 @@ class BatchMatchingRunner:
                         f"matched={ds_stats.counts['success']} failed={ds_stats.counts['failed']}"
                     )
 
+                skip_ids: set[str] | None = None
+                if self.resume:
+                    skip_ids = repository.existing_flight_ids(
+                        graph_identity, dataset.movement_type.value
+                    )
+                    if skip_ids:
+                        print(f"[{dataset.name}] resume: skipping {len(skip_ids)} matched flights")
+
                 batch_stats = pipeline.run_stream(
                     dataset.movement_type.value,
-                    dataset.iterate(limit=self.limit),
+                    dataset.iterate(limit=self.limit, exclude_flight_ids=skip_ids),
                     progress_interval=self.progress_interval,
                     on_progress=_log_progress,
                     seen_paths=seen_paths,

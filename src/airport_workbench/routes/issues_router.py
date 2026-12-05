@@ -4,26 +4,26 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from .api_models import (
+from .issues_service import MatchIssueService
+from .schemas import (
     MatchIssueKeysRequest,
     MatchIssueListResponse,
     MatchIssueMutationResponse,
 )
-from .flights import FlightWorkbench
 
 
-def build_match_issues_router(flight_workbench: FlightWorkbench) -> APIRouter:
+def build_match_issues_router(issues_service: MatchIssueService) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/match-issues")
     def match_issues_list() -> MatchIssueListResponse:
-        return MatchIssueListResponse.model_validate(flight_workbench.list_issue_keys())
+        return MatchIssueListResponse.model_validate(issues_service.list_issue_keys())
 
     @router.post("/api/match-issues")
     def add_match_issues(item: MatchIssueKeysRequest) -> MatchIssueMutationResponse:
         try:
             return MatchIssueMutationResponse.model_validate(
-                flight_workbench.add_match_issues(item.flight_keys, reason=item.reason)
+                issues_service.add_issues(item.flight_keys, reason=item.reason)
             )
         except KeyError as error:
             raise HTTPException(404, str(error)) from error
@@ -36,7 +36,7 @@ def build_match_issues_router(flight_workbench: FlightWorkbench) -> APIRouter:
     def remove_match_issues(item: MatchIssueKeysRequest) -> MatchIssueMutationResponse:
         try:
             return MatchIssueMutationResponse.model_validate(
-                flight_workbench.remove_match_issues(item.flight_keys)
+                issues_service.remove_issues(item.flight_keys)
             )
         except KeyError as error:
             raise HTTPException(404, str(error)) from error

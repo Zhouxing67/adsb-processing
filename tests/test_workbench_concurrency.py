@@ -12,13 +12,13 @@ from shapely.geometry import LineString
 
 from airport_surface import AirportGraph, GraphMetadata
 from airport_workbench.app import create_app
-from airport_workbench.editor import (
+from airport_workbench.graph.editor import (
     CommandResult,
     EditorSession,
     GraphObjectNotFound,
     RevisionConflict,
 )
-from airport_workbench.identifiers import EdgeIdentity
+from airport_workbench.shared.identifiers import EdgeIdentity
 
 PROJECTION = CRS.from_epsg(3857)
 
@@ -232,9 +232,9 @@ def test_save_checks_revision_and_does_not_increment_it(tmp_path, monkeypatch) -
         calls.append(graph)
         return path
 
-    monkeypatch.setattr("airport_workbench.editor.save_graph", fake_save)
-    monkeypatch.setattr("airport_workbench.editor.validate_edge_endpoints", lambda _graph: None)
-    monkeypatch.setattr("airport_workbench.editor.validate_edge_sources", lambda _graph: None)
+    monkeypatch.setattr("airport_workbench.graph.editor.save_graph", fake_save)
+    monkeypatch.setattr("airport_workbench.graph.editor.validate_edge_endpoints", lambda _graph: None)
+    monkeypatch.setattr("airport_workbench.graph.editor.validate_edge_sources", lambda _graph: None)
     with pytest.raises(RevisionConflict):
         session.save(tmp_path / "graph.json", expected_revision=1)
     assert calls == []

@@ -7,7 +7,7 @@ from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
-from airport_workbench.stand_recommendations import StandGeometryIndex
+from airport_workbench.flights.stand_recommendations import StandGeometryIndex
 from flight import Flight
 from flight.flight_repository import FlightDatabase
 from tests.flight_database_fixture import reset_test_database

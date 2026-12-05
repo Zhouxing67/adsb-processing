@@ -14,7 +14,7 @@ from airport_surface import DEFAULT_GRAPH_PATH, AirportGraph
 from flight.flight_repository import FlightDatabase
 
 from .app import create_app
-from .editor import EditorSession
+from .graph.editor import EditorSession
 
 
 def open_workbench(

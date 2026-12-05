@@ -1,4 +1,5 @@
 import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
+import { extractFlightObservationCoords } from '@/domain/edgeGeometryIndex';
 import { FLIGHT_COLORS as colors, ROUTE_COLORS as routeColors, ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import type { LeafletMouseEvent } from 'leaflet';
@@ -170,6 +171,29 @@ export function useTrafficLayers({
           },
         }).addTo(subGroup);
         interactiveLayers.push(trajLayer);
+
+        // Compact batch flight geometries omit per-observation Point features to stay lightweight
+        // for large WebGL batches; reconstruct the observation dots when Leaflet renders detailed views.
+        let pointFeatureCount = 0;
+        for (const feature of geometry.flight.features) {
+          if (feature.geometry.type === 'Point') pointFeatureCount += 1;
+        }
+        if (pointFeatureCount <= 1) {
+          const obsCoords = extractFlightObservationCoords(geometry.flight);
+          const startIndex = pointFeatureCount === 1 ? 1 : 0;
+          for (let i = startIndex; i < obsCoords.length; i += 1) {
+            const [lng, lat] = obsCoords[i];
+            const dot = L.circleMarker([lat, lng], {
+              radius: 4,
+              color,
+              fillColor: '#fff',
+              weight: 2,
+              fillOpacity: 1,
+            });
+            dot.on('click', handleFlightClick);
+            dot.addTo(subGroup);
+          }
+        }
       }
       const point = geometry.flight.features.find(feature => feature.geometry.type === 'Point');
       if (entry.trajectoryVisible && point?.geometry.type === 'Point') {

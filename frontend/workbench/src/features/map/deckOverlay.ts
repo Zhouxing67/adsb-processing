@@ -18,15 +18,18 @@ export class DeckLeafletOverlay {
   private readonly canvas: HTMLCanvasElement;
   private readonly tooltipEl: HTMLDivElement;
   private deck: Deck<DeckMapView> | null = null;
+  private webglFailed = false;
   private layers: Layer[] = [];
   private hoverFrame = 0;
   private pendingHoverPoint: { x: number; y: number } | null = null;
   private lastHoverId: string | null = null;
   private onPickClick: ((payload: DeckPickPayload) => void) | null = null;
   private onPickHover: ((payload: DeckPickPayload | null) => void) | null = null;
+  private readonly onReadyChange: ((ready: boolean) => void) | null;
 
-  constructor(map: LeafletMap) {
+  constructor(map: LeafletMap, onReadyChange?: (ready: boolean) => void) {
     this.map = map;
+    this.onReadyChange = onReadyChange ?? null;
     this.container = document.createElement('div');
     this.container.className = 'deck-webgl-overlay';
     Object.assign(this.container.style, {
@@ -70,6 +73,7 @@ export class DeckLeafletOverlay {
 
   private ensureDeck(): Deck<DeckMapView> | null {
     if (this.deck) return this.deck;
+    if (this.webglFailed) return null;
     const size = this.map.getSize();
     if (size.x <= 0 || size.y <= 0) return null;
     try {
@@ -84,9 +88,12 @@ export class DeckLeafletOverlay {
         layers: this.layers,
       });
     } catch {
-      // Headless or restricted environments without WebGL gracefully degrade.
+      // Headless or restricted environments without WebGL gracefully degrade to Leaflet.
+      this.webglFailed = true;
+      this.onReadyChange?.(false);
       return null;
     }
+    this.onReadyChange?.(true);
     return this.deck;
   }
 
@@ -102,13 +109,17 @@ export class DeckLeafletOverlay {
   }
 
   private readonly syncView = () => {
-    if (!this.deck || this.layers.length === 0) return;
+    if (this.layers.length === 0) return;
     const size = this.map.getSize();
     if (size.x <= 0 || size.y <= 0) return;
-    this.deck.setProps({
+    const deck = this.deck ?? this.ensureDeck();
+    if (!deck) return;
+    this.container.style.display = 'block';
+    deck.setProps({
       width: size.x,
       height: size.y,
       viewState: this.computeViewState(),
+      layers: this.layers,
     });
   };
 

@@ -9,7 +9,7 @@ from shapely.geometry import Point
 from airport_surface import AirportGraph
 from flight import Flight
 
-from .api_models import SpatialStandCandidate
+from .schemas import SpatialStandCandidate
 
 
 class StandGeometryIndex:

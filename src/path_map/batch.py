@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import gc
+import logging
 import os
 from array import array
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, Future, wait
+from concurrent.futures.process import BrokenProcessPool as StdlibBrokenProcessPool
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from time import perf_counter
 from typing import Any
 
+from loky import BrokenProcessPool as LokyBrokenProcessPool
+from loky import ProcessPoolExecutor as LokyProcessPoolExecutor
 from pyproj import Proj
 
 from airport_surface import AirportGraph
@@ -21,10 +26,20 @@ from .matcher import Matcher
 from .models import MapMatchingError, MatchConfig
 from .path import EdgeId, Path
 from .quality import evaluate_path_coverage
+from .runway_direction import infer_single_runway_ref
 
 DEFAULT_MAX_WORKERS = 12
 DEFAULT_CHUNK_SIZE = 32
+MAX_POOL_RECOVERIES = 3
 _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_POOL_BROKEN_ERRORS = (LokyBrokenProcessPool, StdlibBrokenProcessPool)
+_WORKER_THREAD_ENV = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1",
+}
+logger = logging.getLogger(__name__)
 
 type FlightSource = Flight | Callable[[], Flight]
 type StopCheck = Callable[[], bool]
@@ -191,12 +206,23 @@ def _match_one(
             if not stand_ref:
                 stand_ref = od.stand_ref
             if not runway_ref:
-                runway_ref = od.runway_ref
+                runway_ref = (
+                    infer_single_runway_ref(
+                        path.airport_graph,
+                        flight,
+                        od.runway_refs,
+                        is_departure=od.movement == "departure",
+                        interface_node=od.interface_node,
+                    )
+                    or od.runway_ref
+                )
         coverage_ratio: float | None = None
         max_gap_m: float | None = None
         if isinstance(path, Path) and hasattr(path.airport_graph, "project"):
             try:
-                coverage = evaluate_path_coverage(path, flight)
+                index = getattr(matcher, "index", None)
+                edge_xy_lookup = getattr(index, "projected_edge_xy", None)
+                coverage = evaluate_path_coverage(path, flight, edge_xy_lookup=edge_xy_lookup)
                 coverage_ratio = coverage.coverage_ratio
                 max_gap_m = coverage.max_gap_m
             except (AttributeError, KeyError, ValueError):
@@ -369,6 +395,10 @@ _WORKER_MATCHER: Matcher | None = None
 
 def _init_match_worker(graph_payload: tuple[Any, str], config: MatchConfig) -> None:
     global _WORKER_MATCHER
+    # Disable cyclic GC in dedicated match workers: all per-flight data structures are
+    # acyclic (freed immediately by refcounting), and CPython 3.13 on Windows can hit
+    # spurious 0xc0000005 access violations during cyclic GC sweeps in spawned workers.
+    gc.disable()
     raw_graph, projection_srs = graph_payload
     airport_graph = AirportGraph(raw_graph, Proj(projection_srs))
     matcher = Matcher(airport_graph, config)
@@ -414,7 +444,7 @@ class ParallelBatchMatcher:
         self.config = config
         self.workers = resolved_workers
         self.chunk_size = chunk_size
-        self._pool: ProcessPoolExecutor | None = None
+        self._pool: LokyProcessPoolExecutor | None = None
         self._serial_matcher: Matcher | None = None
 
     def match_iter(
@@ -456,7 +486,7 @@ class ParallelBatchMatcher:
         pool = self._pool
         self._pool = None
         if pool is not None:
-            pool.shutdown(wait=True, cancel_futures=cancel_futures)
+            pool.shutdown(wait=True, kill_workers=cancel_futures)
 
     def __enter__(self) -> ParallelBatchMatcher:
         return self
@@ -464,15 +494,14 @@ class ParallelBatchMatcher:
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def _ensure_pool(self) -> ProcessPoolExecutor:
+    def _ensure_pool(self) -> LokyProcessPoolExecutor:
         if self._pool is None:
-            # Cap OpenBLAS threads in spawned workers to avoid ~1.5 GB/process commit charge.
-            os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
             payload = (self.airport_graph.graph, self.airport_graph.projection.srs)
-            self._pool = ProcessPoolExecutor(
+            self._pool = LokyProcessPoolExecutor(
                 max_workers=self.workers,
                 initializer=_init_match_worker,
                 initargs=(payload, self.config),
+                env=_WORKER_THREAD_ENV,
             )
         return self._pool
 
@@ -500,39 +529,118 @@ class ParallelBatchMatcher:
         should_stop: StopCheck | None,
     ) -> Iterator[MatchOutcome]:
         pool = self._ensure_pool()
-        # Keep at most 2 chunks per worker (one running, one queued) for bounded memory.
         max_in_flight = self.workers * 2
-        in_flight: set[_ChunkFuture] = set()
-        chunk: list[_RawMatchInput] = []
+        in_flight: dict[_ChunkFuture, list[_RawMatchInput]] = {}
+        retry_queue: deque[list[_RawMatchInput]] = deque()
+        recoveries = 0
+        serial_fallback = False
 
-        def _drain_completed() -> Iterator[MatchOutcome]:
-            nonlocal in_flight
-            done, pending = wait(in_flight, return_when=FIRST_COMPLETED)
-            in_flight = pending
-            for future in done:
-                for raw in future.result():
+        def _reset_pool(failed_chunks: list[list[_RawMatchInput]]) -> None:
+            nonlocal pool, recoveries, serial_fallback
+            for pending_fut, pending_chunk in list(in_flight.items()):
+                pending_fut.cancel()
+                failed_chunks.append(pending_chunk)
+            in_flight.clear()
+            self.close(cancel_futures=True)
+            retry_queue.extendleft(reversed(failed_chunks))
+            if should_stop is not None and should_stop():
+                return
+            if recoveries < MAX_POOL_RECOVERIES:
+                recoveries += 1
+                logger.warning(
+                    "loky worker terminated abruptly; rebuilding pool (%d/%d) for %d chunks",
+                    recoveries,
+                    MAX_POOL_RECOVERIES,
+                    len(failed_chunks),
+                )
+                pool = self._ensure_pool()
+            else:
+                logger.warning(
+                    "loky worker pool failed %d times; falling back to serial matching",
+                    recoveries,
+                )
+                serial_fallback = True
+
+        def _submit(items: list[_RawMatchInput]) -> None:
+            try:
+                fut = pool.submit(_match_worker_chunk, items, capture_system_errors)
+                in_flight[fut] = items
+            except _POOL_BROKEN_ERRORS:
+                _reset_pool([items])
+
+        def _drain_one_wave() -> Iterator[MatchOutcome]:
+            done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+            done_list = list(done)
+            for idx, future in enumerate(done_list):
+                chunk_items = in_flight.pop(future)
+                try:
+                    raw_outcomes = future.result()
+                except _POOL_BROKEN_ERRORS:
+                    rest = [in_flight.pop(other) for other in done_list[idx + 1 :]]
+                    _reset_pool([chunk_items, *rest])
+                    return
+                for raw in raw_outcomes:
                     yield raw.materialize(self.airport_graph)
 
+        def _flush_retries_serially() -> Iterator[MatchOutcome]:
+            while retry_queue and not (should_stop is not None and should_stop()):
+                pending = retry_queue.popleft()
+                yield from self._match_iter_serial(
+                    ((item.key, item.to_flight()) for item in pending),
+                    capture_system_errors=capture_system_errors,
+                    should_stop=should_stop,
+                )
+
+        chunk: list[_RawMatchInput] = []
         try:
-            for key, flight in flights:
+            flight_iter = iter(flights)
+            for key, flight in flight_iter:
                 if should_stop is not None and should_stop():
+                    return
+                if serial_fallback:
+                    yield from _flush_retries_serially()
+                    yield from self._match_iter_serial(
+                        [(key, flight)],
+                        capture_system_errors=capture_system_errors,
+                        should_stop=should_stop,
+                    )
+                    yield from self._match_iter_serial(
+                        flight_iter,
+                        capture_system_errors=capture_system_errors,
+                        should_stop=should_stop,
+                    )
                     return
                 chunk.append(_RawMatchInput.from_flight(key, flight))
                 if len(chunk) >= self.chunk_size:
-                    in_flight.add(pool.submit(_match_worker_chunk, chunk, capture_system_errors))
+                    _submit(chunk)
                     chunk = []
-                    if len(in_flight) >= max_in_flight:
-                        yield from _drain_completed()
+                    while not serial_fallback and (len(in_flight) >= max_in_flight or retry_queue):
+                        if should_stop is not None and should_stop():
+                            return
+                        while (
+                            retry_queue
+                            and len(in_flight) < max_in_flight
+                            and not serial_fallback
+                        ):
+                            _submit(retry_queue.popleft())
+                        if in_flight and not serial_fallback:
+                            yield from _drain_one_wave()
 
             if should_stop is not None and should_stop():
                 return
             if chunk:
-                in_flight.add(pool.submit(_match_worker_chunk, chunk, capture_system_errors))
+                retry_queue.append(chunk) if serial_fallback else _submit(chunk)
 
-            while in_flight:
+            while in_flight or retry_queue:
                 if should_stop is not None and should_stop():
                     return
-                yield from _drain_completed()
+                if serial_fallback:
+                    yield from _flush_retries_serially()
+                    return
+                while retry_queue and len(in_flight) < max_in_flight and not serial_fallback:
+                    _submit(retry_queue.popleft())
+                if in_flight and not serial_fallback:
+                    yield from _drain_one_wave()
         finally:
             for future in in_flight:
                 future.cancel()

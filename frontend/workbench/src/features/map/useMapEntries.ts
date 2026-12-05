@@ -32,8 +32,8 @@ export function useMapEntries(scope?: string) {
   const client = useQueryClient();
   const workbenchState = useWorkbenchState();
   const edgeIndex = useMemo(
-    () => buildEdgeGeometryIndex(workbenchState?.edges),
-    [workbenchState?.edges],
+    () => buildEdgeGeometryIndex(workbenchState?.edges, workbenchState?.nodes),
+    [workbenchState?.edges, workbenchState?.nodes],
   );
   const controllerRef = useRef<AbortController | null>(null);
   const getSignal = useCallback(() => {

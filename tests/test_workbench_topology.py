@@ -7,7 +7,7 @@ from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
 from airport_workbench.app import BrowserState, _edge_colors, create_app
-from airport_workbench.editor import EditorSession
+from airport_workbench.graph.editor import EditorSession
 
 
 class _AirportGraph:

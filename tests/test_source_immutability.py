@@ -8,7 +8,7 @@ from pyproj import Proj
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph, SourceEdge, SourceNode, mutable_source_attributes
-from airport_workbench.editor import EditorSession
+from airport_workbench.graph.editor import EditorSession
 
 
 def source_graph() -> AirportGraph:

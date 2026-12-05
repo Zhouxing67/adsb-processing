@@ -6,9 +6,10 @@ from .route_import import (
     import_routes_from_match_results,
 )
 from .runner import PREFETCH_QUEUE_SIZE, MatchPipelineSession, prefetch_flights
-from .writer import MatchResultWriter
+from .writer import AsyncMatchResultWriter, MatchResultWriter
 
 __all__ = [
+    "AsyncMatchResultWriter",
     "EmptyMatchResultsError",
     "MatchPipelineSession",
     "MatchResultWriter",

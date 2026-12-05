@@ -24,7 +24,8 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
   - Keep path-intrinsic topology logic on `path_map.Path` (`od`, `trim_runway_edges`, `closed_loop`/`reversals`, `to_record`) and reuse it from `matcher`, `batch`, and `route_library`; do not duplicate runway-interface/endpoint parsing in callers, and keep `Path` decoupled from `Flight` and cross-path caches.
   - `flight` and `route_library` depend on `db` only (never import each other).
 - **L2 Application / Workbench (`airport_workbench`)**:
-  - Organize by flat domain modules (`routes_*.py` + focused service modules); keep `app.py` as thin wiring only.
+  - Organize by domain subpackages (`shared/`, `graph/`, `routes/`, `flights/`) with top-level thin wiring (`app.py`, `server.py`, `frontend.py`, `__init__.py`).
+  - Preserve unidirectional subpackage boundaries (enforced by `tests/test_architecture.py`): `shared` ← `graph`, `shared` ← `routes` ← `flights`; keep `graph` isolated from `flights`/`routes`, and keep `routes` decoupled from `FlightWorkbench`.
   - Any backend API/DTO change must regenerate `frontend/workbench/openapi/*.json` and `frontend/workbench/src/api/generated/*.ts`.
 - **L3 Frontend (`frontend/workbench/src/`)**:
   - Layering: `components/ui/` ← `domain/` (shared palettes/labels/geometry) ← `api/` (sole `fetch` & generated types) ← `features/<domain>/` ← `app/`.

@@ -58,7 +58,7 @@ def test_save_failure_preserves_graph_and_revision(tmp_path, monkeypatch):
         def fail(*args):
             raise OSError("disk failure")
 
-        patch.setattr("airport_workbench.editor.save_graph", fail)
+        patch.setattr("airport_workbench.graph.editor.save_graph", fail)
         with pytest.raises(OSError):
             session.save(tmp_path / "graph.json", expected_revision=0)
     assert session.revision == 0 and graph_id(session.airport_graph) == original

@@ -15,21 +15,21 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from airport_surface import DEFAULT_GRAPH_PATH
 from flight.flight_repository import FlightDatabase
 
-from .api_models import (
+from .flights.router import build_flights_router
+from .flights.workbench import FlightWorkbench
+from .graph.editor import EditorSession, GraphObjectNotFound, RevisionConflict
+from .graph.router import build_graph_router
+from .graph.schemas import WorkbenchStateResponse
+from .graph.state import VALIDATION_EDGE_COLORS, BrowserState, _edge_colors
+from .routes.issues_router import build_match_issues_router
+from .routes.router import build_route_library_router
+from .shared.errors import (
     ERROR_RESPONSES,
     ApiErrorCode,
     ErrorResponse,
-    WorkbenchStateResponse,
     error_detail,
     normalize_error_detail,
 )
-from .editor import EditorSession, GraphObjectNotFound, RevisionConflict
-from .flights import FlightWorkbench
-from .graph_state import VALIDATION_EDGE_COLORS, BrowserState, _edge_colors
-from .routes_flights import build_flights_router
-from .routes_graph import build_graph_router
-from .routes_issues import build_match_issues_router
-from .routes_library import build_route_library_router
 
 __all__ = [
     "BrowserState",
@@ -159,8 +159,8 @@ def create_app(
     if flight_mode:
         assert flight_workbench is not None
         app.include_router(build_flights_router(flight_workbench))
-        app.include_router(build_route_library_router(flight_workbench))
-        app.include_router(build_match_issues_router(flight_workbench))
+        app.include_router(build_route_library_router(flight_workbench.routes_service))
+        app.include_router(build_match_issues_router(flight_workbench.issues_service))
     else:
         app.include_router(graph_routes)
 

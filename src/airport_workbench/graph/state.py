@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from pathlib import Path as FilePath
 from typing import Any
@@ -133,6 +134,18 @@ class BrowserState:
             geometry = data.get("geometry") or LineString(
                 [graph.nodes[u]["pos"][:2], graph.nodes[v]["pos"][:2]]
             )
+            coords = list(geometry.coords)
+            if len(coords) >= 2:
+                u_pos = graph.nodes[u]["pos"][:2]
+                v_pos = graph.nodes[v]["pos"][:2]
+                d_forward = math.hypot(
+                    coords[0][0] - u_pos[0], coords[0][1] - u_pos[1]
+                ) + math.hypot(coords[-1][0] - v_pos[0], coords[-1][1] - v_pos[1])
+                d_reverse = math.hypot(
+                    coords[0][0] - v_pos[0], coords[0][1] - v_pos[1]
+                ) + math.hypot(coords[-1][0] - u_pos[0], coords[-1][1] - u_pos[1])
+                if d_reverse < d_forward:
+                    geometry = LineString(list(reversed(coords)))
             cluster = cluster_for_edge((u, v, key)) if cluster_for_edge is not None else None
             edge_features.append(
                 {

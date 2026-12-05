@@ -7,7 +7,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
-from .api_models import (
+from ..shared.errors import CataloguePageOutOfRange
+from .schemas import (
     FlightCatalogueRequest,
     FlightCatalogueResponse,
     FlightDetailResponse,
@@ -18,9 +19,10 @@ from .api_models import (
     FlightSelectionResponse,
     MatchStatusResponse,
     MatchSubmissionResponse,
+    RouteFlightsResponse,
     StandRecommendations,
 )
-from .flights import CataloguePageOutOfRange, FlightFilter, FlightWorkbench
+from .workbench import FlightFilter, FlightWorkbench
 
 
 class UpdateStandRequest(BaseModel):
@@ -166,5 +168,19 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
                 flight_keys=flight_key,
             )
         )
+
+    @router.get("/api/routes/{route_id}/flights")
+    def route_flights(
+        route_id: str,
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> RouteFlightsResponse:
+        try:
+            return RouteFlightsResponse.model_validate(
+                flight_workbench.route_flights(route_id, limit=limit)
+            )
+        except KeyError as error:
+            raise HTTPException(404, "未知 route_id") from error
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
 
     return router

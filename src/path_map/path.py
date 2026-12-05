@@ -14,6 +14,7 @@ from airport_surface import (
     EdgeId,
     EdgeKey,
     NodeId,
+    canonical_edge_id,
     graph_id,
 )
 from airport_surface import (
@@ -208,11 +209,9 @@ class Path(Sequence[DirectedEdge]):
         self, edge: DirectedEdge, *, is_departure: bool
     ) -> tuple[NodeId, frozenset[str]] | None:
         """Verify ``edge`` is a runway-interface taxiway oriented at an interface node."""
-        if self.airport_graph.runways_for_edge(edge.id) is None:
-            return None
         interface_node = edge.to_ if is_departure else edge.from_
         interface = self.airport_graph.runway_interface_at(interface_node)
-        if interface is None:
+        if interface is None or canonical_edge_id(edge.id) not in interface.taxiway_edges:
             return None
         return interface_node, interface.runway_refs
 

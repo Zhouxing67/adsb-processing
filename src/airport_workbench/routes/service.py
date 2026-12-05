@@ -8,6 +8,7 @@ from math import ceil
 from typing import Any
 
 from airport_surface import AirportGraph
+from db import DatabaseSession
 from flight.flight_repository import FlightDatabase
 from match_pipeline import import_routes_from_match_results
 from path_map import PathGraphMismatch
@@ -21,7 +22,7 @@ from route_library.models import (
 )
 from route_library.repository import RouteLibraryRepository
 
-from .serializers import path_geojson
+from ..shared.serializers import path_geojson
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ class RouteLibraryService:
             return self._resolve_items_batch(keys)
         return {key: self.items[key] for key in dict.fromkeys(keys) if key in self.items}
 
-    def _serialize(self, entry: RouteEntry) -> dict[str, Any]:
+    def serialize_entry(self, entry: RouteEntry) -> dict[str, Any]:
         return {
             "route_id": entry.route_id,
             "graph_id": entry.graph_id,
@@ -105,6 +106,7 @@ class RouteLibraryService:
         stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
+        runway_interface_node: str | None = None,
         status: str | None = None,
         all_graphs: bool = False,
         sort_by: str | None = None,
@@ -139,6 +141,7 @@ class RouteLibraryService:
             stand_refs=normalized_stands,
             runway_ref=normalized_runway,
             runway_refs=normalized_runways,
+            runway_interface_node=(runway_interface_node or "").strip() or None,
             status=normalized_status,
             query=query,
             sort_by=sort_by,
@@ -176,6 +179,7 @@ class RouteLibraryService:
         stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
+        runway_interface_node: str | None = None,
         status: str | None = None,
     ) -> dict[str, Any]:
         """Return selectable (current-graph) route_ids matching active filters."""
@@ -202,6 +206,7 @@ class RouteLibraryService:
             stand_refs=normalized_stands,
             runway_ref=normalized_runway,
             runway_refs=normalized_runways,
+            runway_interface_node=(runway_interface_node or "").strip() or None,
             status=normalized_status,
             query=query,
         )
@@ -336,7 +341,7 @@ class RouteLibraryService:
         except (PathGraphMismatch, ValueError, KeyError) as error:
             raise ValueError(f"路径无法在当前机场图上解析：{error}") from error
         return {
-            "route": self._serialize(entry),
+            "route": self.serialize_entry(entry),
             "path": path_geojson(path),
         }
 
@@ -354,11 +359,78 @@ class RouteLibraryService:
                 continue
             items.append(
                 {
-                    "route": self._serialize(entry),
+                    "route": self.serialize_entry(entry),
                     "edges": [(edge.from_, edge.to_, edge.key_) for edge in entry.edges],
                 }
             )
         return {"items": items, "missing_ids": missing_ids}
+
+    def _sync_rejected_route_issues(
+        self,
+        updated_ids: Sequence[str],
+        *,
+        target_status: RouteStatus,
+        previous_entries: Mapping[str, RouteEntry],
+        note: str | None,
+        use_note_override: bool,
+        connection: DatabaseSession,
+    ) -> None:
+        if not updated_ids:
+            return
+        if target_status == RouteStatus.REJECTED:
+            newly_rejected_ids = [
+                route_id
+                for route_id in updated_ids
+                if (prev := previous_entries.get(route_id)) is None
+                or prev.status != RouteStatus.REJECTED
+            ]
+            if not newly_rejected_ids:
+                return
+            matches = self.repository.list_flight_matches_for_routes(
+                newly_rejected_ids,
+                connection=connection,
+            )
+            if not matches:
+                return
+            records: list[tuple[str, str, str | None, str | None]] = []
+            for route_id, movement, flight_id in matches:
+                prev = previous_entries.get(route_id)
+                effective_note = (
+                    note
+                    if use_note_override
+                    else (note if note is not None else (prev.note if prev is not None else None))
+                )
+                reason = effective_note or "路径已驳回"
+                graph_id = prev.graph_id if prev is not None else self.graph_id
+                records.append((movement, flight_id, reason, graph_id))
+            self.flight_database.issues.add(records, connection=connection)
+            return
+
+        unrejected_ids = [
+            route_id
+            for route_id in updated_ids
+            if (prev := previous_entries.get(route_id)) is not None
+            and prev.status == RouteStatus.REJECTED
+        ]
+        if not unrejected_ids:
+            return
+        matches = self.repository.list_flight_matches_for_routes(
+            unrejected_ids,
+            connection=connection,
+        )
+        candidate_pairs = list(
+            dict.fromkeys((movement, flight_id) for _, movement, flight_id in matches)
+        )
+        if not candidate_pairs:
+            return
+        still_rejected = self.repository.filter_flights_with_rejected_routes(
+            candidate_pairs,
+            graph_id=self.graph_id,
+            connection=connection,
+        )
+        to_remove = [pair for pair in candidate_pairs if pair not in still_rejected]
+        if to_remove:
+            self.flight_database.issues.remove(to_remove, connection=connection)
 
     def update_review(
         self,
@@ -369,18 +441,32 @@ class RouteLibraryService:
     ) -> dict[str, Any]:
         if self.flight_database.read_only:
             raise ValueError("当前数据库为只读模式，无法更新路径审校状态")
+        target_status = RouteStatus(status)
         cleaned_note = (note.strip() or None) if note is not None else None
         try:
-            updated = self.repository.update_status(
-                route_id,
-                RouteStatus(status),
-                note=cleaned_note,
-            )
+            with self.flight_database.postgres.connection(write=True) as connection:
+                previous = self.repository.get(route_id, connection=connection)
+                if previous is None:
+                    raise KeyError(f"Unknown route_id: {route_id!r}")
+                updated = self.repository.update_status(
+                    route_id,
+                    target_status,
+                    note=cleaned_note,
+                    connection=connection,
+                )
+                self._sync_rejected_route_issues(
+                    [updated.route_id],
+                    target_status=updated.status,
+                    previous_entries={previous.route_id: previous},
+                    note=cleaned_note,
+                    use_note_override=True,
+                    connection=connection,
+                )
         except KeyError:
             raise
         except self.flight_database.database_error as error:
             raise RuntimeError("路径审校更新失败") from error
-        return self._serialize(updated)
+        return self.serialize_entry(updated)
 
     def batch_update_review(
         self,
@@ -391,14 +477,29 @@ class RouteLibraryService:
     ) -> dict[str, Any]:
         if self.flight_database.read_only:
             raise ValueError("当前数据库为只读模式，无法更新路径审校状态")
-        normalized_status = RouteStatus(status).value
+        target_status = RouteStatus(status)
+        normalized_status = target_status.value
         cleaned_note = (note.strip() or None) if note is not None else None
         try:
-            updated_ids = self.repository.batch_update_status(
-                route_ids,
-                normalized_status,
-                note=cleaned_note,
-            )
+            with self.flight_database.postgres.connection(write=True) as connection:
+                previous_entries = {
+                    entry.route_id: entry
+                    for entry in self.repository.get_many(route_ids, connection=connection)
+                }
+                updated_ids = self.repository.batch_update_status(
+                    route_ids,
+                    normalized_status,
+                    note=cleaned_note,
+                    connection=connection,
+                )
+                self._sync_rejected_route_issues(
+                    updated_ids,
+                    target_status=target_status,
+                    previous_entries=previous_entries,
+                    note=cleaned_note,
+                    use_note_override=False,
+                    connection=connection,
+                )
         except self.flight_database.database_error as error:
             raise RuntimeError("批量路径审校更新失败") from error
         return {
@@ -485,10 +586,9 @@ class RouteLibraryService:
         resolved: Mapping[str, Any],
     ) -> list[MatchedRouteItem]:
         """Collect only in-memory active/ephemeral overrides without scanning PostgreSQL."""
-        owner = getattr(self.results, "_owner", None)
-        if owner is not None:
-            with self.lock:
-                mem_results = {**owner._ephemeral, **owner._active}
+        snapshot_fn = getattr(self.results, "memory_results_snapshot", None)
+        if callable(snapshot_fn):
+            mem_results = snapshot_fn()
         else:
             with self.lock:
                 mem_results = dict(self.results)

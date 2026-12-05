@@ -209,18 +209,43 @@ export function useDeckTrafficLayer({
     };
   }, [flights, useWebGLFlights]);
 
-  const highlightData = useMemo<DeckPathDatum[]>(() => {
+  const { highlightData, highlightPoints } = useMemo(() => {
     const active = hoveredTarget ?? clickedTarget;
-    if (!active) return [];
+    if (!active) {
+      return {
+        highlightData: [] as DeckPathDatum[],
+        highlightPoints: [] as Array<{ position: [number, number]; color: RgbaColor }>,
+      };
+    }
     const bucket = active.kind === 'route' ? routeByKey.get(active.key) : flightByKey.get(active.key);
-    if (!bucket || bucket.length === 0) return [];
-    return bucket.map(item => ({
+    if (!bucket || bucket.length === 0) {
+      return {
+        highlightData: [] as DeckPathDatum[],
+        highlightPoints: [] as Array<{ position: [number, number]; color: RgbaColor }>,
+      };
+    }
+    const paths: DeckPathDatum[] = bucket.map(item => ({
       ...item,
-      color: [item.color[0], item.color[1], item.color[2], 255],
+      color: [item.color[0], item.color[1], item.color[2], 255] as RgbaColor,
       haloAlpha: 245,
       width: item.width + 1.8,
     }));
-  }, [hoveredTarget, clickedTarget, routeByKey, flightByKey]);
+    const points: Array<{ position: [number, number]; color: RgbaColor }> = [];
+    if (active.kind === 'flight') {
+      const flightEntry = flights.get(active.key);
+      if (flightEntry?.trajectoryVisible) {
+        const line = flightEntry.geometry.flight.features.find(f => f.geometry.type === 'LineString');
+        if (line && line.geometry.type === 'LineString') {
+          const hex = flightColors[flightEntry.slot % flightColors.length];
+          const stroke = hexToRgba(hex, 255);
+          for (const coord of line.geometry.coordinates as Array<[number, number]>) {
+            points.push({ position: coord, color: stroke });
+          }
+        }
+      }
+    }
+    return { highlightData: paths, highlightPoints: points };
+  }, [hoveredTarget, clickedTarget, routeByKey, flightByKey, flights]);
 
   useEffect(() => {
     const overlay = overlayRef.current;
@@ -396,6 +421,23 @@ export function useDeckTrafficLayer({
         }),
       );
     }
+    if (highlightPoints.length > 0) {
+      layers.push(
+        new ScatterplotLayer<{ position: [number, number]; color: RgbaColor }>({
+          id: 'webgl-highlight-points',
+          data: highlightPoints,
+          getPosition: d => d.position,
+          getFillColor: [255, 255, 255, 255],
+          getLineColor: d => d.color,
+          getRadius: 4,
+          radiusUnits: 'pixels',
+          stroked: true,
+          lineWidthUnits: 'pixels',
+          getLineWidth: 2,
+          pickable: false,
+        }),
+      );
+    }
     overlay.setLayers(
       layers,
       payload => {
@@ -416,6 +458,7 @@ export function useDeckTrafficLayer({
     flightOriginData,
     flightArrows,
     highlightData,
+    highlightPoints,
     flightClickHandler,
     routeClickHandler,
   ]);

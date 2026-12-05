@@ -207,6 +207,15 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ active = true
                             点击复制 {item.route_id}
                           </TooltipContent>
                         </Tooltip>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          className="font-mono text-muted-foreground"
+                          aria-label={`筛选跑道口 ${item.runway_interface_node}`}
+                          onClick={() => ctrl.applyImmediatePatch({ runwayInterfaceNode: item.runway_interface_node })}
+                        >
+                          {item.runway_interface_node}
+                        </Button>
                         {ctrl.anomalousIdSet.has(item.route_id) && (
                           <Badge variant="warning" className="h-5 px-1.5 text-[11px]">
                             异常

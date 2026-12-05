@@ -113,8 +113,67 @@ def test_python_package_dependencies_are_acyclic_and_layered():
             dfs(pkg, [pkg])
 
 
+ALLOWED_WORKBENCH_SUBPACKAGE_DEPS: dict[str, set[str]] = {
+    "shared": set(),
+    "graph": {"shared"},
+    "routes": {"shared"},
+    "flights": {"shared", "routes"},
+}
+
+
+def test_airport_workbench_subpackage_boundaries():
+    """Enforce unidirectional subpackage dependencies inside src/airport_workbench/."""
+    wb_dir = SRC_DIR / "airport_workbench"
+    subpackages = {
+        path.name
+        for path in wb_dir.iterdir()
+        if path.is_dir() and not path.name.startswith("_") and path.name != "web_dist"
+    }
+    assert subpackages == set(ALLOWED_WORKBENCH_SUBPACKAGE_DEPS), (
+        f"Update ALLOWED_WORKBENCH_SUBPACKAGE_DEPS for subpackages: {sorted(subpackages)}"
+    )
+
+    violations: list[str] = []
+    for py_file in wb_dir.rglob("*.py"):
+        rel = py_file.relative_to(wb_dir)
+        if len(rel.parts) < 2:
+            continue
+        owner = rel.parts[0]
+        if owner not in subpackages:
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            target: str | None = None
+            if isinstance(node, ast.ImportFrom):
+                if node.level == 2 and node.module:
+                    target = node.module.split(".")[0]
+                elif (
+                    node.level == 0
+                    and node.module
+                    and node.module.startswith("airport_workbench.")
+                ):
+                    parts = node.module.split(".")
+                    if len(parts) >= 2:
+                        target = parts[1]
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith("airport_workbench."):
+                        parts = alias.name.split(".")
+                        if len(parts) >= 2:
+                            target = parts[1]
+            if target in subpackages and target != owner:
+                if target not in ALLOWED_WORKBENCH_SUBPACKAGE_DEPS[owner]:
+                    violations.append(
+                        f"airport_workbench/{rel.as_posix()} imports forbidden "
+                        f"subpackage {target!r}"
+                    )
+    assert not violations, "airport_workbench subpackage boundary violations:\n" + "\n".join(
+        violations
+    )
+
+
 def test_no_ddl_create_table_in_python_source():
-    """Enforce Paradigm 1: all DuckDB table DDL lives in sql/schema/, Python only does CRUD."""
+    """Enforce Paradigm 1: all PostgreSQL table DDL lives in sql/schema/, Python only does CRUD."""
     pattern = re.compile(r"\bCREATE\s+(?:OR\s+REPLACE\s+)?TABLE\b", re.IGNORECASE)
     offenders: list[str] = []
     for py_file in (*SRC_DIR.rglob("*.py"), *SCRIPTS_DIR.rglob("*.py")):

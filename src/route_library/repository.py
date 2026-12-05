@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any
 
-from db import PostgresConnection
+from db import DatabaseSession, PostgresConnection
 
 from .models import (
     RouteEntry,
@@ -169,8 +170,43 @@ class RouteLibraryRepository:
         if not flight_matches:
             return
         deduped = list(
-            {(item.route_id, item.flight_id): item for item in flight_matches}.values()
+            {
+                (item.route_id, item.movement, item.flight_id): item
+                for item in flight_matches
+            }.values()
         )
+        incoming_route_ids = list(dict.fromkeys(item.route_id for item in deduped))
+        incoming_pairs = list(dict.fromkeys((item.movement, item.flight_id) for item in deduped))
+        removed_route_ids: list[str] = []
+        for offset in range(0, len(incoming_pairs), BATCH_INSERT_SIZE):
+            pair_chunk = incoming_pairs[offset : offset + BATCH_INSERT_SIZE]
+            rows = connection.execute(
+                f"""
+                WITH incoming_graphs AS (
+                    SELECT DISTINCT graph_id
+                    FROM {ROUTE_LIBRARY_TABLE}
+                    WHERE route_id = ANY(CAST(:incoming_route_ids AS TEXT[]))
+                )
+                DELETE FROM {ROUTE_FLIGHT_MATCHES_TABLE} AS rfm
+                USING {ROUTE_LIBRARY_TABLE} AS rl,
+                      incoming_graphs AS ig,
+                      UNNEST(
+                          CAST(:movements AS TEXT[]),
+                          CAST(:flight_ids AS TEXT[])
+                      ) AS target(movement, flight_id)
+                WHERE rfm.route_id = rl.route_id
+                  AND rl.graph_id = ig.graph_id
+                  AND rfm.movement = target.movement
+                  AND rfm.flight_id = target.flight_id
+                RETURNING rfm.route_id
+                """,
+                {
+                    "incoming_route_ids": incoming_route_ids,
+                    "movements": [movement for movement, _ in pair_chunk],
+                    "flight_ids": [flight_id for _, flight_id in pair_chunk],
+                },
+            ).fetchall()
+            removed_route_ids.extend(str(row[0]) for row in rows)
         for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
             chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
             connection.execute(
@@ -189,7 +225,7 @@ class RouteLibraryRepository:
                     "flight_ids": [item.flight_id for item in chunk],
                 },
             )
-        affected_route_ids = list(dict.fromkeys(item.route_id for item in deduped))
+        affected_route_ids = list(dict.fromkeys([*removed_route_ids, *incoming_route_ids]))
         self._sync_flight_counts(connection, affected_route_ids)
 
     def _sync_flight_counts(
@@ -197,22 +233,72 @@ class RouteLibraryRepository:
         connection: Any,
         route_ids: Sequence[str],
     ) -> None:
-        for offset in range(0, len(route_ids), BATCH_INSERT_SIZE):
-            chunk = list(route_ids[offset : offset + BATCH_INSERT_SIZE])
+        deduped = list(dict.fromkeys(route_ids))
+        for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
+            chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
             connection.execute(
                 f"""
-                UPDATE {ROUTE_LIBRARY_TABLE} r
-                SET flight_count = counts.cnt
-                FROM (
+                UPDATE {ROUTE_LIBRARY_TABLE} AS r
+                SET flight_count = COALESCE(counts.cnt, 0)
+                FROM UNNEST(CAST(:route_ids AS TEXT[])) AS target(route_id)
+                LEFT JOIN (
                     SELECT route_id, COUNT(*)::INTEGER AS cnt
                     FROM {ROUTE_FLIGHT_MATCHES_TABLE}
                     WHERE route_id = ANY(CAST(:route_ids AS TEXT[]))
                     GROUP BY route_id
-                ) counts
-                WHERE r.route_id = counts.route_id
+                ) AS counts
+                  ON counts.route_id = target.route_id
+                WHERE r.route_id = target.route_id
                 """,
                 {"route_ids": chunk},
             )
+
+    def remove_flight_matches(
+        self,
+        graph_id: str,
+        pairs: Sequence[tuple[str, str]],
+        *,
+        connection: DatabaseSession | None = None,
+    ) -> int:
+        """Delete flight-route bindings for ``pairs`` in ``graph_id`` and resync flight_count."""
+        deduped = list(dict.fromkeys(pairs))
+        if not deduped:
+            return 0
+        deleted = 0
+        affected_route_ids: list[str] = []
+        scope = (
+            nullcontext(connection)
+            if connection is not None
+            else self._database.connection(write=True)
+        )
+        with scope as conn:
+            for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
+                chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
+                rows = conn.execute(
+                    f"""
+                    DELETE FROM {ROUTE_FLIGHT_MATCHES_TABLE} AS rfm
+                    USING {ROUTE_LIBRARY_TABLE} AS rl,
+                          UNNEST(
+                              CAST(:movements AS TEXT[]),
+                              CAST(:flight_ids AS TEXT[])
+                          ) AS target(movement, flight_id)
+                    WHERE rfm.route_id = rl.route_id
+                      AND rl.graph_id = :graph_id
+                      AND rfm.movement = target.movement
+                      AND rfm.flight_id = target.flight_id
+                    RETURNING rfm.route_id
+                    """,
+                    {
+                        "graph_id": graph_id,
+                        "movements": [movement for movement, _ in chunk],
+                        "flight_ids": [flight_id for _, flight_id in chunk],
+                    },
+                ).fetchall()
+                deleted += len(rows)
+                affected_route_ids.extend(str(row[0]) for row in rows)
+            if affected_route_ids:
+                self._sync_flight_counts(conn, affected_route_ids)
+        return deleted
 
     def upsert_routes(
         self,
@@ -254,10 +340,20 @@ class RouteLibraryRepository:
             self._insert_flight_matches(connection, flight_matches)
             return len(deleted_rows), inserted, existing
 
-    def get(self, route_id: str) -> RouteEntry | None:
+    def get(
+        self,
+        route_id: str,
+        *,
+        connection: DatabaseSession | None = None,
+    ) -> RouteEntry | None:
         columns = ", ".join(ROUTE_LIBRARY_COLUMNS)
-        with self._database.connection() as connection:
-            row = connection.execute(
+        scope = (
+            nullcontext(connection)
+            if connection is not None
+            else self._database.connection()
+        )
+        with scope as conn:
+            row = conn.execute(
                 f"SELECT {columns} FROM {ROUTE_LIBRARY_TABLE} WHERE route_id = :route_id",
                 {"route_id": route_id},
             ).mappings().fetchone()
@@ -268,6 +364,7 @@ class RouteLibraryRepository:
         route_ids: Sequence[str],
         *,
         graph_id: str | None = None,
+        connection: DatabaseSession | None = None,
     ) -> list[RouteEntry]:
         """Fetch multiple RouteEntries preserving input order for found IDs."""
         deduped = list(dict.fromkeys(route_ids))
@@ -280,8 +377,13 @@ class RouteLibraryRepository:
             clauses.append("graph_id = :graph_id")
             params["graph_id"] = graph_id
         where = " AND ".join(clauses)
-        with self._database.connection() as connection:
-            rows = connection.execute(
+        scope = (
+            nullcontext(connection)
+            if connection is not None
+            else self._database.connection()
+        )
+        with scope as conn:
+            rows = conn.execute(
                 f"SELECT {columns} FROM {ROUTE_LIBRARY_TABLE} WHERE {where}",
                 params,
             ).mappings()
@@ -307,6 +409,77 @@ class RouteLibraryRepository:
                 {"route_id": route_id},
             ).fetchall()
             return [(str(row[0]), str(row[1])) for row in rows]
+
+    def list_flight_matches_for_routes(
+        self,
+        route_ids: Sequence[str],
+        *,
+        connection: DatabaseSession | None = None,
+    ) -> list[tuple[str, str, str]]:
+        """Return ``(route_id, movement, flight_id)`` rows for multiple routes."""
+        deduped = list(dict.fromkeys(route_ids))
+        if not deduped:
+            return []
+        scope = (
+            nullcontext(connection)
+            if connection is not None
+            else self._database.connection()
+        )
+        with scope as conn:
+            rows = conn.execute(
+                f"SELECT route_id, movement, flight_id FROM {ROUTE_FLIGHT_MATCHES_TABLE} "
+                "WHERE route_id = ANY(CAST(:route_ids AS TEXT[])) "
+                "ORDER BY route_id, movement, flight_id",
+                {"route_ids": deduped},
+            ).fetchall()
+            return [(str(row[0]), str(row[1]), str(row[2])) for row in rows]
+
+    def filter_flights_with_rejected_routes(
+        self,
+        pairs: Sequence[tuple[str, str]],
+        *,
+        graph_id: str | None = None,
+        connection: DatabaseSession | None = None,
+    ) -> set[tuple[str, str]]:
+        """Return the subset of ``(movement, flight_id)`` still linked to any rejected route."""
+        deduped = list(dict.fromkeys(pairs))
+        if not deduped:
+            return set()
+        still_rejected: set[tuple[str, str]] = set()
+        graph_clause = " AND rl.graph_id = :graph_id" if graph_id is not None else ""
+        scope = (
+            nullcontext(connection)
+            if connection is not None
+            else self._database.connection()
+        )
+        with scope as conn:
+            for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
+                chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
+                params: dict[str, Any] = {
+                    "movements": [movement for movement, _ in chunk],
+                    "flight_ids": [flight_id for _, flight_id in chunk],
+                    "rejected_status": RouteStatus.REJECTED.value,
+                }
+                if graph_id is not None:
+                    params["graph_id"] = graph_id
+                rows = conn.execute(
+                    f"""
+                    SELECT DISTINCT rfm.movement, rfm.flight_id
+                    FROM {ROUTE_FLIGHT_MATCHES_TABLE} AS rfm
+                    JOIN {ROUTE_LIBRARY_TABLE} AS rl
+                      ON rl.route_id = rfm.route_id
+                    JOIN UNNEST(
+                        CAST(:movements AS TEXT[]),
+                        CAST(:flight_ids AS TEXT[])
+                    ) AS target(movement, flight_id)
+                      ON rfm.movement = target.movement
+                     AND rfm.flight_id = target.flight_id
+                    WHERE rl.status = :rejected_status{graph_clause}
+                    """,
+                    params,
+                ).fetchall()
+                still_rejected.update((str(row[0]), str(row[1])) for row in rows)
+        return still_rejected
 
     def list_active_od_keys(
         self,
@@ -423,6 +596,7 @@ class RouteLibraryRepository:
         stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
+        runway_interface_node: str | None = None,
         status: RouteStatus | str | None = None,
         query: str = "",
         sort_by: str | None = None,
@@ -458,6 +632,9 @@ class RouteLibraryRepository:
             normalized_runways = [normalize_runway_ref(item) for item in runway_refs]
             filter_clauses.append("runway_ref = ANY(CAST(:runway_refs AS TEXT[]))")
             filter_params["runway_refs"] = normalized_runways
+        if runway_interface_node is not None:
+            filter_clauses.append("runway_interface_node = :runway_interface_node")
+            filter_params["runway_interface_node"] = runway_interface_node
         if status is not None:
             filter_clauses.append("status = :status")
             filter_params["status"] = RouteStatus(status).value
@@ -531,6 +708,7 @@ class RouteLibraryRepository:
         stand_refs: Sequence[str] | None = None,
         runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
+        runway_interface_node: str | None = None,
         status: RouteStatus | str | None = None,
         query: str = "",
     ) -> list[str]:
@@ -557,6 +735,9 @@ class RouteLibraryRepository:
             normalized_runways = [normalize_runway_ref(item) for item in runway_refs]
             filter_clauses.append("runway_ref = ANY(CAST(:runway_refs AS TEXT[]))")
             filter_params["runway_refs"] = normalized_runways
+        if runway_interface_node is not None:
+            filter_clauses.append("runway_interface_node = :runway_interface_node")
+            filter_params["runway_interface_node"] = runway_interface_node
         if status is not None:
             filter_clauses.append("status = :status")
             filter_params["status"] = RouteStatus(status).value
@@ -587,13 +768,19 @@ class RouteLibraryRepository:
         status: RouteStatus | str,
         *,
         note: str | None = None,
+        connection: DatabaseSession | None = None,
     ) -> RouteEntry:
         """Update review status and note for an existing route."""
         normalized_status = RouteStatus(status).value
         now = datetime.now(timezone.utc)
         columns = ", ".join(ROUTE_LIBRARY_COLUMNS)
-        with self._database.connection(write=True) as connection:
-            row = connection.execute(
+        scope = (
+            nullcontext(connection)
+            if connection is not None
+            else self._database.connection(write=True)
+        )
+        with scope as conn:
+            row = conn.execute(
                 f"UPDATE {ROUTE_LIBRARY_TABLE} "
                 "SET status = :status, note = :note, updated_at = :updated_at "
                 "WHERE route_id = :route_id "
@@ -615,6 +802,7 @@ class RouteLibraryRepository:
         status: RouteStatus | str,
         *,
         note: str | None = None,
+        connection: DatabaseSession | None = None,
     ) -> list[str]:
         """Update review status for multiple routes in one write transaction."""
         deduped = list(dict.fromkeys(route_ids))
@@ -622,8 +810,13 @@ class RouteLibraryRepository:
             return []
         normalized_status = RouteStatus(status).value
         now = datetime.now(timezone.utc)
-        with self._database.connection(write=True) as connection:
-            rows = connection.execute(
+        scope = (
+            nullcontext(connection)
+            if connection is not None
+            else self._database.connection(write=True)
+        )
+        with scope as conn:
+            rows = conn.execute(
                 f"UPDATE {ROUTE_LIBRARY_TABLE} "
                 "SET status = :status, "
                 "note = COALESCE(:note, note), "

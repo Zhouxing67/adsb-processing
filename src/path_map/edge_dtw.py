@@ -10,14 +10,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from math import inf, log, pi
+from math import hypot, inf, log, pi
 
 import networkx as nx
 import numpy as np
-from shapely.geometry import Point
 
 from .candidates import Candidate
 from .path import DirectedEdge, DirectedEdgeId
+from .recovery import PointLike
 from .router import DirectedNetworkRouter
 from .viterbi import viterbi
 
@@ -58,22 +58,22 @@ def directed_edge_distances(
 
 def _build_emission_layers(
     observation_candidates: Sequence[Sequence[Candidate]],
-    observations: Sequence[Point],
+    observations: Sequence[PointLike],
     router: DirectedNetworkRouter,
     sigma: float,
     *,
     start_edges: Iterable[DirectedEdgeId] | None = None,
     end_edges: Iterable[DirectedEdgeId] | None = None,
-) -> tuple[list[dict[DirectedEdgeId, float]], list[Point]]:
+) -> tuple[list[dict[DirectedEdgeId, float]], list[PointLike]]:
     """Build per-layer ``{directed_edge: emission_log_score}`` maps and reference points."""
     if not observation_candidates:
         raise nx.NetworkXNoPath("No reachable candidate sequence")
 
     emission_layers: list[dict[DirectedEdgeId, float]] = []
-    layer_points: list[Point] = []
+    layer_points: list[PointLike] = []
 
     def _append_boundary(
-        edges: Iterable[DirectedEdgeId], ref_point: Point, label: str
+        edges: Iterable[DirectedEdgeId], ref_point: PointLike, label: str
     ) -> None:
         valid = {edge: 0.0 for edge in edges}
         if not valid:
@@ -201,7 +201,7 @@ class ArrivalTransitionStep:
 
 def decode_arrival_route(
     observation_candidates: Sequence[Sequence[Candidate]],
-    observations: Sequence[Point],
+    observations: Sequence[PointLike],
     router: DirectedNetworkRouter,
     sigma: float,
     *,
@@ -314,13 +314,13 @@ class DepartureTransitionStep:
 
 def decode_departure_route(
     observation_candidates: Sequence[Sequence[Candidate]],
-    observations: Sequence[Point],
+    observations: Sequence[PointLike],
     router: DirectedNetworkRouter,
     sigma: float,
     *,
     length_scale_m: float = DEFAULT_LENGTH_SCALE_M,
     max_pushback_radius_m: float | None = None,
-    reversal_origin: Point | None = None,
+    reversal_origin: PointLike | None = None,
     start_edges: Iterable[DirectedEdgeId] | None = None,
     end_edges: Iterable[DirectedEdgeId] | None = None,
 ) -> list[DirectedEdge]:
@@ -349,13 +349,15 @@ def decode_departure_route(
         emission_values.append(layer_scores + layer_scores)
 
     # 2. Gate pushback reversal to steps within max_pushback_radius_m of the stand origin.
+    origin_x, origin_y = origin.x, origin.y
     step_scorers = [
         DepartureTransitionStep(
             router=router,
             length_scale_m=length_scale_m,
             allow_reversal=(
                 max_pushback_radius_m is None
-                or layer_points[step - 1].distance(origin) <= max_pushback_radius_m
+                or hypot(layer_points[step - 1].x - origin_x, layer_points[step - 1].y - origin_y)
+                <= max_pushback_radius_m
             ),
         )
         for step in range(1, len(state_layers))

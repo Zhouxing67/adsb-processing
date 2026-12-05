@@ -3885,6 +3885,22 @@
           },
           {
             "in": "query",
+            "name": "runway_interface_node",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runway Interface Node"
+            }
+          },
+          {
+            "in": "query",
             "name": "status",
             "required": false,
             "schema": {
@@ -4029,6 +4045,22 @@
               },
               "title": "Runway Refs",
               "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "runway_interface_node",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Runway Interface Node"
             }
           },
           {

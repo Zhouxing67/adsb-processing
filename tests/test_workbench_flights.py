@@ -14,8 +14,6 @@ from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
 from airport_workbench.app import create_app
-from airport_workbench.editor import EditorSession
-from airport_workbench.flight_match_tasks import FlightMatchTasks
 from airport_workbench.flights import (
     CataloguePageOutOfRange,
     FlightFilter,
@@ -23,6 +21,8 @@ from airport_workbench.flights import (
 from airport_workbench.flights import (
     FlightWorkbench as DatabaseFlightWorkbench,
 )
+from airport_workbench.flights.match_tasks import FlightMatchTasks
+from airport_workbench.graph.editor import EditorSession
 from flight import Flight
 from flight.flight_repository import database_flight_key
 from path_map import MapMatchingError, MapMatchingFailure, MatchConfig, Path
@@ -224,7 +224,7 @@ def test_partial_match_failure_keeps_other_success(monkeypatch: pytest.MonkeyPat
                 raise MapMatchingError(MapMatchingFailure.NO_CANDIDATES, "no candidate")
             return object()
 
-    monkeypatch.setattr("airport_workbench.flight_match_tasks.Matcher", FakeMatcher)
+    monkeypatch.setattr("airport_workbench.flights.match_tasks.Matcher", FakeMatcher)
     workbench = FlightWorkbench(SmallGraph(), [flight("good"), flight("bad")])
     keys = list(workbench.items)
     key_by_id = {item.flight_id: key for key, item in workbench.items.items()}
@@ -260,11 +260,11 @@ def test_background_match_failure_marks_pending_and_resets_parallel_matcher(
         raise OSError("worker pool unavailable")
 
     monkeypatch.setattr(
-        "airport_workbench.flight_match_tasks.FlightMatchTasks._use_parallel",
+        "airport_workbench.flights.match_tasks.FlightMatchTasks._use_parallel",
         lambda _tasks, _count: True,
     )
     monkeypatch.setattr(
-        "airport_workbench.flight_match_tasks.FlightMatchTasks._run_parallel",
+        "airport_workbench.flights.match_tasks.FlightMatchTasks._run_parallel",
         fail_parallel,
     )
     flights = {key: flight(key) for key in ("one", "two")}
@@ -310,7 +310,7 @@ def test_retry_does_not_rewrite_completed_task_progress(
         def submit(self, function: object, *args: object) -> None:
             function(*args)  # type: ignore[operator]
 
-    monkeypatch.setattr("airport_workbench.flight_match_tasks.Matcher", FakeMatcher)
+    monkeypatch.setattr("airport_workbench.flights.match_tasks.Matcher", FakeMatcher)
     workbench = FlightWorkbench(SmallGraph(), [flight("retry")])
     workbench.match_tasks.executor.shutdown(wait=True)
     workbench.match_tasks.executor = InlineExecutor()  # type: ignore[assignment]
@@ -406,7 +406,7 @@ def test_real_path_and_nan_fields_serialize_through_all_endpoints(monkeypatch) -
             matched.set()
             return Path(self.graph, [("1", "2", 0)])
 
-    monkeypatch.setattr("airport_workbench.flight_match_tasks.Matcher", FakeMatcher)
+    monkeypatch.setattr("airport_workbench.flights.match_tasks.Matcher", FakeMatcher)
     app = create_app(EditorSession(airport_graph), flight_database=store)
 
     with TestClient(app) as client:
@@ -546,7 +546,7 @@ def test_close_finishes_current_flight_and_cancels_queued_work(monkeypatch):
                 raise RuntimeError("test did not release matcher")
             return object()
 
-    monkeypatch.setattr("airport_workbench.flight_match_tasks.Matcher", BlockingMatcher)
+    monkeypatch.setattr("airport_workbench.flights.match_tasks.Matcher", BlockingMatcher)
     workbench = FlightWorkbench(SmallGraph(), [flight("active"), flight("next"), flight("queued")])
     active, following, queued = workbench.items
     workbench.submit([active, following])
@@ -590,7 +590,7 @@ def test_flight_match_tasks_tracks_progress_and_preload_fallback(
                 raise MapMatchingError(MapMatchingFailure.NO_LEGAL_PATH, "blocked")
             return object()
 
-    monkeypatch.setattr("airport_workbench.flight_match_tasks.Matcher", FakeMatcher)
+    monkeypatch.setattr("airport_workbench.flights.match_tasks.Matcher", FakeMatcher)
     flights = {"good": flight("good"), "bad": flight("bad")}
 
     def load_one(key: str) -> Flight:

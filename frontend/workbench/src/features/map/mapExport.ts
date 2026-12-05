@@ -4,6 +4,7 @@ import type {
   SourceEdgeFeatureCollection,
   WorkbenchState,
 } from '../../api/types';
+import { extractFlightObservationCoords } from '../../domain/edgeGeometryIndex';
 import type { LngLat } from '../../domain/geometry';
 import { segmentScreenAngleDegrees } from '../../domain/geometry';
 import { FLIGHT_COLORS, ROUTE_COLORS } from '../../domain/palette';
@@ -398,16 +399,13 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
             dashArray: '8 6',
           }),
         );
-        let firstPoint: [number, number] | null = null;
-        for (const feature of entry.geometry.flight.features) {
-          if (feature.geometry.type === 'Point') {
-            const [lng, lat] = feature.geometry.coordinates as [number, number];
-            if (!firstPoint) firstPoint = [lng, lat];
-            const pt = toSvg(lng, lat);
-            trajectories.push(
-              `<circle cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="${fmt(4 * STROKE_SCALE)}" fill="#ffffff" stroke="${escapeHtml(color)}" stroke-width="2"/>`,
-            );
-          }
+        const obsCoords = extractFlightObservationCoords(entry.geometry.flight);
+        const firstPoint = obsCoords[0] ?? null;
+        for (const [lng, lat] of obsCoords) {
+          const pt = toSvg(lng, lat);
+          trajectories.push(
+            `<circle cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="${fmt(4 * STROKE_SCALE)}" fill="#ffffff" stroke="${escapeHtml(color)}" stroke-width="2"/>`,
+          );
         }
         if (firstPoint) {
           badges.push(renderFlightBadgeSvg(toSvg(firstPoint[0], firstPoint[1]), String(entry.slot + 1), color, 11));

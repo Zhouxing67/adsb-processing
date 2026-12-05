@@ -22,7 +22,7 @@ from airport_surface import (
     validate_edge_sources,
 )
 from airport_workbench import EditorSession
-from airport_workbench.editor import GraphObjectNotFound
+from airport_workbench.graph.editor import GraphObjectNotFound
 
 PROJECTION = Proj(proj="tmerc", lat_0=40.0, lon_0=116.0, units="m")
 TO_WGS84 = Transformer.from_proj(PROJECTION, AirportGraph.wgs84, always_xy=True)

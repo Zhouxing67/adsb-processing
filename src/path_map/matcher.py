@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from functools import cached_property, lru_cache
 
 import networkx as nx
-from shapely.geometry import Point
 
 from airport_surface import AirportGraph
 from flight import Flight, MovementType
@@ -16,8 +15,9 @@ from .candidates import Candidate, CandidateIndex
 from .edge_dtw import decode_arrival_route, decode_departure_route
 from .models import FlightOD, MapMatchingError, MapMatchingFailure, MatchConfig
 from .path import DirectedEdge, DirectedEdgeId, Path
-from .recovery import project_observations
+from .recovery import PointLike, ProjectedPoint, project_observations
 from .router import DirectedNetworkRouter
+from .runway_direction import infer_single_runway_ref
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +117,7 @@ class Matcher:
 
     def _prepare_observation_layers(
         self, flight: Flight
-    ) -> tuple[list[list[Candidate]], list[Point]]:
+    ) -> tuple[list[list[Candidate]], list[ProjectedPoint]]:
         """Project observations, batch-query candidates, and drop frames with no hits."""
         observations = project_observations(self.airport_graph, flight)
         candidate_lists = self.index.candidates_batch(
@@ -125,7 +125,7 @@ class Matcher:
             self.config.candidate_radius,
             self.config.max_candidates,
         )
-        matched_observations: list[Point] = []
+        matched_observations: list[ProjectedPoint] = []
         layers: list[list[Candidate]] = []
         for point, candidates in zip(observations, candidate_lists):
             if not candidates:
@@ -150,7 +150,7 @@ class Matcher:
         self,
         flight: Flight,
         layers: list[list[Candidate]],
-        matched_observations: list[Point],
+        matched_observations: list[ProjectedPoint],
         is_departure: bool,
     ) -> Path | None:
         """Decode without OD constraints; accept iff trimmed endpoints match stand/runway rules."""
@@ -169,7 +169,7 @@ class Matcher:
         self,
         flight: Flight,
         layers: list[list[Candidate]],
-        matched_observations: list[Point],
+        matched_observations: list[ProjectedPoint],
         is_departure: bool,
     ) -> Path:
         """Decode with zero-emission stand/runway boundary layers anchored to flight OD."""
@@ -220,12 +220,12 @@ class Matcher:
     def _decode(
         self,
         layers: list[list[Candidate]],
-        observations: list[Point],
+        observations: list[ProjectedPoint],
         *,
         is_departure: bool,
         start_edges: frozenset[DirectedEdgeId] | None = None,
         end_edges: frozenset[DirectedEdgeId] | None = None,
-        reversal_origin: Point | None = None,
+        reversal_origin: PointLike | None = None,
     ) -> list[DirectedEdge]:
         if is_departure:
             return decode_departure_route(
@@ -354,7 +354,13 @@ class Matcher:
                 context={"fields": ["runway"]},
             )
         refs = self.airport_graph.runway_edge_refs(hit)
-        od = FlightOD(movement, stand, "/".join(refs) or None, "inferred", hit)
+        inferred_ref = infer_single_runway_ref(
+            self.airport_graph,
+            flight,
+            refs,
+            is_departure=is_departure,
+        )
+        od = FlightOD(movement, stand, inferred_ref, "inferred", hit)
         boundary = self._runway_boundary(refs[0] if refs else None, is_departure)
         return _RunwaySpec(od, boundary.boundary_edges, boundary.roll_edges)
 
@@ -374,7 +380,7 @@ class Matcher:
             )
         return _RunwayBoundary(frozenset(boundary_edges), frozenset(roll_edges))
 
-    def _candidates(self, observation_index: int, point: Point) -> list[Candidate]:
+    def _candidates(self, observation_index: int, point: PointLike) -> list[Candidate]:
         """Find the nearest candidates in one complete-radius spatial query."""
         return self.index.candidates(
             observation_index,

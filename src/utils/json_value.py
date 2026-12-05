@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime
@@ -11,7 +12,21 @@ from typing import Any
 from uuid import UUID
 
 import numpy as np
-import pandas as pd
+
+
+def _is_pandas_missing(value: Any) -> bool:
+    pd = sys.modules.get("pandas")
+    if pd is None:
+        return False
+    return value is pd.NA or value is pd.NaT
+
+
+def _is_numpy_missing(value: np.generic) -> bool:
+    if isinstance(value, np.floating):
+        return bool(np.isnan(value))
+    if isinstance(value, (np.datetime64, np.timedelta64)):
+        return bool(np.isnat(value))
+    return False
 
 
 def to_json_value(value: Any) -> Any:
@@ -22,7 +37,7 @@ def to_json_value(value: Any) -> Any:
     None. NumPy scalars become Python scalars. Unsupported values raise ``TypeError``
     instead of being silently converted into misleading strings.
     """
-    if value is None or value is pd.NA or value is pd.NaT:
+    if value is None or _is_pandas_missing(value):
         return None
     if is_dataclass(value) and not isinstance(value, type):
         return {
@@ -44,7 +59,7 @@ def to_json_value(value: Any) -> Any:
     if isinstance(value, UUID):
         return str(value)
     if isinstance(value, np.generic):
-        if pd.isna(value):
+        if _is_numpy_missing(value):
             return None
         scalar = value.item()
         # Some extended-precision NumPy types cannot become Python scalars.

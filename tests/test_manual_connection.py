@@ -6,7 +6,7 @@ from pyproj import Proj
 from airport_surface import AirportGraph, load_graph, validate_edge_sources
 from airport_workbench import EditorSession
 from airport_workbench.app import create_app
-from airport_workbench.editor import RevisionConflict
+from airport_workbench.graph.editor import RevisionConflict
 
 
 def session():

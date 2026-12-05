@@ -66,17 +66,30 @@ class MatchIssueService:
         for key in keys:
             if key not in resolved:
                 raise KeyError(f"未知 flight_key: {key}")
-        with self.lock:
-            records = []
-            for key in keys:
-                item = resolved[key]
-                result = self.results.get(key)
-                effective_reason = (
-                    reason if reason is not None else (result.error if result is not None else None)
-                )
-                records.append(
-                    (item.movement_type, item.flight_id, effective_reason, self.graph_id)
-                )
+        default_reasons: dict[str, str | None] = {}
+        if reason is None:
+            batch_public_fn = getattr(self.results, "results_public_batch", None)
+            if callable(batch_public_fn):
+                batch_public = batch_public_fn(keys)
+                default_reasons = {
+                    key: entry.get("error") if isinstance(entry, Mapping) else None
+                    for key, entry in batch_public.items()
+                }
+            else:
+                with self.lock:
+                    for key in keys:
+                        result = self.results.get(key)
+                        default_reasons[key] = result.error if result is not None else None
+
+        records = [
+            (
+                resolved[key].movement_type,
+                resolved[key].flight_id,
+                reason if reason is not None else default_reasons.get(key),
+                self.graph_id,
+            )
+            for key in keys
+        ]
         try:
             inserted, existing = self.flight_database.issues.add(records)
         except self.flight_database.database_error as error:

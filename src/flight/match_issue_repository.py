@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from db import PostgresConnection
+from db import DatabaseSession, PostgresConnection
 
 MATCH_ISSUES_TABLE = "public.match_issues"
 BATCH_MUTATION_SIZE = 200
@@ -56,6 +57,8 @@ class MatchIssueRepository:
     def add(
         self,
         items: Sequence[tuple[str, str, str | None, str | None]],
+        *,
+        connection: DatabaseSession | None = None,
     ) -> tuple[int, int]:
         """Idempotently archive (movement, flight_id, reason, graph_id) entries.
 
@@ -72,10 +75,15 @@ class MatchIssueRepository:
         now = datetime.now(timezone.utc)
         inserted = 0
         existing = 0
-        with self._database.connection(write=True) as connection:
+        scope = (
+            nullcontext(connection)
+            if connection is not None
+            else self._database.connection(write=True)
+        )
+        with scope as conn:
             for offset in range(0, len(deduped), BATCH_MUTATION_SIZE):
                 chunk = deduped[offset : offset + BATCH_MUTATION_SIZE]
-                rows = connection.execute(
+                rows = conn.execute(
                     f"""
                     INSERT INTO {MATCH_ISSUES_TABLE} (
                         issue_id, movement, flight_id, reason, graph_id, created_at
@@ -108,16 +116,26 @@ class MatchIssueRepository:
                 existing += len(chunk) - chunk_inserted
         return inserted, existing
 
-    def remove(self, pairs: Sequence[tuple[str, str]]) -> int:
+    def remove(
+        self,
+        pairs: Sequence[tuple[str, str]],
+        *,
+        connection: DatabaseSession | None = None,
+    ) -> int:
         """Remove archived flights by (movement, flight_id). Returns deleted count."""
         if not pairs:
             return 0
         deduped = list(dict.fromkeys(pairs))
         deleted = 0
-        with self._database.connection(write=True) as connection:
+        scope = (
+            nullcontext(connection)
+            if connection is not None
+            else self._database.connection(write=True)
+        )
+        with scope as conn:
             for offset in range(0, len(deduped), BATCH_MUTATION_SIZE):
                 chunk = deduped[offset : offset + BATCH_MUTATION_SIZE]
-                rows = connection.execute(
+                rows = conn.execute(
                     f"""
                     DELETE FROM {MATCH_ISSUES_TABLE} AS target
                     USING UNNEST(

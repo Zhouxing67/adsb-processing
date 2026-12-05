@@ -6,7 +6,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 
-from .api_models import (
+from ..shared.errors import CataloguePageOutOfRange
+from .schemas import (
     BatchUpdateRouteReviewRequest,
     BatchUpdateRouteReviewResponse,
     CompactRouteBatchRequest,
@@ -16,7 +17,6 @@ from .api_models import (
     ImportMatchesToRouteLibraryRequest,
     ImportRoutesSummaryResponse,
     RouteCoverageResponse,
-    RouteFlightsResponse,
     RouteGeometryResponse,
     RouteItemResponse,
     RouteListRequest,
@@ -25,10 +25,10 @@ from .api_models import (
     RouteSelectionResponse,
     UpdateRouteReviewRequest,
 )
-from .flights import CataloguePageOutOfRange, FlightWorkbench
+from .service import RouteLibraryService
 
 
-def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
+def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/routes")
@@ -36,13 +36,14 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
         filters: Annotated[RouteListRequest, Query()],
     ) -> RouteListResponse:
         try:
-            value = flight_workbench.routes_list(
+            value = routes_service.list_routes(
                 query=filters.q,
                 movement=filters.movement,
                 stand_ref=filters.stand_ref,
                 stand_refs=filters.stand_refs or None,
                 runway_ref=filters.runway_ref,
                 runway_refs=filters.runway_refs or None,
+                runway_interface_node=filters.runway_interface_node,
                 status=filters.status,
                 all_graphs=filters.all_graphs,
                 sort_by=filters.sort_by,
@@ -68,13 +69,14 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
         filters: Annotated[RouteSelectionRequest, Query()],
     ) -> RouteSelectionResponse:
         try:
-            value = flight_workbench.filtered_route_ids(
+            value = routes_service.filtered_route_ids(
                 query=filters.q,
                 movement=filters.movement,
                 stand_ref=filters.stand_ref,
                 stand_refs=filters.stand_refs or None,
                 runway_ref=filters.runway_ref,
                 runway_refs=filters.runway_refs or None,
+                runway_interface_node=filters.runway_interface_node,
                 status=filters.status,
             )
             return RouteSelectionResponse.model_validate(value)
@@ -83,34 +85,20 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
 
     @router.get("/api/routes/coverage")
     def route_coverage() -> RouteCoverageResponse:
-        return RouteCoverageResponse.model_validate(flight_workbench.route_coverage())
+        return RouteCoverageResponse.model_validate(routes_service.coverage())
 
     @router.post("/api/routes/compact-batch")
     def route_geometries_compact_batch(
         item: CompactRouteBatchRequest,
     ) -> CompactRouteBatchResponse:
         return CompactRouteBatchResponse.model_validate(
-            flight_workbench.route_geometries_compact_batch(item.route_ids)
+            routes_service.compact_geometries_batch(item.route_ids)
         )
 
     @router.get("/api/routes/{route_id}/geometry")
     def route_geometry(route_id: str) -> RouteGeometryResponse:
         try:
-            return RouteGeometryResponse.model_validate(flight_workbench.route_geometry(route_id))
-        except KeyError as error:
-            raise HTTPException(404, "未知 route_id") from error
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-
-    @router.get("/api/routes/{route_id}/flights")
-    def route_flights(
-        route_id: str,
-        limit: int = Query(default=50, ge=1, le=200),
-    ) -> RouteFlightsResponse:
-        try:
-            return RouteFlightsResponse.model_validate(
-                flight_workbench.route_flights(route_id, limit=limit)
-            )
+            return RouteGeometryResponse.model_validate(routes_service.geometry(route_id))
         except KeyError as error:
             raise HTTPException(404, "未知 route_id") from error
         except ValueError as error:
@@ -123,7 +111,7 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
     ) -> RouteItemResponse:
         try:
             return RouteItemResponse.model_validate(
-                flight_workbench.update_route_review(route_id, item.status, note=item.note)
+                routes_service.update_review(route_id, item.status, note=item.note)
             )
         except KeyError as error:
             raise HTTPException(404, "未知 route_id") from error
@@ -138,7 +126,7 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
     ) -> DetectRouteAnomaliesResponse:
         try:
             return DetectRouteAnomaliesResponse.model_validate(
-                flight_workbench.detect_route_anomalies(
+                routes_service.detect_anomalies(
                     item.route_ids,
                     query=item.q,
                     movement=item.movement,
@@ -157,7 +145,7 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
     ) -> BatchUpdateRouteReviewResponse:
         try:
             return BatchUpdateRouteReviewResponse.model_validate(
-                flight_workbench.batch_update_route_review(
+                routes_service.batch_update_review(
                     item.route_ids,
                     item.status,
                     note=item.note,
@@ -174,7 +162,7 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
     ) -> ImportRoutesSummaryResponse:
         try:
             return ImportRoutesSummaryResponse.model_validate(
-                flight_workbench.import_matched_routes(
+                routes_service.import_matched_routes(
                     item.flight_keys,
                     replace_candidates=item.replace_candidates,
                 )

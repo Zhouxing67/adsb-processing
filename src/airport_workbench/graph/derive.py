@@ -478,14 +478,17 @@ def build_derive_source_preview(
     }
 
 
+type SplitEdgeTuple = tuple[Any, Any, Any]
+
+
 def materialize_derive_endpoint(
     airport_graph: AirportGraph,
     endpoint: Mapping[str, Any],
-    split_replacements: dict[EdgeId, list[tuple[Any, Any, Any]]],
+    split_replacements: dict[EdgeId, list[SplitEdgeTuple]],
     *,
     new_node_id: NewNodeIdFn,
     split_with_existing_node: SplitWithNodeFn,
-) -> tuple[Any, list[tuple[Any, Any, Any]]]:
+) -> tuple[Any, list[SplitEdgeTuple]]:
     graph = airport_graph.graph
     action = endpoint["action"]
     if action == "reuse_node":

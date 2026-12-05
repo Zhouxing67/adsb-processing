@@ -23,6 +23,7 @@ export interface RouteFilters {
   clusterIds: number[];
   stands: string[];
   runways: string[];
+  runwayInterfaceNode: string;
   status: string;
   allGraphs: boolean;
 }
@@ -33,6 +34,7 @@ export const defaultRouteFilters: RouteFilters = {
   clusterIds: [],
   stands: [],
   runways: [],
+  runwayInterfaceNode: '',
   status: '',
   allGraphs: false,
 };
@@ -147,6 +149,17 @@ export function RouteFilterBar({
           searchPlaceholder="搜索跑道…"
           ariaLabel="路径跑道"
           className="w-[120px] shrink-0"
+        />
+
+        <Input
+          aria-label="跑道口 ID"
+          placeholder="跑道口 ID"
+          className="w-[136px] shrink-0"
+          value={draft.runwayInterfaceNode}
+          onChange={event => onDraftChange(current => ({ ...current, runwayInterfaceNode: event.target.value }))}
+          onKeyDown={event => {
+            if (event.key === 'Enter') onApply();
+          }}
         />
 
         <Button variant="default" size="default" className="shrink-0" onClick={onApply}>

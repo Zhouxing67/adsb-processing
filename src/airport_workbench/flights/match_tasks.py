@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, ItemsView, Iterable, Iterator, Mapping, Sequence, ValuesView
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -33,9 +33,13 @@ from route_library import deserialize_edges
 _DEFAULT_MATCHER_CLS = Matcher
 PARALLEL_MIN_FLIGHTS = 64
 PARALLEL_WARM_MIN_FLIGHTS = 16
-BATCH_LOAD_SIZE = 200
+BATCH_LOAD_SIZE = 400
 PERSIST_BATCH_SIZE = 100
 logger = logging.getLogger(__name__)
+
+type PreloadedChunk = tuple[list[str], dict[str, Flight]]
+type FlightLoader = Callable[[], Flight]
+type FlightInputEntry = tuple[str, Flight | FlightLoader]
 
 
 @dataclass(slots=True)
@@ -149,11 +153,17 @@ class _PersistentResultsView(Mapping[str, MatchResultItem]):
     def __len__(self) -> int:
         return len(self._owner._all_results_snapshot())
 
-    def items(self):  # type: ignore[override]
+    def items(self) -> ItemsView[str, MatchResultItem]:
         return self._owner._all_results_snapshot().items()
 
-    def values(self):  # type: ignore[override]
+    def values(self) -> ValuesView[MatchResultItem]:
         return self._owner._all_results_snapshot().values()
+
+    def memory_results_snapshot(self) -> dict[str, MatchResultItem]:
+        return self._owner.memory_results_snapshot()
+
+    def results_public_batch(self, keys: Sequence[str]) -> dict[str, dict[str, Any]]:
+        return self._owner.results_public_batch(keys)
 
 
 @dataclass(slots=True)
@@ -276,11 +286,15 @@ class FlightMatchTasks:
 
     @property
     def _parallel_matcher(self) -> ParallelBatchMatcher | None:
-        return self._pipeline._parallel_matcher
+        return self._pipeline.parallel_matcher
 
     @_parallel_matcher.setter
     def _parallel_matcher(self, value: ParallelBatchMatcher | None) -> None:
-        self._pipeline._parallel_matcher = value
+        self._pipeline.parallel_matcher = value
+
+    def memory_results_snapshot(self) -> dict[str, MatchResultItem]:
+        with self.lock:
+            return {**self._ephemeral, **self._active}
 
     @property
     def _can_persist(self) -> bool:
@@ -313,6 +327,30 @@ class FlightMatchTasks:
         if stored is None:
             return None
         return _record_to_item(flight_key, stored, self.airport_graph)
+
+    def get_results_batch(self, flight_keys: Sequence[str]) -> dict[str, MatchResultItem]:
+        """Batch-load MatchResultItems in one DB round-trip while keeping in-memory priority."""
+        unique_keys = list(dict.fromkeys(flight_keys))
+        output: dict[str, MatchResultItem] = {}
+        missing: list[str] = []
+        with self.lock:
+            for key in unique_keys:
+                active = self._active.get(key)
+                if active is not None:
+                    output[key] = active
+                    continue
+                ephemeral = self._ephemeral.get(key)
+                if ephemeral is not None:
+                    output[key] = ephemeral
+                    continue
+                missing.append(key)
+        if missing and self._result_repository is not None:
+            stored = self._result_repository.get_by_keys(self.graph_id, missing)
+            for key in missing:
+                record = stored.get(key)
+                if record is not None:
+                    output[key] = _record_to_item(key, record, self.airport_graph)
+        return output
 
     def result_public(self, flight_key: str) -> dict[str, Any]:
         return self.results_public_batch([flight_key])[flight_key]
@@ -615,7 +653,7 @@ class FlightMatchTasks:
 
     def _iter_preloaded_chunks(
         self, task_id: str, keys: tuple[str, ...]
-    ) -> Iterator[tuple[list[str], dict[str, Flight]]]:
+    ) -> Iterator[PreloadedChunk]:
         """Yield active key chunks paired with batch-preloaded flights when supported."""
         for offset in range(0, len(keys), BATCH_LOAD_SIZE):
             chunk = keys[offset : offset + BATCH_LOAD_SIZE]
@@ -650,9 +688,12 @@ class FlightMatchTasks:
             self._snapshot_task_result(key, task_id, result)
             return "ok"
 
-    def _run_parallel(self, task_id: str, keys: tuple[str, ...]) -> None:
+    def _parallel_inputs(
+        self,
+        task_id: str,
+        keys: tuple[str, ...],
+    ) -> Iterator[tuple[str, Flight]]:
         for active_chunk, preloaded in self._iter_preloaded_chunks(task_id, keys):
-            ready_items: list[tuple[str, Flight]] = []
             for key in active_chunk:
                 state = self._begin_matching_key(key, task_id)
                 if state == "stop":
@@ -666,23 +707,26 @@ class FlightMatchTasks:
                     except Exception as error:
                         self._complete(task_id, MatchOutcome.from_system_error(key, error))
                         continue
-                ready_items.append((key, flight))
+                yield key, flight
 
-            if ready_items:
-                for outcome in self._pipeline.iter_parallel_chunk(
-                    ready_items,
-                    capture_system_errors=True,
-                    should_stop=self._is_closing,
-                ):
-                    self._complete(task_id, outcome)
-            if self._pending_persist:
+    def _run_parallel(self, task_id: str, keys: tuple[str, ...]) -> None:
+        inputs = self._parallel_inputs(task_id, keys)
+        for outcome in self._pipeline.iter_parallel_stream(
+            inputs,
+            capture_system_errors=True,
+            should_stop=self._is_closing,
+        ):
+            self._complete(task_id, outcome)
+            if len(self._pending_persist) >= PERSIST_BATCH_SIZE:
                 self._flush_pending_persist()
+        if self._pending_persist:
+            self._flush_pending_persist()
 
     def _batch_inputs(
         self,
         task_id: str,
         keys: tuple[str, ...],
-    ) -> Iterable[tuple[str, Flight | Callable[[], Flight]]]:
+    ) -> Iterable[FlightInputEntry]:
         for active_chunk, preloaded in self._iter_preloaded_chunks(task_id, keys):
             for key in active_chunk:
                 state = self._begin_matching_key(key, task_id)

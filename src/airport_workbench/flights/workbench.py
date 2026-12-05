@@ -19,24 +19,16 @@ from flight.models import FlightSummary
 from path_map import MapMatchingFailure, MatchConfig
 from utils.json_value import to_json_value
 
-from .api_models import HistoricalStandCandidate, StandRecommendations
-from .flight_match_tasks import FlightMatchTasks, MatchResultItem
-from .issues_service import MatchIssueService
-from .routes_service import RouteLibraryService
-from .serializers import flight_geojson, path_geojson
+from ..routes.issues_service import MatchIssueService
+from ..routes.service import RouteLibraryService
+from ..shared.errors import CataloguePageOutOfRange
+from ..shared.serializers import flight_geojson, path_geojson
+from .match_tasks import FlightMatchTasks, MatchResultItem
+from .schemas import HistoricalStandCandidate, StandRecommendations
 from .stand_recommendations import StandGeometryIndex
 
 MATCH_STATUSES = {"unmatched", "queued", "matching", "success", "failed"}
 MATCH_FAILURE_TYPES = {member.value for member in MapMatchingFailure} | {"system"}
-
-
-class CataloguePageOutOfRange(ValueError):
-    """Raised when a filtered catalogue page no longer exists."""
-
-    def __init__(self, requested_page: int, total_pages: int) -> None:
-        self.requested_page = requested_page
-        self.total_pages = total_pages
-        super().__init__(f"page must be between 1 and {total_pages}; got {requested_page}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,6 +345,11 @@ class FlightWorkbench:
                 ),
             )
         self.match_tasks.invalidate(key, movement=movement_type, flight_id=flight_id)
+        if not self.flight_database.read_only:
+            self.routes_service.repository.remove_flight_matches(
+                self.routes_service.graph_id,
+                [(movement_type, flight_id)],
+            )
         try:
             stats = self.flight_database.catalogue.dataset_stats(
                 display_timezone=self.display_timezone
@@ -578,6 +575,9 @@ class FlightWorkbench:
             for fid, coords in loaded.items():
                 trajectories_by_pair[(movement, fid)] = coords
 
+        resolved_keys = [key for key in deduped if key in resolved]
+        results_by_key = self.match_tasks.get_results_batch(resolved_keys)
+
         items: list[dict[str, Any]] = []
         missing_keys: list[str] = []
         for key in deduped:
@@ -586,7 +586,7 @@ class FlightWorkbench:
                 missing_keys.append(key)
                 continue
             coords = trajectories_by_pair.get((item.movement_type, item.flight_id), [])
-            result = self.match_tasks.get_result(key)
+            result = results_by_key.get(key)
             valid = (
                 result is not None
                 and result.status == "success"
@@ -612,21 +612,6 @@ class FlightWorkbench:
                 }
             )
         return {"items": items, "missing_keys": missing_keys}
-
-    def routes_list(self, **kwargs: Any) -> dict[str, Any]:
-        return self.routes_service.list_routes(**kwargs)
-
-    def filtered_route_ids(self, **kwargs: Any) -> dict[str, Any]:
-        return self.routes_service.filtered_route_ids(**kwargs)
-
-    def route_coverage(self) -> dict[str, Any]:
-        return self.routes_service.coverage()
-
-    def route_geometry(self, route_id: str) -> dict[str, Any]:
-        return self.routes_service.geometry(route_id)
-
-    def route_geometries_compact_batch(self, route_ids: Sequence[str]) -> dict[str, Any]:
-        return self.routes_service.compact_geometries_batch(route_ids)
 
     def route_flights(self, route_id: str, *, limit: int = 50) -> dict[str, Any]:
         if not 1 <= limit <= 200:
@@ -657,77 +642,13 @@ class FlightWorkbench:
                 row["issue_reason"] = issue_map.get(key)
                 rows.append({**row, "match": match_map[key]})
         return {
-            "route": self.routes_service._serialize(entry),
+            "route": self.routes_service.serialize_entry(entry),
             "total": len(ordered),
             "items": rows,
         }
 
-    def update_route_review(
-        self,
-        route_id: str,
-        status: str,
-        *,
-        note: str | None = None,
-    ) -> dict[str, Any]:
-        return self.routes_service.update_review(route_id, status, note=note)
-
-    def batch_update_route_review(
-        self,
-        route_ids: Sequence[str],
-        status: str,
-        *,
-        note: str | None = None,
-    ) -> dict[str, Any]:
-        return self.routes_service.batch_update_review(route_ids, status, note=note)
-
-    def detect_route_anomalies(
-        self,
-        route_ids: Sequence[str] | None = None,
-        *,
-        query: str = "",
-        movement: str | None = None,
-        stand_ref: str | None = None,
-        runway_ref: str | None = None,
-        status: str | None = None,
-        all_graphs: bool = False,
-    ) -> dict[str, Any]:
-        return self.routes_service.detect_anomalies(
-            route_ids,
-            query=query,
-            movement=movement,
-            stand_ref=stand_ref,
-            runway_ref=runway_ref,
-            status=status,
-            all_graphs=all_graphs,
-        )
-
-    def import_matched_routes(
-        self,
-        flight_keys: Sequence[str] | None = None,
-        *,
-        replace_candidates: bool = False,
-    ) -> dict[str, Any]:
-        return self.routes_service.import_matched_routes(
-            flight_keys,
-            replace_candidates=replace_candidates,
-        )
-
     def _issue_map(self) -> dict[str, str | None]:
         return self.issues_service.issue_map()
-
-    def list_issue_keys(self) -> dict[str, Any]:
-        return self.issues_service.list_issue_keys()
-
-    def add_match_issues(
-        self,
-        flight_keys: Sequence[str],
-        *,
-        reason: str | None = None,
-    ) -> dict[str, Any]:
-        return self.issues_service.add_issues(flight_keys, reason=reason)
-
-    def remove_match_issues(self, flight_keys: Sequence[str]) -> dict[str, Any]:
-        return self.issues_service.remove_issues(flight_keys)
 
     @staticmethod
     def _observation_columns(columns: Iterable[Any]) -> list[Any]:
@@ -765,7 +686,9 @@ class FlightWorkbench:
         loaded: dict[str, Flight] = {}
         for movement, pairs in by_movement.items():
             flights_by_id = self.flight_database.observations.flights_batch(
-                movement, [flight_id for _, flight_id in pairs]
+                movement,
+                [flight_id for _, flight_id in pairs],
+                lightweight=True,
             )
             for key, flight_id in pairs:
                 flight = flights_by_id.get(flight_id)

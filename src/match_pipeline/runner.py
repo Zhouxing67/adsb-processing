@@ -24,7 +24,7 @@ from path_map import (
     match_batch,
 )
 
-from .writer import MatchResultWriter
+from .writer import AsyncMatchResultWriter, MatchResultWriter
 
 PREFETCH_QUEUE_SIZE = 512
 _END_OF_STREAM = object()
@@ -107,6 +107,14 @@ class MatchPipelineSession:
         )
 
     @property
+    def parallel_matcher(self) -> ParallelBatchMatcher | None:
+        return self._parallel_matcher
+
+    @parallel_matcher.setter
+    def parallel_matcher(self, value: ParallelBatchMatcher | None) -> None:
+        self._parallel_matcher = value
+
+    @property
     def matcher(self) -> Matcher:
         if self._matcher is None:
             self._matcher = Matcher(self.airport_graph, self.match_config)
@@ -146,21 +154,21 @@ class MatchPipelineSession:
         on_progress: Callable[[int, BatchStats], None] | None = None,
         seen_paths: set[tuple[EdgeId, ...]] | None = None,
     ) -> BatchStats:
-        """Stream flights through ParallelBatchMatcher and batch-upsert results to PostgreSQL."""
+        """Run the 3-stage pipeline: DB prefetch thread -> loky worker pool -> async DB writer."""
         stats = BatchStats()
         runner = self.ensure_parallel_matcher()
         stream = prefetch_flights(flights) if prefetch else flights
         inputs = ((flight.flight_id, flight) for flight in stream)
-        for number, outcome in enumerate(runner.match_iter(inputs), start=1):
-            stats.add(outcome.status, outcome.failure_type, outcome.elapsed_seconds)
-            if seen_paths is not None and outcome.path is not None:
-                seen_paths.add(outcome.path.edge_ids)
-            self.writer.add_outcome(movement, outcome.key, outcome)
-            if progress_interval > 0 and number % progress_interval == 0:
-                self.writer.flush()
-                if on_progress is not None:
-                    on_progress(number, stats)
-        self.writer.flush()
+        with AsyncMatchResultWriter(self.writer) as async_writer:
+            for number, outcome in enumerate(runner.match_iter(inputs), start=1):
+                stats.add(outcome.status, outcome.failure_type, outcome.elapsed_seconds)
+                if seen_paths is not None and outcome.path is not None:
+                    seen_paths.add(outcome.path.edge_ids)
+                async_writer.add_outcome(movement, outcome.key, outcome)
+                if progress_interval > 0 and number % progress_interval == 0:
+                    async_writer.enqueue_pending()
+                    if on_progress is not None:
+                        on_progress(number, stats)
         return stats
 
     def iter_serial(
@@ -178,16 +186,16 @@ class MatchPipelineSession:
             should_stop=should_stop,
         )
 
-    def iter_parallel_chunk(
+    def iter_parallel_stream(
         self,
-        items: list[tuple[str, Flight]],
+        items: Iterable[tuple[str, Flight]],
         *,
         capture_system_errors: bool = True,
         should_stop: Callable[[], bool] | None = None,
     ) -> Iterator[MatchOutcome]:
-        """Yield match outcomes for one preloaded chunk via the warm ``ParallelBatchMatcher``."""
+        """Yield match outcomes for a continuous stream via the warm ``ParallelBatchMatcher``."""
         runner = self.ensure_parallel_matcher()
-        yield from runner.match_chunk(
+        yield from runner.match_iter(
             items,
             capture_system_errors=capture_system_errors,
             should_stop=should_stop,

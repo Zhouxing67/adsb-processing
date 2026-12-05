@@ -183,12 +183,16 @@ def build_node_deletion_plan(airport_graph: AirportGraph, node: Any) -> dict[str
     }
 
 
+type OldEdgePair = tuple[EdgeId, EdgeId]
+type NodeDeletionAddition = tuple[Any, Any, dict[str, Any], OldEdgePair]
+
+
 def prepare_node_deletion_additions(
     airport_graph: AirportGraph,
     node: Any,
     pair_ids: Sequence[str],
     discard_unpaired: bool = False,
-) -> list[tuple[Any, Any, dict[str, Any], tuple[EdgeId, EdgeId]]]:
+) -> list[NodeDeletionAddition]:
     record_list = incident_records(airport_graph, node)
     check_business_boundary(record_list)
     records = {record["half_id"]: record for record in record_list}
@@ -217,7 +221,7 @@ def prepare_node_deletion_additions(
     if unpaired and not discard_unpaired:
         raise ValueError(f"仍有未配对半边 {sorted(unpaired)!r}；请取消删除或明确丢弃")
 
-    additions: list[tuple[Any, Any, dict[str, Any], tuple[EdgeId, EdgeId]]] = []
+    additions: list[NodeDeletionAddition] = []
     for candidate in selected:
         left, right = records[candidate["left"]], records[candidate["right"]]
         first, last = left["outer"], right["outer"]
@@ -243,7 +247,7 @@ def prepare_node_deletion_additions(
 def apply_node_deletion(
     airport_graph: AirportGraph,
     node: Any,
-    additions: Sequence[tuple[Any, Any, dict[str, Any], tuple[EdgeId, EdgeId]]],
+    additions: Sequence[NodeDeletionAddition],
 ) -> None:
     airport_graph.graph.remove_node(node)
     added_edges = []

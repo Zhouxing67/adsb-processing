@@ -276,6 +276,16 @@ class FlightMatchResultRepository:
             ).fetchall()
         return {str(row[0]): _row_to_record(tuple(row[1:])) for row in rows}
 
+    def existing_flight_ids(self, graph_id: str, movement: str) -> set[str]:
+        """Return flight_ids that already have a persisted result for ``(graph_id, movement)``."""
+        with self._database.connection() as connection:
+            rows = connection.execute(
+                f"SELECT flight_id FROM {FLIGHT_MATCH_RESULTS_TABLE} "
+                "WHERE graph_id = :graph_id AND movement = :movement",
+                {"graph_id": graph_id, "movement": movement},
+            ).fetchall()
+        return {str(row[0]) for row in rows}
+
     def query_flight_keys(
         self,
         graph_id: str,

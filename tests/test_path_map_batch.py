@@ -3,7 +3,9 @@ from __future__ import annotations
 import networkx as nx
 import pandas as pd
 import pytest
+from pyproj import Proj
 
+from airport_surface import AirportGraph
 from flight import Flight
 from path_map import (
     BatchStats,
@@ -93,44 +95,16 @@ def _make_od_test_flight(
 
 
 def test_batch_infers_missing_stand_and_runway_from_path():
-    stand_edge_id = ("S1", "N1", 0)
-    runway_edge_id = ("N1", "R1", 0)
     raw_graph = nx.MultiGraph()
-    raw_graph.add_edge("S1", "N1", key=0)
-    raw_graph.add_edge("N1", "R1", key=0)
-    raw_graph.add_edge("R1", "R2", key=0, ref="36R/18L")
-
-    class FakeAirportGraph:
-        runway_interfaces = {"R1": {"runway": [("R1", "R2", 0)]}}
-        graph = raw_graph
-
-        def stand_for_edge(self, edge):
-            return "301" if edge in (stand_edge_id, ("N1", "S1", 0)) else None
-
-        def runways_for_edge(self, edge):
-            return frozenset({"36R"}) if edge in (runway_edge_id, ("R1", "N1", 0)) else None
-
-        def runway_interface_at(self, node):
-            if node != "R1":
-                return None
-
-            class _Interface:
-                runway_refs = frozenset({"18L", "36R"})
-
-            return _Interface()
-
-    fake_graph = FakeAirportGraph()
-    dep_path = Path(
-        fake_graph,  # type: ignore[arg-type]
-        [DirectedEdge("S1", "N1", 0), DirectedEdge("N1", "R1", 0)],
-    )
-    arr_path = Path(
-        fake_graph,  # type: ignore[arg-type]
-        [DirectedEdge("R1", "N1", 0), DirectedEdge("N1", "S1", 0)],
-    )
+    raw_graph.add_edge("1", "2", key=0, aeroway="parking_position", ref="301")
+    raw_graph.add_edge("2", "3", key=0, aeroway="taxiway")
+    raw_graph.add_edge("3", "4", key=0, aeroway="runway", ref="36R/18L")
+    airport = AirportGraph(raw_graph, Proj("EPSG:32650"))
+    dep_path = Path(airport, [("1", "2", 0), ("2", "3", 0)])
+    arr_path = Path(airport, [("3", "2", 0), ("2", "1", 0)])
 
     class FakeMatcher:
-        airport_graph = fake_graph
+        airport_graph = airport
 
         def map_flight(self, flight: Flight) -> Path:
             return dep_path if flight.movement == "departure" else arr_path
@@ -462,3 +436,113 @@ def test_prefetch_flights_streams_and_propagates_errors():
         for item in _prefetch_flights(failing_source(), maxsize=1):
             collected.append(item.flight_id)
     assert collected == [flights[0].flight_id]
+
+
+def test_parallel_batch_matcher_recovers_from_broken_process_pool(monkeypatch):
+    from concurrent.futures import Future
+    from concurrent.futures.process import BrokenProcessPool
+    from pathlib import Path as FilePath
+
+    from airport_surface import load_graph
+    from path_map.batch import ParallelBatchMatcher
+
+    graph_path = FilePath("data/graphs/zbaa_final.json")
+    if not graph_path.exists():
+        pytest.skip("zbaa_final.json not present")
+
+    airport_graph = load_graph(graph_path)
+    flights = [(f"k{i}", flight) for i, flight in enumerate(flights_with_two_flights())]
+
+    class BrokenSubmitPool:
+        def __init__(self) -> None:
+            self.shutdown_calls = 0
+
+        def submit(self, _fn, _chunk, _capture):
+            fut: Future = Future()
+            fut.set_exception(BrokenProcessPool("simulated worker crash"))
+            return fut
+
+        def shutdown(self, *, wait: bool = True, kill_workers: bool = False) -> None:
+            del wait, kill_workers
+            self.shutdown_calls += 1
+
+    created_pools: list[BrokenSubmitPool] = []
+
+    def fake_ensure_pool(self: ParallelBatchMatcher):
+        if self._pool is None:
+            pool = BrokenSubmitPool()
+            created_pools.append(pool)
+            self._pool = pool  # type: ignore[assignment]
+        return self._pool
+
+    monkeypatch.setattr(ParallelBatchMatcher, "_ensure_pool", fake_ensure_pool)
+
+    with ParallelBatchMatcher(airport_graph, workers=2, chunk_size=1) as runner:
+        outcomes = list(runner.match_iter(flights, capture_system_errors=True))
+
+    # Exhausts pool recoveries and falls back to serial matching without losing any flight.
+    assert len(created_pools) == 4  # initial + 3 recoveries
+    assert all(pool.shutdown_calls == 1 for pool in created_pools)
+    assert {outcome.key for outcome in outcomes} == {"k0", "k1"}
+    assert len(outcomes) == 2
+
+
+def test_async_match_result_writer_batches_and_propagates_errors():
+    from match_pipeline import AsyncMatchResultWriter, MatchResultWriter
+    from path_map import MatchOutcome
+
+    upserted: list[list[str]] = []
+
+    class FakeRepo:
+        def __init__(self, *, fail: bool = False) -> None:
+            self.fail = fail
+
+        def upsert_many(self, records):
+            if self.fail:
+                raise RuntimeError("pg write failed")
+            upserted.append([r.flight_id for r in records])
+            return len(records)
+
+    writer = MatchResultWriter(
+        airport_graph=object(),  # type: ignore[arg-type]
+        graph_identity="g1",
+        repository=FakeRepo(),  # type: ignore[arg-type]
+        config={},
+        source="batch",
+        batch_size=2,
+    )
+    with AsyncMatchResultWriter(writer, max_pending_batches=2) as async_writer:
+        for i in range(5):
+            outcome = MatchOutcome(
+                key=f"F{i}",
+                observation_count=10,
+                elapsed_seconds=0.01,
+                failure_type="no_candidates",
+                error_kind="matching",
+                reason="none",
+            )
+            async_writer.add_outcome("departure", f"F{i}", outcome)
+    assert upserted == [["F0", "F1"], ["F2", "F3"], ["F4"]]
+
+    failing_writer = MatchResultWriter(
+        airport_graph=object(),  # type: ignore[arg-type]
+        graph_identity="g1",
+        repository=FakeRepo(fail=True),  # type: ignore[arg-type]
+        config={},
+        source="batch",
+        batch_size=1,
+    )
+    with pytest.raises(RuntimeError, match="pg write failed"):
+        with AsyncMatchResultWriter(failing_writer) as async_writer:
+            async_writer.add_outcome(
+                "departure",
+                "F0",
+                MatchOutcome(
+                    key="F0",
+                    observation_count=10,
+                    elapsed_seconds=0.01,
+                    failure_type="no_candidates",
+                    error_kind="matching",
+                    reason="none",
+                ),
+            )

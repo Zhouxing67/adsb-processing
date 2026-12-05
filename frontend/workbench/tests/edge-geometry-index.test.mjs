@@ -39,6 +39,36 @@ test('buildEdgeGeometryIndex indexes forward and reversed edge coordinates', () 
   assert.deepEqual(flattened[0], [[116.5, 40.0], [116.51, 40.0], [116.52, 40.01]]);
 });
 
+test('buildEdgeGeometryIndex orients edges whose stored coordinates run from v to u', () => {
+  const nodes = {
+    features: [
+      { geometry: { type: 'Point', coordinates: [116.5, 40.0] }, properties: { id: '10' } },
+      { geometry: { type: 'Point', coordinates: [116.51, 40.0] }, properties: { id: '20' } },
+      { geometry: { type: 'Point', coordinates: [116.52, 40.01] }, properties: { id: '30' } },
+    ],
+  };
+  // Edge (10, 20) is stored reversed (v -> u), while (20, 30) is stored forward (u -> v)
+  const edges = {
+    features: [
+      {
+        geometry: { type: 'LineString', coordinates: [[116.51, 40.0], [116.505, 40.0], [116.5, 40.0]] },
+        properties: { u: '10', v: '20', key: 0 },
+      },
+      {
+        geometry: { type: 'LineString', coordinates: [[116.51, 40.0], [116.52, 40.01]] },
+        properties: { u: '20', v: '30', key: 0 },
+      },
+    ],
+  };
+  const index = buildEdgeGeometryIndex(edges, nodes);
+  const path = buildPathFeatureCollectionFromEdges([['10', '20', 0], ['20', '30', 0]], index);
+  assert.deepEqual(path.features[0].geometry.coordinates, [[116.5, 40.0], [116.505, 40.0], [116.51, 40.0]]);
+  // Continuous path stays merged into one polyline instead of splitting into disconnected pieces
+  const flattened = flattenPathCoordinates(path);
+  assert.equal(flattened.length, 1);
+  assert.deepEqual(flattened[0], [[116.5, 40.0], [116.505, 40.0], [116.51, 40.0], [116.52, 40.01]]);
+});
+
 test('buildFlightFeatureCollectionFromCompact emits only trajectory polyline and origin point', () => {
   const fc = buildFlightFeatureCollectionFromCompact(
     [[116.5, 40.0], [116.505, 40.002], [116.51, 40.005]],

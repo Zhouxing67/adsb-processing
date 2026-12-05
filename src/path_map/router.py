@@ -10,7 +10,7 @@ import networkx as nx
 import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra as csgraph_dijkstra
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString
 
 from airport_surface import (
     DEFAULT_TANGENT_SAMPLE_M,
@@ -22,6 +22,7 @@ from airport_surface import (
 
 from .candidates import CandidateIndex
 from .path import DirectedEdge, DirectedEdgeId, EdgeId
+from .recovery import ProjectedPoint
 
 ANGLE_COMPARISON_TOLERANCE_DEG = 1e-9
 
@@ -30,17 +31,19 @@ ANGLE_COMPARISON_TOLERANCE_DEG = 1e-9
 class _EdgeGeometry:
     """Directed edge endpoints and end-tangents precomputed for turn-angle pruning."""
 
-    start: Point
-    end: Point
+    start: ProjectedPoint
+    end: ProjectedPoint
     start_tangent: Tangent
     end_tangent: Tangent
 
     @classmethod
     def from_line(cls, line: LineString, sample_m: float) -> _EdgeGeometry:
         start_vec, end_vec = edge_end_tangents(line, sample_m)
+        x0, y0 = line.coords[0][:2]
+        x1, y1 = line.coords[-1][:2]
         return cls(
-            start=Point(line.coords[0]),
-            end=Point(line.coords[-1]),
+            start=ProjectedPoint(float(x0), float(y0)),
+            end=ProjectedPoint(float(x1), float(y1)),
             start_tangent=start_vec,
             end_tangent=end_vec,
         )
@@ -169,10 +172,10 @@ class DirectedNetworkRouter:
             self._geoms[outgoing_edge].start_tangent,
         )
 
-    def edge_centroid(self, edges: Iterable[DirectedEdgeId]) -> Point:
+    def edge_centroid(self, edges: Iterable[DirectedEdgeId]) -> ProjectedPoint:
         """Return the mean endpoint coordinate of the given directed edges."""
         points = [self._geoms[edge].start for edge in edges]
-        return Point(
+        return ProjectedPoint(
             sum(point.x for point in points) / len(points),
             sum(point.y for point in points) / len(points),
         )

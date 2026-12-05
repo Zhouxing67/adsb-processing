@@ -60,6 +60,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const routeGroup = useRef<L.LayerGroup | null>(null);
   const previewGroup = useRef<L.LayerGroup | null>(null);
   const [mapZoom, setMapZoom] = useState(17.5);
+  const [deckReady, setDeckReady] = useState(false);
   const baseLayers = useRef<Record<'osm' | 'satellite', L.TileLayer> | null>(null);
   const fitted = useRef(false);
   const flightsRef = useRef(flights);
@@ -88,7 +89,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const hasOverlay = flights.size > 0 || routes.size > 0 || comparisonTrajectories.size > 0;
   const hasOverlayRef = useRef(hasOverlay);
   hasOverlayRef.current = hasOverlay;
-  const useWebGLFlights = useMemo(() => {
+  const wantWebGLFlights = useMemo(() => {
     let count = 0;
     for (const entry of flights.values()) {
       if (entry.trajectoryVisible || entry.pathVisible) count += 1;
@@ -96,7 +97,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     }
     return false;
   }, [flights]);
-  const useWebGLRoutes = useMemo(() => {
+  const wantWebGLRoutes = useMemo(() => {
     let count = 0;
     for (const entry of routes.values()) {
       if (entry.visible) count += 1;
@@ -104,6 +105,8 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     }
     return false;
   }, [routes]);
+  const useWebGLFlights = wantWebGLFlights && deckReady;
+  const useWebGLRoutes = wantWebGLRoutes && deckReady;
 
   const edgeStyle = (feature?: GeoJSON.Feature) => {
     const properties = feature?.properties as Record<string, unknown> | undefined;
@@ -176,7 +179,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       if (deckOverlayRef.current?.handleMapClick(event)) return;
       mapClickHandler.current(event.latlng.lng, event.latlng.lat);
     });
-    deckOverlayRef.current = new DeckLeafletOverlay(map);
+    deckOverlayRef.current = new DeckLeafletOverlay(map, setDeckReady);
     mapRef.current = map;
     let resizeFrame = 0;
     const resizeObserver = new ResizeObserver(() => {
@@ -201,6 +204,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       window.cancelAnimationFrame(resizeFrame);
       deckOverlayRef.current?.destroy();
       deckOverlayRef.current = null;
+      setDeckReady(false);
       map.remove();
       mapRef.current = null;
       sourceEdgesRendererRef.current = null;
@@ -454,8 +458,8 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     overlayRef: deckOverlayRef,
     flights,
     routes,
-    useWebGLFlights,
-    useWebGLRoutes,
+    useWebGLFlights: wantWebGLFlights,
+    useWebGLRoutes: wantWebGLRoutes,
     flightClickHandler,
     routeClickHandler,
   });
