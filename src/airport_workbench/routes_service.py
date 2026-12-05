@@ -9,9 +9,10 @@ from typing import Any
 
 from airport_surface import AirportGraph
 from flight.flight_repository import FlightDatabase
+from match_pipeline import import_routes_from_match_results
 from path_map import PathGraphMismatch
 from route_library.anomalies import detect_route_anomalies
-from route_library.importer import MatchedRouteItem, import_matched_paths
+from route_library.importer import MatchedRouteItem
 from route_library.models import (
     RouteEntry,
     RouteStatus,
@@ -478,13 +479,59 @@ class RouteLibraryService:
             "items": anomalous_items,
         }
 
+    def _collect_memory_route_items(
+        self,
+        candidate_keys: Sequence[str] | None,
+        resolved: Mapping[str, Any],
+    ) -> list[MatchedRouteItem]:
+        """Collect only in-memory active/ephemeral overrides without scanning PostgreSQL."""
+        owner = getattr(self.results, "_owner", None)
+        if owner is not None:
+            with self.lock:
+                mem_results = {**owner._ephemeral, **owner._active}
+        else:
+            with self.lock:
+                mem_results = dict(self.results)
+        if not mem_results:
+            return []
+        target_keys = candidate_keys if candidate_keys is not None else list(mem_results)
+        selected: list[tuple[str, Any]] = []
+        for key in target_keys:
+            res = mem_results.get(key)
+            if (
+                res is None
+                or res.status != "success"
+                or res.graph_id != self.graph_id
+                or res.path is None
+            ):
+                continue
+            selected.append((key, res))
+        if not selected:
+            return []
+        item_map = resolved if resolved else self._resolve_items([key for key, _ in selected])
+        items: list[MatchedRouteItem] = []
+        for key, res in selected:
+            item = item_map.get(key)
+            if item is None:
+                continue
+            items.append(
+                MatchedRouteItem(
+                    flight_id=str(item.flight_id),
+                    movement=item.movement_type,
+                    stand_ref=res.stand_ref or item.stand_position,
+                    runway_ref=res.runway_ref,
+                    path=res.path,
+                )
+            )
+        return items
+
     def import_matched_routes(
         self,
         flight_keys: Sequence[str] | None = None,
         *,
         replace_candidates: bool = False,
     ) -> dict[str, Any]:
-        """Import in-memory matched flights via the shared ``import_matched_paths`` core.
+        """Import matched flights via the shared ``import_routes_from_match_results`` use case.
 
         Defaults to ``replace_candidates=False`` (incremental append), unlike the CLI batch
         importer (``adsb routes import``, which defaults to ``replace_candidates=True``), so
@@ -492,58 +539,24 @@ class RouteLibraryService:
         """
         if self.flight_database.read_only:
             raise ValueError("当前数据库为只读模式，无法写入路径库")
-        resolved: dict[str, Any]
-        successful: list[tuple[str, str | None, str | None, Any]] = []
+        candidate_keys: list[str] | None = None
+        resolved: dict[str, Any] = {}
         if flight_keys is not None:
             candidate_keys = list(dict.fromkeys(flight_keys))
             resolved = self._resolve_items(candidate_keys)
             unknown = [key for key in candidate_keys if key not in resolved]
             if unknown:
                 raise KeyError(f"未知 flight_key: {unknown[0]}")
-            with self.lock:
-                for key in candidate_keys:
-                    result = self.results.get(key)
-                    if (
-                        result is None
-                        or result.status != "success"
-                        or result.graph_id != self.graph_id
-                        or result.path is None
-                    ):
-                        continue
-                    successful.append((key, result.stand_ref, result.runway_ref, result.path))
-        else:
-            with self.lock:
-                for key, result in self.results.items():
-                    if (
-                        result.status != "success"
-                        or result.graph_id != self.graph_id
-                        or result.path is None
-                    ):
-                        continue
-                    successful.append((key, result.stand_ref, result.runway_ref, result.path))
-            resolved = self._resolve_items([key for key, _, _, _ in successful])
 
-        matched_items: list[MatchedRouteItem] = []
-        for key, result_stand, runway_ref, path in successful:
-            item = resolved.get(key)
-            if item is None:
-                continue
-            matched_items.append(
-                MatchedRouteItem(
-                    flight_id=str(item.flight_id),
-                    movement=item.movement_type,
-                    stand_ref=result_stand or item.stand_position,
-                    runway_ref=runway_ref,
-                    path=path,
-                )
-            )
-
+        extra_items = self._collect_memory_route_items(candidate_keys, resolved)
         try:
-            result = import_matched_paths(
+            outcome = import_routes_from_match_results(
                 self.airport_graph,
-                self.graph_id,
-                matched_items,
+                self.flight_database.match_results,
                 self.repository,
+                graph_identity=self.graph_id,
+                flight_keys=candidate_keys,
+                extra_items=extra_items,
                 replace_candidates=replace_candidates,
             )
         except self.flight_database.database_error as error:
@@ -551,12 +564,12 @@ class RouteLibraryService:
             raise RuntimeError(f"路径库写入失败：{error}") from error
 
         return {
-            "graph_id": result.graph_id,
-            "evaluated_flights": result.evaluated_flights,
-            "unique_routes": result.unique_routes,
-            "deleted_candidates": result.deleted_candidates,
-            "inserted_routes": result.inserted_routes,
-            "existing_routes": result.existing_routes,
-            "skipped_missing_stand": result.skipped_missing_stand,
-            "skipped_invalid_path": result.skipped_missing_runway + result.skipped_invalid_path,
+            "graph_id": outcome.graph_id,
+            "evaluated_flights": outcome.evaluated_flights,
+            "unique_routes": outcome.unique_routes,
+            "deleted_candidates": outcome.deleted_candidates,
+            "inserted_routes": outcome.inserted_routes,
+            "existing_routes": outcome.existing_routes,
+            "skipped_missing_stand": outcome.skipped_missing_stand,
+            "skipped_invalid_path": outcome.skipped_missing_runway + outcome.skipped_invalid_path,
         }

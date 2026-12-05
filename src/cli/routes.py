@@ -10,7 +10,7 @@ import typer
 from airport_surface import graph_id, load_graph
 from config import load_settings
 from flight.flight_repository import open_flight_database
-from route_library.importer import import_match_results
+from match_pipeline import import_routes_from_match_results
 from route_library.repository import RouteLibraryRepository
 
 routes_app = typer.Typer(
@@ -46,18 +46,9 @@ def import_routes(
         try:
             repository = RouteLibraryRepository(database.postgres)
             try:
-                records = database.match_results.list_for_graph(identity)
-                if not records:
-                    typer.secho(
-                        f"No match results found in public.flight_match_results for graph "
-                        f"{identity}. Run `adsb match batch` first.",
-                        fg=typer.colors.RED,
-                        err=True,
-                    )
-                    raise typer.Exit(code=2)
-                summary = import_match_results(
+                summary = import_routes_from_match_results(
                     airport_graph,
-                    records,
+                    database.match_results,
                     repository,
                     graph_identity=identity,
                     replace_candidates=not append,

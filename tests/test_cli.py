@@ -187,15 +187,10 @@ def test_routes_import_dispatches_append_flag(tmp_path: Path, monkeypatch):
     recorded: dict[str, Any] = {}
     graph_file = tmp_path / "graph.json"
 
-    class FakeMatchResults:
-        def list_for_graph(self, gid: str) -> list[Any]:
-            recorded["queried_graph_id"] = gid
-            return ["row1"]
-
     class FakeDatabase:
         database_error = RuntimeError
         postgres = "pg-conn"
-        match_results = FakeMatchResults()
+        match_results = "match-results-repo"
 
         def close(self) -> None:
             recorded["closed"] = True
@@ -216,9 +211,9 @@ def test_routes_import_dispatches_append_flag(tmp_path: Path, monkeypatch):
     )
     monkeypatch.setattr(routes_cli, "RouteLibraryRepository", lambda conn: ("repo", conn))
 
-    def fake_import(airport_graph, records, repo, *, graph_identity, replace_candidates):
+    def fake_import(airport_graph, match_results, repo, *, graph_identity, replace_candidates):
         recorded["graph"] = airport_graph
-        recorded["records"] = list(records)
+        recorded["match_results"] = match_results
         recorded["graph_identity"] = graph_identity
         recorded["replace_candidates"] = replace_candidates
         return SimpleNamespace(
@@ -232,13 +227,13 @@ def test_routes_import_dispatches_append_flag(tmp_path: Path, monkeypatch):
             existing_routes=0,
         )
 
-    monkeypatch.setattr(routes_cli, "import_match_results", fake_import)
+    monkeypatch.setattr(routes_cli, "import_routes_from_match_results", fake_import)
 
     result = runner.invoke(app, ["routes", "import", "--graph", str(graph_file), "--append"])
     assert result.exit_code == 0
     assert recorded["graph"] == ("graph", graph_file)
-    assert recorded["queried_graph_id"] == "sha256:abc"
-    assert recorded["records"] == ["row1"]
+    assert recorded["match_results"] == "match-results-repo"
+    assert recorded["graph_identity"] == "sha256:abc"
     assert recorded["replace_candidates"] is False
     assert recorded["closed"] is True
     assert "Imported route library for graph sha256:abc" in result.output
@@ -253,6 +248,11 @@ def test_routes_import_exits_without_wiping_candidates_when_no_match_results(
     class EmptyMatchResults:
         def list_for_graph(self, _gid: str) -> list[Any]:
             return []
+
+    class FakeRouteRepo:
+        def replace_candidates(self, *_args, **_kwargs):
+            called.append("wiped")
+            return 0, 0, 0
 
     class FakeDatabase:
         database_error = RuntimeError
@@ -272,14 +272,9 @@ def test_routes_import_exits_without_wiping_candidates_when_no_match_results(
     monkeypatch.setattr(
         routes_cli, "open_flight_database", lambda _db, *, read_only: FakeDatabase()
     )
-    monkeypatch.setattr(routes_cli, "RouteLibraryRepository", lambda _conn: "repo")
-    monkeypatch.setattr(
-        routes_cli,
-        "import_match_results",
-        lambda *_args, **_kwargs: called.append("imported"),
-    )
+    monkeypatch.setattr(routes_cli, "RouteLibraryRepository", lambda _conn: FakeRouteRepo())
 
     result = runner.invoke(app, ["routes", "import", "--graph", str(graph_file)])
     assert result.exit_code == 2
-    assert "imported" not in called
+    assert "wiped" not in called
     assert "closed" in called
