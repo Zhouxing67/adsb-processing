@@ -378,12 +378,17 @@ class FlightMatchTasks:
                 for key in self._result_repository.query_flight_keys(self.graph_id, status=status)
                 if key not in override_keys
             ]
-        return list(dict.fromkeys([*stored_keys, *matched_ephemeral]))
+        return list(dict.fromkeys([*stored_keys, *matched_active, *matched_ephemeral]))
 
     def keys_with_failure_type(self, failure_type: str) -> list[str]:
         with self.lock:
             active_keys = set(self._active)
             override_keys = active_keys | set(self._ephemeral)
+            matched_active = [
+                key
+                for key, item in self._active.items()
+                if item.status == "failed" and item.failure_type == failure_type
+            ]
             matched_ephemeral = [
                 key
                 for key, item in self._ephemeral.items()
@@ -400,7 +405,7 @@ class FlightMatchTasks:
                 )
                 if key not in override_keys
             ]
-        return list(dict.fromkeys([*stored_keys, *matched_ephemeral]))
+        return list(dict.fromkeys([*stored_keys, *matched_active, *matched_ephemeral]))
 
     def non_unmatched_keys(self) -> list[str]:
         with self.lock:

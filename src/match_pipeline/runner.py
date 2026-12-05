@@ -94,7 +94,7 @@ class MatchPipelineSession:
         self.workers = default_match_workers() if workers is None else workers
         if self.workers < 1:
             raise ValueError("workers must be >= 1")
-        self.matcher = matcher if matcher is not None else Matcher(airport_graph, self.match_config)
+        self._matcher: Matcher | None = matcher
         self._parallel_matcher: ParallelBatchMatcher | None = None
         self.writer = MatchResultWriter(
             airport_graph,
@@ -105,6 +105,12 @@ class MatchPipelineSession:
             batch_size=batch_size,
             read_only=read_only,
         )
+
+    @property
+    def matcher(self) -> Matcher:
+        if self._matcher is None:
+            self._matcher = Matcher(self.airport_graph, self.match_config)
+        return self._matcher
 
     def ensure_parallel_matcher(self) -> ParallelBatchMatcher:
         if self._parallel_matcher is None:
