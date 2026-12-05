@@ -12,32 +12,39 @@ import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 interface UseRouteBatchSelectionOptions {
   items: RouteItem[];
   page: number;
+  pageScope: string;
   totalPages: number;
   splitView: boolean;
   labelFor(item: RouteItem): string;
-  fetchPage(targetPage: number): Promise<{ items: RouteItem[]; page: number }>;
+  onCommitPage(pageNumber: number): void;
+  fetchPage(targetPage: number, signal: AbortSignal): Promise<{ items: RouteItem[]; page: number }>;
 }
 
 export function useRouteBatchSelection({
   items,
   page,
+  pageScope,
   totalPages,
   splitView,
   labelFor,
+  onCommitPage,
   fetchPage,
 }: UseRouteBatchSelectionOptions) {
 
-  const { loadRoute } = useMapEntries();
+  const { loadRoute, loadRoutesBatch } = useMapEntries();
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const [selectedRouteIds, setSelectedRouteIds] = useState<Set<string>>(() => new Set());
 
   const mapLoader = useMapBatchLoader<RouteLoadTarget, MapRouteInput>({
     kind: 'routes',
+    pageScope,
     unitLabel: '路径',
     page,
     totalPages,
     getKey: item => item.route_id,
     fetchEntry: loadRoute,
+    fetchBatch: loadRoutesBatch,
+    batchSize: 500,
     onCommitAdd: entries => {
       mapActions.addRoutes({ entries: entries.map(({ key, value }) => ({ routeId: key, value })) });
       mapActions.fitRoutes({ preserveView: splitView });
@@ -45,8 +52,9 @@ export function useRouteBatchSelection({
     onCommitReplace: entries => {
       mapActions.replaceRoutes({ entries: entries.map(({ key, value }) => ({ routeId: key, value })), isolateFirst: true, preserveView: splitView });
     },
-    fetchPage: async targetPage => {
-      const result = await fetchPage(targetPage);
+    onCommitPage,
+    fetchPage: async (targetPage, signal) => {
+      const result = await fetchPage(targetPage, signal);
       return {
         items: result.items
           .filter(item => item.matches_current_graph)

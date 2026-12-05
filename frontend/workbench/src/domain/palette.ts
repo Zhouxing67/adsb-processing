@@ -145,3 +145,20 @@ export function standClusterColor(cId: number): string {
   const index = Math.abs(cId - 1) % STAND_CLUSTER_COLORS.length;
   return STAND_CLUSTER_COLORS[index];
 }
+
+export type RgbaColor = [number, number, number, number];
+
+/** Converts a `#rrggbb` or `#rgb` hex color into an `[r, g, b, a]` tuple for WebGL layers. */
+export function hexToRgba(hex: string, alpha = 255): RgbaColor {
+  const normalized = hex.replace('#', '');
+  const full =
+    normalized.length === 3
+      ? normalized
+          .split('')
+          .map(ch => ch + ch)
+          .join('')
+      : normalized;
+  const value = Number.parseInt(full, 16);
+  if (Number.isNaN(value)) return [100, 116, 139, alpha];
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255, alpha];
+}

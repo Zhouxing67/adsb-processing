@@ -1,3 +1,9 @@
+import { api } from '@/api/client';
+import type { EdgeGeometryIndex } from '@/domain/edgeGeometryIndex';
+import {
+  buildFlightFeatureCollectionFromCompact,
+  buildPathFeatureCollectionFromEdges,
+} from '@/domain/edgeGeometryIndex';
 import { formatRouteOd } from '@/domain/features';
 import { flightGeometryOptions } from '@/features/flights/flightQueries';
 import { routeGeometryOptions } from '@/features/routes/routeQueries';
@@ -21,6 +27,73 @@ export async function loadRouteEntry(client: QueryClient, item: RouteLoadTarget,
   const geometry = await client.fetchQuery(routeGeometryOptions(item.route_id));
   signal?.throwIfAborted();
   return { geometry, label: item.label || formatRouteOd(geometry.route), visible: true };
+}
+export async function loadRouteEntriesBatch(
+  items: RouteLoadTarget[],
+  edgeIndex: EdgeGeometryIndex,
+  signal?: AbortSignal,
+): Promise<Array<{ key: string; value: MapRouteInput }>> {
+  signal?.throwIfAborted();
+  const validItems = items.filter(item => item.matches_current_graph !== false);
+  if (validItems.length === 0) return [];
+  const labelById = new Map(validItems.map(item => [item.route_id, item.label]));
+  const response = await api.compactRoutesBatch(
+    validItems.map(item => item.route_id),
+    signal,
+  );
+  signal?.throwIfAborted();
+  return response.items.map(compact => {
+    const path = buildPathFeatureCollectionFromEdges(compact.edges, edgeIndex);
+    const label = labelById.get(compact.route.route_id) || formatRouteOd(compact.route);
+    return {
+      key: compact.route.route_id,
+      value: {
+        geometry: { route: compact.route, path },
+        label,
+        visible: true,
+      },
+    };
+  });
+}
+export async function loadFlightEntriesBatch(
+  items: FlightLoadTarget[],
+  edgeIndex: EdgeGeometryIndex,
+  signal?: AbortSignal,
+): Promise<Array<{ key: string; value: MapFlightInput }>> {
+  signal?.throwIfAborted();
+  if (items.length === 0) return [];
+  const targetByKey = new Map(items.map(item => [item.flight_key, item]));
+  const response = await api.flightGeometriesBatch(
+    items.map(item => item.flight_key),
+    signal,
+  );
+  signal?.throwIfAborted();
+  return response.items.map(compact => {
+    const target = targetByKey.get(compact.flight_key);
+    const flight = buildFlightFeatureCollectionFromCompact(
+      compact.trajectory,
+      compact.origin,
+      compact.flight_key,
+    );
+    const path = compact.path_edges
+      ? buildPathFeatureCollectionFromEdges(compact.path_edges, edgeIndex, compact.flight_key)
+      : null;
+    return {
+      key: compact.flight_key,
+      value: {
+        geometry: {
+          flight_key: compact.flight_key,
+          flight_id: compact.flight_id,
+          flight,
+          path,
+          match: compact.match,
+        },
+        label: target?.label || compact.flight_id,
+        trajectoryVisible: true,
+        pathVisible: target?.pathVisible ?? true,
+      },
+    };
+  });
 }
 export async function ensureRouteOnMap(client: QueryClient, item: RouteLoadTarget, signal?: AbortSignal) {
   signal?.throwIfAborted();

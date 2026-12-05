@@ -339,6 +339,26 @@ class RouteLibraryService:
             "path": path_geojson(path),
         }
 
+    def compact_geometries_batch(self, route_ids: Sequence[str]) -> dict[str, Any]:
+        """Return compact edge-id sequences for multiple current-graph routes in one query."""
+        deduped = list(dict.fromkeys(route_ids))
+        entries = self.repository.get_many(deduped, graph_id=self.graph_id)
+        by_id = {entry.route_id: entry for entry in entries}
+        items: list[dict[str, Any]] = []
+        missing_ids: list[str] = []
+        for route_id in deduped:
+            entry = by_id.get(route_id)
+            if entry is None:
+                missing_ids.append(route_id)
+                continue
+            items.append(
+                {
+                    "route": self._serialize(entry),
+                    "edges": [(edge.from_, edge.to_, edge.key_) for edge in entry.edges],
+                }
+            )
+        return {"items": items, "missing_ids": missing_ids}
+
     def update_review(
         self,
         route_id: str,

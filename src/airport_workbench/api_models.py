@@ -715,6 +715,38 @@ class FlightGeometryResponse(ApiModel):
     match: MatchResultResponse
 
 
+class CompactRouteBatchRequest(ApiModel):
+    route_ids: list[str] = Field(min_length=1, max_length=5000)
+
+
+class CompactRouteItem(ApiModel):
+    route: RouteItemResponse
+    edges: list[tuple[str, str, int]]
+
+
+class CompactRouteBatchResponse(ApiModel):
+    items: list[CompactRouteItem]
+    missing_ids: list[str] = Field(default_factory=list)
+
+
+class FlightGeometryBatchRequest(ApiModel):
+    flight_keys: list[str] = Field(min_length=1, max_length=2000)
+
+
+class CompactFlightGeometryItem(ApiModel):
+    flight_key: str
+    flight_id: str
+    trajectory: list[tuple[float, float]]
+    origin: tuple[float, float] | None = None
+    path_edges: list[tuple[str, str, int]] | None = None
+    match: MatchResultResponse
+
+
+class FlightGeometryBatchResponse(ApiModel):
+    items: list[CompactFlightGeometryItem]
+    missing_keys: list[str] = Field(default_factory=list)
+
+
 class MatchSkippedResponse(ApiModel):
     flight_key: str
     reason: str

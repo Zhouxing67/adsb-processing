@@ -1,8 +1,9 @@
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import type { Map as LeafletMap, LeafletMouseEvent } from 'leaflet';
 import L from 'leaflet';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { MapRouteEntry, SelectedFeature, SourceEdgeFeature } from '../../api/types';
+import { DeckLeafletOverlay } from './deckOverlay';
 import {
   formatGraphFeatureTooltip,
   partitionAirportGraph,
@@ -13,6 +14,7 @@ import {
 import { fitGeoJsonEntries } from './pathOverlay';
 import { findOverlappingSourceEdges, sourceEdgeStyle, sourceEdgeTooltip } from './sourceEdgeLayer';
 import type { MapPreviewLine, MapViewProps } from './types';
+import { useDeckTrafficLayer, WEBGL_TRAFFIC_THRESHOLD } from './useDeckTrafficLayer';
 import { useMapBoxSelect } from './useMapBoxSelect';
 import { useMapPreviewLayers } from './useMapPreviewLayers';
 import { useTrafficLayers } from './useTrafficLayers';
@@ -35,6 +37,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   } = props;
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
+  const deckOverlayRef = useRef<DeckLeafletOverlay | null>(null);
   const sourceEdgesRendererRef = useRef<L.Renderer | null>(null);
   const nodesRendererRef = useRef<L.Renderer | null>(null);
   const previewRendererRef = useRef<L.Renderer | null>(null);
@@ -85,6 +88,22 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const hasOverlay = flights.size > 0 || routes.size > 0 || comparisonTrajectories.size > 0;
   const hasOverlayRef = useRef(hasOverlay);
   hasOverlayRef.current = hasOverlay;
+  const useWebGLFlights = useMemo(() => {
+    let count = 0;
+    for (const entry of flights.values()) {
+      if (entry.trajectoryVisible || entry.pathVisible) count += 1;
+      if (count > WEBGL_TRAFFIC_THRESHOLD) return true;
+    }
+    return false;
+  }, [flights]);
+  const useWebGLRoutes = useMemo(() => {
+    let count = 0;
+    for (const entry of routes.values()) {
+      if (entry.visible) count += 1;
+      if (count > WEBGL_TRAFFIC_THRESHOLD) return true;
+    }
+    return false;
+  }, [routes]);
 
   const edgeStyle = (feature?: GeoJSON.Feature) => {
     const properties = feature?.properties as Record<string, unknown> | undefined;
@@ -153,7 +172,11 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       const quantized = Math.round(map.getZoom() * 2) / 2;
       setMapZoom(current => (current === quantized ? current : quantized));
     });
-    map.on('click', (event: LeafletMouseEvent) => mapClickHandler.current(event.latlng.lng, event.latlng.lat));
+    map.on('click', (event: LeafletMouseEvent) => {
+      if (deckOverlayRef.current?.handleMapClick(event)) return;
+      mapClickHandler.current(event.latlng.lng, event.latlng.lat);
+    });
+    deckOverlayRef.current = new DeckLeafletOverlay(map);
     mapRef.current = map;
     let resizeFrame = 0;
     const resizeObserver = new ResizeObserver(() => {
@@ -176,6 +199,8 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     return () => {
       resizeObserver.disconnect();
       window.cancelAnimationFrame(resizeFrame);
+      deckOverlayRef.current?.destroy();
+      deckOverlayRef.current = null;
       map.remove();
       mapRef.current = null;
       sourceEdgesRendererRef.current = null;
@@ -414,11 +439,23 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     comparisonTrajectories,
     spreadRoutes,
     mapZoom,
+    useWebGLFlights,
+    useWebGLRoutes,
     flightHaloGroup,
     flightGroup,
     comparisonGroup,
     routeHaloGroup,
     routeGroup,
+    flightClickHandler,
+    routeClickHandler,
+  });
+
+  useDeckTrafficLayer({
+    overlayRef: deckOverlayRef,
+    flights,
+    routes,
+    useWebGLFlights,
+    useWebGLRoutes,
     flightClickHandler,
     routeClickHandler,
   });

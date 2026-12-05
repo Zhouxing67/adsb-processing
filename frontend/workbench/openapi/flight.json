@@ -62,6 +62,172 @@
         "title": "BatchUpdateRouteReviewResponse",
         "type": "object"
       },
+      "CompactFlightGeometryItem": {
+        "additionalProperties": false,
+        "properties": {
+          "flight_id": {
+            "title": "Flight Id",
+            "type": "string"
+          },
+          "flight_key": {
+            "title": "Flight Key",
+            "type": "string"
+          },
+          "match": {
+            "$ref": "#/components/schemas/MatchResultResponse"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "path_edges": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path Edges"
+          },
+          "trajectory": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Trajectory",
+            "type": "array"
+          }
+        },
+        "required": [
+          "flight_key",
+          "flight_id",
+          "trajectory",
+          "match"
+        ],
+        "title": "CompactFlightGeometryItem",
+        "type": "object"
+      },
+      "CompactRouteBatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "route_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Route Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "route_ids"
+        ],
+        "title": "CompactRouteBatchRequest",
+        "type": "object"
+      },
+      "CompactRouteBatchResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CompactRouteItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "missing_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CompactRouteBatchResponse",
+        "type": "object"
+      },
+      "CompactRouteItem": {
+        "additionalProperties": false,
+        "properties": {
+          "edges": {
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "route": {
+            "$ref": "#/components/schemas/RouteItemResponse"
+          }
+        },
+        "required": [
+          "route",
+          "edges"
+        ],
+        "title": "CompactRouteItem",
+        "type": "object"
+      },
       "DetectRouteAnomaliesRequest": {
         "additionalProperties": false,
         "properties": {
@@ -687,6 +853,49 @@
           "match"
         ],
         "title": "FlightDetailResponse",
+        "type": "object"
+      },
+      "FlightGeometryBatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "flight_keys": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "minItems": 1,
+            "title": "Flight Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "flight_keys"
+        ],
+        "title": "FlightGeometryBatchRequest",
+        "type": "object"
+      },
+      "FlightGeometryBatchResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CompactFlightGeometryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "missing_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "FlightGeometryBatchResponse",
         "type": "object"
       },
       "FlightGeometryResponse": {
@@ -3045,6 +3254,54 @@
         "summary": "Flights Catalogue"
       }
     },
+    "/api/flights/geometry-batch": {
+      "post": {
+        "operationId": "flight_geometries_batch_api_flights_geometry_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlightGeometryBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightGeometryBatchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Flight Geometries Batch"
+      }
+    },
     "/api/flights/{flight_key}": {
       "get": {
         "operationId": "flight_detail_api_flights__flight_key__get",
@@ -3946,6 +4203,54 @@
           }
         },
         "summary": "Batch Update Route Review"
+      }
+    },
+    "/api/routes/compact-batch": {
+      "post": {
+        "operationId": "route_geometries_compact_batch_api_routes_compact_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompactRouteBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactRouteBatchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Route Geometries Compact Batch"
       }
     },
     "/api/routes/coverage": {

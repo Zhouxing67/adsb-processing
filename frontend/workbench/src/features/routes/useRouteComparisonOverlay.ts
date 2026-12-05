@@ -4,19 +4,67 @@ import { isAborted, loadFlightEntry } from '@/features/map/mapEntries';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import type { RouteComparisonInput } from '@/state/routes/useRouteInspectionStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+import type { QueryClient } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { routeQueryKeys } from './routeQueries';
 
 export const ROUTE_COMPARISON_LIMIT = 5;
 
+/** Pure async helper for single-flight comparison toggle with epoch + intent protection. */
+export async function toggleSingleComparisonFlight(
+  queryClient: QueryClient,
+  routeId: string,
+  item: Pick<FlightItem, 'flight_key' | 'flight_id' | 'flight_number'>,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const request = routeInspectionActions.requestSingleComparison({
+    routeId,
+    flightKey: item.flight_key,
+  });
+  if (request.action === 'removed') return false;
+
+  try {
+    const entry = await loadFlightEntry(
+      queryClient,
+      {
+        flight_key: item.flight_key,
+        label: item.flight_id,
+        pathVisible: false,
+      },
+      signal,
+    );
+    return routeInspectionActions.commitSingleComparison({
+      epoch: request.epoch,
+      routeId,
+      entry: {
+        flightKey: item.flight_key,
+        label: String(item.flight_number || item.flight_id),
+        geometry: entry.geometry,
+      },
+    });
+  } catch (failure) {
+    routeInspectionActions.rollbackSingleComparison({
+      epoch: request.epoch,
+      routeId,
+      flightKey: item.flight_key,
+    });
+    if (!isAborted(failure)) {
+      const current = useRouteInspectionStore.getState();
+      if (current.comparisonEpoch === request.epoch) {
+        showError(failure instanceof Error ? failure.message : '比对轨迹加载失败');
+      }
+    }
+    return false;
+  }
+}
+
 /** Loads and toggles comparison flight trajectories owned exclusively by route inspection. */
 export function useRouteComparisonOverlay() {
   const queryClient = useQueryClient();
   const [loadingRouteId, setLoadingRouteId] = useState<string | null>(null);
-  const [busyFlightKey, setBusyFlightKey] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
-  const requestSeqRef = useRef(0);
+  const batchEpochRef = useRef(0);
 
   const cancel = useCallback(() => {
     controllerRef.current?.abort();
@@ -31,7 +79,8 @@ export function useRouteComparisonOverlay() {
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
-      const seq = ++requestSeqRef.current;
+      const epoch = routeInspectionActions.beginComparisonBatch();
+      batchEpochRef.current = epoch;
       setLoadingRouteId(routeId);
 
       try {
@@ -41,13 +90,15 @@ export function useRouteComparisonOverlay() {
             queryKey: routeQueryKeys.flights(routeId),
             queryFn: ({ signal }) => api.routeFlights(routeId, 50, signal),
           });
-          if (controller.signal.aborted || seq !== requestSeqRef.current) return;
+          if (controller.signal.aborted || useRouteInspectionStore.getState().comparisonEpoch !== epoch) return;
           items = data.items;
         }
 
         const sample = items.slice(0, ROUTE_COMPARISON_LIMIT);
         if (sample.length === 0) {
-          if (!options?.silentIfEmpty) showStatus('该路径暂无支撑航班轨迹可叠加');
+          if (!options?.silentIfEmpty && useRouteInspectionStore.getState().comparisonEpoch === epoch) {
+            showStatus('该路径暂无支撑航班轨迹可叠加');
+          }
           return;
         }
 
@@ -71,20 +122,21 @@ export function useRouteComparisonOverlay() {
           }),
         );
 
-        if (controller.signal.aborted || seq !== requestSeqRef.current) return;
+        if (controller.signal.aborted || useRouteInspectionStore.getState().comparisonEpoch !== epoch) return;
         const valid = loaded.filter((item): item is RouteComparisonInput => item !== null);
         if (valid.length === 0) {
           showError('比对轨迹加载失败');
           return;
         }
-        routeInspectionActions.setComparisonTrajectories({ routeId, entries: valid });
-        showStatus(`已叠加 ${valid.length} 条路径比对轨迹`);
+        if (routeInspectionActions.commitComparisonBatch({ epoch, routeId, entries: valid })) {
+          showStatus(`已叠加 ${valid.length} 条路径比对轨迹`);
+        }
       } catch (failure) {
-        if (!isAborted(failure) && seq === requestSeqRef.current) {
+        if (!isAborted(failure) && useRouteInspectionStore.getState().comparisonEpoch === epoch) {
           showError(failure instanceof Error ? failure.message : '叠加比对轨迹失败');
         }
       } finally {
-        if (seq === requestSeqRef.current) {
+        if (batchEpochRef.current === epoch) {
           setLoadingRouteId(null);
         }
       }
@@ -94,8 +146,8 @@ export function useRouteComparisonOverlay() {
 
   const toggleTopFlights = useCallback(
     async (routeId: string, options?: { items?: FlightItem[] }) => {
-      const { comparisonRouteId, comparisonTrajectories } = useRouteInspectionStore.getState();
-      if (comparisonRouteId === routeId && comparisonTrajectories.size > 0) {
+      const { comparisonRouteId, comparisonDesiredSlots } = useRouteInspectionStore.getState();
+      if (comparisonRouteId === routeId && comparisonDesiredSlots.size > 0) {
         cancel();
         routeInspectionActions.clearComparisonTrajectories();
         showStatus('已清除当前路径比对轨迹');
@@ -107,44 +159,12 @@ export function useRouteComparisonOverlay() {
   );
 
   const toggleSingleFlight = useCallback(
-    async (routeId: string, item: FlightItem) => {
-      const { comparisonRouteId, comparisonTrajectories } = useRouteInspectionStore.getState();
-      if (comparisonRouteId === routeId && comparisonTrajectories.has(item.flight_key)) {
-        routeInspectionActions.toggleComparisonTrajectory({
-          routeId,
-          entry: comparisonTrajectories.get(item.flight_key)!,
-        });
-        return;
-      }
-      setBusyFlightKey(item.flight_key);
-      try {
-        const entry = await loadFlightEntry(queryClient, {
-          flight_key: item.flight_key,
-          label: item.flight_id,
-          pathVisible: false,
-        });
-        routeInspectionActions.toggleComparisonTrajectory({
-          routeId,
-          entry: {
-            flightKey: item.flight_key,
-            label: String(item.flight_number || item.flight_id),
-            geometry: entry.geometry,
-          },
-        });
-      } catch (failure) {
-        if (!isAborted(failure)) {
-          showError(failure instanceof Error ? failure.message : '比对轨迹加载失败');
-        }
-      } finally {
-        setBusyFlightKey(current => (current === item.flight_key ? null : current));
-      }
-    },
+    (routeId: string, item: FlightItem) => toggleSingleComparisonFlight(queryClient, routeId, item),
     [queryClient],
   );
 
   return {
     loadingRouteId,
-    busyFlightKey,
     overlayTopFlights,
     toggleTopFlights,
     toggleSingleFlight,

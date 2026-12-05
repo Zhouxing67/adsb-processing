@@ -94,3 +94,121 @@ test('resolveParkingColor and resolveEdgeColor follow cluster coloring and taxiw
   assert.equal(resolveEdgeColor('runway', null, false), AEROWAY_EDGE_COLORS.runway);
   assert.equal(resolveEdgeColor(null, null, false), AEROWAY_EDGE_COLORS.taxiway);
 });
+
+test('renderMapSvg includes visible sourceEdges in bounds when no derived edges or nodes exist', async () => {
+  if (typeof globalThis.window === 'undefined') {
+    const doc = {
+      documentElement: { style: {} },
+      createElement: () => ({ style: {}, getContext: () => null }),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    globalThis.window = {
+      devicePixelRatio: 1,
+      document: doc,
+      navigator: { userAgent: 'node', platform: 'node' },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    globalThis.document = doc;
+  }
+  const { buildAirportMapSvg } = await import('../src/features/map/mapExport.ts');
+  const emptyState = {
+    nodes: { type: 'FeatureCollection', features: [] },
+    edges: { type: 'FeatureCollection', features: [] },
+    stand_clusters: [],
+  };
+  const sourceEdges = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [116.58, 40.07],
+            [116.60, 40.08],
+          ],
+        },
+        properties: {
+          source_id: 'src-1',
+          derived_edge_count: 0,
+        },
+      },
+    ],
+  };
+
+  const result = buildAirportMapSvg({
+    state: emptyState,
+    sourceEdges,
+    flights: new Map(),
+    routes: new Map(),
+    comparisonTrajectories: new Map(),
+    visibility: {
+      sourceEdges: true,
+      taxiwayEdges: true,
+      runwayEdges: true,
+      parkingEdges: true,
+      runwayInterfaceNodes: true,
+      parkingEndpointNodes: true,
+      intermediateNodes: true,
+      flightTrajectories: true,
+      flightPaths: true,
+      routes: true,
+    },
+    colorByCluster: false,
+  });
+
+  assert.match(result.svg, /id="layer-source-edges"/);
+  assert.match(result.svg, /<polyline /);
+});
+
+test('computeSpreadSignature stays zoom-invariant when a path has no shared edges', async () => {
+  const { buildEdgeOccupants, computeSpreadSignature } = await import('../src/features/map/pathOverlay.ts');
+  const soloPath = {
+    features: [
+      { geometry: { type: 'LineString', coordinates: [[116.50, 40.00], [116.51, 40.00]] } },
+    ],
+  };
+  const sharedPath = {
+    features: [
+      { geometry: { type: 'LineString', coordinates: [[116.52, 40.00], [116.53, 40.00]] } },
+    ],
+  };
+  const occupants = buildEdgeOccupants([
+    { id: 'solo', path: soloPath },
+    { id: 'shared-a', path: sharedPath },
+    { id: 'shared-b', path: sharedPath },
+  ]);
+
+  assert.equal(
+    computeSpreadSignature('solo', soloPath, occupants, true, 16),
+    computeSpreadSignature('solo', soloPath, occupants, true, 18),
+  );
+  assert.equal(computeSpreadSignature('solo', soloPath, occupants, true, 16), 'none');
+  assert.notEqual(
+    computeSpreadSignature('shared-a', sharedPath, occupants, true, 16),
+    computeSpreadSignature('shared-a', sharedPath, occupants, true, 18),
+  );
+});
+
+test('buildDirectedArrows deduplicates same-direction segments, keeps opposite directions, and skips tiny stubs', async () => {
+  const { buildDirectedArrows } = await import('../src/features/map/useDeckTrafficLayer.ts');
+  const east = [[116.50, 40.00], [116.501, 40.00]];
+  const west = [[116.501, 40.00], [116.50, 40.00]];
+  const north = [[116.50, 40.00], [116.50, 40.001]];
+  const tinyStub = [[116.50, 40.00], [116.50001, 40.00]];
+
+  const arrows = buildDirectedArrows([
+    { path: east },
+    { path: east },
+    { path: west },
+    { path: north },
+    { path: tinyStub },
+  ]);
+
+  assert.equal(arrows.length, 3);
+  assert.equal(Math.round(arrows[0].angle), 0);
+  assert.equal(Math.abs(Math.round(arrows[1].angle)), 180);
+  assert.equal(Math.round(arrows[2].angle), 90);
+});

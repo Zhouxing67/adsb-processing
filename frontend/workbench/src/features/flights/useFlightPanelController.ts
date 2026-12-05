@@ -41,7 +41,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
   const matchSelection = useMatchSelectionStore(store => store.matchSelection);
   const queryClient = useQueryClient();
-  const { loadFlight } = useMapEntries();
+  const { loadFlight, loadFlightsBatch } = useMapEntries();
 
   const saved = useMemo(readStoredFlightState, []);
   const initialFilters = useMemo(() => {
@@ -193,25 +193,31 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     }
   }, [loadFlight]);
 
+  const pageScope = useMemo(
+    () => JSON.stringify(paramsFor(filters, standClusters, 1, pageSize, sort)),
+    [filters, standClusters, pageSize, sort],
+  );
+
   const mapLoader = useMapBatchLoader<{ flight_key: string; label?: string }, MapFlightInput>({
     kind: 'flights',
+    pageScope,
     unitLabel: '航班',
     page,
     totalPages: catalogue?.total_pages ?? 0,
     getKey: item => item.flight_key,
     fetchEntry: loadFlight,
+    fetchBatch: loadFlightsBatch,
+    batchSize: 300,
     onCommitAdd: entries => mapActions.addFlights({ entries }),
     onCommitReplace: entries =>
       mapActions.replaceFlights({ entries, isolateFirst: true, preserveView: splitView }),
+    onCommitPage: setPage,
     fetchPage: async targetPage => {
       const targetParams = paramsFor(filters, standClusters, targetPage, pageSize, sort);
       const nextCatalogue = await queryClient.fetchQuery({
         queryKey: flightQueryKeys.catalogue(targetParams),
         queryFn: ({ signal }) => api.catalogue(targetParams, signal),
       });
-      if (mounted.current) {
-        setPage(nextCatalogue.page || targetPage);
-      }
       return {
         items: nextCatalogue.items.map(item => ({ flight_key: item.flight_key, label: item.flight_id })),
         page: nextCatalogue.page || targetPage,

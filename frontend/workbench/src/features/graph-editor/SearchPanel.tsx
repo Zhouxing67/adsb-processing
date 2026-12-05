@@ -71,16 +71,25 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
       showStatus('请输入节点 ID 或边 ID');
       return;
     }
-    const nodeMatch = workbenchState.nodes.features.find(
-      item => item.properties.id.toLocaleLowerCase().includes(needle),
-    );
+    const nodeMatch =
+      workbenchState.nodes.features.find(
+        item => item.properties.id.toLocaleLowerCase() === needle,
+      ) ??
+      workbenchState.nodes.features.find(
+        item => item.properties.id.toLocaleLowerCase().includes(needle),
+      );
     if (nodeMatch) {
       select(nodeMatch, query.trim());
       return;
     }
-    const edgeMatches = workbenchState.edges.features.filter(
-      item => formatEdgeId(item.properties.id).toLocaleLowerCase().includes(needle),
+    const exactEdgeMatches = workbenchState.edges.features.filter(
+      item => formatEdgeId(item.properties.id).toLocaleLowerCase() === needle,
     );
+    const edgeMatches = exactEdgeMatches.length
+      ? exactEdgeMatches
+      : workbenchState.edges.features.filter(
+          item => formatEdgeId(item.properties.id).toLocaleLowerCase().includes(needle),
+        );
     if (edgeMatches.length > 1) {
       // If all matched edges share the same endpoint pair, show them as a parallel-edge group
       const firstPair = [edgeMatches[0].properties.u, edgeMatches[0].properties.v].map(String).sort().join('|');

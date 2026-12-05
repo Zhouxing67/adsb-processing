@@ -98,7 +98,7 @@ export function computeSpreadSignature(
   zoom = FALLBACK_ZOOM,
 ): string {
   if (!spreadRoutes || !path) return 'off';
-  const parts: string[] = [`z=${zoom.toFixed(1)}`];
+  const parts: string[] = [];
   path.features.forEach((feature, featureIndex) => {
     if (feature.geometry.type !== 'LineString') return;
     const { key } = canonicalSegmentKey(feature.geometry.coordinates as Array<[number, number]>);
@@ -108,7 +108,8 @@ export function computeSpreadSignature(
     const slotIndex = occupants.indexOf(traversalToken(id, featureIndex));
     if (slotIndex >= 0) parts.push(`${featureIndex}:${key}:${slotIndex}/${occupants.length}`);
   });
-  return parts.join('|');
+  if (parts.length === 0) return 'none';
+  return `z=${zoom.toFixed(1)}|${parts.join('|')}`;
 }
 
 /**
@@ -284,13 +285,40 @@ export function fitGeoJsonEntries<T>(
   maxZoom: { single: number; all: number },
 ): void {
   const selected = focusKey && entries.has(focusKey) ? [entries.get(focusKey)!] : [...entries.values()];
-  const bounds = L.latLngBounds([]);
-  selected.forEach(entry => {
-    const entryBounds = L.geoJSON(getGeoJson(entry) as never).getBounds();
-    if (entryBounds.isValid()) bounds.extend(entryBounds);
-  });
-  if (bounds.isValid()) {
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  for (const entry of selected) {
+    const collection = getGeoJson(entry) as PathCollectionLike | null | undefined;
+    if (!collection?.features) continue;
+    for (const feature of collection.features) {
+      if (feature.geometry.type === 'Point') {
+        const [lng, lat] = feature.geometry.coordinates as [number, number];
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+      } else if (feature.geometry.type === 'LineString') {
+        const coords = feature.geometry.coordinates as Array<[number, number]>;
+        for (let i = 0; i < coords.length; i += 1) {
+          const [lng, lat] = coords[i];
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+          if (lng < minLng) minLng = lng;
+          if (lng > maxLng) maxLng = lng;
+        }
+      }
+    }
+  }
+  if (minLat <= maxLat && minLng <= maxLng) {
     map.invalidateSize({ animate: false, pan: false });
-    map.fitBounds(bounds, { padding: [55, 55], maxZoom: focusKey ? maxZoom.single : maxZoom.all });
+    map.fitBounds(
+      [
+        [minLat, minLng],
+        [maxLat, maxLng],
+      ],
+      { padding: [55, 55], maxZoom: focusKey ? maxZoom.single : maxZoom.all },
+    );
   }
 }

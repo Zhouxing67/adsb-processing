@@ -12,6 +12,8 @@ from .api_models import (
     FlightCatalogueResponse,
     FlightDetailResponse,
     FlightFilterRequest,
+    FlightGeometryBatchRequest,
+    FlightGeometryBatchResponse,
     FlightGeometryResponse,
     FlightSelectionResponse,
     MatchStatusResponse,
@@ -131,6 +133,14 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
             return FlightGeometryResponse.model_validate(flight_workbench.geometry(flight_key))
         except KeyError as error:
             raise HTTPException(404, str(error)) from error
+
+    @router.post("/api/flights/geometry-batch")
+    def flight_geometries_batch(
+        item: FlightGeometryBatchRequest,
+    ) -> FlightGeometryBatchResponse:
+        return FlightGeometryBatchResponse.model_validate(
+            flight_workbench.geometries_batch(item.flight_keys)
+        )
 
     @router.post("/api/matches")
     def match_flights(item: MatchFlightsRequest) -> MatchSubmissionResponse:

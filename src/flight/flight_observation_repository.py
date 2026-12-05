@@ -212,6 +212,37 @@ class FlightObservationRepository:
                     result[str(row_meta["flight_id"])] = _build_flight_from_db(row_meta, obs_list)
             return result
 
+    def trajectories_batch(
+        self, movement: str, identifiers: Sequence[str]
+    ) -> dict[str, list[tuple[float, float]]]:
+        """Load ordered ``(longitude, latitude)`` trajectories for multiple flights."""
+        unique_ids = list(dict.fromkeys(identifiers))
+        if not unique_ids:
+            return {}
+        with self._database.connection() as connection:
+            flight_rows = connection.execute(
+                "SELECT flight_pk, flight_id FROM public.flights "
+                "WHERE movement = :movement AND flight_id = ANY(:flight_ids)",
+                {"movement": movement, "flight_ids": unique_ids},
+            ).fetchall()
+            if not flight_rows:
+                return {}
+            pk_to_fid: dict[int, str] = {int(row[0]): str(row[1]) for row in flight_rows}
+            obs_rows = connection.execute(
+                """
+                SELECT flight_pk, longitude, latitude
+                FROM public.adsb_observations
+                WHERE flight_pk = ANY(:flight_pks)
+                ORDER BY flight_pk, ts, ctid
+                """,
+                {"flight_pks": list(pk_to_fid.keys())},
+            ).fetchall()
+            result: dict[str, list[tuple[float, float]]] = {fid: [] for fid in pk_to_fid.values()}
+            for fpk, group in groupby(obs_rows, key=lambda r: int(r[0])):
+                fid = pk_to_fid[fpk]
+                result[fid] = [(float(row[1]), float(row[2])) for row in group]
+            return result
+
     def detail(
         self,
         movement: str,

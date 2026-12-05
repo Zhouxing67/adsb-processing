@@ -24,14 +24,27 @@ export interface RouteComparisonInput {
   geometry: FlightGeometry;
 }
 
+export type SingleComparisonRequestResult =
+  | { action: 'load'; epoch: number; slot: number }
+  | { action: 'removed'; epoch: number };
+
 interface RouteInspectionState {
   coverageOpen: boolean;
   anomaliesOpen: boolean;
   inspectedRouteId: string | null;
   routeAnomalyResult: RouteAnomalyResult | null;
   comparisonRouteId: string | null;
+  comparisonEpoch: number;
+  comparisonDesiredSlots: Map<string, number>;
   comparisonTrajectories: Map<string, RouteComparisonTrajectory>;
   autoOverlayOnStep: boolean;
+}
+
+function nextAvailableSlot(usedSlots: Iterable<number>): number {
+  const taken = new Set(usedSlots);
+  let slot = 0;
+  while (taken.has(slot)) slot += 1;
+  return slot;
 }
 
 export const useRouteInspectionStore = create<RouteInspectionState>(() => ({
@@ -40,17 +53,35 @@ export const useRouteInspectionStore = create<RouteInspectionState>(() => ({
   inspectedRouteId: null,
   routeAnomalyResult: null,
   comparisonRouteId: null,
+  comparisonEpoch: 0,
+  comparisonDesiredSlots: new Map(),
   comparisonTrajectories: new Map(),
   autoOverlayOnStep: readAutoOverlayPreference(),
 }));
 
 export const routeInspectionActions = {
   inspectFlights(routeId: string | null) {
-    useRouteInspectionStore.setState(state => ({
-      inspectedRouteId: routeId,
-      coverageOpen: routeId ? false : state.coverageOpen,
-      anomaliesOpen: routeId ? false : state.anomaliesOpen,
-    }));
+    useRouteInspectionStore.setState(state => {
+      const routeChanged = routeId !== state.inspectedRouteId;
+      const shouldClearComparison =
+        routeChanged &&
+        state.comparisonRouteId !== null &&
+        routeId !== null &&
+        state.comparisonRouteId !== routeId;
+      return {
+        inspectedRouteId: routeId,
+        coverageOpen: routeId ? false : state.coverageOpen,
+        anomaliesOpen: routeId ? false : state.anomaliesOpen,
+        ...(routeChanged ? { comparisonEpoch: state.comparisonEpoch + 1 } : {}),
+        ...(shouldClearComparison
+          ? {
+              comparisonRouteId: null,
+              comparisonDesiredSlots: new Map<string, number>(),
+              comparisonTrajectories: new Map<string, RouteComparisonTrajectory>(),
+            }
+          : {}),
+      };
+    });
   },
   setAnomalies({ result, open }: { result: RouteAnomalyResult | null; open?: boolean }) {
     useRouteInspectionStore.setState(state => ({
@@ -68,40 +99,140 @@ export const routeInspectionActions = {
       inspectedRouteId: value ? null : state.inspectedRouteId,
     }));
   },
-  setComparisonTrajectories({ routeId, entries }: { routeId: string; entries: RouteComparisonInput[] }) {
-    const next = new Map<string, RouteComparisonTrajectory>();
-    entries.forEach((entry, index) => {
-      next.set(entry.flightKey, { ...entry, slot: index });
+  beginComparisonBatch(): number {
+    let nextEpoch = 0;
+    useRouteInspectionStore.setState(state => {
+      nextEpoch = state.comparisonEpoch + 1;
+      return { comparisonEpoch: nextEpoch };
     });
-    useRouteInspectionStore.setState({
-      comparisonRouteId: next.size > 0 ? routeId : null,
-      comparisonTrajectories: next,
-    });
+    return nextEpoch;
   },
-  toggleComparisonTrajectory({ routeId, entry }: { routeId: string; entry: RouteComparisonInput }) {
+  commitComparisonBatch({
+    epoch,
+    routeId,
+    entries,
+  }: {
+    epoch: number;
+    routeId: string;
+    entries: RouteComparisonInput[];
+  }): boolean {
+    let committed = false;
+    useRouteInspectionStore.setState(state => {
+      if (state.comparisonEpoch !== epoch) return state;
+      committed = true;
+      const nextTrajectories = new Map<string, RouteComparisonTrajectory>();
+      const nextDesired = new Map<string, number>();
+      entries.forEach((entry, index) => {
+        nextTrajectories.set(entry.flightKey, { ...entry, slot: index });
+        nextDesired.set(entry.flightKey, index);
+      });
+      return {
+        comparisonRouteId: nextTrajectories.size > 0 ? routeId : null,
+        comparisonDesiredSlots: nextDesired,
+        comparisonTrajectories: nextTrajectories,
+      };
+    });
+    return committed;
+  },
+  setComparisonTrajectories({ routeId, entries }: { routeId: string; entries: RouteComparisonInput[] }) {
+    const epoch = routeInspectionActions.beginComparisonBatch();
+    routeInspectionActions.commitComparisonBatch({ epoch, routeId, entries });
+  },
+  requestSingleComparison({
+    routeId,
+    flightKey,
+  }: {
+    routeId: string;
+    flightKey: string;
+  }): SingleComparisonRequestResult {
+    let outcome: SingleComparisonRequestResult = { action: 'removed', epoch: 0 };
     useRouteInspectionStore.setState(state => {
       const sameRoute = state.comparisonRouteId === routeId;
-      const next = sameRoute ? new Map(state.comparisonTrajectories) : new Map<string, RouteComparisonTrajectory>();
-      if (sameRoute && next.has(entry.flightKey)) {
-        next.delete(entry.flightKey);
-      } else {
-        const usedSlots = new Set([...next.values()].map(item => item.slot));
-        let slot = 0;
-        while (usedSlots.has(slot)) slot += 1;
-        next.set(entry.flightKey, { ...entry, slot });
+      if (sameRoute && state.comparisonDesiredSlots.has(flightKey)) {
+        const nextDesired = new Map(state.comparisonDesiredSlots);
+        nextDesired.delete(flightKey);
+        const nextTrajectories = new Map(state.comparisonTrajectories);
+        nextTrajectories.delete(flightKey);
+        outcome = { action: 'removed', epoch: state.comparisonEpoch };
+        return {
+          comparisonRouteId: nextDesired.size > 0 ? routeId : null,
+          comparisonDesiredSlots: nextDesired,
+          comparisonTrajectories: nextTrajectories,
+        };
       }
+      const nextEpoch = sameRoute ? state.comparisonEpoch : state.comparisonEpoch + 1;
+      const nextDesired = sameRoute ? new Map(state.comparisonDesiredSlots) : new Map<string, number>();
+      const nextTrajectories = sameRoute
+        ? new Map(state.comparisonTrajectories)
+        : new Map<string, RouteComparisonTrajectory>();
+      const slot = nextAvailableSlot(nextDesired.values());
+      nextDesired.set(flightKey, slot);
+      outcome = { action: 'load', epoch: nextEpoch, slot };
       return {
-        comparisonRouteId: next.size > 0 ? routeId : null,
-        comparisonTrajectories: next,
+        comparisonRouteId: routeId,
+        comparisonEpoch: nextEpoch,
+        comparisonDesiredSlots: nextDesired,
+        comparisonTrajectories: nextTrajectories,
+      };
+    });
+    return outcome;
+  },
+  commitSingleComparison({
+    epoch,
+    routeId,
+    entry,
+  }: {
+    epoch: number;
+    routeId: string;
+    entry: RouteComparisonInput;
+  }): boolean {
+    let committed = false;
+    useRouteInspectionStore.setState(state => {
+      if (state.comparisonEpoch !== epoch || state.comparisonRouteId !== routeId) return state;
+      const slot = state.comparisonDesiredSlots.get(entry.flightKey);
+      if (slot === undefined) return state;
+      committed = true;
+      const nextTrajectories = new Map(state.comparisonTrajectories);
+      nextTrajectories.set(entry.flightKey, { ...entry, slot });
+      return { comparisonTrajectories: nextTrajectories };
+    });
+    return committed;
+  },
+  rollbackSingleComparison({
+    epoch,
+    routeId,
+    flightKey,
+  }: {
+    epoch: number;
+    routeId: string;
+    flightKey: string;
+  }) {
+    useRouteInspectionStore.setState(state => {
+      if (state.comparisonEpoch !== epoch || state.comparisonRouteId !== routeId) return state;
+      if (!state.comparisonDesiredSlots.has(flightKey) || state.comparisonTrajectories.has(flightKey)) {
+        return state;
+      }
+      const nextDesired = new Map(state.comparisonDesiredSlots);
+      nextDesired.delete(flightKey);
+      return {
+        comparisonRouteId: nextDesired.size > 0 ? routeId : null,
+        comparisonDesiredSlots: nextDesired,
       };
     });
   },
+  toggleComparisonTrajectory({ routeId, entry }: { routeId: string; entry: RouteComparisonInput }) {
+    const request = routeInspectionActions.requestSingleComparison({ routeId, flightKey: entry.flightKey });
+    if (request.action === 'load') {
+      routeInspectionActions.commitSingleComparison({ epoch: request.epoch, routeId, entry });
+    }
+  },
   clearComparisonTrajectories() {
-    useRouteInspectionStore.setState(state =>
-      state.comparisonRouteId === null && state.comparisonTrajectories.size === 0
-        ? state
-        : { comparisonRouteId: null, comparisonTrajectories: new Map() },
-    );
+    useRouteInspectionStore.setState(state => ({
+      comparisonEpoch: state.comparisonEpoch + 1,
+      comparisonRouteId: null,
+      comparisonDesiredSlots: new Map<string, number>(),
+      comparisonTrajectories: new Map<string, RouteComparisonTrajectory>(),
+    }));
   },
   setAutoOverlayOnStep(value: boolean) {
     try {

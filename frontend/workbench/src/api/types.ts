@@ -3,6 +3,7 @@ import type { components as FlightApi } from './generated/flight';
 
 export type PointGeometry = GraphApi['schemas']['PointGeometry'];
 export type LineGeometry = GraphApi['schemas']['LineStringGeometry'];
+export type GeoJsonFeatureCollection = FlightApi['schemas']['GeoJsonFeatureCollection'];
 export interface GeoFeature<G, P = Record<string, unknown>> { type: 'Feature'; geometry: G; properties: P }
 
 export type NodeId = GraphApi['schemas']['NodeIdField'];
@@ -23,6 +24,8 @@ export type WorkbenchState = GraphApi['schemas']['WorkbenchStateResponse'];
 export type FlightItem = FlightApi['schemas']['FlightCatalogueItemResponse'];
 export type FlightCatalogue = FlightApi['schemas']['FlightCatalogueResponse'];
 export type FlightGeometry = FlightApi['schemas']['FlightGeometryResponse'];
+export type CompactFlightGeometryItem = FlightApi['schemas']['CompactFlightGeometryItem'];
+export type FlightGeometryBatchResponse = FlightApi['schemas']['FlightGeometryBatchResponse'];
 export interface MapFlightEntry {
   geometry: FlightGeometry; label: string; slot: number;
   trajectoryVisible: boolean; pathVisible: boolean;
@@ -38,6 +41,8 @@ export type RouteAnomalyResult = FlightApi['schemas']['DetectRouteAnomaliesRespo
 export type RouteAnomalyItem = FlightApi['schemas']['RouteAnomalyItemResponse'];
 export type BatchRouteReviewResponse = FlightApi['schemas']['BatchUpdateRouteReviewResponse'];
 export type RouteGeometry = FlightApi['schemas']['RouteGeometryResponse'];
+export type CompactRouteItem = FlightApi['schemas']['CompactRouteItem'];
+export type CompactRouteBatchResponse = FlightApi['schemas']['CompactRouteBatchResponse'];
 export type RouteFlights = FlightApi['schemas']['RouteFlightsResponse'];
 export type RouteReviewUpdate = FlightApi['schemas']['UpdateRouteReviewRequest'];
 export type ImportRoutesRequest = FlightApi['schemas']['ImportMatchesToRouteLibraryRequest'];

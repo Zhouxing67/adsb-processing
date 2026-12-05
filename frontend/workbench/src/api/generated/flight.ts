@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flights/geometry-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Flight Geometries Batch */
+        post: operations["flight_geometries_batch_api_flights_geometry_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/flights/{flight_key}": {
         parameters: {
             query?: never;
@@ -210,6 +227,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/routes/compact-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Route Geometries Compact Batch */
+        post: operations["route_geometries_compact_batch_api_routes_compact_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/routes/coverage": {
         parameters: {
             query?: never;
@@ -350,6 +384,52 @@ export interface components {
             status: string;
             /** Updated Count */
             updated_count: number;
+        };
+        /** CompactFlightGeometryItem */
+        CompactFlightGeometryItem: {
+            /** Flight Id */
+            flight_id: string;
+            /** Flight Key */
+            flight_key: string;
+            match: components["schemas"]["MatchResultResponse"];
+            /** Origin */
+            origin?: [
+                number,
+                number
+            ] | null;
+            /** Path Edges */
+            path_edges?: [
+                string,
+                string,
+                number
+            ][] | null;
+            /** Trajectory */
+            trajectory: [
+                number,
+                number
+            ][];
+        };
+        /** CompactRouteBatchRequest */
+        CompactRouteBatchRequest: {
+            /** Route Ids */
+            route_ids: string[];
+        };
+        /** CompactRouteBatchResponse */
+        CompactRouteBatchResponse: {
+            /** Items */
+            items: components["schemas"]["CompactRouteItem"][];
+            /** Missing Ids */
+            missing_ids?: string[];
+        };
+        /** CompactRouteItem */
+        CompactRouteItem: {
+            /** Edges */
+            edges: [
+                string,
+                string,
+                number
+            ][];
+            route: components["schemas"]["RouteItemResponse"];
         };
         /** DetectRouteAnomaliesRequest */
         DetectRouteAnomaliesRequest: {
@@ -564,6 +644,18 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             }[];
             summary: components["schemas"]["FlightSummaryResponse"];
+        };
+        /** FlightGeometryBatchRequest */
+        FlightGeometryBatchRequest: {
+            /** Flight Keys */
+            flight_keys: string[];
+        };
+        /** FlightGeometryBatchResponse */
+        FlightGeometryBatchResponse: {
+            /** Items */
+            items: components["schemas"]["CompactFlightGeometryItem"][];
+            /** Missing Keys */
+            missing_keys?: string[];
         };
         /** FlightGeometryResponse */
         FlightGeometryResponse: {
@@ -1332,6 +1424,48 @@ export interface operations {
             };
         };
     };
+    flight_geometries_batch_api_flights_geometry_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlightGeometryBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlightGeometryBatchResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     flight_detail_api_flights__flight_key__get: {
         parameters: {
             query?: {
@@ -1822,6 +1956,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BatchUpdateRouteReviewResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    route_geometries_compact_batch_api_routes_compact_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompactRouteBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompactRouteBatchResponse"];
                 };
             };
             /** @description Request validation error */

@@ -1,4 +1,4 @@
-import type { BatchRouteReviewResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteFlights, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
+import type { BatchRouteReviewResponse, CompactRouteBatchResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, FlightGeometryBatchResponse, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteFlights, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
 import type { components as GraphApi } from './generated/graph';
 import type { paths as GraphPaths } from './generated/graph';
 import type { components as FlightApi } from './generated/flight';
@@ -66,6 +66,8 @@ export const api = {
   catalogue: (params: FlightCatalogueQuery, signal?: AbortSignal) => request<FlightCatalogue>(`/api/flights?${queryString(params)}`, { signal }),
   filteredFlights: (params: FlightSelectionQuery, signal?: AbortSignal) => request<FlightApi['schemas']['FlightSelectionResponse']>(`/api/flight-selection?${queryString(params)}`, { signal }),
   geometry: (key: string, signal?: AbortSignal) => request<FlightGeometry>(`/api/flights/${encodeURIComponent(key)}/geometry`, { signal }),
+  flightGeometriesBatch: (flight_keys: string[], signal?: AbortSignal) =>
+    request<FlightGeometryBatchResponse>('/api/flights/geometry-batch', { ...json('POST', { flight_keys }), signal }),
   detail: (key: string, page = 1, allFields = false, signal?: AbortSignal) =>
     request<FlightDetail>(`/api/flights/${encodeURIComponent(key)}?observation_page=${page}&observation_page_size=100&all_fields=${allFields}`, { signal }),
   updateStand: (key: string, stand_position: string | null) => request<void>(`/api/flights/${encodeURIComponent(key)}/stand`, json('PATCH', { stand_position })),
@@ -81,6 +83,8 @@ export const api = {
     request<FlightApi['schemas']['RouteSelectionResponse']>(`/api/route-selection?${queryString(params)}`, { signal }),
   routeCoverage: (signal?: AbortSignal) => request<RouteCoverage>('/api/routes/coverage', { signal }),
   routeGeometry: (routeId: string, signal?: AbortSignal) => request<RouteGeometry>(`/api/routes/${encodeURIComponent(routeId)}/geometry`, { signal }),
+  compactRoutesBatch: (route_ids: string[], signal?: AbortSignal) =>
+    request<CompactRouteBatchResponse>('/api/routes/compact-batch', { ...json('POST', { route_ids }), signal }),
   routeFlights: (routeId: string, limit = 50, signal?: AbortSignal) =>
     request<RouteFlights>(`/api/routes/${encodeURIComponent(routeId)}/flights?limit=${limit}`, { signal }),
   updateRouteReview: (routeId: string, body: RouteReviewUpdate) => request<RouteItem>(`/api/routes/${encodeURIComponent(routeId)}`, json('PATCH', body)),

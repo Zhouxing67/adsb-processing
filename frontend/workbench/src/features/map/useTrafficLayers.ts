@@ -4,7 +4,7 @@ import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectio
 import type { LeafletMouseEvent } from 'leaflet';
 import L from 'leaflet';
 import type { RefObject } from 'react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { escapeHtml } from './mapFormatting';
 import {
   addStyledPathOverlay,
@@ -22,6 +22,8 @@ interface TrafficLayerOptions {
   comparisonTrajectories: Map<string, RouteComparisonTrajectory>;
   spreadRoutes: boolean;
   mapZoom: number;
+  useWebGLFlights?: boolean;
+  useWebGLRoutes?: boolean;
   flightHaloGroup: RefObject<L.LayerGroup | null>;
   flightGroup: RefObject<L.LayerGroup | null>;
   comparisonGroup: RefObject<L.LayerGroup | null>;
@@ -38,6 +40,8 @@ export function useTrafficLayers({
   comparisonTrajectories,
   spreadRoutes,
   mapZoom,
+  useWebGLFlights = false,
+  useWebGLRoutes = false,
   flightHaloGroup,
   flightGroup,
   comparisonGroup,
@@ -60,11 +64,46 @@ export function useTrafficLayers({
     };
   }, []);
 
+  const flightEdgeOccupants = useMemo(
+    () =>
+      spreadRoutes && !useWebGLFlights
+        ? buildEdgeOccupants(
+            [...flights.entries()]
+              .filter(([, entry]) => entry.pathVisible && Boolean(entry.geometry.path))
+              .sort((a, b) => a[1].slot - b[1].slot)
+              .map(([id, entry]) => ({ id, path: entry.geometry.path! })),
+          )
+        : new Map<string, string[]>(),
+    [flights, spreadRoutes, useWebGLFlights],
+  );
+
+  const routeEdgeOccupants = useMemo(
+    () =>
+      spreadRoutes && !useWebGLRoutes
+        ? buildEdgeOccupants(
+            [...routes.entries()]
+              .filter(([, entry]) => entry.visible)
+              .sort((a, b) => a[1].slot - b[1].slot)
+              .map(([id, entry]) => ({ id, path: entry.geometry.path })),
+          )
+        : new Map<string, string[]>(),
+    [routes, spreadRoutes, useWebGLRoutes],
+  );
+
   useEffect(() => {
     const group = flightGroup.current;
     const haloGroup = flightHaloGroup.current;
     if (!group || !haloGroup) return;
     const rendered = flightLayersRef.current;
+
+    if (useWebGLFlights) {
+      if (rendered.size > 0) {
+        group.clearLayers();
+        haloGroup.clearLayers();
+        rendered.clear();
+      }
+      return;
+    }
 
     for (const [key, record] of rendered.entries()) {
       if (!flights.has(key)) {
@@ -74,18 +113,9 @@ export function useTrafficLayers({
       }
     }
 
-    const edgeOccupants = spreadRoutes
-      ? buildEdgeOccupants(
-          [...flights.entries()]
-            .filter(([, entry]) => entry.pathVisible && Boolean(entry.geometry.path))
-            .sort((a, b) => a[1].slot - b[1].slot)
-            .map(([id, entry]) => ({ id, path: entry.geometry.path! })),
-        )
-      : new Map<string, string[]>();
-
     for (const [key, entry] of flights.entries()) {
       const spreadSig = entry.pathVisible
-        ? computeSpreadSignature(key, entry.geometry.path, edgeOccupants, spreadRoutes, mapZoom)
+        ? computeSpreadSignature(key, entry.geometry.path, flightEdgeOccupants, spreadRoutes, mapZoom)
         : 'hidden';
       const existing = rendered.get(key);
       if (
@@ -115,8 +145,8 @@ export function useTrafficLayers({
         flightClickHandler.current?.(key);
       };
       if (entry.pathVisible && geometry.path) {
-        const displayPath = applySpreadOffset(geometry.path, key, edgeOccupants, spreadRoutes, mapZoom);
-        const dense = spreadRoutes && computeMaxEdgeOccupancy(geometry.path, edgeOccupants) >= 5;
+        const displayPath = applySpreadOffset(geometry.path, key, flightEdgeOccupants, spreadRoutes, mapZoom);
+        const dense = spreadRoutes && computeMaxEdgeOccupancy(geometry.path, flightEdgeOccupants) >= 5;
         interactiveLayers.push(
           ...addStyledPathOverlay(
             displayPath,
@@ -159,13 +189,22 @@ export function useTrafficLayers({
       subGroup.addTo(group);
       rendered.set(key, { entry, spreadSig, layer: subGroup, haloLayer: subHaloGroup });
     }
-  }, [flights, spreadRoutes, mapZoom, flightHaloGroup, flightGroup, flightClickHandler]);
+  }, [flights, flightEdgeOccupants, spreadRoutes, mapZoom, useWebGLFlights, flightHaloGroup, flightGroup, flightClickHandler]);
 
   useEffect(() => {
     const group = routeGroup.current;
     const haloGroup = routeHaloGroup.current;
     if (!group || !haloGroup) return;
     const rendered = routeLayersRef.current;
+
+    if (useWebGLRoutes) {
+      if (rendered.size > 0) {
+        group.clearLayers();
+        haloGroup.clearLayers();
+        rendered.clear();
+      }
+      return;
+    }
 
     for (const [routeId, record] of rendered.entries()) {
       if (!routes.has(routeId)) {
@@ -175,18 +214,9 @@ export function useTrafficLayers({
       }
     }
 
-    const edgeOccupants = spreadRoutes
-      ? buildEdgeOccupants(
-          [...routes.entries()]
-            .filter(([, entry]) => entry.visible)
-            .sort((a, b) => a[1].slot - b[1].slot)
-            .map(([id, entry]) => ({ id, path: entry.geometry.path })),
-        )
-      : new Map<string, string[]>();
-
     for (const [routeId, entry] of routes.entries()) {
       const spreadSig = entry.visible
-        ? computeSpreadSignature(routeId, entry.geometry.path, edgeOccupants, spreadRoutes, mapZoom)
+        ? computeSpreadSignature(routeId, entry.geometry.path, routeEdgeOccupants, spreadRoutes, mapZoom)
         : 'hidden';
       const existing = rendered.get(routeId);
       if (
@@ -211,8 +241,8 @@ export function useTrafficLayers({
         const route = entry.geometry.route;
         const rejected = route.status === 'rejected';
         const verified = route.status === 'verified' || route.status === 'manual';
-        const dense = spreadRoutes && computeMaxEdgeOccupancy(entry.geometry.path, edgeOccupants) >= 5;
-        const displayPath = applySpreadOffset(entry.geometry.path, routeId, edgeOccupants, spreadRoutes, mapZoom);
+        const dense = spreadRoutes && computeMaxEdgeOccupancy(entry.geometry.path, routeEdgeOccupants) >= 5;
+        const displayPath = applySpreadOffset(entry.geometry.path, routeId, routeEdgeOccupants, spreadRoutes, mapZoom);
 
         const interactiveLayers: Array<L.GeoJSON> = [];
         const handleRouteClick = (event: LeafletMouseEvent) => {
@@ -243,7 +273,7 @@ export function useTrafficLayers({
       subGroup.addTo(group);
       rendered.set(routeId, { entry, spreadSig, layer: subGroup, haloLayer: subHaloGroup });
     }
-  }, [routes, spreadRoutes, mapZoom, routeHaloGroup, routeGroup, routeClickHandler]);
+  }, [routes, routeEdgeOccupants, spreadRoutes, mapZoom, useWebGLRoutes, routeHaloGroup, routeGroup, routeClickHandler]);
 
   useEffect(() => {
     const group = comparisonGroup.current;

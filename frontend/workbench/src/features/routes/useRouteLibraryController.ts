@@ -59,19 +59,25 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
 
   const invalidateRoutes = useCallback(() => invalidateRouteCaches(queryClient), [queryClient]);
 
+  const pageScope = useMemo(
+    () => JSON.stringify(routeListParams(filters, standClusters, 1, pageSize, sort)),
+    [filters, standClusters, pageSize, sort],
+  );
+
   const batch = useRouteBatchSelection({
     items: data?.items ?? [],
     page,
+    pageScope,
     totalPages: data?.total_pages ?? 0,
     splitView,
     labelFor: formatRouteOd,
+    onCommitPage: setPage,
     fetchPage: async targetPage => {
       const targetParams = routeListParams(filters, standClusters, targetPage, pageSize, sort);
       const nextData = await queryClient.fetchQuery({
         queryKey: routeQueryKeys.library(targetParams),
         queryFn: ({ signal }) => api.routes(targetParams, signal),
       });
-      if (mountedRef.current) setPage(nextData.page || targetPage);
       return { items: nextData.items, page: nextData.page || targetPage };
     },
   });

@@ -263,17 +263,27 @@ class RouteLibraryRepository:
             ).mappings().fetchone()
             return _row_to_entry(row) if row is not None else None
 
-    def get_many(self, route_ids: Sequence[str]) -> list[RouteEntry]:
+    def get_many(
+        self,
+        route_ids: Sequence[str],
+        *,
+        graph_id: str | None = None,
+    ) -> list[RouteEntry]:
         """Fetch multiple RouteEntries preserving input order for found IDs."""
         deduped = list(dict.fromkeys(route_ids))
         if not deduped:
             return []
         columns = ", ".join(ROUTE_LIBRARY_COLUMNS)
+        clauses = ["route_id = ANY(CAST(:route_ids AS TEXT[]))"]
+        params: dict[str, Any] = {"route_ids": deduped}
+        if graph_id is not None:
+            clauses.append("graph_id = :graph_id")
+            params["graph_id"] = graph_id
+        where = " AND ".join(clauses)
         with self._database.connection() as connection:
             rows = connection.execute(
-                f"SELECT {columns} FROM {ROUTE_LIBRARY_TABLE} "
-                "WHERE route_id = ANY(CAST(:route_ids AS TEXT[]))",
-                {"route_ids": deduped},
+                f"SELECT {columns} FROM {ROUTE_LIBRARY_TABLE} WHERE {where}",
+                params,
             ).mappings()
             by_id = {str(row["route_id"]): _row_to_entry(row) for row in rows}
             return [by_id[route_id] for route_id in deduped if route_id in by_id]

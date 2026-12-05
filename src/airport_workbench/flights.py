@@ -563,6 +563,56 @@ class FlightWorkbench:
             "match": match_public,
         }
 
+    def geometries_batch(self, flight_keys: Sequence[str]) -> dict[str, Any]:
+        """Return compact trajectory polylines and path edge-id sequences for multiple flights."""
+        deduped = list(dict.fromkeys(flight_keys))
+        resolved = self._resolve_items_batch(deduped)
+        ids_by_movement: dict[str, list[str]] = {}
+        for key in deduped:
+            item = resolved.get(key)
+            if item is not None:
+                ids_by_movement.setdefault(item.movement_type, []).append(item.flight_id)
+        trajectories_by_pair: dict[tuple[str, str], list[tuple[float, float]]] = {}
+        for movement, fids in ids_by_movement.items():
+            loaded = self.flight_database.observations.trajectories_batch(movement, fids)
+            for fid, coords in loaded.items():
+                trajectories_by_pair[(movement, fid)] = coords
+
+        items: list[dict[str, Any]] = []
+        missing_keys: list[str] = []
+        for key in deduped:
+            item = resolved.get(key)
+            if item is None:
+                missing_keys.append(key)
+                continue
+            coords = trajectories_by_pair.get((item.movement_type, item.flight_id), [])
+            result = self.match_tasks.get_result(key)
+            valid = (
+                result is not None
+                and result.status == "success"
+                and result.graph_id == self.match_tasks.graph_id
+                and result.path is not None
+            )
+            path_edges = (
+                [(edge.from_, edge.to_, edge.key_) for edge in result.path]
+                if valid and result is not None and result.path is not None
+                else None
+            )
+            match_public = (
+                result.public() if result is not None else MatchResultItem(key).public()
+            )
+            items.append(
+                {
+                    "flight_key": key,
+                    "flight_id": item.flight_id,
+                    "trajectory": coords,
+                    "origin": coords[0] if coords else None,
+                    "path_edges": path_edges,
+                    "match": match_public,
+                }
+            )
+        return {"items": items, "missing_keys": missing_keys}
+
     def routes_list(self, **kwargs: Any) -> dict[str, Any]:
         return self.routes_service.list_routes(**kwargs)
 
@@ -574,6 +624,9 @@ class FlightWorkbench:
 
     def route_geometry(self, route_id: str) -> dict[str, Any]:
         return self.routes_service.geometry(route_id)
+
+    def route_geometries_compact_batch(self, route_ids: Sequence[str]) -> dict[str, Any]:
+        return self.routes_service.compact_geometries_batch(route_ids)
 
     def route_flights(self, route_id: str, *, limit: int = 50) -> dict[str, Any]:
         if not 1 <= limit <= 200:

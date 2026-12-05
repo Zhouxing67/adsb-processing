@@ -40,13 +40,13 @@ export function RouteFlightsPanel({
   const { issueKeys, issuesLoaded } = useMatchIssues();
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const comparisonRouteId = useRouteInspectionStore(store => store.comparisonRouteId);
+  const comparisonDesiredSlots = useRouteInspectionStore(store => store.comparisonDesiredSlots);
   const comparisonTrajectories = useRouteInspectionStore(store => store.comparisonTrajectories);
   const autoOverlayOnStep = useRouteInspectionStore(store => store.autoOverlayOnStep);
   const queryClient = useQueryClient();
   const { ensureRoute } = useMapEntries(routeId);
   const {
     loadingRouteId,
-    busyFlightKey,
     toggleTopFlights,
     toggleSingleFlight,
   } = useRouteComparisonOverlay();
@@ -77,6 +77,7 @@ export function RouteFlightsPanel({
     if (!route || items.length === 0) return;
     if (!routeOnMap && route.matches_current_graph) {
       await ensureRouteOnMap(route, true);
+      if (useRouteInspectionStore.getState().inspectedRouteId !== routeId) return;
     }
     await toggleTopFlights(routeId, { items });
   };
@@ -84,6 +85,7 @@ export function RouteFlightsPanel({
   const handleToggleFlight = async (item: FlightItem) => {
     if (route && !routeOnMap && route.matches_current_graph) {
       await ensureRouteOnMap(route, false);
+      if (useRouteInspectionStore.getState().inspectedRouteId !== routeId) return;
     }
     await toggleSingleFlight(routeId, item);
   };
@@ -222,10 +224,11 @@ export function RouteFlightsPanel({
           <div className="divide-y divide-border/60 px-2 py-1">
             {items.map(item => {
               const comparisonEntry = isCurrentComparison ? comparisonTrajectories.get(item.flight_key) : undefined;
-              const overlaid = Boolean(comparisonEntry);
+              const desiredSlot = isCurrentComparison ? comparisonDesiredSlots.get(item.flight_key) : undefined;
+              const pending = desiredSlot !== undefined && !comparisonEntry;
+              const overlaid = Boolean(comparisonEntry) || pending;
               const isIssue = issuesLoaded ? issueKeys.has(item.flight_key) : Boolean(item.is_issue);
-              const busy = busyFlightKey === item.flight_key || batchLoading;
-              const slotColor = comparisonEntry ? colors[comparisonEntry.slot % colors.length] : undefined;
+              const slotColor = desiredSlot !== undefined ? colors[desiredSlot % colors.length] : undefined;
               return (
                 <div
                   key={item.flight_key}
@@ -267,12 +270,18 @@ export function RouteFlightsPanel({
                       <IconActionButton
                         size="icon-xs"
                         variant={overlaid ? 'secondary' : 'ghost'}
-                        disabled={busy}
+                        disabled={batchLoading}
                         label={overlaid ? '取消叠加比对轨迹' : '叠加比对轨迹'}
-                        tooltip={overlaid ? '取消叠加比对轨迹' : '叠加比对轨迹'}
+                        tooltip={pending ? '加载中（点击取消叠加）' : overlaid ? '取消叠加比对轨迹' : '叠加比对轨迹'}
                         onClick={() => void handleToggleFlight(item)}
                       >
-                        {overlaid ? <MapPinOff className="h-3 w-3" /> : <MapPinPlus className="h-3 w-3" />}
+                        {pending ? (
+                          <Spinner className="h-3 w-3" />
+                        ) : overlaid ? (
+                          <MapPinOff className="h-3 w-3" />
+                        ) : (
+                          <MapPinPlus className="h-3 w-3" />
+                        )}
                       </IconActionButton>
                       <IconActionButton
                         size="icon-xs"

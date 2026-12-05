@@ -1,7 +1,15 @@
+import { useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { buildEdgeGeometryIndex } from '@/domain/edgeGeometryIndex';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { FlightLoadTarget, RouteLoadTarget } from './mapEntries';
-import { ensureRouteOnMap, loadFlightEntry, loadRouteEntry } from './mapEntries';
+import {
+  ensureRouteOnMap,
+  loadFlightEntriesBatch,
+  loadFlightEntry,
+  loadRouteEntriesBatch,
+  loadRouteEntry,
+} from './mapEntries';
 
 function combineSignals(primary: AbortSignal, secondary?: AbortSignal): AbortSignal {
   if (!secondary) return primary;
@@ -22,6 +30,11 @@ function combineSignals(primary: AbortSignal, secondary?: AbortSignal): AbortSig
 /** Cancels consumers on unmount/scope changes; shared Query reads keep their own lifetime. */
 export function useMapEntries(scope?: string) {
   const client = useQueryClient();
+  const workbenchState = useWorkbenchState();
+  const edgeIndex = useMemo(
+    () => buildEdgeGeometryIndex(workbenchState?.edges),
+    [workbenchState?.edges],
+  );
   const controllerRef = useRef<AbortController | null>(null);
   const getSignal = useCallback(() => {
     if (!controllerRef.current) controllerRef.current = new AbortController();
@@ -46,9 +59,19 @@ export function useMapEntries(scope?: string) {
       loadRouteEntry(client, item, combineSignals(getSignal(), signal)),
     [client, getSignal],
   );
+  const loadFlightsBatch = useCallback(
+    (items: FlightLoadTarget[], signal?: AbortSignal) =>
+      loadFlightEntriesBatch(items, edgeIndex, combineSignals(getSignal(), signal)),
+    [edgeIndex, getSignal],
+  );
+  const loadRoutesBatch = useCallback(
+    (items: RouteLoadTarget[], signal?: AbortSignal) =>
+      loadRouteEntriesBatch(items, edgeIndex, combineSignals(getSignal(), signal)),
+    [edgeIndex, getSignal],
+  );
   const ensureRoute = useCallback(
     (item: RouteLoadTarget) => ensureRouteOnMap(client, item, getSignal()),
     [client, getSignal],
   );
-  return { loadFlight, loadRoute, ensureRoute };
+  return { loadFlight, loadRoute, loadFlightsBatch, loadRoutesBatch, ensureRoute };
 }

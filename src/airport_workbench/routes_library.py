@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException, Query
 from .api_models import (
     BatchUpdateRouteReviewRequest,
     BatchUpdateRouteReviewResponse,
+    CompactRouteBatchRequest,
+    CompactRouteBatchResponse,
     DetectRouteAnomaliesRequest,
     DetectRouteAnomaliesResponse,
     ImportMatchesToRouteLibraryRequest,
@@ -82,6 +84,14 @@ def build_route_library_router(flight_workbench: FlightWorkbench) -> APIRouter:
     @router.get("/api/routes/coverage")
     def route_coverage() -> RouteCoverageResponse:
         return RouteCoverageResponse.model_validate(flight_workbench.route_coverage())
+
+    @router.post("/api/routes/compact-batch")
+    def route_geometries_compact_batch(
+        item: CompactRouteBatchRequest,
+    ) -> CompactRouteBatchResponse:
+        return CompactRouteBatchResponse.model_validate(
+            flight_workbench.route_geometries_compact_batch(item.route_ids)
+        )
 
     @router.get("/api/routes/{route_id}/geometry")
     def route_geometry(route_id: str) -> RouteGeometryResponse:

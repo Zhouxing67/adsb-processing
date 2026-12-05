@@ -113,50 +113,59 @@ export function useFlightSession(enabled: boolean) {
     const controller = new AbortController();
 
     void (async () => {
-      const selection = await queryClient.fetchQuery({
-        queryKey: flightQueryKeys.selection(),
-        queryFn: ({ signal }) => api.filteredFlights({}, signal),
-        staleTime: 0,
-      });
-      const valid = new Set(selection.flight_keys);
-      if (controller.signal.aborted) return;
-      matchSelectionActions.pruneSelection([...valid]);
-
-      const displayed = (saved.displayed ?? []).filter(item => valid.has(item.key));
-      const restoredEntries: Array<{ key: string; value: MapFlightEntry }> = [];
-      await runWithConcurrency(
-        displayed,
-        5,
-        async item => {
-          try {
-            const geometry = await queryClient.fetchQuery(flightGeometryOptions(item.key));
-            if (controller.signal.aborted) return;
-            restoredEntries.push({
-              key: item.key,
-              value: {
-                geometry,
-                label: item.label || geometry.flight_id,
-                slot: item.slot,
-                trajectoryVisible: item.trajectoryVisible,
-                pathVisible: item.pathVisible,
-              },
-            });
-          } catch {
-            /* stale saved selection or aborted */
-          }
-        },
-        controller.signal,
-      );
-      if (!controller.signal.aborted) {
-        restoreCompleteRef.current = true;
-        if (restoredEntries.length && !userMutatedMapRef.current) {
-          mapActions.addFlights({ entries: restoredEntries });
+      const savedDisplayed = saved.displayed ?? [];
+      const hasSavedSelection = useMatchSelectionStore.getState().matchSelection.size > 0;
+      if (hasSavedSelection || savedDisplayed.length > 0) {
+        const selection = await queryClient.fetchQuery({
+          queryKey: flightQueryKeys.selection(),
+          queryFn: ({ signal }) => api.filteredFlights({}, signal),
+          staleTime: 0,
+        });
+        const valid = new Set(selection.flight_keys);
+        if (controller.signal.aborted) return;
+        if (hasSavedSelection) {
+          matchSelectionActions.pruneSelection([...valid]);
         }
+
+        const displayed = savedDisplayed.filter(item => valid.has(item.key));
+        const restoredEntries: Array<{ key: string; value: MapFlightEntry }> = [];
+        await runWithConcurrency(
+          displayed,
+          5,
+          async item => {
+            try {
+              const geometry = await queryClient.fetchQuery(flightGeometryOptions(item.key));
+              if (controller.signal.aborted) return;
+              restoredEntries.push({
+                key: item.key,
+                value: {
+                  geometry,
+                  label: item.label || geometry.flight_id,
+                  slot: item.slot,
+                  trajectoryVisible: item.trajectoryVisible,
+                  pathVisible: item.pathVisible,
+                },
+              });
+            } catch {
+              /* stale saved selection or aborted */
+            }
+          },
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          restoreCompleteRef.current = true;
+          if (restoredEntries.length && !userMutatedMapRef.current) {
+            mapActions.addFlights({ entries: restoredEntries });
+          }
+        }
+      } else {
+        restoreCompleteRef.current = true;
       }
 
+      const restoreStatusParams = { include_items: false };
       const status = await queryClient.fetchQuery({
-        queryKey: flightQueryKeys.matchStatus('restore', {}),
-        queryFn: ({ signal }) => api.matchStatus({}, signal),
+        queryKey: flightQueryKeys.matchStatus('restore', restoreStatusParams),
+        queryFn: ({ signal }) => api.matchStatus(restoreStatusParams, signal),
         staleTime: 0,
       });
       if (controller.signal.aborted) return;
