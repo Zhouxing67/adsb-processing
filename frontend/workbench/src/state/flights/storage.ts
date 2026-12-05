@@ -12,6 +12,7 @@ export interface FlightFilters {
   start: string;
   end: string;
   issues: boolean;
+  rejectedRoutes: boolean;
 }
 
 export interface StoredDisplay {
@@ -48,6 +49,7 @@ export const defaultFlightFilters: FlightFilters = {
   start: '',
   end: '',
   issues: false,
+  rejectedRoutes: false,
 };
 
 function getStorageKey(): string {

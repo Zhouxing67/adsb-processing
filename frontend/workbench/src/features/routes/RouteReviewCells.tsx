@@ -42,7 +42,7 @@ interface RouteReviewCellProps {
   item: RouteItem;
   canEdit: boolean;
   saving: boolean;
-  onSave(routeId: string, status: string, note: string | null): Promise<boolean>;
+  onSave(routeId: string, status: string, note?: string | null): Promise<boolean>;
 }
 
 export function RouteStatusCell({ item, canEdit, saving, onSave }: RouteReviewCellProps) {
@@ -85,7 +85,7 @@ export function RouteStatusCell({ item, canEdit, saving, onSave }: RouteReviewCe
               size="sm"
               disabled={saving}
               onClick={async () => {
-                if (await onSave(item.route_id, draft, item.note)) setOpen(false);
+                if (await onSave(item.route_id, draft)) setOpen(false);
               }}
             >
               保存
@@ -110,7 +110,7 @@ export function RouteNoteCell({ item, canEdit, saving, onSave }: RouteReviewCell
   }
 
   const commit = async () => {
-    if (await onSave(item.route_id, item.status, draft)) setOpen(false);
+    if (await onSave(item.route_id, item.status, draft.trim() || null)) setOpen(false);
   };
 
   return (

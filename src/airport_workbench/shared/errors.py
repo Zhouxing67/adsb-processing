@@ -18,6 +18,10 @@ class CataloguePageOutOfRange(ValueError):
         super().__init__(f"页码超出范围: page={page}, total_pages={total_pages}")
 
 
+class ActiveMatchConflict(RuntimeError):
+    """Raised when a flight mutation conflicts with an in-flight matching task."""
+
+
 class ApiErrorCode(StrEnum):
     BAD_REQUEST = "bad_request"
     NOT_FOUND = "not_found"

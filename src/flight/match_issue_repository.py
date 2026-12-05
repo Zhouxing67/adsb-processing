@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Sequence
-from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from db import DatabaseSession, PostgresConnection
+from db import ConnectionProvider
 
 MATCH_ISSUES_TABLE = "public.match_issues"
 BATCH_MUTATION_SIZE = 200
@@ -32,7 +31,7 @@ class MatchIssueEntry:
 class MatchIssueRepository:
     """Manage archived problematic flights in public.match_issues."""
 
-    def __init__(self, database: PostgresConnection) -> None:
+    def __init__(self, database: ConnectionProvider) -> None:
         self._database = database
 
     def list_all(self) -> list[MatchIssueEntry]:
@@ -57,8 +56,6 @@ class MatchIssueRepository:
     def add(
         self,
         items: Sequence[tuple[str, str, str | None, str | None]],
-        *,
-        connection: DatabaseSession | None = None,
     ) -> tuple[int, int]:
         """Idempotently archive (movement, flight_id, reason, graph_id) entries.
 
@@ -75,12 +72,7 @@ class MatchIssueRepository:
         now = datetime.now(timezone.utc)
         inserted = 0
         existing = 0
-        scope = (
-            nullcontext(connection)
-            if connection is not None
-            else self._database.connection(write=True)
-        )
-        with scope as conn:
+        with self._database.connection(write=True) as conn:
             for offset in range(0, len(deduped), BATCH_MUTATION_SIZE):
                 chunk = deduped[offset : offset + BATCH_MUTATION_SIZE]
                 rows = conn.execute(
@@ -116,23 +108,13 @@ class MatchIssueRepository:
                 existing += len(chunk) - chunk_inserted
         return inserted, existing
 
-    def remove(
-        self,
-        pairs: Sequence[tuple[str, str]],
-        *,
-        connection: DatabaseSession | None = None,
-    ) -> int:
+    def remove(self, pairs: Sequence[tuple[str, str]]) -> int:
         """Remove archived flights by (movement, flight_id). Returns deleted count."""
         if not pairs:
             return 0
         deduped = list(dict.fromkeys(pairs))
         deleted = 0
-        scope = (
-            nullcontext(connection)
-            if connection is not None
-            else self._database.connection(write=True)
-        )
-        with scope as conn:
+        with self._database.connection(write=True) as conn:
             for offset in range(0, len(deduped), BATCH_MUTATION_SIZE):
                 chunk = deduped[offset : offset + BATCH_MUTATION_SIZE]
                 rows = conn.execute(

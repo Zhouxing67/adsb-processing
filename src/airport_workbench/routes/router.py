@@ -111,7 +111,9 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
     ) -> RouteItemResponse:
         try:
             return RouteItemResponse.model_validate(
-                routes_service.update_review(route_id, item.status, note=item.note)
+                routes_service.update_review(
+                    route_id, item.status, note=item.note, clear_note=item.clear_note
+                )
             )
         except KeyError as error:
             raise HTTPException(404, "未知 route_id") from error
@@ -149,6 +151,7 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
                     item.route_ids,
                     item.status,
                     note=item.note,
+                    clear_note=item.clear_note,
                 )
             )
         except ValueError as error:
@@ -162,10 +165,7 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
     ) -> ImportRoutesSummaryResponse:
         try:
             return ImportRoutesSummaryResponse.model_validate(
-                routes_service.import_matched_routes(
-                    item.flight_keys,
-                    replace_candidates=item.replace_candidates,
-                )
+                routes_service.import_matched_routes(item.flight_keys)
             )
         except KeyError as error:
             raise HTTPException(404, str(error)) from error

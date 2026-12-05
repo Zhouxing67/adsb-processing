@@ -16,13 +16,13 @@ from airport_surface import (
 )
 from cli.batch_matching import BatchMatchingRunner, DatabaseDataset
 from flight import Flight, MovementType
+from match_pipeline import import_routes_from_match_results
 from path_map import DirectedEdge, Path, PathGraphMismatch
 from route_library import (
     RouteEntry,
     RouteLibraryRepository,
     RouteSource,
     RouteStatus,
-    import_match_results,
 )
 from tests.flight_database_fixture import create_flight_database
 
@@ -158,14 +158,11 @@ def test_batch_matching_persists_od_and_imports_into_route_library(tmp_path):
     assert by_id["DEP_NO_RWY"].runway_ref == "01/19"
     assert by_id["ARR1"].stand_ref == "009"
     assert by_id["ARR1"].runway_ref == "01"
-    db_summary = database.match_results.summarize(expected_graph_id)
-    assert db_summary["matched_flights"] == 4
-    assert db_summary["failed_flights"] == 0
 
     # First import: 4 matched rows collapse to 3 unique OD routes (DEP1 & DEP2 share one).
     routes = RouteLibraryRepository(database.postgres)
-    summary = import_match_results(
-        airport_graph, stored_rows, routes, graph_identity=expected_graph_id
+    summary = import_routes_from_match_results(
+        airport_graph, database.match_results, routes, graph_identity=expected_graph_id
     )
     assert summary.graph_id == expected_graph_id
     assert summary.total_match_rows == 4
@@ -216,17 +213,17 @@ def test_batch_matching_persists_od_and_imports_into_route_library(tmp_path):
     assert updated.note == "Confirmed standard taxi route"
 
     # Default mode: 2 candidates replaced, 1 verified preserved.
-    second_summary = import_match_results(
-        airport_graph, stored_rows, routes, graph_identity=expected_graph_id
+    second_summary = import_routes_from_match_results(
+        airport_graph, database.match_results, routes, graph_identity=expected_graph_id
     )
     assert second_summary.deleted_candidates == 2
     assert second_summary.inserted_routes == 2
     assert second_summary.existing_routes == 1
 
     # Append mode: nothing deleted, all 3 existing skipped.
-    append_summary = import_match_results(
+    append_summary = import_routes_from_match_results(
         airport_graph,
-        stored_rows,
+        database.match_results,
         routes,
         graph_identity=expected_graph_id,
         replace_candidates=False,
@@ -246,9 +243,6 @@ def test_batch_matching_persists_od_and_imports_into_route_library(tmp_path):
     )
     assert [entry.route_id for entry in verified_only] == [dep_01[0].route_id]
 
-    assert routes.delete(dep_inferred_rwy[0].route_id) is True
-    assert routes.get(dep_inferred_rwy[0].route_id) is None
-    assert routes.delete(dep_inferred_rwy[0].route_id) is False
 
 
 def test_runway_ref_required_and_enforced_by_database(tmp_path):
@@ -326,8 +320,9 @@ def test_import_skips_legacy_match_rows_without_stand_ref(tmp_path):
         for row in database.match_results.list_for_graph(graph_id(airport_graph))
     ]
 
+    database.match_results.upsert_many(stored_rows)
     routes = RouteLibraryRepository(database.postgres)
-    summary = import_match_results(airport_graph, stored_rows, routes)
+    summary = import_routes_from_match_results(airport_graph, database.match_results, routes)
     assert summary.matched_rows == 1
     assert summary.skipped_missing_od == 1
     assert summary.unique_routes == 0
@@ -357,10 +352,9 @@ def test_replace_candidates_only_clears_same_graph_candidates(tmp_path):
         output_dir,
     ).run()
     # Seed stale candidate (same graph), manual route (same graph), and other-graph candidate.
-    stored_rows = database.match_results.list_for_graph(expected_graph_id)
     routes = RouteLibraryRepository(database.postgres)
-    first_summary = import_match_results(
-        airport_graph, stored_rows, routes, graph_identity=expected_graph_id
+    first_summary = import_routes_from_match_results(
+        airport_graph, database.match_results, routes, graph_identity=expected_graph_id
     )
     assert first_summary.inserted_routes == 1
     base_entry = routes.find_by_od(graph_id=expected_graph_id)[0]
@@ -398,8 +392,8 @@ def test_replace_candidates_only_clears_same_graph_candidates(tmp_path):
     routes.upsert_routes([stale_candidate, manual_entry, other_graph_candidate])
 
     routes = RouteLibraryRepository(database.postgres)
-    summary = import_match_results(
-        airport_graph, stored_rows, routes, graph_identity=expected_graph_id
+    summary = import_routes_from_match_results(
+        airport_graph, database.match_results, routes, graph_identity=expected_graph_id
     )
     # Both same-graph candidates (base_entry + stale_candidate) were deleted; only base_entry
     # is re-inserted from run_dir.
@@ -437,9 +431,8 @@ def test_route_entry_resolve_accepts_precomputed_graph_id_without_rehashing(
         entry.resolve(airport_graph, actual_graph_id="sha256:different")
 
 
-def test_flight_count_is_idempotent_and_historical_lookup_falls_back_to_cluster(tmp_path):
+def test_flight_count_is_idempotent_after_incremental_import(tmp_path):
     from airport_surface import StandCluster
-    from route_library import find_historical_routes, get_his_path
 
     airport_graph, to_wgs84 = _persisted_od_graph()
     # Add a second stand "010" grouped in the same cluster as "009"
@@ -500,64 +493,27 @@ def test_flight_count_is_idempotent_and_historical_lookup_falls_back_to_cluster(
         (DatabaseDataset("departure", MovementType.DEPARTURE, database),),
         output_dir,
     ).run()
-    stored_rows = database.match_results.list_for_graph(expected_graph_id)
     routes = RouteLibraryRepository(database.postgres)
-    import_match_results(airport_graph, stored_rows, routes, graph_identity=expected_graph_id)
+    import_routes_from_match_results(
+        airport_graph, database.match_results, routes, graph_identity=expected_graph_id
+    )
     # Re-importing with append must keep flight_count strictly idempotent at 2.
-    import_match_results(
+    import_routes_from_match_results(
         airport_graph,
-        stored_rows,
+        database.match_results,
         routes,
         graph_identity=expected_graph_id,
         replace_candidates=False,
     )
 
-    fine = find_historical_routes(
-        routes,
-        airport_graph,
-        movement="departure",
-        stand_ref="009",
-        runway_ref="01",
-        graph_identity=expected_graph_id,
+    entries = routes.find_by_od(
+        graph_id=expected_graph_id, movement="departure", stand_ref="009", runway_ref="01"
     )
-    assert fine.granularity == "stand"
-    assert fine.cluster_id == 1
-    assert len(fine.entries) == 1
-    assert fine.entries[0].flight_count == 2
-    assert routes.list_flight_ids(fine.entries[0].route_id) == ["DEP1", "DEP2"]
-
-    # Stand "010" has no historical routes of its own -> falls back to cluster 1 ("009").
-    coarse = find_historical_routes(
-        routes,
-        airport_graph,
-        movement="departure",
-        stand_ref="010",
-        runway_ref="01/19",
-        graph_identity=expected_graph_id,
-    )
-    assert coarse.granularity == "cluster"
-    assert coarse.cluster_id == 1
-    assert len(coarse.entries) == 1
-    assert coarse.entries[0].stand_ref == "009"
-
-    # get_his_path works directly from a Flight object.
-    probe_flight = _make_flight(
-        "DEP_PROBE", "departure", (450_000.0, 450_010.0), to_wgs84, stand_ref="010", runway_ref="01"
-    )
-    paths = get_his_path(probe_flight, airport_graph, routes, graph_identity=expected_graph_id)
-    assert len(paths) == 1
-    assert paths[0].edge_ids == (("1", "2", 0), ("2", "3", 1))
-
-    # In-memory HistoricalRouteQuery supports both pure OD fields and Flight objects.
-    from route_library import HistoricalRouteQuery
-
-    query = HistoricalRouteQuery(airport_graph, routes, graph_identity=expected_graph_id)
-    od_paths = query.get_paths_by_od("departure", "010", "01/19")
-    assert len(od_paths) == 1
-    assert od_paths[0].edge_ids == (("1", "2", 0), ("2", "3", 1))
-    flight_paths = query.get_paths_for_flight(probe_flight)
-    assert [p.edge_ids for p in flight_paths] == [od_paths[0].edge_ids]
-    assert query.get_paths_by_od("arrival", "010", "01") == []
+    assert len(entries) == 1
+    assert entries[0].flight_count == 2
+    assert routes.list_flight_matches(entries[0].route_id) == [
+        ("departure", "DEP1"), ("departure", "DEP2")
+    ]
 
 
 def test_import_matched_paths_deduplicates_before_entry_and_caches_edge_lengths(monkeypatch):
@@ -604,8 +560,7 @@ def test_import_matched_paths_deduplicates_before_entry_and_caches_edge_lengths(
     assert all(entry.total_length_m == pytest.approx(20.0, abs=0.1) for entry in entries)
 
 
-def test_import_match_results_does_not_recompute_graph_id_per_path(monkeypatch):
-    import path_map.path as path_module
+def test_import_routes_from_match_results_does_not_recompute_graph_id_per_path(monkeypatch):
     from flight.match_result_repository import FlightMatchResultRecord
     from route_library import serialize_edges
 
@@ -637,18 +592,24 @@ def test_import_match_results_does_not_recompute_graph_id_per_path(monkeypatch):
 
     def fail_if_called(_graph):
         raise AssertionError(
-            "graph_id() must not be recomputed per path during import_match_results"
+            "graph_id() must not be recomputed per path during route import"
         )
 
-    monkeypatch.setattr(path_module, "graph_id", fail_if_called)
+    monkeypatch.setattr("match_pipeline.route_import.graph_id", fail_if_called)
+    monkeypatch.setattr("route_library.models.graph_id", fail_if_called)
+
+    class FakeMatchResults:
+        def list_for_graph(self, identity):
+            assert identity == gid
+            return records
 
     class FakeRepo:
         def replace_candidates(self, _gid, entries, *, flight_matches=()):
             return 0, len(entries), 0
 
-    summary = import_match_results(
+    summary = import_routes_from_match_results(
         airport_graph,
-        records,
+        FakeMatchResults(),  # type: ignore[arg-type]
         FakeRepo(),  # type: ignore[arg-type]
         graph_identity=gid,
     )

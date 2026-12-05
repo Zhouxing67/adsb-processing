@@ -369,6 +369,12 @@ export interface components {
     schemas: {
         /** BatchUpdateRouteReviewRequest */
         BatchUpdateRouteReviewRequest: {
+            /**
+             * Clear Note
+             * @description Remove the existing note, overriding note.
+             * @default false
+             */
+            clear_note: boolean;
             /** Note */
             note?: string | null;
             /** Route Ids */
@@ -752,16 +758,9 @@ export interface components {
         ImportMatchesToRouteLibraryRequest: {
             /** Flight Keys */
             flight_keys?: string[] | null;
-            /**
-             * Replace Candidates
-             * @default false
-             */
-            replace_candidates: boolean;
         };
         /** ImportRoutesSummaryResponse */
         ImportRoutesSummaryResponse: {
-            /** Deleted Candidates */
-            deleted_candidates: number;
             /** Evaluated Flights */
             evaluated_flights: number;
             /** Existing Routes */
@@ -1263,6 +1262,12 @@ export interface components {
         };
         /** UpdateRouteReviewRequest */
         UpdateRouteReviewRequest: {
+            /**
+             * Clear Note
+             * @description Remove the existing note, overriding note.
+             * @default false
+             */
+            clear_note: boolean;
             /** Note */
             note?: string | null;
             /** Status */
@@ -1333,6 +1338,7 @@ export interface operations {
                 start_date?: string | null;
                 end_date?: string | null;
                 issues_only?: boolean;
+                rejected_routes_only?: boolean;
             };
             header?: never;
             path?: never;
@@ -1384,6 +1390,7 @@ export interface operations {
                 start_date?: string | null;
                 end_date?: string | null;
                 issues_only?: boolean;
+                rejected_routes_only?: boolean;
                 page?: number;
                 page_size?: number;
                 sort_by?: ("point_count" | "effective_point_count" | "start_time") | null;
@@ -1571,6 +1578,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Flight matching in progress */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description Request validation error */
             422: {

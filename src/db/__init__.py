@@ -2,6 +2,7 @@
 
 from .connection import (
     CORE_SCHEMA_SQL,
+    ConnectionProvider,
     DatabaseSession,
     PostgresConnection,
     apply_core_schema,
@@ -10,6 +11,7 @@ from .connection import (
 
 __all__ = [
     "CORE_SCHEMA_SQL",
+    "ConnectionProvider",
     "DatabaseSession",
     "PostgresConnection",
     "apply_core_schema",

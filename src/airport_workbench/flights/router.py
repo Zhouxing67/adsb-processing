@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
-from ..shared.errors import CataloguePageOutOfRange
+from ..shared.errors import ActiveMatchConflict, CataloguePageOutOfRange, ErrorResponse
 from .schemas import (
     FlightCatalogueRequest,
     FlightCatalogueResponse,
@@ -48,6 +48,7 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
         start_date=item.start_date,
         end_date=item.end_date,
         issues_only=item.issues_only,
+        rejected_routes_only=item.rejected_routes_only,
     )
 
 
@@ -87,7 +88,10 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
             raise HTTPException(404, "未知 flight_key") from error
 
     @router.patch(
-        "/api/flights/{flight_key}/stand", status_code=204, response_class=Response
+        "/api/flights/{flight_key}/stand",
+        status_code=204,
+        response_class=Response,
+        responses={409: {"model": ErrorResponse, "description": "Flight matching in progress"}},
     )
     def update_stand(flight_key: str, item: UpdateStandRequest) -> None:
         try:
@@ -96,6 +100,11 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
             raise HTTPException(404, "未知 flight_key") from error
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
+        except ActiveMatchConflict as error:
+            raise HTTPException(
+                409,
+                {"code": "active_match_conflict", "message": str(error)},
+            ) from error
         except RuntimeError as error:
             raise HTTPException(503, str(error)) from error
 

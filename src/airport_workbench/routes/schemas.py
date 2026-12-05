@@ -110,12 +110,14 @@ class RouteGeometryResponse(ApiModel):
 class UpdateRouteReviewRequest(ApiModel):
     status: str
     note: str | None = None
+    clear_note: bool = Field(False, description="Remove the existing note, overriding note.")
 
 
 class BatchUpdateRouteReviewRequest(ApiModel):
     route_ids: list[str] = Field(min_length=1)
     status: str
     note: str | None = None
+    clear_note: bool = Field(False, description="Remove the existing note, overriding note.")
 
 
 class BatchUpdateRouteReviewResponse(ApiModel):
@@ -158,14 +160,12 @@ class DetectRouteAnomaliesResponse(ApiModel):
 
 class ImportMatchesToRouteLibraryRequest(ApiModel):
     flight_keys: list[str] | None = None
-    replace_candidates: bool = False
 
 
 class ImportRoutesSummaryResponse(ApiModel):
     graph_id: str
     evaluated_flights: int
     unique_routes: int
-    deleted_candidates: int
     inserted_routes: int
     existing_routes: int
     skipped_missing_stand: int

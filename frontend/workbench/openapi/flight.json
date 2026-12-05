@@ -4,6 +4,12 @@
       "BatchUpdateRouteReviewRequest": {
         "additionalProperties": false,
         "properties": {
+          "clear_note": {
+            "default": false,
+            "description": "Remove the existing note, overriding note.",
+            "title": "Clear Note",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -1178,11 +1184,6 @@
               }
             ],
             "title": "Flight Keys"
-          },
-          "replace_candidates": {
-            "default": false,
-            "title": "Replace Candidates",
-            "type": "boolean"
           }
         },
         "title": "ImportMatchesToRouteLibraryRequest",
@@ -1191,10 +1192,6 @@
       "ImportRoutesSummaryResponse": {
         "additionalProperties": false,
         "properties": {
-          "deleted_candidates": {
-            "title": "Deleted Candidates",
-            "type": "integer"
-          },
           "evaluated_flights": {
             "title": "Evaluated Flights",
             "type": "integer"
@@ -1228,7 +1225,6 @@
           "graph_id",
           "evaluated_flights",
           "unique_routes",
-          "deleted_candidates",
           "inserted_routes",
           "existing_routes",
           "skipped_missing_stand",
@@ -2620,6 +2616,12 @@
       "UpdateRouteReviewRequest": {
         "additionalProperties": false,
         "properties": {
+          "clear_note": {
+            "default": false,
+            "description": "Remove the existing note, overriding note.",
+            "title": "Clear Note",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -2944,6 +2946,16 @@
               "title": "Issues Only",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "rejected_routes_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Rejected Routes Only",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3152,6 +3164,16 @@
             "schema": {
               "default": false,
               "title": "Issues Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rejected_routes_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Rejected Routes Only",
               "type": "boolean"
             }
           },
@@ -3457,6 +3479,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flight matching in progress"
           },
           "422": {
             "content": {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import networkx as nx
 import pandas as pd
+import pytest
 from fastapi.testclient import TestClient
 from pyproj import Proj
 from shapely.geometry import LineString
@@ -13,6 +14,8 @@ from airport_workbench.app import create_app
 from airport_workbench.flights import FlightFilter, FlightWorkbench
 from airport_workbench.graph.editor import EditorSession
 from flight import Flight
+from flight.match_issue_repository import MatchIssueRepository
+from flight.match_result_repository import FlightMatchResultRecord
 from path_map import Path
 from route_library import RouteEntry, RouteFlightMatch, RouteLibraryRepository, RouteStatus
 from tests.flight_database_fixture import create_flight_database
@@ -103,19 +106,99 @@ def test_route_library_endpoints_list_geometry_review_and_import():
         assert verified["total"] == 1
         assert verified["status_counts"]["verified"] == 1
 
+        unrelated_candidate = RouteEntry.from_path(
+            airport_graph,
+            Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
+            movement="departure",
+            stand_ref="009",
+            runway_ref="02",
+        )
+        routes.upsert_routes([unrelated_candidate])
+
         flight_key = client.get("/api/flights").json()["items"][0]["flight_key"]
-        assert client.post("/api/matches", json={"flight_keys": [flight_key]}).status_code == 200
-        for _ in range(100):
-            res = client.get("/api/matches", params={"include_items": False}).json()
-            progress = res["progress"]
-            if progress["waiting"] == 0 and progress["running"] == 0:
-                break
+        store.match_results.upsert_many(
+            [
+                FlightMatchResultRecord(
+                    graph_id=entry.graph_id,
+                    movement="departure",
+                    flight_id="F1",
+                    status="success",
+                    stand_ref=entry.stand_ref,
+                    runway_ref=entry.runway_ref,
+                    edges_json=entry.edges_json,
+                )
+            ]
+        )
         imported = client.post(
             "/api/routes/import-matches",
-            json={"flight_keys": [flight_key], "replace_candidates": False},
+            json={"flight_keys": [flight_key]},
         )
         assert imported.status_code == 200
         assert imported.json()["graph_id"] == listed["current_graph_id"]
+        assert imported.json()["evaluated_flights"] == 1
+        assert routes.list_flight_matches(entry.route_id) == [("departure", "F1")]
+        assert routes.get(unrelated_candidate.route_id) is not None
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_route_review_preserves_notes_unless_explicitly_cleared(batch):
+    airport_graph = _mini_graph()
+    store = _single_flight_db()
+    routes = RouteLibraryRepository(store.postgres)
+    route = RouteEntry.from_path(
+        airport_graph,
+        Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
+        movement="departure",
+        stand_ref="009",
+        runway_ref="01",
+        note="原备注",
+    )
+    routes.upsert_routes([route])
+    app = create_app(EditorSession(airport_graph), flight_database=store)
+    with TestClient(app) as client:
+        for patch, expected in [
+            ({"status": "verified"}, "原备注"),
+            ({"status": "candidate", "note": None}, "原备注"),
+            ({"status": "verified", "note": "  "}, "原备注"),
+            ({"status": "rejected", "note": " 新备注 "}, "新备注"),
+            ({"status": "candidate", "clear_note": True}, None),
+        ]:
+            if batch:
+                response = client.post(
+                    "/api/routes/batch-review",
+                    json={**patch, "route_ids": [route.route_id]},
+                )
+            else:
+                response = client.patch(f"/api/routes/{route.route_id}", json=patch)
+            assert response.status_code == 200
+            stored = routes.get(route.route_id)
+            assert stored is not None
+            assert stored.status == patch["status"]
+            assert stored.note == expected
+
+
+@pytest.mark.parametrize("remove", [False, True])
+def test_match_issue_mutation_rolls_back_if_response_list_fails(monkeypatch, remove):
+    airport_graph = _mini_graph()
+    store = _single_flight_db()
+    app = create_app(EditorSession(airport_graph), flight_database=store)
+    with TestClient(app) as client:
+        flight_key = client.get("/api/flights").json()["items"][0]["flight_key"]
+        if remove:
+            store.issues.add([("departure", "F1", "人工归档", None)])
+        original_list = MatchIssueRepository.list_all
+        before = store.issues.list_all()
+
+        def fail_list_after_write(self):
+            assert len(original_list(self)) == (0 if remove else 1)
+            raise store.database_error("simulated issue list failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(MatchIssueRepository, "list_all", fail_list_after_write)
+            endpoint = "/api/match-issues/remove" if remove else "/api/match-issues"
+            response = client.post(endpoint, json={"flight_keys": [flight_key], "reason": "手工"})
+        assert response.status_code == 503
+        assert store.issues.list_all() == before
 
 
 def test_route_coverage_endpoint_computes_fine_and_cluster_coverage():
@@ -377,16 +460,6 @@ def test_import_matched_routes_reuses_graph_id_and_catalogue_avoids_rescan(monke
     workbench.close()
 
 
-def test_postgres_connection_uses_queue_pool():
-    from sqlalchemy.pool import QueuePool
-
-    store = _single_flight_db()
-    try:
-        assert isinstance(store.postgres._engine.pool, QueuePool)
-    finally:
-        store.close()
-
-
 def test_route_and_flight_sorting_and_route_flights_traceability():
     from route_library.models import RouteFlightMatch
 
@@ -624,7 +697,7 @@ def test_route_and_flight_sorting_and_route_flights_traceability():
         workbench.close()
 
 
-def test_route_reject_and_unreject_sync_match_issues():
+def test_rejected_route_filter_and_manual_issue_independence():
     graph = nx.MultiGraph()
     graph.add_node("1", pos=(116.590, 40.070))
     graph.add_node("2", pos=(116.595, 40.070))
@@ -661,8 +734,13 @@ def test_route_reject_and_unreject_sync_match_issues():
         )
 
     store = create_flight_database(
-        [_make_flight("F1", "CA101"), _make_flight("F2", "CA202"), _make_flight("F3", "CA303")],
-        movement_types=["departure", "departure", "departure"],
+        [
+            _make_flight("F1", "CA101"),
+            _make_flight("F2", "CA202"),
+            _make_flight("F3", "CA303"),
+            _make_flight("F4", "CA404"),
+        ],
+        movement_types=["departure"] * 4,
     )
     routes = RouteLibraryRepository(store.postgres)
     route_a = RouteEntry.from_path(
@@ -690,130 +768,64 @@ def test_route_reject_and_unreject_sync_match_issues():
         ],
     )
 
+    store.match_results.upsert_many(
+        [
+            FlightMatchResultRecord(
+                graph_id=route_a.graph_id,
+                movement="departure",
+                flight_id=flight_id,
+                status=status,
+            )
+            for flight_id, status in [
+                ("F1", "success"),
+                ("F2", "success"),
+                ("F3", "failed"),
+                ("F4", "success"),
+            ]
+        ]
+    )
+    store.issues.add([("departure", "F1", "人工归档", route_a.graph_id)])
+    original_issues = store.issues.list_all()
     app = create_app(EditorSession(airport_graph), flight_database=store)
+
+    def assert_filtered(client, expected_ids):
+        params = {"rejected_routes_only": True}
+        response = client.get("/api/flights", params=params)
+        assert response.status_code == 200
+        catalogue = response.json()
+        assert catalogue["total"] == len(expected_ids)
+        assert {row["flight_id"] for row in catalogue["items"]} == set(expected_ids)
+        selection = client.get("/api/flight-selection", params=params).json()
+        assert selection["count"] == len(expected_ids)
+        assert set(selection["flight_keys"]) == {row["flight_key"] for row in catalogue["items"]}
+        assert store.issues.list_all() == original_issues
+
     with TestClient(app) as client:
-        # 1. Rejecting route_a inserts F1 and F2 with the review note as reason.
-        res = client.patch(
-            f"/api/routes/{route_a.route_id}",
-            json={"status": "rejected", "note": "异常检测"},
-        )
-        assert res.status_code == 200
-        issues = {entry.flight_id: entry for entry in store.issues.list_all()}
-        assert set(issues) == {"F1", "F2"}
-        assert issues["F1"].reason == "异常检测"
-        assert issues["F2"].reason == "异常检测"
-
-        # 2. Rejecting route_b (without note) adds F3 with default reason and preserves F2.
-        res = client.patch(
-            f"/api/routes/{route_b.route_id}",
-            json={"status": "rejected", "note": None},
-        )
-        assert res.status_code == 200
-        issues = {entry.flight_id: entry for entry in store.issues.list_all()}
-        assert set(issues) == {"F1", "F2", "F3"}
-        assert issues["F3"].reason == "路径已驳回"
-        assert issues["F2"].reason == "异常检测"
-
-        # 3. Un-rejecting route_a removes F1, but keeps F2 because route_b is still rejected.
-        res = client.patch(
-            f"/api/routes/{route_a.route_id}",
-            json={"status": "candidate", "note": None},
-        )
-        assert res.status_code == 200
-        issues = {entry.flight_id: entry for entry in store.issues.list_all()}
-        assert set(issues) == {"F2", "F3"}
-
-        # 4. Un-rejecting route_b removes both F2 and F3.
-        res = client.patch(
-            f"/api/routes/{route_b.route_id}",
-            json={"status": "verified", "note": None},
-        )
-        assert res.status_code == 200
-        assert store.issues.list_all() == []
-
-        # 5. Non-rejected -> non-rejected transition does NOT remove manually archived issues.
-        store.issues.add([("departure", "F1", "人工归档", route_a.graph_id)])
-        res = client.patch(
-            f"/api/routes/{route_a.route_id}",
-            json={"status": "verified", "note": None},
-        )
-        assert res.status_code == 200
-        assert {entry.flight_id for entry in store.issues.list_all()} == {"F1"}
-
-        # 6. Batch reject inserts all associated flights; batch un-reject removes them.
-        res = client.post(
-            "/api/routes/batch-review",
-            json={
-                "route_ids": [route_a.route_id, route_b.route_id],
-                "status": "rejected",
-                "note": "批量异常驳回",
-            },
-        )
-        assert res.status_code == 200
-        issues = {entry.flight_id: entry for entry in store.issues.list_all()}
-        assert set(issues) == {"F1", "F2", "F3"}
-        assert issues["F1"].reason == "人工归档"
-        assert issues["F2"].reason == "批量异常驳回"
-        assert issues["F3"].reason == "批量异常驳回"
-
-        res = client.post(
-            "/api/routes/batch-review",
-            json={
-                "route_ids": [route_a.route_id, route_b.route_id],
-                "status": "candidate",
-                "note": None,
-            },
-        )
-        assert res.status_code == 200
-        assert store.issues.list_all() == []
-
-        # 7. Repeated reject on an already-rejected route does not re-insert into match_issues.
-        res = client.patch(
-            f"/api/routes/{route_a.route_id}",
-            json={"status": "rejected", "note": "首次驳回"},
-        )
-        assert res.status_code == 200
-        store.issues.remove([("departure", "F1")])
-        res = client.patch(
-            f"/api/routes/{route_a.route_id}",
-            json={"status": "rejected", "note": "重复驳回"},
-        )
-        assert res.status_code == 200
-        assert {entry.flight_id for entry in store.issues.list_all()} == {"F2"}
-
-        # Reset route_a to candidate for rollback test.
+        assert_filtered(client, [])
         assert client.patch(
-            f"/api/routes/{route_a.route_id}",
-            json={"status": "candidate", "note": None},
+            f"/api/routes/{route_a.route_id}", json={"status": "rejected", "note": "审校"}
         ).status_code == 200
-        assert store.issues.list_all() == []
+        assert_filtered(client, ["F1", "F2"])
 
-    # 8. If match_issues sync fails, route_library status update rolls back atomically.
-    workbench = FlightWorkbench(airport_graph, flight_database=store)
-    try:
-        original_add = store.issues.add
+        assert client.post(
+            "/api/routes/batch-review",
+            json={"route_ids": [route_b.route_id], "status": "rejected"},
+        ).status_code == 200
+        assert_filtered(client, ["F1", "F2"])
+        assert client.get(
+            "/api/flights", params={"rejected_routes_only": True, "match_status": "failed"}
+        ).json()["total"] == 0
 
-        def _failing_add(*args, **kwargs):
-            raise store.database_error("simulated match_issues write failure")
+        assert client.patch(
+            f"/api/routes/{route_a.route_id}", json={"status": "candidate"}
+        ).status_code == 200
+        assert_filtered(client, ["F2"])
+        assert client.post(
+            "/api/routes/batch-review",
+            json={"route_ids": [route_b.route_id], "status": "verified"},
+        ).status_code == 200
+        assert_filtered(client, [])
 
-        store.issues.add = _failing_add  # type: ignore[method-assign]
-        try:
-            try:
-                workbench.routes_service.update_review(route_a.route_id, "rejected", note="应回滚")
-            except RuntimeError:
-                pass
-            else:
-                raise AssertionError("Expected RuntimeError when match_issues sync fails")
-            reloaded = routes.get(route_a.route_id)
-            assert reloaded is not None
-            assert reloaded.status == RouteStatus.CANDIDATE
-            assert store.issues.list_all() == []
-        finally:
-            store.issues.add = original_add  # type: ignore[method-assign]
-    finally:
-        workbench.close()
-
-    # 9. Stale rejected route from an OLD graph_id must NOT block un-rejecting in current graph.
     old_graph_route = RouteEntry.from_path(
         airport_graph,
         Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
@@ -833,21 +845,11 @@ def test_route_reject_and_unreject_sync_match_issues():
             )
         ],
     )
+    app = create_app(EditorSession(airport_graph), flight_database=store)
     with TestClient(app) as client:
-        assert client.patch(
-            f"/api/routes/{route_a.route_id}",
-            json={"status": "rejected", "note": "新图驳回"},
-        ).status_code == 200
-        assert {entry.flight_id for entry in store.issues.list_all()} == {"F1", "F2"}
+        assert_filtered(client, [])
 
-        assert client.patch(
-            f"/api/routes/{route_a.route_id}",
-            json={"status": "candidate", "note": None},
-        ).status_code == 200
-        assert store.issues.list_all() == []
-
-        # 10. Re-importing F1 onto route_b unbinds F1 from route_a and updates flight_count,
-        # while keeping legacy-graph-v0 untouched.
+        # Re-importing F1 moves the current graph binding and preserves the old graph.
         routes.upsert_routes(
             [route_b],
             flight_matches=[
@@ -858,12 +860,16 @@ def test_route_reject_and_unreject_sync_match_issues():
         reloaded_b = routes.get(route_b.route_id)
         reloaded_old = routes.get(old_graph_route.route_id)
         assert reloaded_a is not None and reloaded_a.flight_count == 1
-        assert routes.list_flight_ids(route_a.route_id) == ["F2"]
+        assert [
+            flight_id for _, flight_id in routes.list_flight_matches(route_a.route_id)
+        ] == ["F2"]
         assert reloaded_b is not None and reloaded_b.flight_count == 3
-        assert routes.list_flight_ids(route_b.route_id) == ["F1", "F2", "F3"]
+        assert [
+            flight_id for _, flight_id in routes.list_flight_matches(route_b.route_id)
+        ] == ["F1", "F2", "F3"]
         assert reloaded_old is not None and reloaded_old.flight_count == 1
 
-        # 11. Editing F2's stand removes its current-graph route_flight_matches and drops
+        # Editing F2's stand removes its current-graph route_flight_matches and drops
         # route_a.flight_count to 0.
         catalogue = client.get("/api/flights").json()["items"]
         f2_key = next(item["flight_key"] for item in catalogue if item["flight_id"] == "F2")
@@ -875,6 +881,159 @@ def test_route_reject_and_unreject_sync_match_issues():
         reloaded_a = routes.get(route_a.route_id)
         reloaded_b = routes.get(route_b.route_id)
         assert reloaded_a is not None and reloaded_a.flight_count == 0
-        assert routes.list_flight_ids(route_a.route_id) == []
+        assert [flight_id for _, flight_id in routes.list_flight_matches(route_a.route_id)] == []
         assert reloaded_b is not None and reloaded_b.flight_count == 2
-        assert routes.list_flight_ids(route_b.route_id) == ["F1", "F3"]
+        assert [
+            flight_id for _, flight_id in routes.list_flight_matches(route_b.route_id)
+        ] == ["F1", "F3"]
+
+
+def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(monkeypatch):
+    airport_graph = _mini_graph()
+    store = _single_flight_db()
+    routes = RouteLibraryRepository(store.postgres)
+    route = RouteEntry.from_path(
+        airport_graph,
+        Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
+        movement="departure",
+        stand_ref="009",
+        runway_ref="01",
+    )
+    routes.upsert_routes(
+        [route],
+        flight_matches=[
+            RouteFlightMatch(route_id=route.route_id, movement="departure", flight_id="F1")
+        ],
+    )
+    store.match_results.upsert_many(
+        [
+            FlightMatchResultRecord(
+                graph_id=route.graph_id,
+                movement="departure",
+                flight_id="F1",
+                status="success",
+                stand_ref="009",
+                runway_ref="01",
+                edges_json='[["1","2",0],["2","3",0]]',
+                edge_count=2,
+                total_length_m=100.0,
+                observation_count=2,
+                elapsed_seconds=0.1,
+            )
+        ]
+    )
+
+    workbench = FlightWorkbench(airport_graph, flight_database=store)
+    try:
+        items = workbench.catalogue()["items"]
+        flight_key = items[0]["flight_key"]
+        assert workbench._item_cache[flight_key].stand_position == "009"
+
+        original_remove = RouteLibraryRepository.remove_flight_matches
+        injected_error = store.database_error("simulated route_flight_matches failure")
+
+        def _failing_remove(self, *args, **kwargs):
+            assert original_remove(self, *args, **kwargs) == 1
+            raise injected_error
+
+        monkeypatch.setattr(RouteLibraryRepository, "remove_flight_matches", _failing_remove)
+        try:
+            workbench.update_stand(flight_key, "010")
+        except RuntimeError as error:
+            assert error.__cause__ is injected_error
+        else:
+            raise AssertionError("Expected RuntimeError when step 3 fails")
+
+        # All three tables must roll back cleanly, and in-memory cache must stay committed ("009").
+        assert workbench._item_cache[flight_key].stand_position == "009"
+        fresh_summary = store.catalogue.get_by_keys([flight_key])[flight_key]
+        assert fresh_summary.stand_position == "009"
+        persisted_match = store.match_results.get_by_keys(route.graph_id, [flight_key])
+        assert flight_key in persisted_match
+        reloaded_route = routes.get(route.route_id)
+        assert reloaded_route is not None and reloaded_route.flight_count == 1
+        assert [
+            flight_id for _, flight_id in routes.list_flight_matches(route.route_id)
+        ] == ["F1"]
+    finally:
+        workbench.close()
+
+
+def test_update_stand_returns_204_when_refreshing_filter_options_fails(monkeypatch):
+    airport_graph = _mini_graph()
+    store = _single_flight_db()
+    app = create_app(EditorSession(airport_graph), flight_database=store)
+
+    def fail_dataset_stats(*, display_timezone):
+        raise store.database_error("simulated filter options refresh failure")
+
+    with TestClient(app) as client:
+        catalogue = client.get("/api/flights").json()
+        flight_key = catalogue["items"][0]["flight_key"]
+        monkeypatch.setattr(store.catalogue, "dataset_stats", fail_dataset_stats)
+
+        response = client.patch(
+            f"/api/flights/{flight_key}/stand",
+            json={"stand_position": "010"},
+        )
+
+        assert response.status_code == 204
+        assert store.catalogue.get_by_keys([flight_key])[flight_key].stand_position == "010"
+        assert client.get("/api/flights").json()["stand_options"] == catalogue["stand_options"]
+
+
+def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
+    import threading
+
+    airport_graph = _mini_graph()
+    store = _single_flight_db()
+    routes = RouteLibraryRepository(store.postgres)
+    route = RouteEntry.from_path(
+        airport_graph,
+        Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
+        movement="departure",
+        stand_ref="009",
+        runway_ref="01",
+    )
+    routes.upsert_routes(
+        [route],
+        flight_matches=[
+            RouteFlightMatch(route_id=route.route_id, movement="departure", flight_id="F1")
+        ],
+    )
+
+    started = threading.Event()
+    release = threading.Event()
+
+    class BlockingMatcher:
+        def __init__(self, graph, config=None):
+            self.graph = graph
+
+        def map_flight(self, flight):
+            started.set()
+            release.wait(timeout=5)
+            return Path(self.graph, [("1", "2", 0), ("2", "3", 0)])
+
+    monkeypatch.setattr("airport_workbench.flights.match_tasks.Matcher", BlockingMatcher)
+
+    app = create_app(EditorSession(airport_graph), flight_database=store)
+    with TestClient(app) as client:
+        flight_key = client.get("/api/flights").json()["items"][0]["flight_key"]
+        sub = client.post("/api/matches", json={"flight_keys": [flight_key], "force": True})
+        assert sub.status_code == 200
+        assert started.wait(timeout=5), "BlockingMatcher did not start in time"
+        try:
+            conflict = client.patch(
+                f"/api/flights/{flight_key}/stand",
+                json={"stand_position": "010"},
+            )
+            assert conflict.status_code == 409
+            assert conflict.json()["detail"]["code"] == "active_match_conflict"
+            # Stand and route_flight_matches remain completely untouched.
+            fresh_summary = store.catalogue.get_by_keys([flight_key])[flight_key]
+            assert fresh_summary.stand_position == "009"
+            assert [
+                flight_id for _, flight_id in routes.list_flight_matches(route.route_id)
+            ] == ["F1"]
+        finally:
+            release.set()

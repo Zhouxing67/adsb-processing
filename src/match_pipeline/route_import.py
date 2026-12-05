@@ -56,7 +56,6 @@ def import_routes_from_match_results(
     flight_keys: Sequence[str] | None = None,
     extra_items: Sequence[MatchedRouteItem] = (),
     replace_candidates: bool = True,
-    guard_empty_replace: bool = True,
 ) -> RouteImportOutcome:
     """Import deduplicated routes from ``public.flight_match_results`` into ``route_library``.
 
@@ -75,7 +74,7 @@ def import_routes_from_match_results(
             else []
         )
 
-    if guard_empty_replace and replace_candidates and not records and not extra_items:
+    if replace_candidates and not records and not extra_items:
         raise EmptyMatchResultsError(
             f"No match results found in public.flight_match_results for graph "
             f"{identity}. Run `adsb match batch` first."

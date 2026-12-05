@@ -91,6 +91,7 @@ def _build_filter_where(
     start_date: date | None = None,
     end_date: date | None = None,
     issues_only: bool = False,
+    rejected_route_graph_id: str | None = None,
     include_keys: Sequence[str] | None = None,
     exclude_keys: Sequence[str] | None = None,
     display_timezone: str = BEIJING,
@@ -149,6 +150,14 @@ def _build_filter_where(
             "EXISTS (SELECT 1 FROM public.match_issues mi "
             "WHERE mi.movement = f.movement AND mi.flight_id = f.flight_id)"
         )
+    if rejected_route_graph_id is not None:
+        clauses.append(
+            "EXISTS (SELECT 1 FROM public.route_flight_matches m "
+            "JOIN public.route_library r ON r.route_id = m.route_id "
+            "WHERE m.movement = f.movement AND m.flight_id = f.flight_id "
+            "AND r.graph_id = :rejected_route_graph_id AND r.status = 'rejected')"
+        )
+        params["rejected_route_graph_id"] = rejected_route_graph_id
     if include_keys is not None:
         clauses.append(f"{_FLIGHT_KEY_SQL} = ANY(:include_keys)")
         params["include_keys"] = list(include_keys)
@@ -254,6 +263,7 @@ class FlightCatalogueRepository:
         start_date: date | None = None,
         end_date: date | None = None,
         issues_only: bool = False,
+        rejected_route_graph_id: str | None = None,
         include_keys: Sequence[str] | None = None,
         exclude_keys: Sequence[str] | None = None,
         display_timezone: str = BEIJING,
@@ -277,6 +287,7 @@ class FlightCatalogueRepository:
             start_date=start_date,
             end_date=end_date,
             issues_only=issues_only,
+            rejected_route_graph_id=rejected_route_graph_id,
             include_keys=include_keys,
             exclude_keys=exclude_keys,
             display_timezone=display_timezone,
@@ -326,6 +337,7 @@ class FlightCatalogueRepository:
         start_date: date | None = None,
         end_date: date | None = None,
         issues_only: bool = False,
+        rejected_route_graph_id: str | None = None,
         include_keys: Sequence[str] | None = None,
         exclude_keys: Sequence[str] | None = None,
         display_timezone: str = BEIJING,
@@ -344,6 +356,7 @@ class FlightCatalogueRepository:
             start_date=start_date,
             end_date=end_date,
             issues_only=issues_only,
+            rejected_route_graph_id=rejected_route_graph_id,
             include_keys=include_keys,
             exclude_keys=exclude_keys,
             display_timezone=display_timezone,

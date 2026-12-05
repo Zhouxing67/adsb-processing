@@ -4,16 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Protocol
 
-from airport_surface import AirportGraph, EdgeId, graph_id
+from airport_surface import AirportGraph, EdgeId
 from path_map import DirectedEdge, path_total_length
 from path_map import Path as MatchedPath
 
 from .models import (
     RouteEntry,
     RouteFlightMatch,
-    deserialize_edges,
     normalize_movement,
     normalize_runway_ref,
     normalize_stand_ref,
@@ -45,37 +43,6 @@ class MatchedImportResult:
     skipped_missing_stand: int
     skipped_missing_runway: int
     skipped_invalid_path: int
-
-
-class StoredMatchRecord(Protocol):
-    """Minimal structural contract for a persisted flight match row."""
-
-    @property
-    def flight_id(self) -> str: ...
-    @property
-    def movement(self) -> str: ...
-    @property
-    def status(self) -> str: ...
-    @property
-    def stand_ref(self) -> str | None: ...
-    @property
-    def runway_ref(self) -> str | None: ...
-    @property
-    def edges_json(self) -> str | None: ...
-
-
-@dataclass(frozen=True, slots=True)
-class ImportSummary:
-    """Counts produced when importing persisted flight match results into route_library."""
-
-    graph_id: str
-    total_match_rows: int
-    matched_rows: int
-    skipped_missing_od: int
-    unique_routes: int
-    deleted_candidates: int
-    inserted_routes: int
-    existing_routes: int
 
 
 def import_matched_paths(
@@ -167,63 +134,4 @@ def import_matched_paths(
         skipped_missing_stand=skipped_missing_stand,
         skipped_missing_runway=skipped_missing_runway,
         skipped_invalid_path=skipped_invalid_path,
-    )
-
-
-def import_match_results(
-    airport_graph: AirportGraph,
-    records: Iterable[StoredMatchRecord],
-    repository: RouteLibraryRepository,
-    *,
-    graph_identity: str | None = None,
-    replace_candidates: bool = True,
-) -> ImportSummary:
-    """Import deduplicated routes from persisted ``flight_match_results`` rows.
-
-    By default replaces existing ``candidate`` routes for the same ``graph_id`` while
-    preserving ``verified`` / ``rejected`` / ``manual`` entries. Pass
-    ``replace_candidates=False`` to append incrementally without deleting candidates.
-    """
-    identity = graph_identity or graph_id(airport_graph)
-    resolved_cache: dict[str, MatchedPath] = {}
-    total_match_rows = 0
-    matched_items: list[MatchedRouteItem] = []
-
-    for record in records:
-        total_match_rows += 1
-        if record.status != "success" or not record.edges_json:
-            continue
-        matched_path = resolved_cache.get(record.edges_json)
-        if matched_path is None:
-            edges = deserialize_edges(record.edges_json)
-            if not edges:
-                continue
-            matched_path = MatchedPath(airport_graph, edges, validate=False)
-            resolved_cache[record.edges_json] = matched_path
-        matched_items.append(
-            MatchedRouteItem(
-                flight_id=record.flight_id,
-                movement=record.movement,
-                stand_ref=record.stand_ref,
-                runway_ref=record.runway_ref,
-                path=matched_path,
-            )
-        )
-
-    result = import_matched_paths(
-        airport_graph,
-        identity,
-        matched_items,
-        repository,
-        replace_candidates=replace_candidates,
-    )
-    return ImportSummary(
-        graph_id=result.graph_id,
-        total_match_rows=total_match_rows,
-        matched_rows=result.evaluated_flights,
-        skipped_missing_od=result.skipped_missing_stand + result.skipped_missing_runway,
-        unique_routes=result.unique_routes,
-        deleted_candidates=result.deleted_candidates,
-        inserted_routes=result.inserted_routes,
-        existing_routes=result.existing_routes,
     )

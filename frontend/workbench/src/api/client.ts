@@ -90,10 +90,10 @@ export const api = {
   updateRouteReview: (routeId: string, body: RouteReviewUpdate) => request<RouteItem>(`/api/routes/${encodeURIComponent(routeId)}`, json('PATCH', body)),
   detectRouteAnomalies: (body: DetectRouteAnomaliesRequest) =>
     request<RouteAnomalyResult>('/api/routes/detect-anomalies', json('POST', body)),
-  batchUpdateRouteReview: (route_ids: string[], status: string, note?: string | null) =>
-    request<BatchRouteReviewResponse>('/api/routes/batch-review', json('POST', { route_ids, status, note: note ?? null })),
-  importMatchedRoutes: (body: ImportRoutesRequest = { replace_candidates: false }, signal?: AbortSignal) =>
-    request<ImportRoutesSummary>('/api/routes/import-matches', { ...json('POST', body), signal }),
+  batchUpdateRouteReview: (route_ids: string[], status: string, note?: string | null, clear_note = false) =>
+    request<BatchRouteReviewResponse>('/api/routes/batch-review', json('POST', { route_ids, status, note, clear_note })),
+  importMatchedRoutes: (body: ImportRoutesRequest = {}) =>
+    request<ImportRoutesSummary>('/api/routes/import-matches', json('POST', body)),
   matchIssues: (signal?: AbortSignal) => request<MatchIssueList>('/api/match-issues', { signal }),
   addMatchIssues: (flight_keys: string[], reason?: string | null) => request<MatchIssueMutation>('/api/match-issues', json('POST', { flight_keys, reason: reason ?? null })),
   removeMatchIssues: (flight_keys: string[]) => request<MatchIssueMutation>('/api/match-issues/remove', json('POST', { flight_keys })),

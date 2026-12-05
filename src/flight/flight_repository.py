@@ -6,7 +6,7 @@ import hashlib
 from datetime import datetime, timezone
 from typing import Protocol
 
-from db import PostgresConnection
+from db import ConnectionProvider, PostgresConnection
 
 from .flight_catalogue_repository import FlightCatalogueRepository
 from .flight_observation_repository import FlightObservationRepository
@@ -31,7 +31,7 @@ def flight_source_name(movement: str) -> str:
 
 
 class StandRepository:
-    def __init__(self, database: PostgresConnection) -> None:
+    def __init__(self, database: ConnectionProvider) -> None:
         self._database = database
 
     def historical_candidates(

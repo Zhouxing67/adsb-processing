@@ -14,18 +14,9 @@ from .anomalies import (
     detect_route_anomalies,
 )
 from .importer import (
-    ImportSummary,
     MatchedImportResult,
     MatchedRouteItem,
-    StoredMatchRecord,
-    import_match_results,
     import_matched_paths,
-)
-from .lookup import (
-    HistoricalRouteLookup,
-    HistoricalRouteQuery,
-    find_historical_routes,
-    get_his_path,
 )
 from .models import (
     RouteEntry,
@@ -49,9 +40,6 @@ __all__ = [
     "AirportOdRow",
     "AnomalyCode",
     "DEFAULT_MAX_PUSHBACK_REVERSAL_DISTANCE_M",
-    "HistoricalRouteLookup",
-    "HistoricalRouteQuery",
-    "ImportSummary",
     "MatchedImportResult",
     "MatchedRouteItem",
     "ROUTE_FLIGHT_MATCHES_TABLE",
@@ -63,12 +51,8 @@ __all__ = [
     "RouteLibraryRepository",
     "RouteSource",
     "RouteStatus",
-    "StoredMatchRecord",
     "deserialize_edges",
     "detect_route_anomalies",
-    "find_historical_routes",
-    "get_his_path",
-    "import_match_results",
     "import_matched_paths",
     "make_route_id",
     "serialize_edges",

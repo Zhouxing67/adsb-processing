@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from db import PostgresConnection
+from db import ConnectionProvider
 
 FLIGHT_MATCH_RESULTS_TABLE = "public.flight_match_results"
 BATCH_UPSERT_SIZE = 500
@@ -115,7 +115,7 @@ def _row_to_record(row: tuple[Any, ...]) -> FlightMatchResultRecord:
 class FlightMatchResultRepository:
     """Shared PostgreSQL store for batch and workbench flight match outcomes."""
 
-    def __init__(self, database: PostgresConnection) -> None:
+    def __init__(self, database: ConnectionProvider) -> None:
         self._database = database
 
     def upsert_many(self, records: Sequence[FlightMatchResultRecord]) -> int:
@@ -253,10 +253,6 @@ class FlightMatchResultRepository:
             ).fetchall()
         return [_row_to_record(tuple(row)) for row in rows]
 
-    def list_succeeded(self, graph_id: str) -> list[FlightMatchResultRecord]:
-        """Return all successful match records for ``graph_id``."""
-        return self.list_for_graph(graph_id, status="success")
-
     def get_by_keys(
         self, graph_id: str, flight_keys: Sequence[str]
     ) -> dict[str, FlightMatchResultRecord]:
@@ -313,38 +309,6 @@ class FlightMatchResultRepository:
             ).fetchall()
         return [str(row[0]) for row in rows]
 
-    def summarize(self, graph_id: str) -> dict[str, Any]:
-        """Return aggregated match status and failure counts for ``graph_id``."""
-        with self._database.connection() as connection:
-            rows = connection.execute(
-                f"""
-                SELECT status, failure_type, COUNT(*)::INTEGER
-                FROM {FLIGHT_MATCH_RESULTS_TABLE}
-                WHERE graph_id = :graph_id
-                GROUP BY status, failure_type
-                """,
-                {"graph_id": graph_id},
-            ).fetchall()
-        matched = 0
-        failed = 0
-        failures: dict[str, int] = {}
-        for status, failure_type, count in rows:
-            n = int(count)
-            if status == "success":
-                matched += n
-            else:
-                failed += n
-                key = str(failure_type or "failed")
-                failures[key] = failures.get(key, 0) + n
-        total = matched + failed
-        return {
-            "total_flights": total,
-            "matched_flights": matched,
-            "failed_flights": failed,
-            "success_rate": matched / total if total else None,
-            "failure_counts": failures,
-        }
-
     def delete_one(self, graph_id: str, movement: str, flight_id: str) -> int:
         with self._database.connection(write=True) as connection:
             rows = connection.execute(
@@ -352,14 +316,5 @@ class FlightMatchResultRepository:
                 "WHERE graph_id = :graph_id AND movement = :movement AND flight_id = :flight_id "
                 "RETURNING flight_id",
                 {"graph_id": graph_id, "movement": movement, "flight_id": flight_id},
-            ).fetchall()
-        return len(rows)
-
-    def delete_for_graph(self, graph_id: str) -> int:
-        with self._database.connection(write=True) as connection:
-            rows = connection.execute(
-                f"DELETE FROM {FLIGHT_MATCH_RESULTS_TABLE} "
-                "WHERE graph_id = :graph_id RETURNING flight_id",
-                {"graph_id": graph_id},
             ).fetchall()
         return len(rows)

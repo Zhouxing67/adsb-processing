@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -62,6 +62,34 @@ class DatabaseSession:
         return self._connection.execute(text(sql), parameters or {})
 
 
+class ConnectionProvider(Protocol):
+    """Minimal connection/transaction contract accepted by PostgreSQL repositories."""
+
+    read_only: bool
+    database_error: type[Exception]
+
+    @contextmanager
+    def connection(self, *, write: bool = False) -> Generator[DatabaseSession]: ...
+
+
+class TransactionConnection:
+    """Explicit transaction-bound connection source implementing ConnectionProvider."""
+
+    def __init__(
+        self,
+        session: DatabaseSession,
+        *,
+        database_error: type[Exception] = SQLAlchemyError,
+    ) -> None:
+        self._session = session
+        self.read_only = False
+        self.database_error = database_error
+
+    @contextmanager
+    def connection(self, *, write: bool = False) -> Generator[DatabaseSession]:
+        yield self._session
+
+
 class PostgresConnection:
     """Manage a pooled SQLAlchemy Engine for PostgreSQL."""
 
@@ -86,6 +114,17 @@ class PostgresConnection:
 
     def close(self) -> None:
         self._engine.dispose()
+
+    @contextmanager
+    def transaction(self) -> Generator[TransactionConnection]:
+        """Open an explicit write transaction shared by repositories bound to the yielded handle."""
+        if self.read_only:
+            raise PermissionError("Database connection is read-only")
+        with self._engine.begin() as connection:
+            yield TransactionConnection(
+                DatabaseSession(connection),
+                database_error=self.database_error,
+            )
 
     @contextmanager
     def connection(self, *, write: bool = False) -> Generator[DatabaseSession]:

@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from flight.flight_repository import FlightDatabase, database_flight_key
+from flight.match_issue_repository import MatchIssueEntry, MatchIssueRepository
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,9 @@ class MatchIssueService:
         return {key: self.items[key] for key in dict.fromkeys(keys) if key in self.items}
 
     def issue_map(self) -> dict[str, str | None]:
-        entries = self.flight_database.issues.list_all()
+        return self._issue_map(self.flight_database.issues.list_all())
+
+    def _issue_map(self, entries: Sequence[MatchIssueEntry]) -> dict[str, str | None]:
         if not entries:
             return {}
         keyed = [
@@ -91,11 +94,13 @@ class MatchIssueService:
             for key in keys
         ]
         try:
-            inserted, existing = self.flight_database.issues.add(records)
+            with self.flight_database.postgres.transaction() as transaction:
+                issues = MatchIssueRepository(transaction)
+                inserted, existing = issues.add(records)
+                issue_keys = sorted(self._issue_map(issues.list_all()))
         except self.flight_database.database_error as error:
             logger.exception("Failed to archive %d match issues", len(records))
             raise RuntimeError("异常航班归档失败") from error
-        issue_keys = sorted(self.issue_map())
         return {
             "inserted": inserted,
             "existing": existing,
@@ -115,11 +120,13 @@ class MatchIssueService:
                 raise KeyError(f"未知 flight_key: {key}")
         pairs = [(resolved[key].movement_type, resolved[key].flight_id) for key in keys]
         try:
-            deleted = self.flight_database.issues.remove(pairs)
+            with self.flight_database.postgres.transaction() as transaction:
+                issues = MatchIssueRepository(transaction)
+                deleted = issues.remove(pairs)
+                issue_keys = sorted(self._issue_map(issues.list_all()))
         except self.flight_database.database_error as error:
             logger.exception("Failed to remove %d match issues", len(pairs))
             raise RuntimeError("异常航班移出失败") from error
-        issue_keys = sorted(self.issue_map())
         return {
             "inserted": 0,
             "existing": 0,

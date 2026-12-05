@@ -5,28 +5,6 @@
 - 命令行运行步骤见 [路径匹配运行指南](../../docs/quickstart_matching.md#22-将批处理结果导入路径库postgresql-持久化)
 - 路径匹配算法与 `PathRecord` 说明见 [匹配算法](../../docs/path_map.md)
 
-## 下游最小对接示例（MVP）
-
-对于滑行时间预测等下游任务，推荐使用内存缓存查询器 `HistoricalRouteQuery`（初始化时一次性加载当前 `graph_id` 下所有非 `rejected` 路径；先查单机位精确路径，未命中自动回退到同 `StandCluster` 类别路径，结果按历史架次 `flight_count` 降序排列）：
-
-```python
-from airport_surface import load_graph
-from config import load_settings
-from db import PostgresConnection
-from route_library import HistoricalRouteQuery, RouteLibraryRepository
-
-settings = load_settings()
-airport_graph = load_graph(settings.graph_path)
-routes = RouteLibraryRepository(PostgresConnection(settings.database.dsn))
-query = HistoricalRouteQuery(airport_graph, routes)
-
-# 1. 按计划 OD 字段查询（起飞前/落地前无轨迹场景）
-paths = query.get_paths_by_od("departure", stand_ref="009", runway_ref="01")
-
-# 2. 直接传入 Flight 对象查询（内部自动调用 path_map.get_od）
-# paths = query.get_paths_for_flight(flight)
-```
-
 ## 命令行入口
 
 从仓库根目录运行独立入库命令，将一次 `BatchMatchingRunner` 产出目录（包含 `graph.json`、`paths.jsonl`、`matches.jsonl`）导入到 `config.local.toml` 指定的 PostgreSQL 数据库：
@@ -83,9 +61,9 @@ connection.close()
 | 文件 | 职责 |
 |---|---|
 | `models.py` | 定义 `RouteEntry`、`RouteStatus`、`RouteSource`，提供字段规范化、边序列 JSON 编解码、`make_route_id` 确定性哈希及 `RouteEntry.from_path()` / `resolve()`。 |
-| `repository.py` | `RouteLibraryRepository`：操作 `public.route_library`（DDL 由 `sql/schema/01_core_tables.sql` 统一维护），提供单事务 `replace_candidates()`、幂等 `upsert_routes()`、SQL 分页 `query_metadata_page()`、按分组键查询 `find_by_od()`、`get()`、`update_status()` 与 `delete()`。 |
-| `importer.py` | `import_batch_run()` 与 `ImportSummary`：读取 `graph.json`、`paths.jsonl`、`matches.jsonl`，校验 `graph_id` 与拓扑连续性，按 `route_id` 去重后落盘。 |
-| `cli.py` / `__main__.py` | `python -m route_library import [--append] <run_dir>` 命令行入口。 |
+| `repository.py` | `RouteLibraryRepository`：操作 `public.route_library`（DDL 由 `sql/schema/01_core_tables.sql` 统一维护），提供单事务 `replace_candidates()`、幂等 `upsert_routes()`、SQL 分页 `query_metadata_page()`、按分组键查询 `find_by_od()`、`get()` 与 `update_status()`。 |
+| `importer.py` | `import_matched_paths()` 按路径去重并入库，由 `match_pipeline.import_routes_from_match_results()` 读取 PostgreSQL 中的匹配结果后调用。 |
+| `src/cli/routes.py` | `adsb routes import [--append] <run_dir>` 命令行入口。 |
 
 ## 数据表与语义约定
 
@@ -111,7 +89,7 @@ connection.close()
 
 - **默认替换（`replace_candidates=True`）**：在同一写事务内先删除 `graph_id = 当前图 AND status = 'candidate'` 的记录，再对本批路径执行 `ON CONFLICT (route_id) DO NOTHING`。因此旧算法残留的未审校候选会被清干净，而人工已标记的 `verified` / `rejected` / `manual` 记录以及其他 `graph_id` 的数据均不会被覆盖或删除。
 - **增量追加（`--append`）**：不删除已有 `candidate`，仅插入新 `route_id`。
-- 若导入旧版不含 `stand_ref` 字段的 `matches.jsonl`，缺失行会被跳过并计入 `ImportSummary.skipped_missing_od`。
+- 若匹配结果缺少 `stand_ref`，该航班会被跳过并计入 `skipped_missing_od`。
 
 ## 测试入口
 

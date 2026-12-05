@@ -3,6 +3,7 @@
 from .errors import (
     DEFAULT_ERROR_CODE,
     ERROR_RESPONSES,
+    ActiveMatchConflict,
     ApiErrorCode,
     CataloguePageOutOfRange,
     ErrorDetail,
@@ -22,6 +23,7 @@ from .schemas import (
 from .serializers import flight_geojson, path_geojson
 
 __all__ = [
+    "ActiveMatchConflict",
     "ApiErrorCode",
     "ApiModel",
     "CataloguePageOutOfRange",

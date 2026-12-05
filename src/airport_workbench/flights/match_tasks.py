@@ -466,28 +466,13 @@ class FlightMatchTasks:
             ]
         return list(dict.fromkeys([*stored_keys, *mem_keys]))
 
-    def invalidate(
-        self,
-        flight_key: str,
-        *,
-        movement: str | None = None,
-        flight_id: str | None = None,
-    ) -> None:
+    def is_active(self, flight_key: str) -> bool:
         with self.lock:
-            if flight_key in self._active:
-                return
+            return flight_key in self._active
+
+    def clear_ephemeral(self, flight_key: str) -> None:
+        with self.lock:
             self._ephemeral.pop(flight_key, None)
-        if self._can_persist and self._result_repository is not None:
-            if movement is None or flight_id is None:
-                identity = (
-                    self._resolve_flight_identity(flight_key)
-                    if self._resolve_flight_identity is not None
-                    else None
-                )
-                if identity is not None:
-                    movement, flight_id = identity
-            if movement is not None and flight_id is not None:
-                self._result_repository.delete_one(self.graph_id, movement, flight_id)
 
     # ------------------------------------------------------------------
     # Task submission & execution

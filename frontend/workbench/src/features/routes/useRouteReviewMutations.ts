@@ -1,6 +1,5 @@
 import { api } from '@/api/client';
 import type { BatchRouteReviewResponse, RouteGeometry, RouteItem, RouteList } from '@/api/types';
-import { workbenchQueryKeys } from '@/api/workbenchQueries';
 import { flightQueryKeys } from '@/features/flights/flightQueries';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
@@ -13,13 +12,13 @@ import { routeQueryKeys } from './routeQueries';
 export interface UpdateRouteReviewVariables {
   routeId: string;
   status: string;
-  note: string | null;
+  note?: string | null;
 }
 
 export interface BatchUpdateRouteReviewVariables {
   routeIds: string[];
   status: string;
-  note: string | null;
+  note?: string | null;
 }
 
 export async function invalidateRouteCaches(queryClient: QueryClient) {
@@ -27,7 +26,6 @@ export async function invalidateRouteCaches(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.coverage() }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.flightsAll() }),
-    queryClient.invalidateQueries({ queryKey: workbenchQueryKeys.issues() }),
     queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
   ]);
 }
@@ -77,7 +75,7 @@ function syncSingleRouteReview(queryClient: QueryClient, updated: RouteItem) {
 function syncBatchRouteReview(
   queryClient: QueryClient,
   summary: BatchRouteReviewResponse,
-  note: string | null,
+  note: string | null | undefined,
 ) {
   const mapEntries = useMapLayerStore.getState().routesLayer.entries;
   for (const routeId of summary.route_ids) {
@@ -86,7 +84,7 @@ function syncBatchRouteReview(
       const nextRoute: RouteItem = {
         ...existingMapRoute.geometry.route,
         status: summary.status,
-        ...(note !== null ? { note } : {}),
+        ...(note !== undefined ? { note } : {}),
       };
       mapActions.setRoute({
         routeId,
@@ -100,7 +98,7 @@ function syncBatchRouteReview(
             route: {
               ...current.route,
               status: summary.status,
-              ...(note !== null ? { note } : {}),
+              ...(note !== undefined ? { note } : {}),
             },
           }
         : current,
@@ -116,7 +114,7 @@ export function useUpdateRouteReview(options?: {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ routeId, status, note }: UpdateRouteReviewVariables) =>
-      api.updateRouteReview(routeId, { status, note }),
+      api.updateRouteReview(routeId, { status, note, clear_note: note === null }),
     onSuccess: async updated => {
       syncSingleRouteReview(queryClient, updated);
       options?.onSuccess?.(updated);
@@ -135,7 +133,7 @@ export function useBatchUpdateRouteReview(options?: {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ routeIds, status, note }: BatchUpdateRouteReviewVariables) =>
-      api.batchUpdateRouteReview(routeIds, status, note),
+      api.batchUpdateRouteReview(routeIds, status, note, note === null),
     onSuccess: async (summary, variables) => {
       syncBatchRouteReview(queryClient, summary, variables.note);
       options?.onSuccess?.(summary);

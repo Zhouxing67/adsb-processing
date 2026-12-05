@@ -179,7 +179,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   }, [data, addRouteItemsToMap]);
 
   const mutateReviewAsync = reviewMutation.mutateAsync;
-  const applyReview = useCallback(async (routeId: string, status: string, note: string | null): Promise<boolean> => {
+  const applyReview = useCallback(async (routeId: string, status: string, note?: string | null): Promise<boolean> => {
     try {
       await mutateReviewAsync({ routeId, status, note });
       return true;
@@ -189,7 +189,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   }, [mutateReviewAsync]);
 
   const mutateBatchReviewAsync = batchReviewMutation.mutateAsync;
-  const applyBatchReview = useCallback(async (status: string, note: string | null): Promise<boolean> => {
+  const applyBatchReview = useCallback(async (status: string, note?: string | null): Promise<boolean> => {
     const routeIds = [...batch.selectedRouteIds];
     if (!routeIds.length) return false;
     try {

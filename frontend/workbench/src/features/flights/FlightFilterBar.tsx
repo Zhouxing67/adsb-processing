@@ -46,6 +46,7 @@ export interface DraftFilters {
   start: string;
   end: string;
   issues: boolean;
+  rejectedRoutes: boolean;
 }
 
 export interface ActiveFilterChip {
@@ -346,6 +347,14 @@ export function FlightFilterBar({
                 <span>异常归档航班（{issueCount}）</span>
               </Label>
             )}
+
+            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
+              <Checkbox
+                checked={draft.rejectedRoutes}
+                onCheckedChange={checked => onDraftChange({ ...draft, rejectedRoutes: checked === true })}
+              />
+              <span>异常路径</span>
+            </Label>
 
             <PopoverFooter>
               <Button

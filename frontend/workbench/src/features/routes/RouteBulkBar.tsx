@@ -27,7 +27,7 @@ interface RouteBulkBarProps {
   onRemoveSelectedFromMap(): void;
   onCancelAddToMap(): void;
   onDetectSelectedAnomalies(): void;
-  onBatchReview(status: string, note: string | null): Promise<boolean>;
+  onBatchReview(status: string, note?: string | null): Promise<boolean>;
 }
 
 export function RouteBulkBar({
@@ -54,9 +54,10 @@ export function RouteBulkBar({
   const [reviewOpen, setReviewOpen] = useState(false);
   const [draftStatus, setDraftStatus] = useState<string>('verified');
   const [draftNote, setDraftNote] = useState('');
+  const [clearNote, setClearNote] = useState(false);
 
   const handleCommitBatchReview = async () => {
-    const normalizedNote = draftNote.trim() ? draftNote.trim() : null;
+    const normalizedNote = clearNote ? null : draftNote.trim() || undefined;
     if (await onBatchReview(draftStatus, normalizedNote)) {
       setReviewOpen(false);
     }
@@ -134,6 +135,7 @@ export function RouteBulkBar({
               if (next) {
                 setDraftStatus('verified');
                 setDraftNote('');
+                setClearNote(false);
               }
               setReviewOpen(next);
             }}
@@ -159,13 +161,23 @@ export function RouteBulkBar({
                 </div>
                 <RouteStatusRadioGroup value={draftStatus} onValueChange={setDraftStatus} />
                 <Input
-                  placeholder="备注（可选）"
+                  aria-label="备注"
+                  placeholder="新备注"
+                  disabled={clearNote || batchSavingReview}
                   value={draftNote}
                   onChange={event => setDraftNote(event.target.value)}
                   onKeyDown={event => {
                     if (event.key === 'Enter') void handleCommitBatchReview();
                   }}
                 />
+                <Label className="flex items-center gap-2 font-normal">
+                  <Checkbox
+                    checked={clearNote}
+                    disabled={batchSavingReview}
+                    onCheckedChange={checked => setClearNote(checked === true)}
+                  />
+                  清空备注
+                </Label>
                 <PopoverFooter>
                   <Button variant="ghost" size="sm" onClick={() => setReviewOpen(false)}>
                     取消

@@ -2,11 +2,10 @@ import { api } from '@/api/client';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { useQueryClient } from '@tanstack/react-query';
 import { Database } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -16,6 +15,7 @@ import { PopoverFooter } from '@/components/ui/workbench-shell';
 import { routeQueryKeys } from '@/features/routes/routeQueries';
 import { cn } from '@/lib/utils';
 import { useMatchSelectionStore } from '@/state/flights/useMatchSelectionStore';
+import { flightQueryKeys } from './flightQueries';
 
 interface RouteImportPopoverProps {
   disabled: boolean;
@@ -27,13 +27,8 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<'all' | 'selected'>('all');
-  const [replaceCandidates, setReplaceCandidates] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
-  const abortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => () => abortRef.current?.abort(), []);
-
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen && importing) return;
     if (nextOpen) setError('');
@@ -41,47 +36,32 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
   };
 
   const cancelImport = () => {
-    if (importing) {
-      abortRef.current?.abort();
-      return;
-    }
     setError('');
     setOpen(false);
   };
 
   const importToRouteLibrary = async () => {
-    const controller = new AbortController();
-    abortRef.current?.abort();
-    abortRef.current = controller;
     setImporting(true);
     setError('');
     try {
-      const summary = await api.importMatchedRoutes(
-        {
-          flight_keys: scope === 'selected' ? [...useMatchSelectionStore.getState().matchSelection] : null,
-          replace_candidates: replaceCandidates,
-        },
-        controller.signal,
-      );
+      const summary = await api.importMatchedRoutes({
+        flight_keys: scope === 'selected' ? [...useMatchSelectionStore.getState().matchSelection] : null,
+      });
       setOpen(false);
       if (summary.evaluated_flights === 0) {
         showStatus('当前范围内尚无匹配成功的航班可入库');
       } else {
-        await queryClient.invalidateQueries({ queryKey: routeQueryKeys.all });
-        const extra = summary.deleted_candidates > 0 ? `，清理旧候选 ${summary.deleted_candidates} 条` : '';
-        showStatus(`路径库入库完成：评估 ${summary.evaluated_flights} 架次，去重 ${summary.unique_routes} 条（新增 ${summary.inserted_routes}、已存在 ${summary.existing_routes}${extra}）`);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: routeQueryKeys.all }),
+          queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
+        ]);
+        showStatus(`路径库入库完成：评估 ${summary.evaluated_flights} 架次，去重 ${summary.unique_routes} 条（新增 ${summary.inserted_routes}、已存在 ${summary.existing_routes}）`);
       }
     } catch (failure) {
-      if ((failure as Error).name === 'AbortError') {
-        showStatus('已取消写入路径库');
-        setOpen(false);
-        return;
-      }
       const message = failure instanceof Error ? failure.message : '入路径库失败';
       setError(message);
       showError(message);
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
       setImporting(false);
     }
   };
@@ -127,21 +107,13 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
             <span>已勾选航班（{selectedCount}）</span>
           </Label>
         </RadioGroup>
-        <Label className="flex cursor-pointer items-center gap-2 border-t border-border pt-2 font-normal">
-          <Checkbox
-            checked={replaceCandidates}
-            disabled={importing}
-            onCheckedChange={checked => setReplaceCandidates(checked === true)}
-          />
-          <span>清理旧待审校候选</span>
-        </Label>
         {error && (
           <Alert variant="destructive" className="px-2.5 py-1.5 text-xs">
             {error}
           </Alert>
         )}
         <PopoverFooter>
-          <Button variant="ghost" size="sm" onClick={cancelImport}>
+          <Button variant="ghost" size="sm" disabled={importing} onClick={cancelImport}>
             取消
           </Button>
           <Button

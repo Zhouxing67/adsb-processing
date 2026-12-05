@@ -24,6 +24,7 @@ class FlightFilterRequest(ApiModel):
     start_date: date | None = None
     end_date: date | None = None
     issues_only: bool = False
+    rejected_routes_only: bool = False
 
 
 FlightSortBy = Literal["point_count", "effective_point_count", "start_time"]
