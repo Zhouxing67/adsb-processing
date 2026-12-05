@@ -492,6 +492,7 @@ class RouteLibraryRepository:
         runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
         runway_interface_node: str | None = None,
+        runway_interface_nodes: Sequence[str] = (),
         status: RouteStatus | str | None = None,
         query: str = "",
         sort_by: str | None = None,
@@ -530,6 +531,11 @@ class RouteLibraryRepository:
         if runway_interface_node is not None:
             filter_clauses.append("runway_interface_node = :runway_interface_node")
             filter_params["runway_interface_node"] = runway_interface_node
+        if runway_interface_nodes:
+            filter_clauses.append(
+                "runway_interface_node = ANY(CAST(:runway_interface_nodes AS TEXT[]))"
+            )
+            filter_params["runway_interface_nodes"] = list(runway_interface_nodes)
         if status is not None:
             filter_clauses.append("status = :status")
             filter_params["status"] = RouteStatus(status).value
@@ -565,6 +571,15 @@ class RouteLibraryRepository:
                     scope_params,
                 ).fetchall()
             ]
+            runway_interface_options = [
+                str(row[0])
+                for row in connection.execute(
+                    f"SELECT DISTINCT runway_interface_node "
+                    f"FROM {ROUTE_LIBRARY_TABLE}{scope_where} ORDER BY runway_interface_node",
+                    scope_params,
+                ).fetchall()
+                if row[0]
+            ]
             status_counts = {member.value: 0 for member in RouteStatus}
             for st_val, cnt in connection.execute(
                 f"SELECT status, COUNT(*) FROM {ROUTE_LIBRARY_TABLE}{scope_where} GROUP BY status",
@@ -591,6 +606,7 @@ class RouteLibraryRepository:
             "total": total,
             "stand_options": stand_options,
             "runway_options": runway_options,
+            "runway_interface_options": runway_interface_options,
             "status_counts": status_counts,
         }
 
@@ -604,6 +620,7 @@ class RouteLibraryRepository:
         runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
         runway_interface_node: str | None = None,
+        runway_interface_nodes: Sequence[str] = (),
         status: RouteStatus | str | None = None,
         query: str = "",
     ) -> list[str]:
@@ -633,6 +650,11 @@ class RouteLibraryRepository:
         if runway_interface_node is not None:
             filter_clauses.append("runway_interface_node = :runway_interface_node")
             filter_params["runway_interface_node"] = runway_interface_node
+        if runway_interface_nodes:
+            filter_clauses.append(
+                "runway_interface_node = ANY(CAST(:runway_interface_nodes AS TEXT[]))"
+            )
+            filter_params["runway_interface_nodes"] = list(runway_interface_nodes)
         if status is not None:
             filter_clauses.append("status = :status")
             filter_params["status"] = RouteStatus(status).value

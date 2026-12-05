@@ -34,11 +34,18 @@ class MatchIssueRepository:
     def __init__(self, database: ConnectionProvider) -> None:
         self._database = database
 
-    def list_all(self) -> list[MatchIssueEntry]:
+    def list_all(self, *, catalogue_only: bool = False) -> list[MatchIssueEntry]:
+        visible_filter = (
+            "WHERE EXISTS (SELECT 1 FROM public.flights f "
+            "WHERE f.movement = issue.movement AND f.flight_id = issue.flight_id "
+            "AND f.start_time IS NOT NULL AND f.end_time IS NOT NULL) "
+            if catalogue_only
+            else ""
+        )
         with self._database.connection() as connection:
             rows = connection.execute(
                 f"SELECT issue_id, movement, flight_id, reason, graph_id, created_at "
-                f"FROM {MATCH_ISSUES_TABLE} "
+                f"FROM {MATCH_ISSUES_TABLE} issue {visible_filter}"
                 "ORDER BY created_at DESC, issue_id"
             ).fetchall()
             return [

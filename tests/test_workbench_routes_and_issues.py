@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import networkx as nx
 import pandas as pd
 import pytest
@@ -14,6 +16,7 @@ from airport_workbench.app import create_app
 from airport_workbench.flights import FlightFilter, FlightWorkbench
 from airport_workbench.graph.editor import EditorSession
 from flight import Flight
+from flight.flight_catalogue_repository import FlightSuccessFilter
 from flight.match_issue_repository import MatchIssueRepository
 from flight.match_result_repository import FlightMatchResultRecord
 from path_map import Path
@@ -116,6 +119,11 @@ def test_route_library_endpoints_list_geometry_review_and_import():
         routes.upsert_routes([unrelated_candidate])
 
         flight_key = client.get("/api/flights").json()["items"][0]["flight_key"]
+        restored = client.post(
+            "/api/flight-selection", json={"flight_keys": [flight_key, "missing", flight_key]}
+        )
+        assert restored.status_code == 200
+        assert restored.json() == {"flight_keys": [flight_key], "count": 1}
         store.match_results.upsert_many(
             [
                 FlightMatchResultRecord(
@@ -189,8 +197,8 @@ def test_match_issue_mutation_rolls_back_if_response_list_fails(monkeypatch, rem
         original_list = MatchIssueRepository.list_all
         before = store.issues.list_all()
 
-        def fail_list_after_write(self):
-            assert len(original_list(self)) == (0 if remove else 1)
+        def fail_list_after_write(self, *, catalogue_only=False):
+            assert len(original_list(self, catalogue_only=catalogue_only)) == (0 if remove else 1)
             raise store.database_error("simulated issue list failure")
 
         with monkeypatch.context() as patch:
@@ -199,6 +207,33 @@ def test_match_issue_mutation_rolls_back_if_response_list_fails(monkeypatch, rem
             response = client.post(endpoint, json={"flight_keys": [flight_key], "reason": "手工"})
         assert response.status_code == 503
         assert store.issues.list_all() == before
+
+
+def test_route_interface_options_and_multiselect_match_route_selection():
+    airport_graph = _mini_graph()
+    store = _single_flight_db()
+    entry = RouteEntry.from_path(
+        airport_graph,
+        Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
+        movement="departure",
+        stand_ref="009",
+        runway_ref="01",
+    )
+    routes = [
+        replace(entry, route_id=f"route-{node}", runway_interface_node=node)
+        for node in ("12", "34", "56")
+    ]
+    RouteLibraryRepository(store.postgres).upsert_routes(routes)
+    app = create_app(EditorSession(airport_graph), flight_database=store)
+    with TestClient(app) as client:
+        params = [("runway_interface_nodes", "12"), ("runway_interface_nodes", "56")]
+        listing = client.get("/api/routes", params=params).json()
+        assert listing["runway_interface_options"] == ["12", "34", "56"]
+        assert listing["total"] == 2
+        assert {item["route_id"] for item in listing["items"]} == {"route-12", "route-56"}
+        selection = client.get("/api/route-selection", params=params).json()
+        assert selection["count"] == 2
+        assert set(selection["route_ids"]) == {"route-12", "route-56"}
 
 
 def test_route_coverage_endpoint_computes_fine_and_cluster_coverage():
@@ -386,6 +421,7 @@ def test_route_anomaly_detection_flags_obvious_anomalies_without_false_positives
 def test_match_issues_archive_filter_remove_and_slim_polling():
     airport_graph = _mini_graph()
     store = _single_flight_db()
+    store.issues.add([("departure", "missing-flight", "旧记录", None)])
     app = create_app(EditorSession(airport_graph), flight_database=store)
 
     with TestClient(app) as client:
@@ -812,6 +848,18 @@ def test_rejected_route_filter_and_manual_issue_independence():
             json={"route_ids": [route_b.route_id], "status": "rejected"},
         ).status_code == 200
         assert_filtered(client, ["F1", "F2"])
+        all_flights = client.get("/api/flights").json()["items"]
+        keys = {row["flight_id"]: row["flight_key"] for row in all_flights}
+        rows, total = store.catalogue.query_page(
+            rejected_route_graph_id=route_a.graph_id,
+            match_success=FlightSuccessFilter(
+                route_a.graph_id,
+                successful_keys=(keys["F3"],),
+                overridden_keys=(keys["F1"], keys["F3"]),
+            ),
+        )
+        assert total == 2
+        assert {row.flight_id for _, row in rows} == {"F2", "F3"}
         assert client.get(
             "/api/flights", params={"rejected_routes_only": True, "match_status": "failed"}
         ).json()["total"] == 0

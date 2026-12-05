@@ -44,6 +44,7 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
                 runway_ref=filters.runway_ref,
                 runway_refs=filters.runway_refs or None,
                 runway_interface_node=filters.runway_interface_node,
+                runway_interface_nodes=filters.runway_interface_nodes,
                 status=filters.status,
                 all_graphs=filters.all_graphs,
                 sort_by=filters.sort_by,
@@ -77,6 +78,7 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
                 runway_ref=filters.runway_ref,
                 runway_refs=filters.runway_refs or None,
                 runway_interface_node=filters.runway_interface_node,
+                runway_interface_nodes=filters.runway_interface_nodes,
                 status=filters.status,
             )
             return RouteSelectionResponse.model_validate(value)

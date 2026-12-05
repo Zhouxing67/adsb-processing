@@ -11,6 +11,10 @@ from ..routes.schemas import RouteItemResponse
 from ..shared.schemas import ApiModel, GeoJsonFeatureCollection, SortDir
 
 
+class FlightKeysRequest(ApiModel):
+    flight_keys: list[str]
+
+
 class FlightFilterRequest(ApiModel):
     q: str = ""
     route_id: str | None = None

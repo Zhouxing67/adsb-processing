@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Iterator
 from zoneinfo import ZoneInfo
@@ -79,6 +80,13 @@ def _row_to_summary(row: tuple[Any, ...]) -> FlightSummary:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class FlightSuccessFilter:
+    graph_id: str
+    successful_keys: tuple[str, ...]
+    overridden_keys: tuple[str, ...]
+
+
 def _build_filter_where(
     *,
     movement: str | None = None,
@@ -92,6 +100,7 @@ def _build_filter_where(
     end_date: date | None = None,
     issues_only: bool = False,
     rejected_route_graph_id: str | None = None,
+    match_success: FlightSuccessFilter | None = None,
     include_keys: Sequence[str] | None = None,
     exclude_keys: Sequence[str] | None = None,
     display_timezone: str = BEIJING,
@@ -158,6 +167,24 @@ def _build_filter_where(
             "AND r.graph_id = :rejected_route_graph_id AND r.status = 'rejected')"
         )
         params["rejected_route_graph_id"] = rejected_route_graph_id
+    if match_success is not None:
+        persisted_success = (
+            "EXISTS (SELECT 1 FROM public.flight_match_results m "
+            "WHERE m.graph_id = :match_graph_id AND m.status = 'success' "
+            "AND m.movement = f.movement AND m.flight_id = f.flight_id)"
+        )
+        params["match_graph_id"] = match_success.graph_id
+        if match_success.overridden_keys:
+            persisted_success = (
+                f"({persisted_success} AND NOT ({_FLIGHT_KEY_SQL} = ANY(:overridden_keys)))"
+            )
+            params["overridden_keys"] = list(match_success.overridden_keys)
+        if match_success.successful_keys:
+            persisted_success = (
+                f"({persisted_success} OR {_FLIGHT_KEY_SQL} = ANY(:successful_keys))"
+            )
+            params["successful_keys"] = list(match_success.successful_keys)
+        clauses.append(persisted_success)
     if include_keys is not None:
         clauses.append(f"{_FLIGHT_KEY_SQL} = ANY(:include_keys)")
         params["include_keys"] = list(include_keys)
@@ -264,6 +291,7 @@ class FlightCatalogueRepository:
         end_date: date | None = None,
         issues_only: bool = False,
         rejected_route_graph_id: str | None = None,
+        match_success: FlightSuccessFilter | None = None,
         include_keys: Sequence[str] | None = None,
         exclude_keys: Sequence[str] | None = None,
         display_timezone: str = BEIJING,
@@ -288,6 +316,7 @@ class FlightCatalogueRepository:
             end_date=end_date,
             issues_only=issues_only,
             rejected_route_graph_id=rejected_route_graph_id,
+            match_success=match_success,
             include_keys=include_keys,
             exclude_keys=exclude_keys,
             display_timezone=display_timezone,
@@ -338,6 +367,7 @@ class FlightCatalogueRepository:
         end_date: date | None = None,
         issues_only: bool = False,
         rejected_route_graph_id: str | None = None,
+        match_success: FlightSuccessFilter | None = None,
         include_keys: Sequence[str] | None = None,
         exclude_keys: Sequence[str] | None = None,
         display_timezone: str = BEIJING,
@@ -357,6 +387,7 @@ class FlightCatalogueRepository:
             end_date=end_date,
             issues_only=issues_only,
             rejected_route_graph_id=rejected_route_graph_id,
+            match_success=match_success,
             include_keys=include_keys,
             exclude_keys=exclude_keys,
             display_timezone=display_timezone,

@@ -395,6 +395,10 @@ class FlightMatchTasks:
             snapshot.update(self._active)
         return snapshot
 
+    def in_memory_statuses(self) -> dict[str, str]:
+        with self.lock:
+            return {key: item.status for key, item in (self._ephemeral | self._active).items()}
+
     def keys_with_status(self, status: str) -> list[str]:
         with self.lock:
             active_keys = set(self._active)

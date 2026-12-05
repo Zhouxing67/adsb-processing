@@ -16,6 +16,7 @@ from .schemas import (
     FlightGeometryBatchRequest,
     FlightGeometryBatchResponse,
     FlightGeometryResponse,
+    FlightKeysRequest,
     FlightSelectionResponse,
     MatchStatusResponse,
     MatchSubmissionResponse,
@@ -137,6 +138,12 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
             return FlightSelectionResponse.model_validate(value)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
+
+    @router.post("/api/flight-selection")
+    def existing_flight_keys(item: FlightKeysRequest) -> FlightSelectionResponse:
+        return FlightSelectionResponse.model_validate(
+            flight_workbench.existing_flight_keys(item.flight_keys)
+        )
 
     @router.get("/api/flights/{flight_key}/geometry")
     def flight_geometry(flight_key: str) -> FlightGeometryResponse:

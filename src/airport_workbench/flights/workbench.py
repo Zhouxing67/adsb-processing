@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from airport_surface import AirportGraph
 from flight import Flight
-from flight.flight_catalogue_repository import STAND_COLUMNS
+from flight.flight_catalogue_repository import STAND_COLUMNS, FlightSuccessFilter
 from flight.flight_repository import (
     FlightDatabase,
     StandRepository,
@@ -391,7 +391,7 @@ class FlightWorkbench:
         if rejected_routes_only:
             if failure_type or status not in (None, "success"):
                 return [], None
-            status = "success"
+            return None, None
         if failure_type:
             if status and status != "failed":
                 return [], None
@@ -401,6 +401,16 @@ class FlightWorkbench:
         if status == "unmatched":
             return None, self.match_tasks.non_unmatched_keys()
         return self.match_tasks.keys_with_status(status), None
+
+    def _match_success_filter(self, filters: FlightFilter) -> FlightSuccessFilter | None:
+        if not filters.rejected_routes_only:
+            return None
+        statuses = self.match_tasks.in_memory_statuses()
+        return FlightSuccessFilter(
+            graph_id=self.match_tasks.graph_id,
+            successful_keys=tuple(key for key, status in statuses.items() if status == "success"),
+            overridden_keys=tuple(statuses),
+        )
 
     def catalogue(
         self,
@@ -434,6 +444,7 @@ class FlightWorkbench:
             rejected_route_graph_id=(
                 self.routes_service.graph_id if filters.rejected_routes_only else None
             ),
+            match_success=self._match_success_filter(filters),
             include_keys=include_keys,
             exclude_keys=exclude_keys,
             display_timezone=self.display_timezone,
@@ -512,10 +523,15 @@ class FlightWorkbench:
             rejected_route_graph_id=(
                 self.routes_service.graph_id if filters.rejected_routes_only else None
             ),
+            match_success=self._match_success_filter(filters),
             include_keys=include_keys,
             exclude_keys=exclude_keys,
             display_timezone=self.display_timezone,
         )
+        return {"flight_keys": keys, "count": len(keys)}
+
+    def existing_flight_keys(self, flight_keys: Sequence[str]) -> dict[str, Any]:
+        keys = self.flight_database.catalogue.query_flight_keys(include_keys=flight_keys)
         return {"flight_keys": keys, "count": len(keys)}
 
     def detail(

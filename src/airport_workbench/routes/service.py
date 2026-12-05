@@ -106,6 +106,7 @@ class RouteLibraryService:
         runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
         runway_interface_node: str | None = None,
+        runway_interface_nodes: Sequence[str] = (),
         status: str | None = None,
         all_graphs: bool = False,
         sort_by: str | None = None,
@@ -141,6 +142,9 @@ class RouteLibraryService:
             runway_ref=normalized_runway,
             runway_refs=normalized_runways,
             runway_interface_node=(runway_interface_node or "").strip() or None,
+            runway_interface_nodes=[
+                node.strip() for node in runway_interface_nodes if node.strip()
+            ],
             status=normalized_status,
             query=query,
             sort_by=sort_by,
@@ -162,6 +166,7 @@ class RouteLibraryService:
             "can_edit": not self.flight_database.read_only,
             "stand_options": result["stand_options"],
             "runway_options": result["runway_options"],
+            "runway_interface_options": result["runway_interface_options"],
             "status_counts": result["status_counts"],
             "total": total,
             "total_pages": total_pages,
@@ -179,6 +184,7 @@ class RouteLibraryService:
         runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
         runway_interface_node: str | None = None,
+        runway_interface_nodes: Sequence[str] = (),
         status: str | None = None,
     ) -> dict[str, Any]:
         """Return selectable (current-graph) route_ids matching active filters."""
@@ -206,6 +212,9 @@ class RouteLibraryService:
             runway_ref=normalized_runway,
             runway_refs=normalized_runways,
             runway_interface_node=(runway_interface_node or "").strip() or None,
+            runway_interface_nodes=[
+                node.strip() for node in runway_interface_nodes if node.strip()
+            ],
             status=normalized_status,
             query=query,
         )

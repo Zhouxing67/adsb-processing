@@ -18,6 +18,7 @@ class RouteSelectionRequest(ApiModel):
     runway_ref: str | None = None
     runway_refs: list[str] = Field(default_factory=list)
     runway_interface_node: str | None = None
+    runway_interface_nodes: list[str] = Field(default_factory=list)
     status: str | None = None
     all_graphs: bool = False
 
@@ -59,6 +60,7 @@ class RouteListResponse(ApiModel):
     can_edit: bool
     stand_options: list[str]
     runway_options: list[str]
+    runway_interface_options: list[str]
     status_counts: dict[str, int]
     total: int
     total_pages: int
