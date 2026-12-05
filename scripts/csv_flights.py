@@ -1,33 +1,17 @@
-"""Read ADS-B CSV samples for standalone diagnostics and tests."""
+"""Read ADS-B CSV samples for PostgreSQL ingestion."""
 
 from __future__ import annotations
 
 import csv
 from collections.abc import Iterator
-from itertools import islice
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from flight import Flight, MovementType
+from flight import MovementType
 from flight.models import REQUIRED_FLIGHT_COLUMNS, utc_timestamp
 
 IDENTIFIER_COLUMNS = frozenset({"flight_id", "dep_stand_position", "arr_stand_position"})
-
-
-def load_csv_flights(
-    file: str | Path,
-    movement_type: MovementType = MovementType.UNKNOWN,
-    input_timezone: str = "UTC",
-    *,
-    limit: int | None = None,
-) -> Iterator[Flight]:
-    """Yield validated trajectories in flight ID order."""
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for row in read_csv_observations(file, movement_type, input_timezone):
-        grouped.setdefault(row["flight_id"], []).append(row)
-    for identifier in islice(sorted(grouped), limit):
-        yield Flight(grouped[identifier])
 
 
 def read_csv_observations(

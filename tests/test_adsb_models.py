@@ -56,7 +56,7 @@ def test_flight_rejects_invalid_required_values(column, values):
 
 
 def test_csv_record_loader_preserves_stand_codes_and_normalizes_time(tmp_path):
-    from scripts.csv_flights import load_csv_flights
+    from tests.csv_fixture import load_csv_flights
 
     source = tmp_path / "stands.csv"
     source.write_text(

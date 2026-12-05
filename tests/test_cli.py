@@ -144,6 +144,7 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
             limit,
             workers=None,
             progress_interval=100,
+            resume=False,
         ) -> None:
             recorded.update(
                 graph_path=graph_path,
@@ -153,6 +154,7 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
                 limit=limit,
                 workers=workers,
                 progress_interval=progress_interval,
+                resume=resume,
             )
 
         def run(self) -> None:
@@ -169,6 +171,7 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(match_cli, "load_settings", lambda: settings)
     monkeypatch.setattr(match_cli, "open_flight_database", lambda db, read_only: FakeDatabase())
     monkeypatch.setattr(match_cli, "BatchMatchingRunner", FakeRunner)
+    monkeypatch.setattr(match_cli.faulthandler, "enable", lambda: None)
 
     override_out = tmp_path / "custom_out"
     result = runner.invoke(
