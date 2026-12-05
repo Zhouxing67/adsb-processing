@@ -46,7 +46,7 @@ flowchart TD
 | `matcher.py` | `Matcher` 与 `get_od()`：串联“Phase 1 纯轨迹优先 → Phase 2 OD 边界兜底”两阶段流水线与 OD 边界构造。 |
 | `recovery.py` | `project_observations()`、`parse_runway_refs()` 与 `trim_runway_edges()` 辅助函数。 |
 | `path.py` | `DirectedEdge`、`Path`（`Sequence` 协议、首尾连续性校验与定向几何拼接）及绑定 `graph_id` 的 `PathRecord`。 |
-| `batch.py` | 单进程流式 `match_batch()`、多进程有界并发 `ParallelBatchMatcher` / `match_batch_parallel()` 与统一统计 `BatchStats`。 |
+| `batch.py` | 单进程流式 `match_batch()`、多进程有界并发 `ParallelBatchMatcher` 与统一统计 `BatchStats`。 |
 
 ---
 
@@ -197,5 +197,5 @@ flowchart LR
 - **索引与缓存复用**：同一图快照上的所有航班共享同一个 `Matcher`（含 `CandidateIndex`、惰性构建的 `DirectedNetworkRouter` 与跑道边界 `lru_cache`）。匹配期间应保持图快照只读。
 - **流式与多进程批处理（`batch.py`）**：
   - 单进程流式执行调用 `match_batch()`，按需逐条产出 `MatchOutcome`，支持懒加载航班；
-  - 多进程批量执行调用 `ParallelBatchMatcher` / `match_batch_parallel()`：每个子进程通过 `_init_match_worker` 仅初始化一次图与对偶图 CSR 矩阵，任务按 `chunk_size`（默认 32）分片并限制最大在途任务数为 `workers * 2`（背压控制），跨进程仅回传轻量的 `_RawMatchOutcome`（边 ID 元组）再于主进程还原为 `Path`；
+  - 多进程批量执行调用 `ParallelBatchMatcher`：每个子进程通过 `_init_match_worker` 仅初始化一次图与对偶图 CSR 矩阵，任务按 `chunk_size`（默认 32）分片并限制最大在途任务数为 `workers * 2`（背压控制），跨进程仅回传轻量的 `_RawMatchOutcome`（边 ID 元组）再于主进程还原为 `Path`；
   - 所有调用方共用 `BatchStats` 汇总总数、成功率、失败分类与耗时。

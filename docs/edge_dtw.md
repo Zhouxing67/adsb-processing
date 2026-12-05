@@ -75,7 +75,7 @@ flowchart LR
   $$
   w(e_1 \to e_2) = L(e_2)
   $$
-- **对偶最短路距离 $d_{\text{dual}}(e_1, e_2)$**：在 $G_{\text{dual}}$ 上从顶点 $e_1$ 到顶点 $e_2$ 的最短路径权重和（即从离开 $e_1$ 起至完整进入 $e_2$ 止，途径所有后续边的长度之和）。由 `router.distances_from(e_1)` 按需缓存计算。
+- **对偶最短路距离 $d_{\text{dual}}(e_1, e_2)$**：在 $G_{\text{dual}}$ 上从顶点 $e_1$ 到顶点 $e_2$ 的最短路径权重和（即从离开 $e_1$ 起至完整进入 $e_2$ 止，途径所有后续边的长度之和）。由 `router.distance_array_from_index(router.edge_index(e_1))` 按需缓存计算。
 
 ### 3.2 积状态空间（Product State）
 
@@ -173,7 +173,7 @@ $$
    - 为每层生成 `(EdgeState, emission)` 列表，使通用 `viterbi()` 无需感知分层发射表。
 3. **构造每步转移策略**（`EdgeTransitionStep`）：
    - 仅保留 4 个字段：`router`、`length_scale_m`、`allow_reversal`、`reversal_penalty_m`；
-   - `_prepare()` 将上一层可达状态按阶段分为 `normal_p0`、`normal_p1`、`reversed_p0` 三组，并提前取出 `router.distances_from(edge)` 字典；
+   - `_prepare()` 将上一层可达状态按阶段分为 `normal_p0`、`normal_p1`、`reversed_p0` 三组，并提前取出缓存的对偶图距离数组；
    - `best_predecessors()` 对当前层每个目标状态找到最优前驱得分与下标。
 4. **调用纯通用 Viterbi 解码**：
    - 直接调用 [viterbi.py](../src/path_map/viterbi.py) 的 `viterbi(scored_layers, lambda item: item[1], step_scorers)`，返回最优 `EdgeState` 序列。
@@ -187,7 +187,7 @@ $$
 
 ### 复杂度对比
 - 设观测层数为 $T$，每层 Top-K 无向候选为 $K$（默认 $16$），双向展开后状态数为 $M = 2K$（离港含两阶段为 $4K$）。
-- 单步转移复杂度为 $O(M^2)$ 次字典查询（全在 `distances_from` 缓存内完成）。
+- 单步转移复杂度为 $O(M^2)$ 次距离数组查找。
 - 相比原投影点 HMM：
   - 消除了路口节点展开为全部入边带来的状态数膨胀；
   - 消除了内层 `offset`、`remaining`、`target_adj`、`same_edge_jitter_m`、`_stand_edges` 等浮点与集合判断；

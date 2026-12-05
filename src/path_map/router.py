@@ -224,13 +224,6 @@ class DirectedNetworkRouter:
             self._dist_rows[src_idx] = row
         return row
 
-    def distances_from(self, source: DirectedEdgeId) -> dict[DirectedEdgeId, float]:
-        """Return single-source dual-graph shortest distances as a mapping."""
-        row = self.distance_array_from_index(self._edge_to_idx[source])
-        edge_list = self._edge_list
-        reachable = np.flatnonzero(np.isfinite(row))
-        return {edge_list[int(idx)]: float(row[int(idx)]) for idx in reachable}
-
     def route_tail(
         self, source: DirectedEdgeId, target: DirectedEdgeId
     ) -> tuple[DirectedEdge, ...] | None:

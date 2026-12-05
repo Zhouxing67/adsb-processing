@@ -114,10 +114,6 @@ class DirectedEdge:
     def id(self) -> EdgeId:
         return self.from_, self.to_, self.key_
 
-    def reversed_edge(self) -> DirectedEdge:
-        return DirectedEdge(self.to_, self.from_, self.key_)
-
-
 class Path(Sequence[DirectedEdge]):
     """AirportGraph 上有顺序、有方向且拓扑连续的路径。
 

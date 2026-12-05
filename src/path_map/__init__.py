@@ -6,7 +6,6 @@ from .batch import (
     ParallelBatchMatcher,
     default_match_workers,
     match_batch,
-    match_batch_parallel,
 )
 from .matcher import Matcher, get_od
 from .models import (
@@ -35,7 +34,6 @@ __all__ = [
     "ParallelBatchMatcher",
     "default_match_workers",
     "match_batch",
-    "match_batch_parallel",
     "DEFAULT_COVERAGE_BUFFER_M",
     "DirectedEdge",
     "FlightOD",

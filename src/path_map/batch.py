@@ -7,7 +7,7 @@ import logging
 import os
 from array import array
 from collections import Counter, deque
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, wait
 from concurrent.futures.process import BrokenProcessPool as StdlibBrokenProcessPool
 from dataclasses import dataclass, field
@@ -468,20 +468,6 @@ class ParallelBatchMatcher:
             should_stop=should_stop,
         )
 
-    def match_chunk(
-        self,
-        items: Sequence[tuple[str, Flight]],
-        *,
-        capture_system_errors: bool = False,
-        should_stop: StopCheck | None = None,
-    ) -> Iterator[MatchOutcome]:
-        """Match an in-memory batch of flights across worker processes."""
-        yield from self.match_iter(
-            items,
-            capture_system_errors=capture_system_errors,
-            should_stop=should_stop,
-        )
-
     def close(self, *, cancel_futures: bool = True) -> None:
         pool = self._pool
         self._pool = None
@@ -644,22 +630,3 @@ class ParallelBatchMatcher:
         finally:
             for future in in_flight:
                 future.cancel()
-
-
-def match_batch_parallel(
-    airport_graph: AirportGraph,
-    flights: Iterable[tuple[str, Flight]],
-    *,
-    config: MatchConfig = MatchConfig(),
-    workers: int | None = None,
-    chunk_size: int = DEFAULT_CHUNK_SIZE,
-    capture_system_errors: bool = False,
-) -> Iterator[MatchOutcome]:
-    """Match flights in parallel using a managed worker pool."""
-    with ParallelBatchMatcher(
-        airport_graph,
-        config,
-        workers=workers,
-        chunk_size=chunk_size,
-    ) as runner:
-        yield from runner.match_iter(flights, capture_system_errors=capture_system_errors)

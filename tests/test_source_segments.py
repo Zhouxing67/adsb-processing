@@ -631,7 +631,9 @@ def test_retraced_source_uses_ordered_vertex_stations_and_selected_piece():
         "2": pytest.approx(10),
         "3": pytest.approx(20),
     }
-    assert session._source_nodes_in_interval("retraced", 19, 21) == ("3",)
+    from airport_workbench.graph.edge_ops import source_nodes_in_interval
+
+    assert source_nodes_in_interval(session.airport_graph, "retraced", 19, 21) == ("3",)
 
 
 def test_hmm_geometry_and_length_remain_stable_after_safe_manual_simplification():

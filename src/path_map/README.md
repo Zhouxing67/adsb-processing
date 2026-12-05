@@ -9,8 +9,7 @@ TOML settings, and report files.
 
 ## Python entry points
 
-`match_batch()` (single-process streaming) and `match_batch_parallel()` /
-`ParallelBatchMatcher` (multiprocess worker pool with bounded in-flight chunks)
+`match_batch()` (single-process streaming) and `ParallelBatchMatcher` (multiprocess worker pool with bounded in-flight chunks)
 are the shared matching interfaces used by the batch runner and the flight
 workbench. Both yield one `MatchOutcome` at a time so callers can write reports
 or update task progress without holding the whole batch in memory.
@@ -80,7 +79,7 @@ designator.
 | `matcher.py` | `Matcher` two-phase orchestration, OD boundary resolution, and `get_od()`. |
 | `recovery.py` | Observation projection, runway label parsing, and runway-roll edge trimming. |
 | `path.py` | `DirectedEdge`, `Path` traversal/geometry/validation, and graph-versioned `PathRecord` serialization. |
-| `batch.py` | Streaming `match_batch()`, multiprocess `ParallelBatchMatcher` / `match_batch_parallel()`, `MatchOutcome`, and `BatchStats`. |
+| `batch.py` | Streaming `match_batch()`, multiprocess `ParallelBatchMatcher`, `MatchOutcome`, and `BatchStats`. |
 
 PostgreSQL connection pooling is in [`db/connection.py`](../db/connection.py), and
 flight queries live in [`flight/flight_repository.py`](../flight/flight_repository.py).

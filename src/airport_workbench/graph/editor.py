@@ -49,7 +49,6 @@ from .edge_ops import (
     PROTECTED_EDGE_ATTRIBUTES,
     finalize_derived_edge_data,
     remap_stand_clusters,
-    source_nodes_in_interval,
 )
 from .node_deletion import (
     BUSINESS_BOUNDARY_ERROR,
@@ -886,8 +885,3 @@ class EditorSession:
                 validate_edge_endpoints(self.airport_graph)
                 validate_edge_sources(self.airport_graph)
             return CommandResult(node, self.revision)
-
-    def _source_nodes_in_interval(
-        self, source_id: str, start_m: float, end_m: float
-    ) -> tuple[Any, ...]:
-        return source_nodes_in_interval(self.airport_graph, source_id, start_m, end_m)

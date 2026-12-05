@@ -342,9 +342,6 @@ class AirportGraph:
           edges to ``{"runway": ..., "taxiway": ...}``.
         - ``runway_to_edges`` maps each uppercase runway designator (e.g. ``"01"``)
           to the incident taxiway boundary edges (symmetric with ``stand_to_edges``).
-        - ``edge_to_runways`` maps each runway-interface taxiway edge to the
-          ``frozenset`` of connected uppercase runway designators (empty when the
-          connected runway edge has no ``ref``).
         """
         self._runway_refs: dict[EdgeId, tuple[str, ...]] = {}
         incident: dict[NodeId, dict[str, list[EdgeId]]] = {}
@@ -362,20 +359,15 @@ class AirportGraph:
             if kinds["runway"] and kinds["taxiway"]
         }
         forward: dict[str, list[EdgeId]] = {}
-        reverse: dict[EdgeId, set[str]] = {}
         self._interfaces_by_node: dict[NodeId, RunwayInterface] = {}
         for node, interface in self.runway_interfaces.items():
             refs = frozenset(ref for edge in interface["runway"] for ref in self._runway_refs[edge])
             self._interfaces_by_node[node] = RunwayInterface(node, refs, interface["taxiway"])
             for taxiway_edge in interface["taxiway"]:
-                reverse.setdefault(taxiway_edge, set()).update(refs)
                 for ref in refs:
                     forward.setdefault(ref, []).append(taxiway_edge)
         self.runway_to_edges: dict[str, tuple[EdgeId, ...]] = {
             ref: tuple(dict.fromkeys(edges)) for ref, edges in forward.items()
-        }
-        self.edge_to_runways: dict[EdgeId, frozenset[str]] = {
-            edge_id: frozenset(refs) for edge_id, refs in reverse.items()
         }
 
     def runway_edges(self, runway_ref: str | None = None) -> Iterator[EdgeId]:
@@ -399,10 +391,6 @@ class AirportGraph:
     def runway_interface_at(self, node: NodeId) -> RunwayInterface | None:
         """Look up one junction without enumerating the airport's interfaces."""
         return self._interfaces_by_node.get(node)
-
-    def runways_for_edge(self, edge: EdgeId) -> frozenset[str] | None:
-        """Return connected runway refs if ``edge`` is a runway-interface taxiway edge."""
-        return self.edge_to_runways.get(canonical_edge_id(edge))
 
     # ------------------------------------------------------------------
     # Geometry projection & source provenance
@@ -476,10 +464,3 @@ class AirportGraph:
 
     def get_source_edge(self, source_id: str) -> SourceEdge:
         return self.source_edges[source_id]
-
-    def derived_edges(self, source_id: str) -> list[tuple[NodeId, NodeId, EdgeKey, dict[str, Any]]]:
-        return [
-            (u, v, key, data)
-            for u, v, key, data in self.graph.edges(keys=True, data=True)
-            if any(segment.source_id == source_id for segment in edge_source_segments(data))
-        ]

@@ -14,9 +14,9 @@ from path_map import (
     MatchConfig,
     Matcher,
     MatchOutcome,
+    ParallelBatchMatcher,
     Path,
     match_batch,
-    match_batch_parallel,
 )
 from path_map.path import DirectedEdge
 
@@ -129,7 +129,7 @@ def test_batch_infers_missing_stand_and_runway_from_path():
     assert (outcomes[2].stand_ref, outcomes[2].runway_ref) == ("999", "01")
 
 
-def test_match_batch_parallel_matches_serial_results():
+def test_parallel_batch_matcher_matches_serial_results():
     from tests.test_path_map import straight_od_graph
 
     airport_graph, to_wgs84 = straight_od_graph()
@@ -176,6 +176,8 @@ def test_match_batch_parallel_matches_serial_results():
         )
         for outcome in match_batch(Matcher(airport_graph, config), items)
     }
+    with ParallelBatchMatcher(airport_graph, config, workers=2, chunk_size=2) as runner:
+        parallel_outcomes = list(runner.match_iter(items))
     parallel = {
         outcome.key: (
             outcome.status,
@@ -184,13 +186,7 @@ def test_match_batch_parallel_matches_serial_results():
             outcome.stand_ref,
             outcome.runway_ref,
         )
-        for outcome in match_batch_parallel(
-            airport_graph,
-            items,
-            config=config,
-            workers=2,
-            chunk_size=2,
-        )
+        for outcome in parallel_outcomes
     }
 
     assert parallel == serial

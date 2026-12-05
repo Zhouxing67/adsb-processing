@@ -3,6 +3,7 @@ from __future__ import annotations
 import gc
 import weakref
 from itertools import product
+from math import isfinite
 
 import networkx as nx
 from pyproj import Proj, Transformer
@@ -51,8 +52,8 @@ def test_arrival_dtw_matches_exhaustive_search_on_straight_graph():
         for e1, e2 in zip(seq, seq[1:]):
             if e1 == e2:
                 continue
-            dist = router.distances_from(e1).get(e2)
-            if dist is None:
+            dist = router.distance_array_from_index(router.edge_index(e1))[router.edge_index(e2)]
+            if not isfinite(dist):
                 return float("-inf")
             total -= dist / length_scale
         return total
@@ -171,7 +172,8 @@ def test_directed_network_router_cache_does_not_leak_instances():
     router = DirectedNetworkRouter(CandidateIndex(graph))
     router_ref = weakref.ref(router)
 
-    assert router.distances_from(("1", "2", 0))[("2", "3", 1)] > 0
+    row = router.distance_array_from_index(router.edge_index(("1", "2", 0)))
+    assert 0 < row[router.edge_index(("2", "3", 1))] < float("inf")
     assert router.route_tail(("1", "2", 0), ("2", "3", 1)) is not None
 
     del router
