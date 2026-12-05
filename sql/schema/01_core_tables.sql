@@ -228,6 +228,9 @@ ON public.flight_match_results (graph_id, status, failure_type);
 CREATE INDEX IF NOT EXISTS idx_flight_match_results_graph_od
 ON public.flight_match_results (graph_id, movement, stand_ref, runway_ref);
 
+CREATE INDEX IF NOT EXISTS idx_flight_match_results_graph_flight_key
+ON public.flight_match_results (graph_id, public.flight_key_for(movement, flight_id));
+
 CREATE TABLE IF NOT EXISTS public.airports_od (
     odid BIGSERIAL PRIMARY KEY,
     ref  TEXT NOT NULL CONSTRAINT chk_airports_od_ref_not_blank CHECK (btrim(ref) <> ''),

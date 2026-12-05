@@ -1,79 +1,23 @@
-"""Application runner for ZBAA ADS-B map-matching experiments."""
+"""Thin CLI runner delegating batch matching and persistence to ``match_pipeline``."""
 
 from __future__ import annotations
 
 import json
-import queue
-import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 from zoneinfo import ZoneInfo
 
-from airport_surface import AirportGraph, EdgeId, graph_id, load_graph
+from airport_surface import EdgeId, load_graph
 from flight import Flight, MovementType
 from flight.flight_repository import FlightDatabase, flight_source_name
-from flight.match_result_repository import (
-    BATCH_UPSERT_SIZE,
-    FlightMatchResultRecord,
-    FlightMatchResultRepository,
-)
-from path_map import (
-    BatchStats,
-    MatchConfig,
-    ParallelBatchMatcher,
-    default_match_workers,
-    path_total_length,
-)
-from route_library import serialize_edges
+from flight.match_result_repository import FlightMatchResultRepository
+from match_pipeline import MatchPipelineSession
+from path_map import BatchStats, MatchConfig, default_match_workers
 
 LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
-PREFETCH_QUEUE_SIZE = 512
-_END_OF_STREAM = object()
-
-
-def _prefetch_flights(
-    source: Iterator[Flight], *, maxsize: int = PREFETCH_QUEUE_SIZE
-) -> Iterator[Flight]:
-    """Read flights on a background thread so PostgreSQL I/O overlaps with matching."""
-    buffer: queue.Queue[Flight | BaseException | object] = queue.Queue(maxsize=maxsize)
-    stop_event = threading.Event()
-
-    def _put(item: Flight | BaseException | object) -> bool:
-        while not stop_event.is_set():
-            try:
-                buffer.put(item, timeout=0.1)
-                return True
-            except queue.Full:
-                continue
-        return False
-
-    def _producer() -> None:
-        try:
-            for flight in source:
-                if not _put(flight):
-                    return
-        except BaseException as error:
-            _put(error)
-        finally:
-            _put(_END_OF_STREAM)
-
-    worker = threading.Thread(target=_producer, name="batch-flight-prefetch", daemon=True)
-    worker.start()
-    try:
-        while True:
-            item = buffer.get()
-            if item is _END_OF_STREAM:
-                return
-            if isinstance(item, BaseException):
-                raise item
-            assert isinstance(item, Flight)
-            yield item
-    finally:
-        stop_event.set()
-        worker.join(timeout=2.0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +35,7 @@ class DatabaseDataset:
 
 
 class BatchMatchingRunner:
-    """Match prepared datasets, persist results to PostgreSQL, and write summary.json."""
+    """Thin CLI adapter running ``MatchPipelineSession`` and writing ``summary.json``."""
 
     def __init__(
         self,
@@ -125,89 +69,6 @@ class BatchMatchingRunner:
             raise ValueError("At least one dataset or explicit result_repository is required")
         return self.datasets[0].database.match_results
 
-    def _run_batch(
-        self,
-        dataset: DatabaseDataset,
-        matcher: ParallelBatchMatcher,
-        airport_graph: AirportGraph,
-        graph_identity: str,
-        repository: FlightMatchResultRepository,
-        config_dict: dict[str, Any],
-        edge_lengths: dict[EdgeId, float],
-        seen_paths: set[tuple[EdgeId, ...]],
-    ) -> tuple[dict[str, Any], BatchStats]:
-        started = time.perf_counter()
-        stats = BatchStats()
-        pending: list[FlightMatchResultRecord] = []
-        flight_stream = _prefetch_flights(dataset.iterate(limit=self.limit))
-        inputs = ((flight.flight_id, flight) for flight in flight_stream)
-        for number, outcome in enumerate(matcher.match_iter(inputs), start=1):
-            stats.add(outcome.status, outcome.failure_type, outcome.elapsed_seconds)
-            path = outcome.path
-            if path is None:
-                edges_json = None
-                edge_count = None
-                total_length_m = None
-            else:
-                seen_paths.add(path.edge_ids)
-                edges_json = serialize_edges(path.edges)
-                edge_count = len(path.edges)
-                total_length_m = path_total_length(airport_graph, path.edges, edge_lengths)
-
-            pending.append(
-                FlightMatchResultRecord(
-                    graph_id=graph_identity,
-                    movement=dataset.movement_type.value,
-                    flight_id=outcome.key,
-                    status=outcome.status,
-                    failure_type=outcome.failure_type,
-                    error_kind=outcome.error_kind,
-                    reason=outcome.reason,
-                    stand_ref=outcome.stand_ref,
-                    runway_ref=outcome.runway_ref,
-                    edges_json=edges_json,
-                    edge_count=edge_count,
-                    total_length_m=total_length_m,
-                    observation_count=outcome.observation_count,
-                    elapsed_seconds=outcome.elapsed_seconds,
-                    source="batch",
-                    config=config_dict,
-                    coverage_ratio=outcome.coverage_ratio,
-                    max_gap_m=outcome.max_gap_m,
-                )
-            )
-            if len(pending) >= BATCH_UPSERT_SIZE:
-                repository.upsert_many(pending)
-                pending.clear()
-
-            if self.progress_interval > 0 and number % self.progress_interval == 0:
-                if pending:
-                    repository.upsert_many(pending)
-                    pending.clear()
-                print(
-                    f"[{dataset.name}] processed={number} "
-                    f"matched={stats.counts['success']} failed={stats.counts['failed']}"
-                )
-
-        if pending:
-            repository.upsert_many(pending)
-            pending.clear()
-
-        elapsed = time.perf_counter() - started
-        summary = stats.summary()
-        total = summary["total_flights"]
-        print(
-            f"[{dataset.name}] total={total} matched={summary['matched_flights']} "
-            f"failed={summary['failed_flights']} elapsed={elapsed:.2f}s"
-        )
-        return {
-            "batch": dataset.name,
-            "input": dataset.source,
-            **summary,
-            "elapsed_seconds": elapsed,
-            "average_seconds_per_flight": elapsed / total if total else None,
-        }, stats
-
     def run(self) -> dict[str, Any]:
         if not self.graph_path.exists():
             raise FileNotFoundError(f"Airport graph does not exist: {self.graph_path}")
@@ -216,29 +77,54 @@ class BatchMatchingRunner:
         run_started_at = datetime.now(LOCAL_TIMEZONE)
         run_dir = self.output_dir / run_started_at.strftime("%Y%m%d_%H%M%S")
         run_dir.mkdir(parents=True, exist_ok=False)
-        graph_identity = graph_id(airport_graph)
-        config_dict = asdict(self.match_config)
 
         summaries: list[dict[str, Any]] = []
         stats = BatchStats()
-        edge_lengths: dict[EdgeId, float] = {}
         seen_paths: set[tuple[EdgeId, ...]] = set()
         started = time.perf_counter()
-        with ParallelBatchMatcher(
-            airport_graph, self.match_config, workers=self.workers
-        ) as matcher:
+
+        with MatchPipelineSession(
+            airport_graph,
+            repository,
+            match_config=self.match_config,
+            source="batch",
+            workers=self.workers,
+        ) as pipeline:
+            graph_identity = pipeline.graph_id
             for dataset in self.datasets:
-                summary, batch_stats = self._run_batch(
-                    dataset,
-                    matcher,
-                    airport_graph,
-                    graph_identity,
-                    repository,
-                    config_dict,
-                    edge_lengths,
-                    seen_paths,
+                ds_started = time.perf_counter()
+
+                def _log_progress(
+                    number: int, ds_stats: BatchStats, name: str = dataset.name
+                ) -> None:
+                    print(
+                        f"[{name}] processed={number} "
+                        f"matched={ds_stats.counts['success']} failed={ds_stats.counts['failed']}"
+                    )
+
+                batch_stats = pipeline.run_stream(
+                    dataset.movement_type.value,
+                    dataset.iterate(limit=self.limit),
+                    progress_interval=self.progress_interval,
+                    on_progress=_log_progress,
+                    seen_paths=seen_paths,
                 )
-                summaries.append(summary)
+                ds_elapsed = time.perf_counter() - ds_started
+                ds_summary = batch_stats.summary()
+                total = ds_summary["total_flights"]
+                print(
+                    f"[{dataset.name}] total={total} matched={ds_summary['matched_flights']} "
+                    f"failed={ds_summary['failed_flights']} elapsed={ds_elapsed:.2f}s"
+                )
+                summaries.append(
+                    {
+                        "batch": dataset.name,
+                        "input": dataset.source,
+                        **ds_summary,
+                        "elapsed_seconds": ds_elapsed,
+                        "average_seconds_per_flight": ds_elapsed / total if total else None,
+                    }
+                )
                 stats.merge(batch_stats)
 
         report = {
@@ -255,5 +141,4 @@ class BatchMatchingRunner:
             json.dumps(report, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-
         return report

@@ -440,7 +440,7 @@ def test_raw_match_input_roundtrip_preserves_matching_fields():
 
 
 def test_prefetch_flights_streams_and_propagates_errors():
-    from cli.batch_matching import _prefetch_flights
+    from match_pipeline import prefetch_flights as _prefetch_flights
 
     flights = list(flights_with_two_flights())
     assert [f.flight_id for f in _prefetch_flights(iter(flights), maxsize=1)] == [

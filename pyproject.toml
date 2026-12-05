@@ -50,6 +50,7 @@ module-name = [
     "airport_surface",
     "airport_workbench",
     "cli",
+    "match_pipeline",
     "path_map",
     "route_library",
     "utils",

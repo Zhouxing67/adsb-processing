@@ -11,13 +11,14 @@ from datetime import datetime, timezone
 from functools import partial
 from typing import Any
 
-from airport_surface import AirportGraph, EdgeId, graph_id
+from airport_surface import AirportGraph
 from flight import Flight
 from flight.flight_repository import database_flight_key
 from flight.match_result_repository import (
     FlightMatchResultRecord,
     FlightMatchResultRepository,
 )
+from match_pipeline import MatchPipelineSession
 from path_map import (
     BatchStats,
     MatchConfig,
@@ -26,15 +27,14 @@ from path_map import (
     ParallelBatchMatcher,
     Path,
     default_match_workers,
-    match_batch,
-    path_total_length,
 )
-from route_library import deserialize_edges, serialize_edges
+from route_library import deserialize_edges
 
 _DEFAULT_MATCHER_CLS = Matcher
 PARALLEL_MIN_FLIGHTS = 64
 PARALLEL_WARM_MIN_FLIGHTS = 16
 BATCH_LOAD_SIZE = 200
+PERSIST_BATCH_SIZE = 100
 logger = logging.getLogger(__name__)
 
 
@@ -245,7 +245,6 @@ class FlightMatchTasks:
         self.lock = lock
         self.airport_graph = airport_graph
         self.match_config = config
-        self.graph_id = graph_id(airport_graph)
         self.matcher = Matcher(airport_graph, self.match_config)
         self._result_repository = result_repository
         self._resolve_flight_identity = resolve_flight_identity
@@ -253,33 +252,45 @@ class FlightMatchTasks:
         self._workers = default_match_workers() if workers is None else workers
         if self._workers < 1:
             raise ValueError("workers must be >= 1")
-        self._parallel_matcher: ParallelBatchMatcher | None = None
+        self._pipeline = MatchPipelineSession(
+            airport_graph,
+            result_repository,
+            match_config=self.match_config,
+            source="workbench",
+            workers=self._workers,
+            batch_size=PERSIST_BATCH_SIZE,
+            read_only=read_only,
+            matcher=self.matcher,
+        )
+        self.graph_id = self._pipeline.graph_id
         self._closing = False
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="flight-match")
         self.tasks: dict[str, MatchTask] = {}
         # Active in-flight entries (queued / matching) only.
         self._active: dict[str, MatchResultItem] = {}
+        # Pending completed items buffered for batched PostgreSQL upsert (single-worker executor).
+        self._pending_persist: list[tuple[str, str, MatchResultItem, bool]] = []
         # Ephemeral fallback used only when no writable PostgreSQL repository is attached.
         self._ephemeral: dict[str, MatchResultItem] = {}
-        self._edge_lengths: dict[EdgeId, float] = {}
         self.results: Mapping[str, MatchResultItem] = _PersistentResultsView(self)
 
     @property
+    def _parallel_matcher(self) -> ParallelBatchMatcher | None:
+        return self._pipeline._parallel_matcher
+
+    @_parallel_matcher.setter
+    def _parallel_matcher(self, value: ParallelBatchMatcher | None) -> None:
+        self._pipeline._parallel_matcher = value
+
+    @property
     def _can_persist(self) -> bool:
-        return (
-            self._result_repository is not None
-            and self._resolve_flight_identity is not None
-            and not self._read_only
-        )
+        return self._pipeline.writer.can_persist and self._resolve_flight_identity is not None
 
     def close(self) -> None:
         with self.lock:
             self._closing = True
         self.executor.shutdown(wait=True, cancel_futures=True)
-        parallel_matcher = self._parallel_matcher
-        self._parallel_matcher = None
-        if parallel_matcher is not None:
-            parallel_matcher.close(cancel_futures=True)
+        self._pipeline.close(cancel_futures=True)
         with self.lock:
             for task in self.tasks.values():
                 self._fail_pending(task.flight_keys, task.task_id, "工作台已关闭", persist=False)
@@ -574,15 +585,6 @@ class FlightMatchTasks:
         with self.lock:
             return self._closing
 
-    def _ensure_parallel_matcher(self) -> ParallelBatchMatcher:
-        if self._parallel_matcher is None:
-            self._parallel_matcher = ParallelBatchMatcher(
-                self.airport_graph,
-                self.match_config,
-                workers=self._workers,
-            )
-        return self._parallel_matcher
-
     def _run(self, task_id: str, keys: tuple[str, ...]) -> None:
         failure_message = "匹配任务异常终止"
         try:
@@ -590,24 +592,20 @@ class FlightMatchTasks:
                 self._run_parallel(task_id, keys)
                 return
             inputs = self._batch_inputs(task_id, keys)
-            for outcome in match_batch(
-                self.matcher,
+            for outcome in self._pipeline.iter_serial(
                 inputs,
                 capture_system_errors=True,
                 should_stop=self._is_closing,
             ):
                 self._complete(task_id, outcome)
+                if len(self._pending_persist) >= PERSIST_BATCH_SIZE:
+                    self._flush_pending_persist()
         except Exception as error:
             failure_message = f"系统异常（匹配任务终止）：{type(error).__name__}: {error}"
             logger.exception("Flight match task %s failed", task_id)
-            parallel_matcher = self._parallel_matcher
-            self._parallel_matcher = None
-            if parallel_matcher is not None:
-                try:
-                    parallel_matcher.close(cancel_futures=True)
-                except Exception:
-                    logger.exception("Failed to close broken parallel matcher")
+            self._pipeline.close(cancel_futures=True)
         finally:
+            self._flush_pending_persist()
             self._fail_pending(keys, task_id, failure_message)
 
     def _iter_preloaded_chunks(
@@ -648,7 +646,6 @@ class FlightMatchTasks:
             return "ok"
 
     def _run_parallel(self, task_id: str, keys: tuple[str, ...]) -> None:
-        runner = self._ensure_parallel_matcher()
         for active_chunk, preloaded in self._iter_preloaded_chunks(task_id, keys):
             ready_items: list[tuple[str, Flight]] = []
             for key in active_chunk:
@@ -666,14 +663,15 @@ class FlightMatchTasks:
                         continue
                 ready_items.append((key, flight))
 
-            if not ready_items:
-                continue
-            for outcome in runner.match_chunk(
-                ready_items,
-                capture_system_errors=True,
-                should_stop=self._is_closing,
-            ):
-                self._complete(task_id, outcome)
+            if ready_items:
+                for outcome in self._pipeline.iter_parallel_chunk(
+                    ready_items,
+                    capture_system_errors=True,
+                    should_stop=self._is_closing,
+                ):
+                    self._complete(task_id, outcome)
+            if self._pending_persist:
+                self._flush_pending_persist()
 
     def _batch_inputs(
         self,
@@ -690,7 +688,7 @@ class FlightMatchTasks:
                 flight = preloaded.pop(key, None)
                 yield key, flight if flight is not None else partial(self.load_flight, key)
 
-    def _persist_result(
+    def _queue_record_for_persist(
         self,
         key: str,
         result: MatchResultItem,
@@ -701,48 +699,51 @@ class FlightMatchTasks:
     ) -> bool:
         if not self._can_persist:
             return False
-        assert self._result_repository is not None
         assert self._resolve_flight_identity is not None
         identity = self._resolve_flight_identity(key)
         if identity is None:
             return False
         movement, flight_id = identity
-        path = result.path
-        if path is not None and result.status == "success":
-            edges_json = serialize_edges(path.edges)
-            edge_count = len(path.edges)
-            total_length_m = path_total_length(self.airport_graph, path.edges, self._edge_lengths)
-        else:
-            edges_json = None
-            edge_count = None
-            total_length_m = None
-        record = FlightMatchResultRecord(
-            graph_id=self.graph_id,
-            movement=movement,
-            flight_id=flight_id,
+        record = self._pipeline.writer.build_record(
+            movement,
+            flight_id,
             status=result.status,
+            path=result.path,
             failure_type=result.failure_type,
             error_kind=result.error_kind,
             reason=result.error,
             stand_ref=result.stand_ref,
             runway_ref=result.runway_ref,
-            edges_json=edges_json,
-            edge_count=edge_count,
-            total_length_m=total_length_m,
             observation_count=observation_count,
             elapsed_seconds=result.elapsed_seconds,
-            source="workbench",
-            config=result.config,
             coverage_ratio=coverage_ratio,
             max_gap_m=max_gap_m,
-            updated_at=datetime.now(timezone.utc),
+            config=result.config,
         )
-        try:
-            self._result_repository.upsert_many([record])
-            return True
-        except Exception:
-            logger.exception("Failed to persist workbench match result for %s", key)
-            return False
+        return self._pipeline.writer.queue_record(record)
+
+    def _flush_pending_persist(
+        self,
+        batch: list[tuple[str, str, MatchResultItem, bool]] | None = None,
+    ) -> None:
+        if batch is None:
+            if not self._pending_persist:
+                return
+            items = list(self._pending_persist)
+            self._pending_persist.clear()
+        else:
+            if not batch:
+                return
+            items = list(batch)
+            batch.clear()
+        persisted_ok = self._pipeline.writer.flush(suppress_errors=True)
+        with self.lock:
+            for task_id, key, result, queued_for_db in items:
+                if self._active.get(key) is result:
+                    del self._active[key]
+                    if not (persisted_ok and queued_for_db):
+                        self._ephemeral[key] = result
+                self._snapshot_task_result(key, task_id, result)
 
     def _complete(self, task_id: str, outcome: MatchOutcome) -> None:
         key = outcome.key
@@ -759,20 +760,15 @@ class FlightMatchTasks:
             result.failure_type = outcome.failure_type
             result.elapsed_seconds = outcome.elapsed_seconds
             result.updated_at = self._now()
-            self._snapshot_task_result(key, task_id, result)
 
-        persisted = self._persist_result(
+        queued_for_db = self._queue_record_for_persist(
             key,
             result,
             observation_count=outcome.observation_count,
             coverage_ratio=outcome.coverage_ratio,
             max_gap_m=outcome.max_gap_m,
         )
-        with self.lock:
-            if self._active.get(key) is result:
-                del self._active[key]
-                if not persisted:
-                    self._ephemeral[key] = result
+        self._pending_persist.append((task_id, key, result, queued_for_db))
 
     def _fail_pending(
         self,
@@ -782,7 +778,7 @@ class FlightMatchTasks:
         *,
         persist: bool = True,
     ) -> None:
-        to_persist: list[tuple[str, MatchResultItem]] = []
+        to_flush: list[tuple[str, str, MatchResultItem, bool]] = []
         with self.lock:
             for key in keys:
                 result = self._active.get(key)
@@ -796,15 +792,13 @@ class FlightMatchTasks:
                     result.error_kind = "system"
                     result.failure_type = "system"
                     result.updated_at = self._now()
-                    self._snapshot_task_result(key, task_id, result)
-                    to_persist.append((key, result))
-        for key, result in to_persist:
-            persisted = self._persist_result(key, result) if persist else False
-            with self.lock:
-                if self._active.get(key) is result:
-                    del self._active[key]
-                    if not persisted:
-                        self._ephemeral[key] = result
+                    to_flush.append((task_id, key, result, False))
+        if persist and to_flush:
+            to_flush = [
+                (tid, key, result, self._queue_record_for_persist(key, result))
+                for tid, key, result, _ in to_flush
+            ]
+        self._flush_pending_persist(to_flush)
 
     def _snapshot_task_result(
         self, key: str, task_id: str | None, result: MatchResultItem
