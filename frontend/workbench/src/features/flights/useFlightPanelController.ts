@@ -21,13 +21,10 @@ import { matchSelectionActions, useMatchSelectionStore } from '@/state/flights/u
 import type { MapFlightInput } from '@/state/map/useMapLayerStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import type { ConfirmDialogState } from './FlightConfirmDialog';
-import type { DraftFilters } from './FlightFilterBar';
 import {
   buildFlightFilterChips,
   countAdvancedFlightFilters,
   buildFlightQueryParams as paramsFor,
-  toFlightDraft as toDraft,
-  validateFlightDraft,
 } from './flightFilterHelpers';
 import { flightQueryKeys } from '@/api/flightQueries';
 
@@ -59,7 +56,6 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
       runways: saved.filters?.runways ?? [],
     };
   }, [saved]);
-  const [draft, setDraft] = useState<DraftFilters>(() => toDraft(initialFilters));
   const [filters, setFilters] = useState<FlightFilters>(initialFilters);
   const [page, setPage] = useState(Number.isInteger(saved.page) && saved.page! > 0 ? saved.page! : 1);
   const [pageSize, setPageSize] = useState(
@@ -105,18 +101,6 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     };
   }, []);
 
-  useEffect(() => {
-    const value = catalogueQuery.data;
-    if (!value || catalogueQuery.isPlaceholderData) return;
-    setDraft(current => {
-      const nextMaximum = current.maximum === '' ? String(value.dataset_max_points) : current.maximum;
-      const nextStart = !current.start && !current.end && value.dataset_min_date ? value.dataset_min_date : current.start;
-      const nextEnd = !current.start && !current.end && value.dataset_max_date ? value.dataset_max_date : current.end;
-      if (nextMaximum === current.maximum && nextStart === current.start && nextEnd === current.end) return current;
-      return { ...current, maximum: nextMaximum, start: nextStart, end: nextEnd };
-    });
-  }, [catalogueQuery.data, catalogueQuery.isPlaceholderData]);
-
   useEffect(() => setError(''), [queryParams]);
 
   useEffect(() => {
@@ -137,46 +121,26 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
       : `已从异常归档移出 ${res.deleted} 条航班`);
   };
 
-  const validateAndApply = () => {
-    const result = validateFlightDraft(draft, catalogue);
-    if (result.error || !result.filters) {
-      setError(result.error ?? '筛选条件无效');
-      return false;
-    }
+  const applyFilters = useCallback((nextFilters: FlightFilters) => {
     setError('');
-    setFilters(result.filters);
+    setFilters(nextFilters);
     setPage(1);
-    return true;
-  };
+  }, []);
 
-  const resetFilters = () => {
+  const resetFilters = useCallback(() => {
     const value = { ...defaultFlightFilters, maximum: catalogue?.dataset_max_points ?? null };
-    setDraft({
-      ...toDraft(value),
-      start: catalogue?.dataset_min_date ?? '',
-      end: catalogue?.dataset_max_date ?? '',
-    });
     setFilters(value);
     setPage(1);
     setError('');
-  };
+  }, [catalogue?.dataset_max_points]);
 
   const applyFilterPatch = useCallback(
     (patch: Partial<FlightFilters>) => {
-      setFilters(current => {
-        const next = { ...current, ...patch };
-        const nextDraft = toDraft(next);
-        if (!nextDraft.start && !nextDraft.end && catalogue?.dataset_min_date && catalogue?.dataset_max_date) {
-          nextDraft.start = catalogue.dataset_min_date;
-          nextDraft.end = catalogue.dataset_max_date;
-        }
-        setDraft(nextDraft);
-        return next;
-      });
+      setFilters(current => ({ ...current, ...patch }));
       setPage(1);
       setError('');
     },
-    [catalogue?.dataset_min_date, catalogue?.dataset_max_date],
+    [],
   );
 
   const toggleMap = useCallback(async (item: FlightItem) => {
@@ -324,9 +288,9 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   );
 
   return {
-    standClusters, catalogue, draft, error, catalogueError,
-    issueKeys, issuesLoaded, advancedActiveCount, activeChips, setDraft,
-    validateAndApply, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked,
+    standClusters, catalogue, filters, error, setError, catalogueError,
+    issueKeys, issuesLoaded, advancedActiveCount, activeChips,
+    applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked,
     mutatingIssues, mapLoader, toggleFiltered: filteredSelection.toggle,
     mutateIssues, addSelectedToMap, page, requestSubmit, loading,
     sort, toggleSort, mapFlights, handleToggleMatch, saveStand,

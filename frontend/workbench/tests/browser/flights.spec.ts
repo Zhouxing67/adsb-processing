@@ -20,10 +20,10 @@ test('flight catalogue, selection, matching, detail and map are React-owned', as
   await expect(page.getByRole('button', { name: '移出地图', exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: '地图', exact: true }).click();
   await expect(page.locator('#map canvas')).not.toHaveCount(0);
-  await expect(page.locator('.flight-map-label')).toHaveCount(1);
+  await expect(page.locator('#map')).toHaveAttribute('data-origin-badges', '1');
   await page.locator('.selected-chip').first().hover();
   await page.locator('.selected-chip').getByRole('switch', { name: /轨迹/ }).click();
-  await expect(page.locator('.flight-map-label')).toHaveCount(0);
+  await expect(page.locator('#map')).toHaveAttribute('data-origin-badges', '0');
 });
 
 test('filter draft is committed explicitly and reset restores catalogue', async ({ page }) => {
@@ -57,16 +57,12 @@ test('flight session restores only saved flight keys', async ({ page }) => {
   expect(await response.json()).toEqual({ flight_keys: [savedKey], count: 1 });
 });
 
-test('dense map traffic loads WebGL on demand', async ({ page }) => {
-  const webglRequests: string[] = [];
-  page.on('request', request => {
-    const path = new URL(request.url()).pathname;
-    if (/\/webgl-runtime-.*\.js$/.test(path)) webglRequests.push(path);
-  });
+test('dense map traffic switches to bulk mode and hides origin badges', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '地图', exact: true }).click();
-  await expect(page.locator('#map.leaflet-container')).toBeVisible();
-  expect(webglRequests).toHaveLength(0);
+  const mapEl = page.locator('#map[data-map-engine="deckgl"]');
+  await expect(mapEl).toBeVisible();
+  await expect(mapEl).toHaveAttribute('data-bulk-flights', 'false');
 
   await page.evaluate(() => {
     const displayed = Array.from({ length: 31 }, (_, slot) => ({
@@ -90,8 +86,8 @@ test('dense map traffic loads WebGL on demand', async ({ page }) => {
   await page.reload();
   await page.getByRole('button', { name: '地图', exact: true }).click();
   await expect(page.locator('.map-selection .selected-chip')).toHaveCount(31);
-  await expect(page.locator('#map .deck-webgl-overlay canvas')).toBeAttached();
-  expect(webglRequests).toHaveLength(1);
+  await expect(mapEl).toHaveAttribute('data-bulk-flights', 'true');
+  await expect(mapEl).toHaveAttribute('data-origin-badges', '0');
 });
 
 test('route interface filter searches and selects multiple IDs', async ({ page }) => {
@@ -159,15 +155,15 @@ test('map sidebar can isolate one displayed flight and restore all flights', asy
   await page.locator('.sheet-table tbody [role="checkbox"]').nth(0).click();
   await page.locator('.sheet-table tbody [role="checkbox"]').nth(1).click();
   await page.getByRole('button', { name: '所选加入地图', exact: true }).click();
-  await expect(page.locator('.flight-map-label')).toHaveCount(2);
+  await expect(page.locator('#map')).toHaveAttribute('data-origin-badges', '2');
   const firstChip = page.locator('.selected-chip').first();
   await firstChip.hover();
   const isolate = page.locator('.flight-isolate-action').first();
   await isolate.click();
   await expect(isolate).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.flight-map-label')).toHaveCount(1);
+  await expect(page.locator('#map')).toHaveAttribute('data-origin-badges', '1');
   await isolate.click();
-  await expect(page.locator('.flight-map-label')).toHaveCount(2);
+  await expect(page.locator('#map')).toHaveAttribute('data-origin-badges', '2');
 });
 
 test('match one flight directly from the map sidebar', async ({ page }) => {
@@ -358,11 +354,15 @@ test('locating an observation in split view preserves the observation table', as
   await page.getByRole('button', { name: '在地图中定位' }).first().click();
   await expect(page.locator('.observations-view')).toBeVisible();
   await expect(page.locator('.flight-status-toast')).toContainText('已在地图中定位观测点');
-  const zoomOut = page.locator('.leaflet-control-zoom-out');
-  for (let i = 0; i < 10; i += 1) {
-    await zoomOut.click();
+  const mapEl = page.locator('#map[data-map-engine="deckgl"]');
+  const zoomBefore = Number(await mapEl.getAttribute('data-zoom'));
+  const mapBox = await mapEl.boundingBox();
+  expect(mapBox).not.toBeNull();
+  await page.mouse.move(mapBox!.x + mapBox!.width / 2, mapBox!.y + mapBox!.height / 2);
+  for (let i = 0; i < 6; i += 1) {
+    await page.mouse.wheel(0, 180);
   }
-  await expect(zoomOut).not.toHaveClass(/leaflet-disabled/);
+  await expect.poll(async () => Number(await mapEl.getAttribute('data-zoom'))).toBeLessThan(zoomBefore);
 });
 
 test('flight mode keeps right rail on-demand, hosts layers in left rail, and supports flights+routes split', async ({ page }) => {
@@ -405,7 +405,11 @@ test('clicking a flight on map highlights sidebar item, switches left rail tabs,
   await page.getByRole('button', { name: '地图', exact: true }).click();
   await page.getByRole('tab', { name: '路径' }).click();
   await expect(page.getByText('尚无地图展示路径')).toBeVisible();
-  await page.locator('.flight-map-label').first().click();
+  const mapEl = page.locator('#map[data-map-engine="deckgl"]');
+  await expect(mapEl).toHaveAttribute('data-origin-badges', '1');
+  const mapBox = await mapEl.boundingBox();
+  expect(mapBox).not.toBeNull();
+  await page.mouse.click(mapBox!.x + mapBox!.width / 2, mapBox!.y + mapBox!.height / 2);
   await expect(page.locator('.map-selection .selected-chip').first()).toHaveAttribute('data-highlighted', 'true');
   await page.locator('.map-selection .selected-chip').first().getByRole('button', { name: '详情', exact: true }).click();
   await expect(page.locator('.observations-view')).toBeVisible();

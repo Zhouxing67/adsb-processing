@@ -174,6 +174,7 @@ export function MapWorkspacePane({
           sourceEdgesInteractive={editorTool === 'derive' || editorTool === 'inspect'}
           selectedSourceEdgeId={derive.activeSourceId}
           showParking={effectiveShowParking}
+          showStandLabels={effectiveShowParking && layers.standLabels}
           showIntermediateNodes={effectiveShowIntermediateNodes}
           spreadRoutes={layers.spreadRoutes}
           colorByCluster={effectiveColorByCluster}

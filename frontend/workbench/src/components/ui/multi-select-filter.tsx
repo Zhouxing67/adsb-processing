@@ -106,7 +106,8 @@ export function MultiSelectFilter({
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className={cn('w-60 space-y-2 p-2.5', contentClassName)}>
+      {open && (
+        <PopoverContent align="start" className={cn('w-60 space-y-2 p-2.5', contentClassName)}>
         <Input
           type="search"
           aria-label={searchPlaceholder}
@@ -154,7 +155,8 @@ export function MultiSelectFilter({
             </div>
           </>
         )}
-      </PopoverContent>
+        </PopoverContent>
+      )}
     </Popover>
   );
 }

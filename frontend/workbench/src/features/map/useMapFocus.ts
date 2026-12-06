@@ -1,25 +1,37 @@
 import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
-import type { Map as LeafletMap } from 'leaflet';
-import L from 'leaflet';
-import type { MutableRefObject, RefObject } from 'react';
+import type { MutableRefObject } from 'react';
 import { useEffect } from 'react';
-import { fitGeoJsonEntries } from './pathOverlay';
+import {
+  clampDeckZoom,
+  createEmptyBounds,
+  extendBoundsWithGeometry,
+  fitBoundsToCamera,
+  isValidBounds,
+  type MapCameraState,
+} from './deckViewport';
+import { computeGeoJsonEntriesBounds } from './pathOverlay';
 import type { MapViewProps } from './types';
 
-interface MapFocusOptions extends Pick<MapViewProps, 'focusRouteRequest' | 'focusFlightRequest' | 'focusFeatureRequest' | 'observationLocation'> {
-  mapRef: RefObject<LeafletMap>;
+interface MapFocusOptions
+  extends Pick<
+    MapViewProps,
+    'focusRouteRequest' | 'focusFlightRequest' | 'focusFeatureRequest' | 'observationLocation'
+  > {
   routesRef: MutableRefObject<Map<string, MapRouteEntry>>;
   flightsRef: MutableRefObject<Map<string, MapFlightEntry>>;
-  zoomLockedRef: RefObject<boolean>;
+  zoomLockedRef: MutableRefObject<boolean>;
+  getViewportSize(): { width: number; height: number };
+  updateCamera(updater: (current: MapCameraState) => MapCameraState): void;
   fitRoutesVersion: number;
   fitMapVersion: number;
 }
 
 export function useMapFocus({
-  mapRef,
   routesRef,
   flightsRef,
   zoomLockedRef,
+  getViewportSize,
+  updateCamera,
   focusRouteRequest,
   fitRoutesVersion,
   focusFlightRequest,
@@ -28,51 +40,80 @@ export function useMapFocus({
   observationLocation,
 }: MapFocusOptions) {
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || (!focusRouteRequest && fitRoutesVersion === 0)) return;
-    fitGeoJsonEntries(map, routesRef.current, focusRouteRequest?.key, entry => entry.geometry.path, {
-      single: 20,
-      all: 19,
+    if (!focusRouteRequest && fitRoutesVersion === 0) return;
+    const bounds = computeGeoJsonEntriesBounds(
+      routesRef.current,
+      focusRouteRequest?.key,
+      entry => entry.geometry.path,
+    );
+    if (!bounds) return;
+    const { width, height } = getViewportSize();
+    if (width <= 0 || height <= 0) return;
+    const next = fitBoundsToCamera(bounds, width, height, {
+      padding: 55,
+      maxZoom: focusRouteRequest?.key ? 19 : 18,
     });
-  }, [mapRef, routesRef, focusRouteRequest, fitRoutesVersion]);
+    updateCamera(() => next);
+  }, [routesRef, getViewportSize, updateCamera, focusRouteRequest, fitRoutesVersion]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || (!focusFlightRequest && fitMapVersion === 0)) return;
-    fitGeoJsonEntries(map, flightsRef.current, focusFlightRequest?.key, entry => entry.geometry.flight, {
-      single: 21,
-      all: 20,
+    if (!focusFlightRequest && fitMapVersion === 0) return;
+    const bounds = computeGeoJsonEntriesBounds(
+      flightsRef.current,
+      focusFlightRequest?.key,
+      entry => entry.geometry.flight,
+    );
+    if (!bounds) return;
+    const { width, height } = getViewportSize();
+    if (width <= 0 || height <= 0) return;
+    const next = fitBoundsToCamera(bounds, width, height, {
+      padding: 55,
+      maxZoom: focusFlightRequest?.key ? 20 : 19,
     });
-  }, [mapRef, flightsRef, focusFlightRequest, fitMapVersion]);
+    updateCamera(() => next);
+  }, [flightsRef, getViewportSize, updateCamera, focusFlightRequest, fitMapVersion]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !focusFeatureRequest) return;
-    map.invalidateSize({ animate: false, pan: false });
+    if (!focusFeatureRequest) return;
     const { feature } = focusFeatureRequest;
     if (feature.geometry.type === 'Point') {
       const [lng, lat] = feature.geometry.coordinates;
-      if (zoomLockedRef.current) {
-        map.panTo([lat, lng], { animate: false });
-      } else {
-        map.setView([lat, lng], Math.max(map.getZoom(), 18), { animate: false });
-      }
-    } else {
-      const bounds = L.geoJSON(feature as never).getBounds();
-      if (bounds.isValid()) {
-        if (zoomLockedRef.current) {
-          map.panTo(bounds.getCenter(), { animate: false });
-        } else {
-          map.fitBounds(bounds, { padding: [80, 80], maxZoom: 18.5, animate: false });
-        }
-      }
+      updateCamera(current => ({
+        ...current,
+        longitude: lng,
+        latitude: lat,
+        zoom: zoomLockedRef.current ? current.zoom : clampDeckZoom(Math.max(current.zoom, 17)),
+      }));
+      return;
     }
-  }, [mapRef, focusFeatureRequest, zoomLockedRef]);
+    const bounds = createEmptyBounds();
+    extendBoundsWithGeometry(bounds, feature.geometry);
+    if (!isValidBounds(bounds)) return;
+    if (zoomLockedRef.current) {
+      updateCamera(current => ({
+        ...current,
+        longitude: (bounds.minLng + bounds.maxLng) / 2,
+        latitude: (bounds.minLat + bounds.maxLat) / 2,
+      }));
+      return;
+    }
+    const { width, height } = getViewportSize();
+    if (width <= 0 || height <= 0) return;
+    const next = fitBoundsToCamera(bounds, width, height, {
+      padding: 80,
+      maxZoom: 17.5,
+    });
+    updateCamera(() => next);
+  }, [focusFeatureRequest, zoomLockedRef, getViewportSize, updateCamera]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !observationLocation) return;
-    map.invalidateSize({ animate: false, pan: false });
-    map.setView(observationLocation, Math.max(map.getZoom(), 18), { animate: false });
-  }, [mapRef, observationLocation]);
+    if (!observationLocation) return;
+    const [lat, lng] = observationLocation;
+    updateCamera(current => ({
+      ...current,
+      longitude: lng,
+      latitude: lat,
+      zoom: clampDeckZoom(Math.max(current.zoom, 17)),
+    }));
+  }, [observationLocation, updateCamera]);
 }

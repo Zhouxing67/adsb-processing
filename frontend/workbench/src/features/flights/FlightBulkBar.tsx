@@ -1,10 +1,42 @@
 import { Flag, FlagOff, MapPinPlus, RefreshCw, X } from 'lucide-react';
-import type { MatchStatus } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { IconActionButton } from '@/components/ui/workbench-shell';
+import { useMatchProgressStore } from '@/state/flights/useMatchProgressStore';
 import { RouteImportPopover } from './RouteImportPopover';
+
+function MatchProgressStrip() {
+  const progress = useMatchProgressStore(store => store.progress);
+  const hasProgressActivity = Boolean(
+    progress && progress.waiting + progress.running + progress.success + progress.failed > 0,
+  );
+  if (!hasProgressActivity || !progress) return null;
+
+  return (
+    <section className="flex shrink-0 items-center gap-4 border-b border-border bg-muted/70 px-4 py-1.5 text-[11px]">
+      <strong className="font-medium text-foreground">批量任务</strong>
+      <dl className="m-0 flex items-center gap-4 tabular-nums">
+        <div className="flex items-baseline gap-1">
+          <dt className="text-muted-foreground">等待</dt>
+          <dd className="m-0 font-semibold text-foreground">{progress.waiting}</dd>
+        </div>
+        <div className="flex items-baseline gap-1">
+          <dt className="text-muted-foreground">运行</dt>
+          <dd className="m-0 font-semibold text-amber-700">{progress.running}</dd>
+        </div>
+        <div className="flex items-baseline gap-1">
+          <dt className="text-muted-foreground">成功</dt>
+          <dd className="m-0 font-semibold text-emerald-700">{progress.success}</dd>
+        </div>
+        <div className="flex items-baseline gap-1">
+          <dt className="text-muted-foreground">失败</dt>
+          <dd className="m-0 font-semibold text-destructive">{progress.failed}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
 
 interface FlightBulkBarProps {
   selectedCount: number;
@@ -15,7 +47,6 @@ interface FlightBulkBarProps {
   mutatingIssues: boolean;
   addingProgress: { done: number; total: number } | null;
   tracking: boolean;
-  progress: MatchStatus['progress'] | null;
   onTogglePage(): void;
   onToggleAllResults(checked: boolean): void;
   onClearSelection(): void;
@@ -36,7 +67,6 @@ export function FlightBulkBar({
   mutatingIssues,
   addingProgress,
   tracking,
-  progress,
   onTogglePage,
   onToggleAllResults,
   onClearSelection,
@@ -47,10 +77,6 @@ export function FlightBulkBar({
   onCancelAddToMap,
   onRequestSubmit,
 }: FlightBulkBarProps) {
-  const hasProgressActivity = Boolean(
-    progress && progress.waiting + progress.running + progress.success + progress.failed > 0,
-  );
-
   return (
     <>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
@@ -75,7 +101,6 @@ export function FlightBulkBar({
             variant="ghost"
             size="icon-xs"
             label="清空所选航班"
-
             disabled={!selectedCount}
             onClick={onClearSelection}
           >
@@ -147,29 +172,7 @@ export function FlightBulkBar({
         </div>
       </div>
 
-      {hasProgressActivity && progress && (
-        <section className="flex shrink-0 items-center gap-4 border-b border-border bg-muted/70 px-4 py-1.5 text-[11px]">
-          <strong className="font-medium text-foreground">批量任务</strong>
-          <dl className="m-0 flex items-center gap-4 tabular-nums">
-            <div className="flex items-baseline gap-1">
-              <dt className="text-muted-foreground">等待</dt>
-              <dd className="m-0 font-semibold text-foreground">{progress.waiting}</dd>
-            </div>
-            <div className="flex items-baseline gap-1">
-              <dt className="text-muted-foreground">运行</dt>
-              <dd className="m-0 font-semibold text-amber-700">{progress.running}</dd>
-            </div>
-            <div className="flex items-baseline gap-1">
-              <dt className="text-muted-foreground">成功</dt>
-              <dd className="m-0 font-semibold text-emerald-700">{progress.success}</dd>
-            </div>
-            <div className="flex items-baseline gap-1">
-              <dt className="text-muted-foreground">失败</dt>
-              <dd className="m-0 font-semibold text-destructive">{progress.failed}</dd>
-            </div>
-          </dl>
-        </section>
-      )}
+      <MatchProgressStrip />
     </>
   );
 }

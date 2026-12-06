@@ -85,13 +85,19 @@
   }
 }
 
-/* Leaflet container, tooltips & custom DivIcons */
-.leaflet-container {
+/* Deck.gl map container & hover tooltip */
+.map-canvas-container {
   background: var(--canvas);
   font-family: var(--font-family-ui);
 }
 
-.leaflet-tooltip {
+.map-tooltip {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+  z-index: 660;
+  transform: translate(-50%, calc(-100% - 10px));
+  white-space: nowrap;
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -100,50 +106,6 @@
   font-size: 12px;
   line-height: 1.35;
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
-}
-
-.leaflet-tooltip::before {
-  border-top-color: rgba(255, 255, 255, 0.96);
-}
-
-.flight-map-label {
-  display: grid !important;
-  place-items: center;
-  border: 0;
-  background: transparent;
-}
-
-.flight-map-label b {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1.5px solid #ffffff;
-  border-radius: 5px;
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
-}
-
-.path-direction {
-  border: 0;
-  background: transparent;
-}
-
-.business-node-icon {
-  pointer-events: auto;
-  display: grid !important;
-  place-items: center;
-  border: 1.5px solid #ffffff;
-  border-radius: 4px;
-  color: #ffffff;
-  background: var(--accent-amber);
-  font-size: 10px;
-  font-weight: 700;
-  opacity: 0.9;
-  box-shadow: 0 1px 3px rgba(23, 38, 56, 0.24);
 }
 
 /* Dragging protection during rail/split resize */
@@ -155,8 +117,4 @@
 
 .splitter-resizing .workspace-pane > .main-view {
   pointer-events: none;
-}
-
-.splitter-resizing .leaflet-zoom-animated {
-  transition: none !important;
 }

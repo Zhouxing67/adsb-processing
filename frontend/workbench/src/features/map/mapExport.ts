@@ -20,6 +20,7 @@ import { escapeHtml } from './mapFormatting';
 import {
   applySpreadOffset,
   buildEdgeOccupants,
+  BULK_TRAFFIC_THRESHOLD,
   computeMaxEdgeOccupancy,
   type PathCollectionLike,
 } from './pathOverlay';
@@ -355,7 +356,14 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
   }
 
   if (flights.size > 0) {
-    const flightOccupants = spreadRoutes
+    let visibleFlightCount = 0;
+    for (const entry of flights.values()) {
+      if (entry.trajectoryVisible || entry.pathVisible) visibleFlightCount += 1;
+    }
+    const isBulkFlights = visibleFlightCount > BULK_TRAFFIC_THRESHOLD;
+    const effectiveSpreadFlights = spreadRoutes && !isBulkFlights;
+
+    const flightOccupants = effectiveSpreadFlights
       ? buildEdgeOccupants(
           [...flights.entries()]
             .filter(([, entry]) => entry.pathVisible && Boolean(entry.geometry.path))
@@ -373,20 +381,20 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
     for (const [key, entry] of flights.entries()) {
       const color = FLIGHT_COLORS[entry.slot % FLIGHT_COLORS.length];
       if (entry.pathVisible && entry.geometry.path) {
-        const displayPath = applySpreadOffset(entry.geometry.path, key, flightOccupants, spreadRoutes, exportZoom);
-        const dense = spreadRoutes && computeMaxEdgeOccupancy(entry.geometry.path, flightOccupants) >= 5;
+        const displayPath = applySpreadOffset(entry.geometry.path, key, flightOccupants, effectiveSpreadFlights, exportZoom);
+        const dense = effectiveSpreadFlights && computeMaxEdgeOccupancy(entry.geometry.path, flightOccupants) >= 5;
         halos.push(
           ...renderPathLinesSvg(displayPath, toSvg, {
             stroke: '#ffffff',
-            strokeWidth: (dense ? 6 : 8) * STROKE_SCALE,
-            opacity: 0.9,
+            strokeWidth: (isBulkFlights ? 5.8 : dense ? 6 : 8) * STROKE_SCALE,
+            opacity: isBulkFlights ? 0.78 : 0.9,
           }),
         );
         strokes.push(
           ...renderPathLinesSvg(displayPath, toSvg, {
             stroke: color,
-            strokeWidth: (dense ? 3.5 : 4.8) * STROKE_SCALE,
-            opacity: 0.95,
+            strokeWidth: (isBulkFlights ? 3.2 : dense ? 3.5 : 4.8) * STROKE_SCALE,
+            opacity: isBulkFlights ? 0.8 : 0.95,
           }),
         );
         arrows.push(...renderPathDirectionArrowsSvg(displayPath, color, toSvg));
@@ -395,21 +403,23 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
         trajectories.push(
           ...renderPathLinesSvg(entry.geometry.flight, toSvg, {
             stroke: color,
-            strokeWidth: 3 * STROKE_SCALE,
-            opacity: 0.9,
-            dashArray: '8 6',
+            strokeWidth: (isBulkFlights ? 2.2 : 3) * STROKE_SCALE,
+            opacity: isBulkFlights ? 0.65 : 0.9,
+            dashArray: isBulkFlights ? undefined : '8 6',
           }),
         );
-        const obsCoords = extractFlightObservationCoords(entry.geometry.flight);
-        const firstPoint = obsCoords[0] ?? null;
-        for (const [lng, lat] of obsCoords) {
-          const pt = toSvg(lng, lat);
-          trajectories.push(
-            `<circle cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="${fmt(4 * STROKE_SCALE)}" fill="#ffffff" stroke="${escapeHtml(color)}" stroke-width="2"/>`,
-          );
-        }
-        if (firstPoint) {
-          badges.push(renderFlightBadgeSvg(toSvg(firstPoint[0], firstPoint[1]), String(entry.slot + 1), color, 11));
+        if (!isBulkFlights) {
+          const obsCoords = extractFlightObservationCoords(entry.geometry.flight);
+          const firstPoint = obsCoords[0] ?? null;
+          for (const [lng, lat] of obsCoords) {
+            const pt = toSvg(lng, lat);
+            trajectories.push(
+              `<circle cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="${fmt(4 * STROKE_SCALE)}" fill="#ffffff" stroke="${escapeHtml(color)}" stroke-width="2"/>`,
+            );
+          }
+          if (firstPoint) {
+            badges.push(renderFlightBadgeSvg(toSvg(firstPoint[0], firstPoint[1]), String(entry.slot + 1), color, 11));
+          }
         }
       }
     }
@@ -448,7 +458,14 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
   }
 
   if (routes.size > 0) {
-    const routeOccupants = spreadRoutes
+    let visibleRouteCount = 0;
+    for (const entry of routes.values()) {
+      if (entry.visible) visibleRouteCount += 1;
+    }
+    const isBulkRoutes = visibleRouteCount > BULK_TRAFFIC_THRESHOLD;
+    const effectiveSpreadRoutes = spreadRoutes && !isBulkRoutes;
+
+    const routeOccupants = effectiveSpreadRoutes
       ? buildEdgeOccupants(
           [...routes.entries()]
             .filter(([, entry]) => entry.visible)
@@ -467,8 +484,8 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
       const route = entry.geometry.route;
       const rejected = route.status === 'rejected';
       const verified = route.status === 'verified' || route.status === 'manual';
-      const dense = spreadRoutes && computeMaxEdgeOccupancy(entry.geometry.path, routeOccupants) >= 5;
-      const displayPath = applySpreadOffset(entry.geometry.path, routeId, routeOccupants, spreadRoutes, exportZoom);
+      const dense = effectiveSpreadRoutes && computeMaxEdgeOccupancy(entry.geometry.path, routeOccupants) >= 5;
+      const displayPath = applySpreadOffset(entry.geometry.path, routeId, routeOccupants, effectiveSpreadRoutes, exportZoom);
       halos.push(
         ...renderPathLinesSvg(displayPath, toSvg, {
           stroke: '#ffffff',

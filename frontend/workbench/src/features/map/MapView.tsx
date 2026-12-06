@@ -1,26 +1,28 @@
+import type { Layer, PickingInfo } from '@deck.gl/core';
+import { Deck, MapView as DeckMapView } from '@deck.gl/core';
+import type { MapRouteEntry } from '@/api/types';
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
-import type { Map as LeafletMap, LeafletMouseEvent } from 'leaflet';
-import L from 'leaflet';
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import type { MapRouteEntry, SelectedFeature, SourceEdgeFeature } from '@/api/types';
-import type { DeckLeafletOverlay } from './deckOverlay';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  formatGraphFeatureTooltip,
-  partitionAirportGraph,
-  resolveEdgeColor,
-  resolveEdgeWeight,
-  resolveIntermediateNodeColor,
-  resolveParkingColor,
-} from './graphLayers';
-import { findOverlappingSourceEdges, sourceEdgeStyle, sourceEdgeTooltip } from './sourceEdgeLayer';
+  clampDeckZoom,
+  createEmptyBounds,
+  createViewport,
+  DEFAULT_CAMERA,
+  extendBoundsWithGeometry,
+  fitBoundsToCamera,
+  isValidBounds,
+  type DeckPickItem,
+  type GeoBounds2D,
+  type MapCameraState,
+} from './deckViewport';
+import { findOverlappingSourceEdges } from './sourceEdgeLayer';
 import type { MapPreviewLine, MapViewProps } from './types';
+import { useDeckTrafficLayers } from './useDeckTrafficLayer';
+import { useGraphDeckLayers } from './useGraphDeckLayers';
 import { useMapBoxSelect } from './useMapBoxSelect';
 import { useMapFocus } from './useMapFocus';
 import { useMapPreviewLayers } from './useMapPreviewLayers';
-import { useTrafficLayers } from './useTrafficLayers';
-
-const WEBGL_TRAFFIC_THRESHOLD = 30;
-const DeckTraffic = lazy(async () => ({ default: (await import('./useDeckTrafficLayer')).DeckTraffic }));
+import { useStandLabelLayer } from './useStandLabelLayer';
 
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
@@ -31,47 +33,36 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     state, flights, routes = EMPTY_ROUTES, comparisonTrajectories = EMPTY_COMPARISONS,
     baseLayer = 'none', showTaxiways = true, showRunways = true, showRunwayInterfaces = false,
     showSourceEdges = false, sourceEdges = null, sourceEdgesInteractive = false, selectedSourceEdgeId = null,
-    showParking = true, showIntermediateNodes = false, spreadRoutes = true, colorByCluster = false,
+    showParking = true, showStandLabels = false, showIntermediateNodes = false, spreadRoutes = true, colorByCluster = false,
     zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map',
     selected = [], highlightOverlays = EMPTY_PREVIEWS, suppressIncidentHighlight = false,
     drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest,
     focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation,
     onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick,
   } = props;
-  const element = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<LeafletMap | null>(null);
-  const deckOverlayRef = useRef<DeckLeafletOverlay | null>(null);
-  const sourceEdgesRendererRef = useRef<L.Renderer | null>(null);
-  const nodesRendererRef = useRef<L.Renderer | null>(null);
-  const previewRendererRef = useRef<L.Renderer | null>(null);
-  const initialBoundsRef = useRef<L.LatLngBounds | null>(null);
-  const taxiwaysGroup = useRef<L.LayerGroup | null>(null);
-  const runwaysGroup = useRef<L.LayerGroup | null>(null);
-  const runwayInterfacesGroup = useRef<L.LayerGroup | null>(null);
-  const sourceEdgesGroup = useRef<L.LayerGroup | null>(null);
-  const sourceEdgesLayerRef = useRef<L.GeoJSON | null>(null);
-  const parkingGroup = useRef<L.LayerGroup | null>(null);
-  const intermediateNodesGroup = useRef<L.LayerGroup | null>(null);
-  const taxiwaysLayerRef = useRef<L.GeoJSON | null>(null);
-  const runwaysLayerRef = useRef<L.GeoJSON | null>(null);
-  const parkingLayerRef = useRef<L.GeoJSON | null>(null);
-  const parkingEndpointMarkersRef = useRef<Array<{ marker: L.CircleMarker; clusterId: number | null }>>([]);
-  const flightHaloGroup = useRef<L.LayerGroup | null>(null);
-  const flightGroup = useRef<L.LayerGroup | null>(null);
-  const comparisonGroup = useRef<L.LayerGroup | null>(null);
-  const routeHaloGroup = useRef<L.LayerGroup | null>(null);
-  const routeGroup = useRef<L.LayerGroup | null>(null);
-  const previewGroup = useRef<L.LayerGroup | null>(null);
-  const [mapZoom, setMapZoom] = useState(17.5);
-  const [mapReady, setMapReady] = useState(false);
-  const [deckReady, setDeckReady] = useState(false);
-  const baseLayers = useRef<Record<'osm' | 'satellite', L.TileLayer> | null>(null);
-  const fitted = useRef(false);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const deckRef = useRef<Deck<DeckMapView> | null>(null);
+  const cameraRef = useRef<MapCameraState>({ ...DEFAULT_CAMERA });
+  const sizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+  const initialBoundsRef = useRef<GeoBounds2D | null>(null);
+  const fittedRef = useRef(false);
+  const layersRef = useRef<Layer[]>([]);
+  const boxSelectDraggingRef = useRef(false);
+
+  const [deckZoom, setDeckZoom] = useState(DEFAULT_CAMERA.zoom);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [hoveredTraffic, setHoveredTraffic] = useState<{ kind: 'route' | 'flight'; key: string } | null>(null);
+  const [clickedTraffic, setClickedTraffic] = useState<{ kind: 'route' | 'flight'; key: string } | null>(null);
+  const [boxSelectDragging, setBoxSelectDragging] = useState(false);
+
   const flightsRef = useRef(flights);
   const routesRef = useRef(routes);
-  const colorByClusterRef = useRef(colorByCluster);
+  const sourceEdgesRef = useRef(sourceEdges);
   const zoomLockedRef = useRef(zoomLocked);
-  const selectedSourceEdgeIdRef = useRef(selectedSourceEdgeId);
+  const boxSelectStickyRef = useRef(boxSelectEnabled && boxSelectSticky);
   const featureHandler = useRef(onFeature);
   const sourceEdgeClickHandler = useRef(onSourceEdgeClick);
   const mapClickHandler = useRef(onMapClick);
@@ -80,9 +71,9 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const routeClickHandler = useRef(onRouteClick);
   flightsRef.current = flights;
   routesRef.current = routes;
-  colorByClusterRef.current = colorByCluster;
+  sourceEdgesRef.current = sourceEdges;
   zoomLockedRef.current = zoomLocked;
-  selectedSourceEdgeIdRef.current = selectedSourceEdgeId;
+  boxSelectStickyRef.current = boxSelectEnabled && boxSelectSticky;
   featureHandler.current = onFeature;
   sourceEdgeClickHandler.current = onSourceEdgeClick;
   mapClickHandler.current = onMapClick;
@@ -91,409 +82,343 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   routeClickHandler.current = onRouteClick;
 
   const hasOverlay = flights.size > 0 || routes.size > 0 || comparisonTrajectories.size > 0;
-  const hasOverlayRef = useRef(hasOverlay);
-  hasOverlayRef.current = hasOverlay;
-  const wantWebGLFlights = useMemo(() => {
-    let count = 0;
-    for (const entry of flights.values()) {
-      if (entry.trajectoryVisible || entry.pathVisible) count += 1;
-      if (count > WEBGL_TRAFFIC_THRESHOLD) return true;
-    }
-    return false;
-  }, [flights]);
-  const wantWebGLRoutes = useMemo(() => {
-    let count = 0;
-    for (const entry of routes.values()) {
-      if (entry.visible) count += 1;
-      if (count > WEBGL_TRAFFIC_THRESHOLD) return true;
-    }
-    return false;
-  }, [routes]);
-  const useWebGLFlights = wantWebGLFlights && deckReady;
-  const useWebGLRoutes = wantWebGLRoutes && deckReady;
 
-  const edgeStyle = (feature?: GeoJSON.Feature) => {
-    const properties = feature?.properties as Record<string, unknown> | undefined;
-    const aeroway = properties?.aeroway;
-    const clusterMode = colorByClusterRef.current;
-    const dimmed = hasOverlayRef.current;
-    const rawClusterId = properties?.cluster_id;
-    const clusterId = typeof rawClusterId === 'number' ? rawClusterId : null;
-    return {
-      color: resolveEdgeColor(aeroway, clusterId, clusterMode),
-      weight: resolveEdgeWeight(aeroway, clusterId, dimmed, clusterMode),
-      opacity: dimmed ? 0.34 : 0.82,
-    };
-  };
-
-  useEffect(() => {
-    if (!element.current) return;
-    const map = L.map(element.current, {
-      preferCanvas: true,
-      renderer: L.canvas({ padding: 1.0, tolerance: 8 }),
-      zoomControl: false,
-      minZoom: 3,
-      maxZoom: 26,
-      zoomSnap: 0.25,
-      zoomDelta: 0.5,
-      inertiaDeceleration: 6000,
-      inertiaMaxSpeed: 450,
-      easeLinearity: 0.1,
-    });
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
-    const sourceEdgesPane = map.createPane('sourceEdgesPane');
-    sourceEdgesPane.style.zIndex = '450';
-    sourceEdgesPane.style.pointerEvents = 'auto';
-    const nodesPane = map.createPane('nodesPane');
-    nodesPane.style.zIndex = '620';
-    nodesPane.style.pointerEvents = 'none';
-    map.createPane('flightMarkersPane').style.zIndex = '625';
-    const previewPane = map.createPane('previewPane');
-    previewPane.style.zIndex = '630';
-    previewPane.style.pointerEvents = 'none';
-    sourceEdgesRendererRef.current = L.svg({ padding: 1.0, pane: 'sourceEdgesPane' });
-    nodesRendererRef.current = L.svg({ padding: 1.0, pane: 'nodesPane' });
-    previewRendererRef.current = L.svg({ padding: 1.0, pane: 'previewPane' });
-    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxNativeZoom: 19,
-      maxZoom: 26,
-      attribution: '© OpenStreetMap contributors',
-    });
-    const satellite = L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      { maxNativeZoom: 19, maxZoom: 26, attribution: 'Esri, Maxar, Earthstar Geographics' },
-    );
-    baseLayers.current = { osm, satellite };
-    taxiwaysGroup.current = L.layerGroup();
-    runwaysGroup.current = L.layerGroup();
-    runwayInterfacesGroup.current = L.layerGroup();
-    sourceEdgesGroup.current = L.layerGroup();
-    parkingGroup.current = L.layerGroup();
-    intermediateNodesGroup.current = L.layerGroup();
-    flightHaloGroup.current = L.layerGroup().addTo(map);
-    flightGroup.current = L.layerGroup().addTo(map);
-    comparisonGroup.current = L.layerGroup().addTo(map);
-    routeHaloGroup.current = L.layerGroup().addTo(map);
-    routeGroup.current = L.layerGroup().addTo(map);
-    previewGroup.current = L.layerGroup().addTo(map);
-    map.on('zoomend', () => {
-      const quantized = Math.round(map.getZoom() * 2) / 2;
-      setMapZoom(current => (current === quantized ? current : quantized));
-    });
-    map.on('click', (event: LeafletMouseEvent) => {
-      if (deckOverlayRef.current?.handleMapClick(event)) return;
-      mapClickHandler.current(event.latlng.lng, event.latlng.lat);
-    });
-    mapRef.current = map;
-    setMapReady(true);
-    let resizeFrame = 0;
-    const resizeObserver = new ResizeObserver(() => {
-      window.cancelAnimationFrame(resizeFrame);
-      resizeFrame = window.requestAnimationFrame(() => {
-        map.invalidateSize({ animate: false, pan: false });
-        if (
-          !fitted.current &&
-          initialBoundsRef.current?.isValid() &&
-          element.current &&
-          element.current.clientWidth > 0 &&
-          element.current.clientHeight > 0
-        ) {
-          map.fitBounds(initialBoundsRef.current, { padding: [24, 24] });
-          fitted.current = true;
-        }
-      });
-    });
-    resizeObserver.observe(element.current);
-    return () => {
-      resizeObserver.disconnect();
-      window.cancelAnimationFrame(resizeFrame);
-      deckOverlayRef.current?.destroy();
-      deckOverlayRef.current = null;
-      setMapReady(false);
-      setDeckReady(false);
-      map.remove();
-      mapRef.current = null;
-      sourceEdgesRendererRef.current = null;
-      nodesRendererRef.current = null;
-      previewRendererRef.current = null;
-      initialBoundsRef.current = null;
-      fitted.current = false;
-      taxiwaysGroup.current = null;
-      runwaysGroup.current = null;
-      runwayInterfacesGroup.current = null;
-      sourceEdgesGroup.current = null;
-      sourceEdgesLayerRef.current = null;
-      parkingGroup.current = null;
-      intermediateNodesGroup.current = null;
-      taxiwaysLayerRef.current = null;
-      runwaysLayerRef.current = null;
-      parkingLayerRef.current = null;
-      parkingEndpointMarkersRef.current = [];
-      flightHaloGroup.current = null;
-      flightGroup.current = null;
-      comparisonGroup.current = null;
-      routeHaloGroup.current = null;
-      routeGroup.current = null;
-      previewGroup.current = null;
-      baseLayers.current = null;
-    };
+  const syncDeckCamera = useCallback((next: MapCameraState) => {
+    cameraRef.current = next;
+    const container = containerRef.current;
+    if (container) container.dataset.zoom = next.zoom.toFixed(2);
+    const quantized = Math.round(next.zoom * 2) / 2;
+    setDeckZoom(current => (current === quantized ? current : quantized));
+    const deck = deckRef.current;
+    if (deck) {
+      deck.setProps({ viewState: next });
+    }
   }, []);
 
-  useEffect(() => {
-    const map = mapRef.current, layers = baseLayers.current;
-    if (!map || !layers) return;
-    Object.values(layers).forEach(layer => { if (map.hasLayer(layer)) map.removeLayer(layer); });
-    if (baseLayer !== 'none') layers[baseLayer].addTo(map);
-  }, [baseLayer]);
+  const updateCamera = useCallback(
+    (updater: (current: MapCameraState) => MapCameraState) => {
+      syncDeckCamera(updater(cameraRef.current));
+    },
+    [syncDeckCamera],
+  );
 
-  useEffect(() => {
-    const map = mapRef.current;
-    const tGroup = taxiwaysGroup.current;
-    const rGroup = runwaysGroup.current;
-    const riGroup = runwayInterfacesGroup.current;
-    const pGroup = parkingGroup.current;
-    const nGroup = intermediateNodesGroup.current;
-    if (!map || !tGroup || !rGroup || !riGroup || !pGroup || !nGroup) return;
-    tGroup.clearLayers();
-    rGroup.clearLayers();
-    riGroup.clearLayers();
-    pGroup.clearLayers();
-    nGroup.clearLayers();
-    parkingEndpointMarkersRef.current = [];
+  const getViewportSize = useCallback(() => {
+    const el = containerRef.current;
+    if (el && el.clientWidth > 0 && el.clientHeight > 0) {
+      sizeRef.current = { width: el.clientWidth, height: el.clientHeight };
+    }
+    return sizeRef.current;
+  }, []);
 
-    const makeEdgeLayer = (features: typeof state.edges.features) => {
-      const geo = L.geoJSON({ ...state.edges, features } as never, {
-        style: edgeStyle,
-        onEachFeature: (feature, layer) => {
-          layer.bindTooltip(formatGraphFeatureTooltip(feature), { sticky: true, direction: 'top', offset: [0, -8] });
-          layer.on('click', event => {
-            L.DomEvent.stopPropagation(event);
-            featureHandler.current(feature as SelectedFeature, [event.latlng.lng, event.latlng.lat]);
-          });
-          if (layer instanceof L.Path) {
-            layer.on('mouseover', () => layer.setStyle({ weight: 5, color: '#243746', opacity: 1 }));
-            layer.on('mouseout', () => geo.resetStyle(layer));
-          }
-        },
+  const getViewport = useCallback(() => {
+    const { width, height } = getViewportSize();
+    if (width <= 0 || height <= 0) return null;
+    return createViewport(cameraRef.current, width, height);
+  }, [getViewportSize]);
+
+  const controllerConfig = useMemo(
+    () => ({
+      dragPan: !boxSelectDragging && !(boxSelectEnabled && boxSelectSticky),
+      dragRotate: false,
+      touchRotate: false,
+      doubleClickZoom: true,
+      scrollZoom: { speed: 0.01, smooth: false },
+      keyboard: true,
+    }),
+    [boxSelectDragging, boxSelectEnabled, boxSelectSticky],
+  );
+
+  const handleBoxSelectDragging = useCallback((dragging: boolean) => {
+    boxSelectDraggingRef.current = dragging;
+    setBoxSelectDragging(dragging);
+  }, []);
+
+  const hideTooltip = useCallback(() => {
+    const tip = tooltipRef.current;
+    if (tip) tip.style.display = 'none';
+    setHoveredId(null);
+    setHoveredTraffic(null);
+  }, []);
+
+  const handleDeckHover = useCallback((info: PickingInfo) => {
+    const item = info.object as DeckPickItem | undefined;
+    const tip = tooltipRef.current;
+    const container = containerRef.current;
+    if (container && !boxSelectStickyRef.current) {
+      container.style.cursor = item ? 'pointer' : '';
+    }
+    const nextHoverId = item?.hoverId ?? null;
+    setHoveredId(current => (current === nextHoverId ? current : nextHoverId));
+    if (item?.kind === 'flight' || item?.kind === 'route') {
+      setHoveredTraffic(current =>
+        current && current.kind === item.kind && current.key === item.key
+          ? current
+          : { kind: item.kind, key: item.key },
+      );
+    } else {
+      setHoveredTraffic(current => (current === null ? null : null));
+    }
+    if (tip) {
+      if (item?.tooltip) {
+        tip.innerHTML = item.tooltip;
+        tip.style.left = `${info.x}px`;
+        tip.style.top = `${info.y}px`;
+        tip.style.display = 'block';
+      } else {
+        tip.style.display = 'none';
+      }
+    }
+  }, []);
+
+  const handleDeckClick = useCallback(
+    (info: PickingInfo) => {
+      const item = info.object as DeckPickItem | undefined;
+      const coord = info.coordinate as [number, number] | undefined;
+      if (item?.kind === 'graph-feature') {
+        featureHandler.current(item.feature, coord);
+        return;
+      }
+      if (item?.kind === 'source-edge') {
+        const viewport = getViewport();
+        const features = sourceEdgesRef.current?.features ?? [];
+        const matches =
+          viewport && features.length
+            ? findOverlappingSourceEdges(viewport, features, [info.x, info.y])
+            : [item.feature];
+        sourceEdgeClickHandler.current?.(matches.length ? matches : [item.feature], coord ?? [0, 0]);
+        return;
+      }
+      if (item?.kind === 'flight') {
+        setClickedTraffic({ kind: 'flight', key: item.key });
+        flightClickHandler.current?.(item.key);
+        return;
+      }
+      if (item?.kind === 'route') {
+        setClickedTraffic({ kind: 'route', key: item.key });
+        routeClickHandler.current?.(item.key);
+        return;
+      }
+      setClickedTraffic(null);
+      if (coord && Number.isFinite(coord[0]) && Number.isFinite(coord[1])) {
+        mapClickHandler.current(coord[0], coord[1]);
+      }
+    },
+    [getViewport],
+  );
+
+  // Initialize single deck.gl WebGL instance and synchronous ResizeObserver.
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const initialW = Math.max(1, container.clientWidth);
+    const initialH = Math.max(1, container.clientHeight);
+    sizeRef.current = { width: container.clientWidth, height: container.clientHeight };
+    container.dataset.zoom = cameraRef.current.zoom.toFixed(2);
+
+    const deck = new Deck({
+      canvas,
+      width: initialW,
+      height: initialH,
+      views: new DeckMapView({ repeat: false }),
+      viewState: cameraRef.current,
+      controller: {
+        dragPan: true,
+        dragRotate: false,
+        touchRotate: false,
+        doubleClickZoom: true,
+        scrollZoom: { speed: 0.01, smooth: false },
+        keyboard: true,
+      },
+      useDevicePixels: true,
+      pickingRadius: 6,
+      layers: layersRef.current,
+      onViewStateChange: ({ viewState }) => {
+        const vs = viewState as Partial<MapCameraState>;
+        const next: MapCameraState = {
+          ...cameraRef.current,
+          longitude: typeof vs.longitude === 'number' ? vs.longitude : cameraRef.current.longitude,
+          latitude: typeof vs.latitude === 'number' ? vs.latitude : cameraRef.current.latitude,
+          zoom: clampDeckZoom(typeof vs.zoom === 'number' ? vs.zoom : cameraRef.current.zoom),
+          pitch: 0,
+          bearing: 0,
+        };
+        syncDeckCamera(next);
+      },
+      onHover: handleDeckHover,
+      onClick: handleDeckClick,
+    });
+    deckRef.current = deck;
+
+    const applySize = (width: number, height: number) => {
+      sizeRef.current = { width, height };
+      if (width <= 0 || height <= 0) return;
+      if (!fittedRef.current && isValidBounds(initialBoundsRef.current)) {
+        const fitted = fitBoundsToCamera(initialBoundsRef.current, width, height, { padding: 24 });
+        cameraRef.current = fitted;
+        container.dataset.zoom = fitted.zoom.toFixed(2);
+        const quantized = Math.round(fitted.zoom * 2) / 2;
+        setDeckZoom(current => (current === quantized ? current : quantized));
+        fittedRef.current = true;
+      }
+      deck.setProps({
+        width,
+        height,
+        viewState: cameraRef.current,
       });
-      return geo;
+      deck.redraw('resize');
     };
 
-    const partition = partitionAirportGraph(state);
-    const taxiwaysLayer = makeEdgeLayer(partition.taxiwayEdges).addTo(tGroup);
-    const runwaysLayer = makeEdgeLayer(partition.runwayEdges).addTo(rGroup);
-    const parkingLayer = makeEdgeLayer(partition.parkingEdges).addTo(pGroup);
-    taxiwaysLayerRef.current = taxiwaysLayer;
-    runwaysLayerRef.current = runwaysLayer;
-    parkingLayerRef.current = parkingLayer;
+    const resizeObserver = new ResizeObserver(entries => {
+      const entry = entries[0];
+      const width = Math.round(entry?.contentRect.width ?? container.clientWidth);
+      const height = Math.round(entry?.contentRect.height ?? container.clientHeight);
+      applySize(width, height);
+    });
+    resizeObserver.observe(container);
+    container.addEventListener('mouseleave', hideTooltip);
 
-    const parkingEndpointMarkers: Array<{ marker: L.CircleMarker; clusterId: number | null }> = [];
-    for (const { feature, clusterId } of partition.parkingEndpointNodes) {
-      const [lng, lat] = feature.geometry.coordinates;
-      const marker = L.circleMarker([lat, lng], {
-        pane: 'nodesPane',
-        renderer: nodesRendererRef.current ?? undefined,
-        radius: 3.6,
-        color: '#fff',
-        weight: 1,
-        fillColor: resolveParkingColor(clusterId, colorByClusterRef.current),
-        fillOpacity: hasOverlayRef.current ? 0.45 : 0.9,
-      });
-      marker.bindTooltip(formatGraphFeatureTooltip(feature as unknown as GeoJSON.Feature), { direction: 'top', offset: [0, -8] });
-      marker.on('click', event => {
-        L.DomEvent.stopPropagation(event);
-        featureHandler.current(feature as SelectedFeature);
-      });
-      marker.addTo(pGroup);
-      parkingEndpointMarkers.push({ marker, clusterId });
-    }
-    parkingEndpointMarkersRef.current = parkingEndpointMarkers;
-
-    const runwayInterfacesLayer = L.geoJSON(
-      { ...state.nodes, features: partition.runwayInterfaceNodes } as never,
-      {
-        pointToLayer: (_feature, latlng) =>
-          L.marker(latlng, {
-            pane: 'nodesPane',
-            icon: L.divIcon({ className: 'business-node-icon runway-interface', html: 'R', iconSize: [16, 16] }),
-          }),
-        onEachFeature: (feature, layer) => {
-          layer.bindTooltip(formatGraphFeatureTooltip(feature), { direction: 'top', offset: [0, -8] });
-          layer.on('click', event => {
-            L.DomEvent.stopPropagation(event);
-            featureHandler.current(feature as SelectedFeature);
-          });
-        },
-      },
-    ).addTo(riGroup);
-
-    const intermediateNodesLayer = L.geoJSON(
-      { ...state.nodes, features: partition.intermediateNodes } as never,
-      {
-        pointToLayer: (feature, latlng) => {
-          const p = feature.properties as Record<string, unknown>;
-          return L.circleMarker(latlng, {
-            pane: 'nodesPane',
-            renderer: nodesRendererRef.current ?? undefined,
-            radius: Math.max(Number(p.radius) || 0, 3.2),
-            color: '#fff',
-            weight: 1,
-            fillColor: resolveIntermediateNodeColor(p.color),
-            fillOpacity: 0.85,
-          });
-        },
-        onEachFeature: (feature, layer) => {
-          layer.bindTooltip(formatGraphFeatureTooltip(feature), { direction: 'top', offset: [0, -8] });
-          layer.on('click', event => {
-            L.DomEvent.stopPropagation(event);
-            featureHandler.current(feature as SelectedFeature);
-          });
-        },
-      },
-    ).addTo(nGroup);
-
-    const bounds = L.featureGroup([
-      taxiwaysLayer,
-      runwaysLayer,
-      parkingLayer,
-      runwayInterfacesLayer,
-      intermediateNodesLayer,
-    ]).getBounds();
-    initialBoundsRef.current = bounds.isValid() ? bounds : null;
-    if (!fitted.current && bounds.isValid() && element.current && element.current.clientWidth > 0 && element.current.clientHeight > 0) {
-      map.invalidateSize({ animate: false, pan: false });
-      map.fitBounds(bounds, { padding: [24, 24] });
-      fitted.current = true;
-    }
-  }, [state]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const sync = (group: L.LayerGroup | null, visible: boolean) => {
-      if (!group) return;
-      if (visible && !map.hasLayer(group)) group.addTo(map);
-      else if (!visible && map.hasLayer(group)) map.removeLayer(group);
+    return () => {
+      resizeObserver.disconnect();
+      container.removeEventListener('mouseleave', hideTooltip);
+      deck.finalize();
+      deckRef.current = null;
+      fittedRef.current = false;
     };
-    sync(taxiwaysGroup.current, showTaxiways);
-    sync(runwaysGroup.current, showRunways);
-    sync(runwayInterfacesGroup.current, showRunwayInterfaces);
-    sync(sourceEdgesGroup.current, showSourceEdges);
-    sync(parkingGroup.current, showParking);
-    sync(intermediateNodesGroup.current, showIntermediateNodes);
-    const pane = map.getPane('sourceEdgesPane');
-    if (pane) {
-      pane.style.zIndex = sourceEdgesInteractive ? '450' : '390';
-      pane.style.pointerEvents = sourceEdgesInteractive ? 'auto' : 'none';
+  }, [handleDeckClick, handleDeckHover, hideTooltip, syncDeckCamera]);
+
+  // Update controller options when box-select mode changes.
+  useEffect(() => {
+    deckRef.current?.setProps({ controller: controllerConfig });
+  }, [controllerConfig]);
+
+  // Compute initial airport bounds from graph state and fit once when visible.
+  useEffect(() => {
+    const bounds = createEmptyBounds();
+    for (const edge of state.edges.features) {
+      extendBoundsWithGeometry(bounds, edge.geometry);
     }
-    flightGroup.current?.eachLayer(() => {});
-  }, [showTaxiways, showRunways, showRunwayInterfaces, showSourceEdges, sourceEdgesInteractive, showParking, showIntermediateNodes]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    const sGroup = sourceEdgesGroup.current;
-    if (!map || !sGroup) return;
-    sGroup.clearLayers();
-    sourceEdgesLayerRef.current = null;
-    if (!sourceEdges?.features.length) return;
-
-    const geo = L.geoJSON(sourceEdges as never, {
-      pane: 'sourceEdgesPane',
-      style: feature => ({
-        ...sourceEdgeStyle(feature as unknown as SourceEdgeFeature, selectedSourceEdgeIdRef.current),
-        pane: 'sourceEdgesPane',
-        renderer: sourceEdgesRendererRef.current ?? undefined,
-      }),
-      onEachFeature: (feature, layer) => {
-        const sourceFeature = feature as unknown as SourceEdgeFeature;
-        layer.bindTooltip(sourceEdgeTooltip(sourceFeature), { sticky: true, direction: 'top', offset: [0, -8] });
-        layer.on('click', event => {
-          L.DomEvent.stopPropagation(event);
-          const matches = findOverlappingSourceEdges(map, sourceEdges.features, event.latlng);
-          sourceEdgeClickHandler.current?.(
-            matches.length ? matches : [sourceFeature],
-            [event.latlng.lng, event.latlng.lat],
-          );
-        });
-        if (layer instanceof L.Path) {
-          layer.on('mouseover', () => layer.setStyle({ weight: 5, opacity: 1 }));
-          layer.on('mouseout', () => geo.resetStyle(layer));
-        }
-      },
-    }).addTo(sGroup);
-    sourceEdgesLayerRef.current = geo;
-  }, [sourceEdges]);
-
-  useEffect(() => {
-    sourceEdgesLayerRef.current?.setStyle(feature =>
-      sourceEdgeStyle(feature as unknown as SourceEdgeFeature, selectedSourceEdgeId),
-    );
-  }, [selectedSourceEdgeId]);
-
-  useEffect(() => {
-    taxiwaysLayerRef.current?.setStyle(edgeStyle);
-    runwaysLayerRef.current?.setStyle(edgeStyle);
-    parkingLayerRef.current?.setStyle(edgeStyle);
-    const fillOpacity = hasOverlay ? 0.45 : 0.9;
-    for (const { marker, clusterId } of parkingEndpointMarkersRef.current) {
-      marker.setStyle({
-        fillColor: resolveParkingColor(clusterId, colorByCluster),
-        fillOpacity,
-      });
+    for (const node of state.nodes.features) {
+      extendBoundsWithGeometry(bounds, node.geometry);
     }
-  }, [hasOverlay, colorByCluster]);
+    initialBoundsRef.current = isValidBounds(bounds) ? bounds : null;
+    if (!fittedRef.current && initialBoundsRef.current) {
+      const { width, height } = getViewportSize();
+      if (width > 0 && height > 0) {
+        const fitted = fitBoundsToCamera(initialBoundsRef.current, width, height, { padding: 24 });
+        syncDeckCamera(fitted);
+        fittedRef.current = true;
+      }
+    }
+  }, [state, getViewportSize, syncDeckCamera]);
 
-  useTrafficLayers({
+  const graphLayers = useGraphDeckLayers({
+    state,
+    baseLayer,
+    showTaxiways,
+    showRunways,
+    showRunwayInterfaces,
+    showSourceEdges,
+    sourceEdges,
+    sourceEdgesInteractive,
+    selectedSourceEdgeId,
+    showParking,
+    showIntermediateNodes,
+    colorByCluster,
+    hasOverlay,
+    hoveredId,
+  });
+
+  const standLabelLayer = useStandLabelLayer({
+    state,
+    visible: showParking && showStandLabels,
+    deckZoom,
+  });
+
+  useEffect(() => {
+    setClickedTraffic(current => {
+      if (!current) return null;
+      if (current.kind === 'flight' && !flights.has(current.key)) return null;
+      if (current.kind === 'route' && !routes.has(current.key)) return null;
+      return current;
+    });
+  }, [flights, routes]);
+
+  const traffic = useDeckTrafficLayers({
     flights,
     routes,
     comparisonTrajectories,
     spreadRoutes,
-    mapZoom,
-    useWebGLFlights,
-    useWebGLRoutes,
-    flightHaloGroup,
-    flightGroup,
-    comparisonGroup,
-    routeHaloGroup,
-    routeGroup,
-    flightClickHandler,
-    routeClickHandler,
+    deckZoom,
+    hoveredTarget: hoveredTraffic,
+    clickedTarget: clickedTraffic,
   });
+
+  const previewLayers = useMapPreviewLayers({
+    selected,
+    highlightOverlays,
+    suppressIncidentHighlight,
+    drawPoints,
+    previewOverlays,
+    observationLocation,
+    state,
+  });
+
+  const allLayers = useMemo<Layer[]>(() => {
+    const combined: Layer[] = [
+      ...graphLayers.baseLayers,
+      ...graphLayers.lowerSourceLayers,
+      ...graphLayers.edgeLayers,
+      ...graphLayers.upperSourceLayers,
+      ...graphLayers.nodeLayers,
+    ];
+    if (standLabelLayer) combined.push(standLabelLayer);
+    combined.push(...traffic.layers, ...previewLayers);
+    return combined;
+  }, [graphLayers, standLabelLayer, traffic.layers, previewLayers]);
+
+  useEffect(() => {
+    layersRef.current = allLayers;
+    deckRef.current?.setProps({ layers: allLayers });
+  }, [allLayers]);
 
   useMapFocus({
-    mapRef, routesRef, flightsRef, zoomLockedRef,
-    focusRouteRequest, fitRoutesVersion, focusFlightRequest, fitMapVersion,
-    focusFeatureRequest, observationLocation,
+    routesRef,
+    flightsRef,
+    zoomLockedRef,
+    getViewportSize,
+    updateCamera,
+    focusRouteRequest,
+    fitRoutesVersion,
+    focusFlightRequest,
+    fitMapVersion,
+    focusFeatureRequest,
+    observationLocation,
   });
 
-  useMapPreviewLayers({ previewGroup, previewRendererRef, selected, highlightOverlays, suppressIncidentHighlight, drawPoints, previewOverlays, observationLocation, state });
-
   useMapBoxSelect({
-    mapRef,
-    previewRendererRef,
+    containerRef,
+    getViewport,
     boxSelectHandler,
     enabled: boxSelectEnabled,
     sticky: boxSelectSticky,
+    onDraggingChange: handleBoxSelectDragging,
   });
 
   return (
-    <>
-      <div ref={element} id={mapId} className="h-full w-full" aria-label="机场工作台地图" />
-      {mapReady && (wantWebGLFlights || wantWebGLRoutes) && (
-        <Suspense fallback={null}>
-          <DeckTraffic
-            mapRef={mapRef}
-            overlayRef={deckOverlayRef}
-            onReadyChange={setDeckReady}
-            flights={flights}
-            routes={routes}
-            useWebGLFlights={wantWebGLFlights}
-            useWebGLRoutes={wantWebGLRoutes}
-            flightClickHandler={flightClickHandler}
-            routeClickHandler={routeClickHandler}
-          />
-        </Suspense>
-      )}
-    </>
+    <div
+      ref={containerRef}
+      id={mapId}
+      className="map-canvas-container relative h-full w-full overflow-hidden select-none"
+      aria-label="机场工作台地图"
+      data-map-engine="deckgl"
+      data-bulk-flights={traffic.isBulkFlights ? 'true' : 'false'}
+      data-bulk-routes={traffic.isBulkRoutes ? 'true' : 'false'}
+      data-origin-badges={String(traffic.originBadgeCount)}
+    >
+      <canvas ref={canvasRef} className="block" />
+      <div ref={tooltipRef} className="map-tooltip" />
+    </div>
   );
 });

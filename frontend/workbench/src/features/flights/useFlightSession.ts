@@ -1,5 +1,5 @@
 import { api } from '@/api/client';
-import type { MapFlightEntry, MatchStatus } from '@/api/types';
+import type { MapFlightEntry } from '@/api/types';
 import { mapActions } from '@/state/map/mapActions';
 import { showError } from '@/state/notifications/useStatusStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
@@ -8,10 +8,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { runWithConcurrency } from '@/lib/async';
 import { patchStoredFlightState, readStoredFlightState } from '@/state/flights/storage';
+import { matchProgressActions } from '@/state/flights/useMatchProgressStore';
 import { matchSelectionActions, useMatchSelectionStore } from '@/state/flights/useMatchSelectionStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { flightDetailOptions, flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
 import { useMatchPolling } from './useMatchPolling';
+
+const MAX_PERSISTED_SELECTION = 5_000;
 
 export function useFlightSession(enabled: boolean) {
 
@@ -23,7 +26,6 @@ export function useFlightSession(enabled: boolean) {
   useEffect(() => () => { detailRequestRef.current += 1; }, []);
   const submittedMatch = useRef(false);
   const [matchRun, setMatchRun] = useState('');
-  const [progress, setProgress] = useState<MatchStatus['progress'] | null>(null);
   const restoreCompleteRef = useRef(false);
   const userMutatedMapRef = useRef(false);
 
@@ -73,7 +75,8 @@ export function useFlightSession(enabled: boolean) {
         trajectoryVisible: entry.trajectoryVisible,
         pathVisible: entry.pathVisible,
       }));
-      const matchSelection = [...useMatchSelectionStore.getState().matchSelection];
+      const rawSelection = useMatchSelectionStore.getState().matchSelection;
+      const matchSelection = rawSelection.size <= MAX_PERSISTED_SELECTION ? [...rawSelection] : [];
       patchStoredFlightState({ matchSelection, displayed });
     };
     const schedulePersist = () => {
@@ -188,7 +191,7 @@ export function useFlightSession(enabled: boolean) {
       });
       if (controller.signal.aborted || submittedMatch.current) return;
       matchStatusRestored.current = true;
-      setProgress(status.progress);
+      matchProgressActions.setProgress(status.progress);
       if (!status.progress.complete) {
         setMatchRun(status.tasks.at(-1)?.task_id || 'restored');
       }
@@ -221,7 +224,7 @@ export function useFlightSession(enabled: boolean) {
 
   useMatchPolling({
     matchRun: enabled ? matchRun : '',
-    onProgress: setProgress,
+    onProgress: matchProgressActions.setProgress,
     onComplete: handleComplete,
     onStop: handleStop,
     onError: handleError,
@@ -232,7 +235,6 @@ export function useFlightSession(enabled: boolean) {
     openFlightDetail,
     matchRun,
     tracking: Boolean(matchRun),
-    progress,
     submitMatches,
   };
 }

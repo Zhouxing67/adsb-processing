@@ -1,15 +1,34 @@
+import type { Layer } from '@deck.gl/core';
+import type { PathStyleExtensionProps } from '@deck.gl/extensions';
+import { PathStyleExtension } from '@deck.gl/extensions';
+import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 import type { PointGeometry, SelectedFeature, WorkbenchState } from '@/api/types';
 import { formatEdgeId } from '@/domain/features';
 import { outwardAzimuthRadians } from '@/domain/geometry';
-import { INCIDENT_EDGE_COLORS, MAP_SELECTION_COLOR } from '@/domain/palette';
-import L from 'leaflet';
-import type { RefObject } from 'react';
-import { useEffect } from 'react';
+import { hexToRgba, INCIDENT_EDGE_COLORS, MAP_SELECTION_COLOR, type RgbaColor } from '@/domain/palette';
+import { useMemo } from 'react';
 import type { MapPreviewLine } from './types';
 
+const DASH_EXTENSION = new PathStyleExtension({ dash: true });
+
+interface PreviewLineDatum {
+  path: Array<[number, number]>;
+  color: RgbaColor;
+  haloAlpha: number;
+  width: number;
+  haloWidth: number;
+  dashed: boolean;
+}
+
+interface PreviewPointDatum {
+  position: [number, number];
+  fillColor: RgbaColor;
+  lineColor: RgbaColor;
+  radius: number;
+  lineWidth: number;
+}
+
 interface PreviewLayerOptions {
-  previewGroup: RefObject<L.LayerGroup | null>;
-  previewRendererRef: RefObject<L.Renderer | null>;
   selected: SelectedFeature[];
   highlightOverlays: MapPreviewLine[];
   suppressIncidentHighlight: boolean;
@@ -19,48 +38,89 @@ interface PreviewLayerOptions {
   state: WorkbenchState;
 }
 
-function drawOverlayItem(
-  group: L.LayerGroup,
+function collectOverlayItem(
   item: MapPreviewLine,
-  pane: string,
-  renderer: L.Renderer | undefined,
-) {
-  const color = item.color ?? '#db2777';
+  lines: PreviewLineDatum[],
+  points: PreviewPointDatum[],
+): void {
+  const colorHex = item.color ?? '#db2777';
   if (item.geometry.type === 'Point') {
-    const [lng, lat] = item.geometry.coordinates;
-    L.circleMarker([lat, lng], {
-      pane,
-      renderer,
-      interactive: false,
+    points.push({
+      position: item.geometry.coordinates,
+      fillColor: hexToRgba(colorHex, Math.round((item.dashed ? 0.45 : 0.92) * 255)),
+      lineColor: [255, 255, 255, 255],
       radius: item.emphasis ? 10 : 8,
-      color: '#fff',
-      weight: 3,
-      fillColor: color,
-      fillOpacity: item.dashed ? 0.45 : 0.92,
-    }).addTo(group);
+      lineWidth: 3,
+    });
     return;
   }
+  const coords = item.geometry.coordinates;
+  if (coords.length < 2) return;
   const weight = item.emphasis ? 7 : 5;
-  L.geoJSON({ type: 'Feature', geometry: item.geometry, properties: {} } as never, {
-    style: { color: '#fff', weight: weight + 3.5, opacity: item.dashed ? 0.65 : 0.9, pane, renderer },
-    interactive: false,
-  }).addTo(group);
-  L.geoJSON({ type: 'Feature', geometry: item.geometry, properties: {} } as never, {
-    style: {
-      color,
-      weight,
-      opacity: item.emphasis ? 1 : 0.88,
-      dashArray: item.dashed ? '8 6' : undefined,
-      pane,
-      renderer,
-    },
-    interactive: false,
-  }).addTo(group);
+  lines.push({
+    path: coords,
+    color: hexToRgba(colorHex, Math.round((item.emphasis ? 1 : 0.88) * 255)),
+    haloAlpha: Math.round((item.dashed ? 0.65 : 0.9) * 255),
+    width: weight,
+    haloWidth: weight + 3.5,
+    dashed: Boolean(item.dashed),
+  });
+}
+
+function buildLinePair(idPrefix: string, data: PreviewLineDatum[]): Layer[] {
+  if (data.length === 0) return [];
+  const solid = data.filter(d => !d.dashed);
+  const dashed = data.filter(d => d.dashed);
+  const layers: Layer[] = [
+    new PathLayer<PreviewLineDatum>({
+      id: `${idPrefix}-halo`,
+      data,
+      getPath: d => d.path,
+      getColor: d => [255, 255, 255, d.haloAlpha],
+      getWidth: d => d.haloWidth,
+      widthUnits: 'pixels',
+      capRounded: true,
+      jointRounded: true,
+      pickable: false,
+    }),
+  ];
+  if (solid.length > 0) {
+    layers.push(
+      new PathLayer<PreviewLineDatum>({
+        id: `${idPrefix}-solid`,
+        data: solid,
+        getPath: d => d.path,
+        getColor: d => d.color,
+        getWidth: d => d.width,
+        widthUnits: 'pixels',
+        capRounded: true,
+        jointRounded: true,
+        pickable: false,
+      }),
+    );
+  }
+  if (dashed.length > 0) {
+    layers.push(
+      new PathLayer<PreviewLineDatum, PathStyleExtensionProps<PreviewLineDatum>>({
+        id: `${idPrefix}-dashed`,
+        data: dashed,
+        getPath: d => d.path,
+        getColor: d => d.color,
+        getWidth: d => d.width,
+        getDashArray: d => [8 / d.width, 6 / d.width],
+        dashJustified: true,
+        extensions: [DASH_EXTENSION],
+        widthUnits: 'pixels',
+        capRounded: true,
+        jointRounded: true,
+        pickable: false,
+      }),
+    );
+  }
+  return layers;
 }
 
 export function useMapPreviewLayers({
-  previewGroup,
-  previewRendererRef,
   selected,
   highlightOverlays,
   suppressIncidentHighlight,
@@ -68,15 +128,12 @@ export function useMapPreviewLayers({
   previewOverlays,
   observationLocation,
   state,
-}: PreviewLayerOptions) {
-  useEffect(() => {
-    const group = previewGroup.current;
-    if (!group) return;
-    group.clearLayers();
-    const pane = 'previewPane';
-    const renderer = previewRendererRef.current ?? undefined;
+}: PreviewLayerOptions): Layer[] {
+  return useMemo(() => {
+    const layers: Layer[] = [];
 
     // 1. Highlight edges incident to selected node(s) in distinct per-edge colors ordered by azimuth.
+    const incidentLines: PreviewLineDatum[] = [];
     const selectedNodes = selected.filter(
       (feature): feature is Extract<SelectedFeature, { geometry: PointGeometry }> => feature.geometry.type === 'Point',
     );
@@ -97,97 +154,124 @@ export function useMapPreviewLayers({
             })
           : incidentEdges;
         orderedIncident.forEach((edge, index) => {
-          const color = INCIDENT_EDGE_COLORS[index % INCIDENT_EDGE_COLORS.length];
-          L.geoJSON(edge as never, {
-            style: { color: '#fff', weight: 8, opacity: 0.85, pane, renderer },
-            interactive: false,
-          }).addTo(group);
-          L.geoJSON(edge as never, {
-            style: { color, weight: 5, opacity: 0.95, pane, renderer },
-            interactive: false,
-          }).addTo(group);
+          if (edge.geometry.coordinates.length < 2) return;
+          incidentLines.push({
+            path: edge.geometry.coordinates,
+            color: hexToRgba(INCIDENT_EDGE_COLORS[index % INCIDENT_EDGE_COLORS.length], 242),
+            haloAlpha: 217,
+            width: 5,
+            haloWidth: 8,
+            dashed: false,
+          });
         });
       }
     }
+    layers.push(...buildLinePair('preview-incident', incidentLines));
 
-    // 2. Context highlights (e.g. stand cluster group edges, muted incident edges, warning clusters).
+    // 2. Context highlights (non-emphasis).
+    const contextLines: PreviewLineDatum[] = [];
+    const contextPoints: PreviewPointDatum[] = [];
     for (const item of highlightOverlays) {
-      if (!item.emphasis) drawOverlayItem(group, item, pane, renderer);
+      if (!item.emphasis) collectOverlayItem(item, contextLines, contextPoints);
     }
+    layers.push(...buildLinePair('preview-context', contextLines));
 
     // 3. Standard selected features.
-    selected.forEach(feature => {
-      if (feature.geometry.type !== 'Point') {
-        L.geoJSON(feature as never, {
-          style: { color: '#fff', weight: 9.5, opacity: 0.92, pane, renderer },
-          interactive: false,
-        }).addTo(group);
+    const selectedLines: PreviewLineDatum[] = [];
+    const selectedPoints: PreviewPointDatum[] = [];
+    const selectionColor = hexToRgba(MAP_SELECTION_COLOR, 255);
+    for (const feature of selected) {
+      if (feature.geometry.type === 'Point') {
+        selectedPoints.push({
+          position: feature.geometry.coordinates,
+          fillColor: [255, 255, 255, 255],
+          lineColor: selectionColor,
+          radius: 8,
+          lineWidth: 3,
+        });
+      } else if (feature.geometry.coordinates.length >= 2) {
+        selectedLines.push({
+          path: feature.geometry.coordinates,
+          color: selectionColor,
+          haloAlpha: 235,
+          width: 6,
+          haloWidth: 9.5,
+          dashed: false,
+        });
       }
-      L.geoJSON(feature as never, {
-        style: { color: MAP_SELECTION_COLOR, weight: 6, opacity: 1, pane, renderer },
-        interactive: false,
-        pointToLayer: (_feature, latlng) =>
-          L.circleMarker(latlng, {
-            pane,
-            renderer,
-            interactive: false,
-            radius: 8,
-            color: MAP_SELECTION_COLOR,
-            weight: 3,
-            fillColor: '#fff',
-            fillOpacity: 1,
-          }),
-      }).addTo(group);
-    });
-
-    // 4. Emphasized semantic highlights (e.g. blocked turns in red, focused stand in cluster review).
-    for (const item of highlightOverlays) {
-      if (item.emphasis) drawOverlayItem(group, item, pane, renderer);
     }
+    layers.push(...buildLinePair('preview-selected', selectedLines));
 
-    // 5. Active edit/preview overlays.
+    // 4. Emphasized highlights + active edit/preview overlays.
+    const activeLines: PreviewLineDatum[] = [];
+    const activePoints: PreviewPointDatum[] = [...contextPoints, ...selectedPoints];
+    for (const item of highlightOverlays) {
+      if (item.emphasis) collectOverlayItem(item, activeLines, activePoints);
+    }
     const orderedPreviews = [...previewOverlays].sort(
       (left, right) => Number(Boolean(left.emphasis)) - Number(Boolean(right.emphasis)),
     );
-    orderedPreviews.forEach(item => drawOverlayItem(group, item, pane, renderer));
+    for (const item of orderedPreviews) {
+      collectOverlayItem(item, activeLines, activePoints);
+    }
+    layers.push(...buildLinePair('preview-active', activeLines));
 
+    // 5. Draw polyline + points + observation location.
     if (drawPoints.length > 1) {
-      L.polyline(
-        drawPoints.map(([longitude, latitude]) => [latitude, longitude]),
-        { color: MAP_SELECTION_COLOR, weight: 4, dashArray: '6 4', pane, renderer, interactive: false },
-      ).addTo(group);
+      layers.push(
+        new PathLayer<{ path: Array<[number, number]> }, PathStyleExtensionProps<{ path: Array<[number, number]> }>>({
+          id: 'preview-draw-line',
+          data: [{ path: drawPoints }],
+          getPath: d => d.path,
+          getColor: selectionColor,
+          getWidth: 4,
+          getDashArray: [6 / 4, 4 / 4],
+          dashJustified: true,
+          extensions: [DASH_EXTENSION],
+          widthUnits: 'pixels',
+          capRounded: true,
+          jointRounded: true,
+          pickable: false,
+        }),
+      );
     }
-    drawPoints.forEach(([longitude, latitude]) =>
-      L.circleMarker([latitude, longitude], {
-        pane,
-        renderer,
-        interactive: false,
+    for (const coord of drawPoints) {
+      activePoints.push({
+        position: coord,
+        fillColor: selectionColor,
+        lineColor: selectionColor,
         radius: 5,
-        color: MAP_SELECTION_COLOR,
-        fillOpacity: 1,
-      }).addTo(group),
-    );
-    if (observationLocation) {
-      L.circleMarker(observationLocation, {
-        pane,
-        renderer,
-        interactive: false,
-        radius: 9,
-        color: '#111827',
-        weight: 3,
-        fillColor: '#facc15',
-        fillOpacity: 1,
-      }).addTo(group);
+        lineWidth: 1,
+      });
     }
-  }, [
-    selected,
-    highlightOverlays,
-    suppressIncidentHighlight,
-    drawPoints,
-    previewOverlays,
-    observationLocation,
-    state,
-    previewGroup,
-    previewRendererRef,
-  ]);
+    if (observationLocation) {
+      const [lat, lng] = observationLocation;
+      activePoints.push({
+        position: [lng, lat],
+        fillColor: [250, 204, 21, 255],
+        lineColor: [17, 24, 39, 255],
+        radius: 9,
+        lineWidth: 3,
+      });
+    }
+    if (activePoints.length > 0) {
+      layers.push(
+        new ScatterplotLayer<PreviewPointDatum>({
+          id: 'preview-points',
+          data: activePoints,
+          getPosition: d => d.position,
+          getFillColor: d => d.fillColor,
+          getLineColor: d => d.lineColor,
+          getRadius: d => d.radius,
+          radiusUnits: 'pixels',
+          stroked: true,
+          lineWidthUnits: 'pixels',
+          getLineWidth: d => d.lineWidth,
+          pickable: false,
+        }),
+      );
+    }
+
+    return layers;
+  }, [selected, highlightOverlays, suppressIncidentHighlight, drawPoints, previewOverlays, observationLocation, state]);
 }

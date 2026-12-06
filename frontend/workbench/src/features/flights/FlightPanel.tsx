@@ -21,7 +21,6 @@ import { useFlightPanelController } from './useFlightPanelController';
 
 export const FlightPanel = memo(function FlightPanel({
   tracking,
-  progress,
   submitMatches,
   onOpenDetail,
   active = true,
@@ -29,9 +28,9 @@ export const FlightPanel = memo(function FlightPanel({
   activeDetailKey = null,
 }: FlightPanelProps) {
   const {
-    standClusters, catalogue, draft, error, catalogueError,
-    issueKeys, issuesLoaded, advancedActiveCount, activeChips, setDraft,
-    validateAndApply, resetFilters, matchSelection, allPageSelected, allResultsChecked,
+    standClusters, catalogue, filters, error, setError, catalogueError,
+    issueKeys, issuesLoaded, advancedActiveCount, activeChips,
+    applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked,
     mutatingIssues, mapLoader, toggleFiltered,
     mutateIssues, addSelectedToMap, page, requestSubmit, loading,
     sort, toggleSort, mapFlights, handleToggleMatch, saveStand,
@@ -53,15 +52,15 @@ export const FlightPanel = memo(function FlightPanel({
       </ViewHeader>
 
       <FlightFilterBar
-        draft={draft}
+        filters={filters}
         catalogue={catalogue}
         standClusters={standClusters}
         issueCount={issuesLoaded ? issueKeys.size : (catalogue?.issue_count ?? 0)}
         advancedActiveCount={advancedActiveCount}
         activeChips={activeChips}
         error={error || catalogueError}
-        onDraftChange={setDraft}
-        onValidateAndApply={validateAndApply}
+        onError={setError}
+        onApply={applyFilters}
         onReset={resetFilters}
       />
 
@@ -74,7 +73,6 @@ export const FlightPanel = memo(function FlightPanel({
         mutatingIssues={mutatingIssues}
         addingProgress={mapLoader.addingProgress}
         tracking={tracking}
-        progress={progress}
         onTogglePage={() => {
           const keys = (catalogue?.items ?? []).map(item => item.flight_key);
           if (!keys.length) return;

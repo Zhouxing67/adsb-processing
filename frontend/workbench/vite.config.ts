@@ -24,7 +24,7 @@ export default defineConfig({
           if (/\/node_modules\/(?:react|react-dom|scheduler|@radix-ui\/[^/]+)\//.test(id)) {
             return 'ui-runtime';
           }
-          if (id.includes('/node_modules/@luma.gl/')) return 'webgl-runtime';
+          if (/\/node_modules\/@(?:deck|luma|loaders)\.gl\//.test(id)) return 'webgl-runtime';
         },
       },
     },

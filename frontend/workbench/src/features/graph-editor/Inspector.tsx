@@ -18,6 +18,7 @@ export interface LayerSettings {
   runwayInterfaces: boolean;
   sourceEdges: boolean;
   parking: boolean;
+  standLabels: boolean;
   intermediateNodes: boolean;
   spreadRoutes: boolean;
   colorByCluster: boolean;
@@ -156,6 +157,13 @@ export function Inspector({
                 onCheckedChange={checked => onLayers({ ...layers, parking: checked === true })}
               />
               <span>停机位（{parking}）</span>
+            </Label>
+            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
+              <Checkbox
+                checked={layers.standLabels}
+                onCheckedChange={checked => onLayers({ ...layers, standLabels: checked === true })}
+              />
+              <span>机位编号</span>
             </Label>
             <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
               <Checkbox

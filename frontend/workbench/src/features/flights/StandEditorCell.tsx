@@ -54,9 +54,6 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
     return <span className="text-muted-foreground">{item.stand_position || '—'}</span>;
   }
 
-  const standColumn = item.movement_type === 'departure' ? 'dep_stand_position' : 'arr_stand_position';
-  const canRecommend = !item.stand_position && !item.inconsistent_fields.includes(standColumn);
-
   const handleSave = async () => {
     setSaving(true);
     try {
@@ -92,11 +89,9 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
         >
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-foreground">编辑机位</span>
-          {canRecommend && (
-            <Button variant="outline" size="xs" onClick={() => setShowRecommendations(prev => !prev)}>
-              {showRecommendations ? '返回机位搜索' : '推荐机位'}
-            </Button>
-          )}
+          <Button variant="outline" size="xs" onClick={() => setShowRecommendations(prev => !prev)}>
+            {showRecommendations ? '返回机位搜索' : '推荐机位'}
+          </Button>
         </div>
         {!showRecommendations && (
           <Input

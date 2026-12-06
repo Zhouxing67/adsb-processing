@@ -1,7 +1,15 @@
+import type { WebMercatorViewport } from '@deck.gl/core';
 import type { SourceEdgeFeature } from '@/api/types';
 import { SOURCE_EDGE_COLORS, SOURCE_TYPE_LABELS } from '@/domain/palette';
-import L from 'leaflet';
+import { pointToSegmentDistancePx } from './deckViewport';
 import { escapeHtml } from './mapFormatting';
+
+export interface SourceEdgeStyleSpec {
+  color: string;
+  weight: number;
+  opacity: number;
+  dashArray: [number, number];
+}
 
 export function sourceEdgeTooltip(feature: SourceEdgeFeature): string {
   const p = feature.properties;
@@ -19,7 +27,7 @@ export function sourceEdgeTooltip(feature: SourceEdgeFeature): string {
 export function sourceEdgeStyle(
   feature: SourceEdgeFeature,
   selectedSourceId: string | null,
-): L.PathOptions {
+): SourceEdgeStyleSpec {
   const p = feature.properties;
   const isSelected = selectedSourceId === p.source_id;
   const baseColor =
@@ -32,17 +40,16 @@ export function sourceEdgeStyle(
     color: isSelected ? SOURCE_EDGE_COLORS.selected : baseColor,
     weight: isSelected ? 4.5 : p.derived_edge_count === 0 ? 3.2 : 2.6,
     opacity: isSelected ? 0.95 : 0.82,
-    dashArray: isSelected ? '8 5' : '6 5',
+    dashArray: isSelected ? [8, 5] : [6, 5],
   };
 }
 
 export function findOverlappingSourceEdges(
-  map: L.Map,
+  viewport: WebMercatorViewport,
   features: SourceEdgeFeature[],
-  latlng: L.LatLng,
+  clickPt: [number, number],
   tolerancePx = 10,
 ): SourceEdgeFeature[] {
-  const clickPt = map.latLngToContainerPoint(latlng);
   const hits: Array<{ feature: SourceEdgeFeature; dist: number }> = [];
 
   for (const feature of features) {
@@ -50,9 +57,9 @@ export function findOverlappingSourceEdges(
     if (coords.length < 2) continue;
     let minDist = Infinity;
     for (let i = 0; i < coords.length - 1; i += 1) {
-      const a = map.latLngToContainerPoint([coords[i][1], coords[i][0]]);
-      const b = map.latLngToContainerPoint([coords[i + 1][1], coords[i + 1][0]]);
-      const dist = L.LineUtil.pointToSegmentDistance(clickPt, a, b);
+      const a = viewport.project([coords[i][0], coords[i][1]]);
+      const b = viewport.project([coords[i + 1][0], coords[i + 1][1]]);
+      const dist = pointToSegmentDistancePx(clickPt, [a[0], a[1]], [b[0], b[1]]);
       if (dist < minDist) minDist = dist;
     }
     if (minDist <= tolerancePx) {

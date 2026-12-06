@@ -45,6 +45,7 @@ export function useWorkspaceLayout({
     runwayInterfaces: false,
     sourceEdges: false,
     parking: true,
+    standLabels: false,
     intermediateNodes: false,
     spreadRoutes: true,
     colorByCluster: false,

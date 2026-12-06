@@ -130,3 +130,182 @@ export function partitionAirportGraph(
 export function resolveIntermediateNodeColor(color: unknown): string {
   return String(color || INTERMEDIATE_NODE_COLOR);
 }
+
+export interface StandLabelPoint {
+  ref: string;
+  lat: number;
+  lng: number;
+  angleDeg: number;
+  placement: 'tip-right' | 'tip-left' | 'center';
+}
+
+function polylineMidpoint(coords: Array<[number, number]>): {
+  lng: number;
+  lat: number;
+  length: number;
+  dx: number;
+  dy: number;
+} {
+  if (coords.length === 1) return { lng: coords[0][0], lat: coords[0][1], length: 0, dx: 1, dy: 0 };
+  let total = 0;
+  const segLengths: number[] = [];
+  for (let i = 1; i < coords.length; i += 1) {
+    const len = Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]);
+    segLengths.push(len);
+    total += len;
+  }
+  const first = coords[0];
+  const last = coords[coords.length - 1];
+  const dx = last[0] - first[0];
+  const dy = last[1] - first[1];
+  if (total === 0) return { lng: first[0], lat: first[1], length: 0, dx: 1, dy: 0 };
+  let remaining = total / 2;
+  for (let i = 0; i < segLengths.length; i += 1) {
+    const len = segLengths[i];
+    if (remaining <= len && len > 0) {
+      const t = remaining / len;
+      return {
+        lng: coords[i][0] + (coords[i + 1][0] - coords[i][0]) * t,
+        lat: coords[i][1] + (coords[i + 1][1] - coords[i][1]) * t,
+        length: total,
+        dx,
+        dy,
+      };
+    }
+    remaining -= len;
+  }
+  return { lng: last[0], lat: last[1], length: total, dx, dy };
+}
+
+function resolveScreenAngle(
+  dLng: number,
+  dLat: number,
+  lat: number,
+): { angleDeg: number; flipped: boolean } {
+  const vx = dLng * Math.cos((lat * Math.PI) / 180);
+  const vy = -dLat;
+  if (Math.hypot(vx, vy) < 1e-12) return { angleDeg: 0, flipped: false };
+  const rawDeg = (Math.atan2(vy, vx) * 180) / Math.PI;
+  if (rawDeg > 90) return { angleDeg: rawDeg - 180, flipped: true };
+  if (rawDeg < -90) return { angleDeg: rawDeg + 180, flipped: true };
+  return { angleDeg: rawDeg, flipped: false };
+}
+
+export function collectStandLabels(
+  parkingEdges: GraphEdgeFeature[],
+  nodes: GraphNodeFeature[],
+): StandLabelPoint[] {
+  const tipNodeCoords = new Map<string, [number, number]>();
+  for (const node of nodes) {
+    if (node.properties.degree === 1) {
+      tipNodeCoords.set(String(node.properties.id), node.geometry.coordinates);
+    }
+  }
+
+  interface StandAccumulator {
+    tipLng: number;
+    tipLat: number;
+    tipDx: number;
+    tipDy: number;
+    tipCount: number;
+    midLng: number;
+    midLat: number;
+    midDx: number;
+    midDy: number;
+    midWeight: number;
+  }
+
+  const accumulators = new Map<string, StandAccumulator>();
+  for (const edge of parkingEdges) {
+    const rawRef = edge.properties.ref;
+    if (typeof rawRef !== 'string') continue;
+    const ref = rawRef.trim();
+    if (!ref) continue;
+    const coords = edge.geometry.coordinates;
+    if (!coords.length) continue;
+
+    let entry = accumulators.get(ref);
+    if (!entry) {
+      entry = {
+        tipLng: 0,
+        tipLat: 0,
+        tipDx: 0,
+        tipDy: 0,
+        tipCount: 0,
+        midLng: 0,
+        midLat: 0,
+        midDx: 0,
+        midDy: 0,
+        midWeight: 0,
+      };
+      accumulators.set(ref, entry);
+    }
+
+    const mid = polylineMidpoint(coords);
+    const weight = mid.length > 0 ? mid.length : 1;
+    entry.midLng += mid.lng * weight;
+    entry.midLat += mid.lat * weight;
+    const dirLen = Math.hypot(mid.dx, mid.dy);
+    if (dirLen > 0) {
+      let ux = mid.dx / dirLen;
+      let uy = mid.dy / dirLen;
+      if (entry.midWeight > 0 && entry.midDx * ux + entry.midDy * uy < 0) {
+        ux = -ux;
+        uy = -uy;
+      }
+      entry.midDx += ux * weight;
+      entry.midDy += uy * weight;
+    }
+    entry.midWeight += weight;
+
+    const uTip = tipNodeCoords.get(String(edge.properties.u));
+    const vTip = tipNodeCoords.get(String(edge.properties.v));
+    const tipCoord = uTip && !vTip ? uTip : vTip && !uTip ? vTip : null;
+    if (tipCoord && coords.length >= 2) {
+      const start = coords[0];
+      const end = coords[coords.length - 1];
+      const distStart = Math.hypot(start[0] - tipCoord[0], start[1] - tipCoord[1]);
+      const distEnd = Math.hypot(end[0] - tipCoord[0], end[1] - tipCoord[1]);
+      const tipPt = distStart <= distEnd ? start : end;
+      const prevPt = distStart <= distEnd ? coords[1] : coords[coords.length - 2];
+      const vx = tipPt[0] - prevPt[0];
+      const vy = tipPt[1] - prevPt[1];
+      const vLen = Math.hypot(vx, vy);
+      entry.tipLng += tipPt[0];
+      entry.tipLat += tipPt[1];
+      if (vLen > 0) {
+        entry.tipDx += vx / vLen;
+        entry.tipDy += vy / vLen;
+      }
+      entry.tipCount += 1;
+    }
+  }
+
+  const results: StandLabelPoint[] = [];
+  for (const [ref, acc] of accumulators.entries()) {
+    if (acc.tipCount > 0) {
+      const lng = acc.tipLng / acc.tipCount;
+      const lat = acc.tipLat / acc.tipCount;
+      const { angleDeg, flipped } = resolveScreenAngle(acc.tipDx, acc.tipDy, lat);
+      results.push({
+        ref,
+        lng,
+        lat,
+        angleDeg,
+        placement: flipped ? 'tip-left' : 'tip-right',
+      });
+    } else if (acc.midWeight > 0) {
+      const lng = acc.midLng / acc.midWeight;
+      const lat = acc.midLat / acc.midWeight;
+      const { angleDeg } = resolveScreenAngle(acc.midDx, acc.midDy, lat);
+      results.push({
+        ref,
+        lng,
+        lat,
+        angleDeg,
+        placement: 'center',
+      });
+    }
+  }
+  return results;
+}

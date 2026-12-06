@@ -1,9 +1,10 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
 import { Calendar as CalendarIcon, Filter, RotateCcw, Search, X } from 'lucide-react';
 import { format, isValid, parseISO } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import type { FlightCatalogue, StandCluster } from '@/api/types';
 import { formatClusterLabel } from '@/domain/features';
+import type { FlightFilters } from '@/state/flights/storage';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,6 +20,7 @@ import {
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
   MATCH_STATUS_LABELS as statusLabels,
 } from '@/domain/palette';
+import { toFlightDraft, validateFlightDraft } from './flightFilterHelpers';
 
 const ALL_VALUE = '__all__';
 
@@ -58,32 +60,71 @@ export interface ActiveFilterChip {
 const Calendar = lazy(async () => ({ default: (await import('@/components/ui/calendar')).Calendar }));
 
 interface FlightFilterBarProps {
-  draft: DraftFilters;
+  filters: FlightFilters;
   catalogue: FlightCatalogue | null;
   standClusters: StandCluster[];
   issueCount: number;
   advancedActiveCount: number;
   activeChips: ActiveFilterChip[];
   error: string;
-  onDraftChange(next: DraftFilters | ((current: DraftFilters) => DraftFilters)): void;
-  onValidateAndApply(): boolean;
+  onError(message: string): void;
+  onApply(nextFilters: FlightFilters): void;
   onReset(): void;
 }
 
-export function FlightFilterBar({
-  draft,
+function draftWithDatasetBounds(filters: FlightFilters, catalogue: FlightCatalogue | null): DraftFilters {
+  const next = toFlightDraft(filters);
+  if (catalogue) {
+    if (next.maximum === '') next.maximum = String(catalogue.dataset_max_points);
+    if (!next.start && !next.end && catalogue.dataset_min_date && catalogue.dataset_max_date) {
+      next.start = catalogue.dataset_min_date;
+      next.end = catalogue.dataset_max_date;
+    }
+  }
+  return next;
+}
+
+export const FlightFilterBar = memo(function FlightFilterBar({
+  filters,
   catalogue,
   standClusters,
   issueCount,
   advancedActiveCount,
   activeChips,
   error,
-  onDraftChange,
-  onValidateAndApply,
+  onError,
+  onApply,
   onReset,
 }: FlightFilterBarProps) {
+  const [draft, setDraft] = useState<DraftFilters>(() => draftWithDatasetBounds(filters, catalogue));
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
+
+  const datasetMaxPoints = catalogue?.dataset_max_points ?? null;
+  const datasetMinDate = catalogue?.dataset_min_date ?? '';
+  const datasetMaxDate = catalogue?.dataset_max_date ?? '';
+
+  useEffect(() => {
+    setDraft(() => {
+      const next = toFlightDraft(filters);
+      if (next.maximum === '' && datasetMaxPoints !== null) next.maximum = String(datasetMaxPoints);
+      if (!next.start && !next.end && datasetMinDate && datasetMaxDate) {
+        next.start = datasetMinDate;
+        next.end = datasetMaxDate;
+      }
+      return next;
+    });
+  }, [filters, datasetMaxPoints, datasetMinDate, datasetMaxDate]);
+
+  const handleValidateAndApply = () => {
+    const result = validateFlightDraft(draft, catalogue);
+    if (result.error || !result.filters) {
+      onError(result.error ?? '筛选条件无效');
+      return false;
+    }
+    onApply(result.filters);
+    return true;
+  };
 
   const clusterOptions = useMemo(
     () =>
@@ -122,9 +163,9 @@ export function FlightFilterBar({
             value={draft.query}
             placeholder="航班号 / ID"
             className="pl-8"
-            onChange={event => onDraftChange({ ...draft, query: event.target.value })}
+            onChange={event => setDraft(current => ({ ...current, query: event.target.value }))}
             onKeyDown={event => {
-              if (event.key === 'Enter') onValidateAndApply();
+              if (event.key === 'Enter') handleValidateAndApply();
             }}
           />
         </div>
@@ -134,15 +175,15 @@ export function FlightFilterBar({
           value={draft.routeId}
           placeholder="路径 ID（精确）"
           className="w-[152px] shrink-0 tabular-nums"
-          onChange={event => onDraftChange({ ...draft, routeId: event.target.value })}
+          onChange={event => setDraft(current => ({ ...current, routeId: event.target.value }))}
           onKeyDown={event => {
-            if (event.key === 'Enter') onValidateAndApply();
+            if (event.key === 'Enter') handleValidateAndApply();
           }}
         />
 
         <Select
           value={draft.movement || ALL_VALUE}
-          onValueChange={value => onDraftChange({ ...draft, movement: value === ALL_VALUE ? '' : value })}
+          onValueChange={value => setDraft(current => ({ ...current, movement: value === ALL_VALUE ? '' : value }))}
         >
           <SelectTrigger aria-label="进出港" className="w-[118px] shrink-0">
             <SelectValue placeholder="进出港" />
@@ -159,11 +200,12 @@ export function FlightFilterBar({
           value={draft.status || ALL_VALUE}
           onValueChange={value => {
             const nextStatus = value === ALL_VALUE ? '' : value;
-            onDraftChange({
-              ...draft,
+            setDraft(current => ({
+              ...current,
               status: nextStatus,
-              failureType: nextStatus === 'failed' ? draft.failureType : '',
-            });
+              failureType: nextStatus === 'failed' ? current.failureType : '',
+              rejectedRoutes: nextStatus === '' || nextStatus === 'success' ? current.rejectedRoutes : false,
+            }));
           }}
         >
           <SelectTrigger aria-label="匹配状态" className="w-[104px] shrink-0">
@@ -183,11 +225,12 @@ export function FlightFilterBar({
           <Select
             value={draft.failureType || ALL_VALUE}
             onValueChange={value =>
-              onDraftChange({
-                ...draft,
+              setDraft(current => ({
+                ...current,
                 status: 'failed',
                 failureType: value === ALL_VALUE ? '' : value,
-              })
+                rejectedRoutes: false,
+              }))
             }
           >
             <SelectTrigger aria-label="失败类型" className="w-[126px] shrink-0">
@@ -208,7 +251,7 @@ export function FlightFilterBar({
           <MultiSelectFilter
             options={clusterOptions}
             value={draft.clusterIds.map(String)}
-            onChange={next => onDraftChange({ ...draft, clusterIds: next.map(Number) })}
+            onChange={next => setDraft(current => ({ ...current, clusterIds: next.map(Number) }))}
             placeholder="全部机位类"
             searchPlaceholder="搜索机位类…"
             ariaLabel="机位类"
@@ -219,7 +262,7 @@ export function FlightFilterBar({
         <MultiSelectFilter
           options={standOptions}
           value={draft.stands}
-          onChange={next => onDraftChange({ ...draft, stands: next })}
+          onChange={next => setDraft(current => ({ ...current, stands: next }))}
           placeholder="全部机位"
           searchPlaceholder="搜索机位…"
           ariaLabel="机位"
@@ -229,7 +272,7 @@ export function FlightFilterBar({
         <MultiSelectFilter
           options={runwayOptions}
           value={draft.runways}
-          onChange={next => onDraftChange({ ...draft, runways: next })}
+          onChange={next => setDraft(current => ({ ...current, runways: next }))}
           placeholder="全部跑道"
           searchPlaceholder="搜索跑道…"
           ariaLabel="跑道"
@@ -258,9 +301,9 @@ export function FlightFilterBar({
                   aria-label="最小观测点数"
                   placeholder="最小值"
                   value={draft.minimum}
-                  onChange={event => onDraftChange({ ...draft, minimum: event.target.value })}
+                  onChange={event => setDraft(current => ({ ...current, minimum: event.target.value }))}
                   onKeyDown={event => {
-                    if (event.key === 'Enter' && onValidateAndApply()) setAdvancedOpen(false);
+                    if (event.key === 'Enter' && handleValidateAndApply()) setAdvancedOpen(false);
                   }}
                 />
               </Label>
@@ -272,9 +315,9 @@ export function FlightFilterBar({
                   aria-label="最大观测点数"
                   placeholder="最大值"
                   value={draft.maximum}
-                  onChange={event => onDraftChange({ ...draft, maximum: event.target.value })}
+                  onChange={event => setDraft(current => ({ ...current, maximum: event.target.value }))}
                   onKeyDown={event => {
-                    if (event.key === 'Enter' && onValidateAndApply()) setAdvancedOpen(false);
+                    if (event.key === 'Enter' && handleValidateAndApply()) setAdvancedOpen(false);
                   }}
                 />
               </Label>
@@ -309,7 +352,7 @@ export function FlightFilterBar({
                       defaultMonth={toDate(draft.start) ?? toDate(catalogue?.dataset_min_date ?? '')}
                       selected={{ from: toDate(draft.start), to: toDate(draft.end) } as DateRange}
                       onSelect={range => {
-                        onDraftChange(current => ({
+                        setDraft(current => ({
                           ...current,
                           start: toIsoDate(range?.from),
                           end: toIsoDate(range?.to ?? range?.from),
@@ -322,7 +365,7 @@ export function FlightFilterBar({
                       variant="ghost"
                       size="sm"
                       onClick={() => {
-                        onDraftChange(current => ({
+                        setDraft(current => ({
                           ...current,
                           start: catalogue?.dataset_min_date ?? '',
                           end: catalogue?.dataset_max_date ?? '',
@@ -346,7 +389,7 @@ export function FlightFilterBar({
               >
                 <Checkbox
                   checked={draft.issues}
-                  onCheckedChange={checked => onDraftChange({ ...draft, issues: checked === true })}
+                  onCheckedChange={checked => setDraft(current => ({ ...current, issues: checked === true }))}
                 />
                 <span>异常归档航班（{issueCount}）</span>
               </Label>
@@ -355,7 +398,15 @@ export function FlightFilterBar({
             <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
               <Checkbox
                 checked={draft.rejectedRoutes}
-                onCheckedChange={checked => onDraftChange({ ...draft, rejectedRoutes: checked === true })}
+                onCheckedChange={checked => {
+                  const enabled = checked === true;
+                  setDraft(current => ({
+                    ...current,
+                    rejectedRoutes: enabled,
+                    status: enabled && current.status && current.status !== 'success' ? 'success' : current.status,
+                    failureType: enabled ? '' : current.failureType,
+                  }));
+                }}
               />
               <span>异常路径</span>
             </Label>
@@ -375,7 +426,7 @@ export function FlightFilterBar({
                 variant="default"
                 size="sm"
                 onClick={() => {
-                  if (onValidateAndApply()) setAdvancedOpen(false);
+                  if (handleValidateAndApply()) setAdvancedOpen(false);
                 }}
               >
                 应用
@@ -384,7 +435,7 @@ export function FlightFilterBar({
           </PopoverContent>
         </Popover>
 
-        <Button variant="default" size="default" className="shrink-0" onClick={onValidateAndApply}>
+        <Button variant="default" size="default" className="shrink-0" onClick={handleValidateAndApply}>
           过滤
         </Button>
       </div>
@@ -419,4 +470,4 @@ export function FlightFilterBar({
       )}
     </FilterBar>
   );
-}
+});
