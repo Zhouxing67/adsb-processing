@@ -1,0 +1,116 @@
+"""SQLAlchemy 2.0 table mappings for PostgreSQL flight and matching tables.
+
+DDL ownership remains exclusively in ``sql/schema/01_core_tables.sql``; these
+models only describe existing tables for type-safe ORM/Core queries.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import BigInteger, Column, DateTime, Double, Float, Integer, MetaData, Table, Text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from db import Base
+
+
+class FlightRow(Base):
+    __tablename__ = "flights"
+    __table_args__ = {"schema": "public"}
+
+    flight_pk: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    movement: Mapped[str] = mapped_column(Text, nullable=False)
+    flight_id: Mapped[str] = mapped_column(Text, nullable=False)
+    number: Mapped[str | None] = mapped_column(Text)
+    a_num: Mapped[str | None] = mapped_column(Text)
+    r_type: Mapped[str | None] = mapped_column(Text)
+    org_name: Mapped[str | None] = mapped_column(Text)
+    dst_name: Mapped[str | None] = mapped_column(Text)
+    org_runway: Mapped[str | None] = mapped_column(Text)
+    dst_runway: Mapped[str | None] = mapped_column(Text)
+    stand: Mapped[str | None] = mapped_column(Text)
+    sche_dep: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sche_arr: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actual_dep: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actual_arr: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    point_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    effective_point_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    number_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    stand_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    conflict_fields: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    source_month: Mapped[str | None] = mapped_column(Text)
+    stand_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+# High-volume time-series table without a surrogate primary key; queried via Core select().
+adsb_observations_table = Table(
+    "adsb_observations",
+    Base.metadata,
+    Column("flight_pk", BigInteger, nullable=False),
+    Column("ts", DateTime(timezone=True), nullable=False),
+    Column("longitude", Double, nullable=False),
+    Column("latitude", Double, nullable=False),
+    Column("altitude", Float),
+    Column("groundspeed", Float),
+    Column("vertical_rate", Float),
+    Column("track", Float),
+    Column("source_month", Text),
+    schema="public",
+)
+
+
+class MatchIssueRow(Base):
+    __tablename__ = "match_issues"
+    __table_args__ = {"schema": "public"}
+
+    issue_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    movement: Mapped[str] = mapped_column(Text, nullable=False)
+    flight_id: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    graph_id: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class FlightMatchResultRow(Base):
+    __tablename__ = "flight_match_results"
+    __table_args__ = {"schema": "public"}
+
+    graph_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    movement: Mapped[str] = mapped_column(Text, primary_key=True)
+    flight_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    failure_type: Mapped[str | None] = mapped_column(Text)
+    error_kind: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    stand_ref: Mapped[str | None] = mapped_column(Text)
+    runway_ref: Mapped[str | None] = mapped_column(Text)
+    edges_json: Mapped[str | None] = mapped_column(Text)
+    edge_count: Mapped[int | None] = mapped_column(Integer)
+    total_length_m: Mapped[float | None] = mapped_column(Double)
+    observation_count: Mapped[int | None] = mapped_column(Integer)
+    elapsed_seconds: Mapped[float] = mapped_column(Double, nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    match_source: Mapped[str | None] = mapped_column(Text)
+    coverage_ratio: Mapped[float | None] = mapped_column(Double)
+    max_gap_m: Mapped[float | None] = mapped_column(Double)
+    route_id: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+# Cross-domain read-only projection kept on a private MetaData so import order
+# never merges or mutates columns with route_library's full ORM mapping.
+_EXTERNAL_METADATA = MetaData()
+
+route_library_status_table = Table(
+    "route_library",
+    _EXTERNAL_METADATA,
+    Column("route_id", Text, primary_key=True),
+    Column("status", Text, nullable=False),
+    schema="public",
+)

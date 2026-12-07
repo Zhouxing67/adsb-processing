@@ -712,3 +712,63 @@ def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp
         assert failed_ids == ["ARR1"]
     finally:
         wb2.close()
+
+
+def test_route_filters_intersect_single_and_multi_values():
+    airport_graph, _ = _persisted_od_graph()
+    store = create_flight_database([], movement_types=[])
+    try:
+        repo = RouteLibraryRepository(store.postgres)
+        base_path = Path(airport_graph, [("1", "2", 0), ("2", "3", 1)])
+        entries = [
+            RouteEntry.from_path(
+                airport_graph, base_path, movement="departure", stand_ref="009", runway_ref="01"
+            ),
+            RouteEntry.from_path(
+                airport_graph, base_path, movement="departure", stand_ref="010", runway_ref="01"
+            ),
+            RouteEntry.from_path(
+                airport_graph, base_path, movement="departure", stand_ref="009", runway_ref="19"
+            ),
+        ]
+        repo.upsert_routes(entries)
+        gid = entries[0].graph_id
+
+        # Stand intersection: stand_ref="009" AND stand_refs=["009", "010"] -> only "009"
+        stand_page = repo.query_metadata_page(
+            graph_id=gid, stand_ref="009", stand_refs=["009", "010"]
+        )
+        assert {item["stand_ref"] for item in stand_page["items"]} == {"009"}
+        assert len(stand_page["items"]) == 2
+        stand_ids = repo.query_route_ids(
+            graph_id=gid, stand_ref="009", stand_refs=["009", "010"]
+        )
+        assert set(stand_ids) == {entries[0].route_id, entries[2].route_id}
+
+        # Runway intersection: runway_ref="01" AND runway_refs=["01", "19"] -> only "01"
+        runway_page = repo.query_metadata_page(
+            graph_id=gid, runway_ref="01", runway_refs=["01", "19"]
+        )
+        assert {item["runway_ref"] for item in runway_page["items"]} == {"01"}
+        assert len(runway_page["items"]) == 2
+        runway_ids = repo.query_route_ids(
+            graph_id=gid, runway_ref="01", runway_refs=["01", "19"]
+        )
+        assert set(runway_ids) == {entries[0].route_id, entries[1].route_id}
+    finally:
+        store.close()
+
+
+def test_cross_domain_table_projections_are_isolated_from_shared_metadata():
+    from flight.tables import FlightMatchResultRow, route_library_status_table
+    from route_library.tables import RouteLibraryRow, match_result_route_ref_table
+
+    assert list(route_library_status_table.c.keys()) == ["route_id", "status"]
+    assert list(match_result_route_ref_table.c.keys()) == [
+        "graph_id",
+        "movement",
+        "flight_id",
+        "route_id",
+    ]
+    assert route_library_status_table.metadata is not RouteLibraryRow.metadata
+    assert match_result_route_ref_table.metadata is not FlightMatchResultRow.metadata

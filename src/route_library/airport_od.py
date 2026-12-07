@@ -5,8 +5,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from sqlalchemy import BigInteger, any_, cast, delete, select
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
 from airport_surface import AirportGraph, AirportOdRecord, OdType, extract_airport_od
 from db import PostgresConnection
+
+from .tables import AirportOdTableRow
 
 AIRPORTS_OD_TABLE = "public.airports_od"
 BATCH_INSERT_SIZE = 1000
@@ -58,51 +64,49 @@ class AirportOdRepository:
 
         deleted = 0
         inserted = 0
-        with self._database.connection(write=True) as connection:
+        with self._database.session(write=True) as session:
             if replace:
                 if keep_keys:
-                    existing_rows = connection.execute(
-                        f"SELECT odid, type, ref FROM {AIRPORTS_OD_TABLE}"
-                    ).fetchall()
+                    existing_rows = session.execute(
+                        select(
+                            AirportOdTableRow.odid,
+                            AirportOdTableRow.type,
+                            AirportOdTableRow.ref,
+                        )
+                    ).all()
                     stale_odids = [
-                        int(row[0])
-                        for row in existing_rows
-                        if (str(row[1]), str(row[2])) not in keep_keys
+                        int(odid)
+                        for odid, od_type, ref in existing_rows
+                        if (str(od_type), str(ref)) not in keep_keys
                     ]
                     if stale_odids:
-                        deleted_rows = connection.execute(
-                            f"""
-                            DELETE FROM {AIRPORTS_OD_TABLE}
-                            WHERE odid = ANY(CAST(:odids AS BIGINT[]))
-                            RETURNING odid
-                            """,
-                            {"odids": stale_odids},
-                        ).fetchall()
-                        deleted = len(deleted_rows)
+                        deleted = len(
+                            session.scalars(
+                                delete(AirportOdTableRow)
+                                .where(
+                                    AirportOdTableRow.odid
+                                    == any_(cast(stale_odids, ARRAY(BigInteger)))
+                                )
+                                .returning(AirportOdTableRow.odid)
+                            ).all()
+                        )
                 else:
-                    deleted_rows = connection.execute(
-                        f"DELETE FROM {AIRPORTS_OD_TABLE} RETURNING odid"
-                    ).fetchall()
-                    deleted = len(deleted_rows)
+                    deleted = len(
+                        session.scalars(
+                            delete(AirportOdTableRow).returning(AirportOdTableRow.odid)
+                        ).all()
+                    )
 
             for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
                 chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
-                rows = connection.execute(
-                    f"""
-                    INSERT INTO {AIRPORTS_OD_TABLE} (ref, type)
-                    SELECT * FROM UNNEST(
-                        CAST(:refs AS TEXT[]),
-                        CAST(:types AS TEXT[])
-                    )
-                    ON CONFLICT (type, ref) DO NOTHING
-                    RETURNING odid
-                    """,
-                    {
-                        "refs": [record.ref for record in chunk],
-                        "types": [record.type for record in chunk],
-                    },
-                ).fetchall()
-                inserted += len(rows)
+                payload = [{"ref": record.ref, "type": record.type} for record in chunk]
+                stmt = (
+                    pg_insert(AirportOdTableRow)
+                    .values(payload)
+                    .on_conflict_do_nothing(index_elements=["type", "ref"])
+                    .returning(AirportOdTableRow.odid)
+                )
+                inserted += len(session.scalars(stmt).all())
 
         total = len(deduped)
         return AirportOdExportSummary(
@@ -125,25 +129,18 @@ class AirportOdRepository:
 
     def list_all(self, *, od_type: OdType | None = None) -> list[AirportOdRow]:
         """List rows from public.airports_od ordered by type and ref."""
-        with self._database.connection(write=False) as connection:
-            if od_type is None:
-                rows = connection.execute(
-                    f"SELECT odid, ref, type FROM {AIRPORTS_OD_TABLE} ORDER BY type, ref"
-                ).fetchall()
-            else:
-                rows = connection.execute(
-                    f"""
-                    SELECT odid, ref, type FROM {AIRPORTS_OD_TABLE}
-                    WHERE type = :od_type
-                    ORDER BY ref
-                    """,
-                    {"od_type": od_type},
-                ).fetchall()
+        stmt = select(AirportOdTableRow)
+        if od_type is None:
+            stmt = stmt.order_by(AirportOdTableRow.type, AirportOdTableRow.ref)
+        else:
+            stmt = stmt.where(AirportOdTableRow.type == od_type).order_by(AirportOdTableRow.ref)
+        with self._database.session() as session:
+            rows = session.scalars(stmt).all()
         return [
             AirportOdRow(
-                odid=int(row[0]),
-                ref=str(row[1]),
-                type="stand" if str(row[2]) == "stand" else "runway",
+                odid=row.odid,
+                ref=row.ref,
+                type="stand" if row.type == "stand" else "runway",
             )
             for row in rows
         ]
