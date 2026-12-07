@@ -6,6 +6,7 @@ import { WorkbenchLifecycle } from '@/state/workbench/WorkbenchLifecycle';
 import { useMapLayerStore, useResolvedMapFlights } from '@/state/map/useMapLayerStore';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { useFlightSession } from '@/features/flights/useFlightSession';
+import { useMatchProgressStore } from '@/state/flights/useMatchProgressStore';
 import { ObservationView } from '@/features/flights/ObservationView';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { flightQueryKeys } from '@/api/flightQueries';
@@ -31,6 +32,7 @@ const RouteProbe = memo(function RouteProbe() {
 });
 function Harness() {
   const session = useFlightSession(true);
+  const progress = useMatchProgressStore(store => store.progress);
   const currentView = useNavigationStore(store => store.view);
   const resolvedFlights = useResolvedMapFlights();
   const geometryStatus = resolvedFlights.get('A')?.geometry.match.status;
@@ -56,7 +58,7 @@ function Harness() {
     <button onClick={() => void session.submitMatches(['A'], false)}>match A</button>
     <output data-testid="detail-key">{session.detailKey}</output>
     <output data-testid="tracking">{String(session.tracking)}</output>
-    <output data-testid="complete">{String(session.progress?.complete)}</output>
+    <output data-testid="complete">{String(progress?.complete)}</output>
     <output data-testid="geometry-status">{geometryStatus}</output>
     <output data-testid="error">{error}</output>
     <output data-testid="catalogue-invalidated">{String(client.getQueryState(flightQueryKeys.catalogue({}))?.isInvalidated)}</output>

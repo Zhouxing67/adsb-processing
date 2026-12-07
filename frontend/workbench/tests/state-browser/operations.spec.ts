@@ -1,7 +1,14 @@
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, revision: 1 } }));
+  await page.route('**/api/state', route => route.fulfill({
+    json: {
+      flight_mode: true,
+      revision: 1,
+      edges: { type: 'FeatureCollection', features: [] },
+      nodes: { type: 'FeatureCollection', features: [] },
+    },
+  }));
 });
 
 test('filtered selection ignores late results after switching filters and rolls back failed requests', async ({ page }) => {
@@ -40,21 +47,27 @@ test('filtered selection ignores late results after switching filters and rolls 
 });
 
 test('all 53 anomaly routes are considered after confirmation and partial failures are counted accurately', async ({ page }) => {
-  let requested = 0;
-  await page.route('**/api/routes/*/geometry', route => {
-    requested += 1;
-    if (new URL(route.request().url()).pathname.includes('/R7/')) return route.fulfill({ status: 503, json: {} });
-    return route.fulfill({ json: { route: { movement: 'arrival', stand_ref: 'A', runway_ref: '01' }, path: { type: 'FeatureCollection', features: [] } } });
+  let requestedIds: string[] = [];
+  await page.route('**/api/routes/compact-batch', route => {
+    const body = route.request().postDataJSON() as { route_ids: string[] };
+    requestedIds = body.route_ids;
+    const items = body.route_ids
+      .filter(id => id !== 'R7')
+      .map(id => ({
+        route: { route_id: id, movement: 'arrival', stand_ref: 'A', runway_ref: '01' },
+        edges: [],
+      }));
+    return route.fulfill({ json: { items } });
   });
   await page.goto('/tests/state-browser/harness.html?operations');
   await page.getByRole('button', { name: '异常加入地图', exact: true }).click();
   await expect(page.getByRole('alertdialog')).toContainText('53 条异常路径');
-  expect(requested).toBe(0);
+  expect(requestedIds).toHaveLength(0);
   await page.getByRole('button', { name: '继续加入' }).click();
   await expect(page.getByTestId('route-count')).toHaveText('52');
   await expect(page.getByTestId('operation-status')).toContainText('52 条异常路径');
   await expect(page.getByTestId('operation-status')).toContainText('1 条加载失败');
-  expect(requested).toBe(53);
+  expect(requestedIds).toHaveLength(53);
 });
 
 test('cancelled anomaly loading neither schedules the remaining routes nor adds late responses', async ({ page }) => {
@@ -62,21 +75,29 @@ test('cancelled anomaly loading neither schedules the remaining routes nor adds 
   const hold = new Promise<void>(resolve => { release = resolve; });
   let requested = 0;
   let fulfilled = 0;
-  await page.route('**/api/routes/*/geometry', async route => {
+  await page.route('**/api/routes/compact-batch', async route => {
+    const body = route.request().postDataJSON() as { route_ids: string[] };
     requested += 1;
     await hold;
-    await route.fulfill({ json: { route: { movement: 'arrival', stand_ref: 'A', runway_ref: '01' } } });
+    await route.fulfill({
+      json: {
+        items: body.route_ids.map(id => ({
+          route: { route_id: id, movement: 'arrival', stand_ref: 'A', runway_ref: '01' },
+          edges: [],
+        })),
+      },
+    }).catch(() => {});
     fulfilled += 1;
   });
   await page.goto('/tests/state-browser/harness.html?operations');
   await page.getByRole('button', { name: '异常加入地图', exact: true }).click();
   await page.getByRole('button', { name: '继续加入' }).click();
-  await expect.poll(() => requested).toBe(5);
+  await expect.poll(() => requested).toBe(1);
   await page.getByRole('button', { name: '取消加载', exact: true }).click();
   release();
-  await expect.poll(() => fulfilled).toBe(5);
+  await expect.poll(() => fulfilled).toBe(1);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(page.getByTestId('route-count')).toHaveText('0');
   await expect(page.getByTestId('operation-status')).toHaveText('已取消加载异常路径');
-  expect(requested).toBe(5);
+  expect(requested).toBe(1);
 });

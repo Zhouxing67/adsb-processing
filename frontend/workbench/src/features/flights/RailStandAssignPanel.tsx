@@ -1,5 +1,4 @@
-import { api } from '@/api/client';
-import { flightQueryKeys } from '@/api/flightQueries';
+import { invalidateAfterStandUpdate, updateStandsInBatches } from '@/api/flightQueries';
 import type { WorkbenchState } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -86,19 +85,21 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
     }
     setSubmitting(true);
     try {
-      const result = await api.updateStandsBatch(flightKeys, resolvedStand);
-      mapActions.removeFlights({ flightKeys });
-      standAssignActions.pruneRemovedKeys(flightKeys);
-      if (nextIsolatedKey) {
-        mapActions.isolateFlight({ key: nextIsolatedKey });
+      const { updated, completedKeys, failedError } = await updateStandsInBatches(flightKeys, resolvedStand);
+      if (completedKeys.length > 0) {
+        mapActions.removeFlights({ flightKeys: completedKeys });
+        standAssignActions.pruneRemovedKeys(completedKeys);
+        if (nextIsolatedKey && completedKeys.includes(prevIsolatedKey ?? '')) {
+          mapActions.isolateFlight({ key: nextIsolatedKey });
+        }
+        await invalidateAfterStandUpdate(queryClient, completedKeys);
       }
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
-        queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
-      ]);
-      showStatus(`已将 ${result.updated} 条航班机位修改为 ${resolvedStand ?? '空机位'}`);
-    } catch (failure) {
-      showError(failure instanceof Error ? failure.message : '批量修改机位失败');
+      if (failedError !== null) {
+        const message = failedError instanceof Error ? failedError.message : '批量修改机位失败';
+        showError(updated > 0 ? `已更新 ${updated} 条航班机位，剩余批次失败：${message}` : message);
+        return;
+      }
+      showStatus(`已将 ${updated} 条航班机位修改为 ${resolvedStand ?? '空机位'}`);
     } finally {
       setSubmitting(false);
     }

@@ -34,6 +34,14 @@ export function flightGeometryOptions(key: string) {
   });
 }
 
+export const BATCH_STAND_UPDATE_LIMIT = 5000;
+
+export interface BatchStandUpdateResult {
+  updated: number;
+  completedKeys: string[];
+  failedError: unknown | null;
+}
+
 /** Clear stale matched paths in the single TanStack Query geometry cache while preserving raw trajectories. */
 export function invalidateCachedFlightMatches(queryClient: QueryClient, flightKeys: string[]) {
   for (const key of flightKeys) {
@@ -55,4 +63,46 @@ export function invalidateCachedFlightMatches(queryClient: QueryClient, flightKe
       };
     });
   }
+}
+
+/** Synchronize cached geometries, details, and catalogues after stand mutations. */
+export async function invalidateAfterStandUpdate(queryClient: QueryClient, flightKeys: string[]) {
+  if (!flightKeys.length) return;
+  invalidateCachedFlightMatches(queryClient, flightKeys);
+  if (flightKeys.length === 1) {
+    const [flightKey] = flightKeys;
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
+      queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.details(), flightKey] }),
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometry(flightKey) }),
+    ]);
+    return;
+  }
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
+    queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
+    queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }),
+  ]);
+}
+
+/** Submit stand updates in chunks respecting the backend batch size limit. */
+export async function updateStandsInBatches(
+  flightKeys: string[],
+  standPosition: string | null,
+  chunkSize = BATCH_STAND_UPDATE_LIMIT,
+  submitBatch: (keys: string[], stand: string | null) => Promise<{ updated: number }> = api.updateStandsBatch,
+): Promise<BatchStandUpdateResult> {
+  const completedKeys: string[] = [];
+  let updated = 0;
+  for (let offset = 0; offset < flightKeys.length; offset += chunkSize) {
+    const chunk = flightKeys.slice(offset, offset + chunkSize);
+    try {
+      const result = await submitBatch(chunk, standPosition);
+      updated += result.updated;
+      completedKeys.push(...chunk);
+    } catch (failure) {
+      return { updated, completedKeys, failedError: failure };
+    }
+  }
+  return { updated, completedKeys, failedError: null };
 }

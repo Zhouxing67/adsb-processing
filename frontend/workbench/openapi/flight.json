@@ -93,7 +93,8 @@
           }
         },
         "required": [
-          "flight_keys"
+          "flight_keys",
+          "stand_position"
         ],
         "title": "BatchUpdateStandRequest",
         "type": "object"

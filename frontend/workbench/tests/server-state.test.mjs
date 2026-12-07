@@ -6,7 +6,12 @@ import { QueryClient } from '@tanstack/react-query';
 const { executeGraphCommand } = await import('../src/features/graph-editor/graphCommands.ts');
 const { api, ApiError } = await import('../src/api/client.ts');
 const { workbenchQueryKeys } = await import('../src/api/workbenchQueries.ts');
-const { flightDetailOptions } = await import('../src/api/flightQueries.ts');
+const {
+  flightDetailOptions,
+  flightQueryKeys,
+  invalidateAfterStandUpdate,
+  updateStandsInBatches,
+} = await import('../src/api/flightQueries.ts');
 const { createConcurrencyLimiter } = await import('../src/lib/async.ts');
 
 const deferred = () => {
@@ -115,4 +120,42 @@ test('geometry request pool keeps its limit and releases slots after errors and 
   assert.equal(peak, 2);
   assert.equal(settled[2].reason.name, 'AbortError');
   assert.equal(settled[3].value, 'recovered');
+});
+
+test('invalidateAfterStandUpdate clears stale matched path from cached geometry', async t => {
+  const { client } = setup(t);
+  client.setQueryData(flightQueryKeys.geometry('arrival:F1'), {
+    flight_key: 'arrival:F1',
+    trajectory: { type: 'FeatureCollection', features: [] },
+    path: { type: 'FeatureCollection', features: [{ type: 'Feature' }] },
+    match: { status: 'success', has_path: true, error: null, error_kind: null, failure_type: null, task_id: null },
+  });
+
+  await invalidateAfterStandUpdate(client, ['arrival:F1']);
+  const updated = client.getQueryData(flightQueryKeys.geometry('arrival:F1'));
+  assert.equal(updated.path, null);
+  assert.equal(updated.match.status, 'unmatched');
+  assert.equal(updated.match.has_path, false);
+});
+
+test('updateStandsInBatches chunks keys and reports partial success on later batch failure', async () => {
+  const sent = [];
+  const ok = await updateStandsInBatches(['k1', 'k2', 'k3', 'k4', 'k5'], 'A01', 2, async keys => {
+    sent.push(keys);
+    return { updated: keys.length };
+  });
+  assert.deepEqual(sent, [['k1', 'k2'], ['k3', 'k4'], ['k5']]);
+  assert.equal(ok.updated, 5);
+  assert.deepEqual(ok.completedKeys, ['k1', 'k2', 'k3', 'k4', 'k5']);
+  assert.equal(ok.failedError, null);
+
+  let attempt = 0;
+  const partial = await updateStandsInBatches(['k1', 'k2', 'k3'], 'A01', 2, async keys => {
+    attempt += 1;
+    if (attempt === 2) throw new Error('batch 2 failed');
+    return { updated: keys.length };
+  });
+  assert.equal(partial.updated, 2);
+  assert.deepEqual(partial.completedKeys, ['k1', 'k2']);
+  assert.ok(partial.failedError instanceof Error);
 });

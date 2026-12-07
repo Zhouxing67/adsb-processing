@@ -9,6 +9,8 @@ import {
 } from '../src/domain/edgeGeometryIndex.ts';
 import { hexToRgba } from '../src/domain/palette.ts';
 
+const { mergeCorridorChains } = await import('../src/features/map/pathOverlay.ts');
+
 test('buildEdgeGeometryIndex indexes forward and reversed edge coordinates', () => {
   const index = buildEdgeGeometryIndex({
     features: [
@@ -84,4 +86,38 @@ test('buildFlightFeatureCollectionFromCompact emits only trajectory polyline and
 test('hexToRgba converts 6-digit and 3-digit hex strings accurately', () => {
   assert.deepEqual(hexToRgba('#1d5fa7', 180), [29, 95, 167, 180]);
   assert.deepEqual(hexToRgba('#fff', 255), [255, 255, 255, 255]);
+});
+
+test('mergeCorridorChains merges consecutive edges only when count and primaryKey match', () => {
+  const chains = mergeCorridorChains([
+    {
+      edgeKey: 'e1',
+      coordinates: [[116.5, 40.0], [116.51, 40.0]],
+      count: 1,
+      forwardCount: 1,
+      reverseCount: 0,
+      primaryKey: 'flight:A',
+    },
+    {
+      edgeKey: 'e2',
+      coordinates: [[116.51, 40.0], [116.52, 40.0]],
+      count: 1,
+      forwardCount: 1,
+      reverseCount: 0,
+      primaryKey: 'flight:B',
+    },
+    {
+      edgeKey: 'e3',
+      coordinates: [[116.52, 40.0], [116.53, 40.0]],
+      count: 1,
+      forwardCount: 1,
+      reverseCount: 0,
+      primaryKey: 'flight:B',
+    },
+  ]);
+
+  assert.equal(chains.length, 2);
+  const byKey = new Map(chains.map(chain => [chain.primaryKey, chain.coordinates]));
+  assert.deepEqual(byKey.get('flight:A'), [[116.5, 40.0], [116.51, 40.0]]);
+  assert.deepEqual(byKey.get('flight:B'), [[116.51, 40.0], [116.52, 40.0], [116.53, 40.0]]);
 });

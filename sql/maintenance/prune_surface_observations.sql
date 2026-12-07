@@ -46,15 +46,39 @@ SET
 FROM agg
 WHERE f.flight_pk = agg.flight_pk;
 
--- 删除有效点低于6的航班。
+-- 收集有效点低于 6 的待删航班，以及所有需要失效旧匹配结果的受影响航班。
+CREATE TEMP TABLE _deleted_flights ON COMMIT DROP AS
+SELECT flight_pk, movement, flight_id
+FROM public.flights
+WHERE effective_point_count < 6;
+
+CREATE TEMP TABLE _stale_match_flights ON COMMIT DROP AS
+SELECT f.movement, f.flight_id
+FROM _affected_flights a
+JOIN public.flights f ON f.flight_pk = a.flight_pk
+UNION
+SELECT movement, flight_id
+FROM _deleted_flights;
+
+-- 失效所有轨迹变化或待删航班在各图下的旧匹配结果。
+DELETE FROM public.flight_match_results r
+USING _stale_match_flights s
+WHERE r.movement = s.movement
+  AND r.flight_id = s.flight_id;
+
+-- 对整班删除的航班清理异常记录、残留观测和航班主表记录。
+DELETE FROM public.match_issues i
+USING _deleted_flights d
+WHERE i.movement = d.movement
+  AND i.flight_id = d.flight_id;
+
 DELETE FROM public.adsb_observations ao
-WHERE EXISTS (
-    SELECT 1
-    FROM public.flights fl
-    WHERE fl.flight_pk = ao.flight_pk
-      AND fl.effective_point_count < 6
-);
-DELETE from public.flights WHERE effective_point_count < 6;
+USING _deleted_flights d
+WHERE ao.flight_pk = d.flight_pk;
+
+DELETE FROM public.flights f
+USING _deleted_flights d
+WHERE f.flight_pk = d.flight_pk;
 
 -- 大批量删除提交后建议执行 VACUUM ANALYZE public.adsb_observations;
-COMMIT ;
+COMMIT;

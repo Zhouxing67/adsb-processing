@@ -769,6 +769,14 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
             assert invalid_resp.json()["graph_stand_options"] == ["201A", "202B"]
             assert invalid_resp.json()["total"] == 1
 
+            missing_stand_field_resp = client.patch(
+                "/api/flights/stands/batch",
+                json={"flight_keys": [old_key]},
+            )
+            assert missing_stand_field_resp.status_code == 422
+            unchanged_fields = client.get(f"/api/flights/{old_key}").json()["fields"]
+            assert unchanged_fields["dep_stand_position"] == "OLD99"
+
             missing_resp = client.patch(
                 "/api/flights/stands/batch",
                 json={"flight_keys": [old_key, "missing-key"], "stand_position": "202B"},
@@ -789,6 +797,15 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
             empty_fields = client.get(f"/api/flights/{empty_key}").json()["fields"]
             assert old_fields["dep_stand_position"] == "202B"
             assert empty_fields["arr_stand_position"] == "202B"
+
+            clear_resp = client.patch(
+                "/api/flights/stands/batch",
+                json={"flight_keys": [empty_key], "stand_position": None},
+            )
+            assert clear_resp.status_code == 200
+            assert clear_resp.json() == {"updated": 1}
+            cleared_fields = client.get(f"/api/flights/{empty_key}").json()["fields"]
+            assert cleared_fields["arr_stand_position"] is None
 
         from airport_workbench.shared.errors import ActiveMatchConflict
 

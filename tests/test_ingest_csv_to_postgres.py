@@ -401,6 +401,206 @@ def test_cross_month_ingest_recomputes_flight_summary_across_months(tmp_path: Pa
         flight_db.close()
 
 
+def test_postgres_cross_month_ingest_preserves_stand_and_runway_conflicts(tmp_path: Path):
+    """Cross-month first-time ingests accumulate stand/runway conflicts instead of overwriting."""
+    import psycopg
+
+    from tests.flight_database_fixture import reset_test_database
+
+    dsn = reset_test_database()
+    pg_dsn = ingest._normalize_psycopg_dsn(dsn)
+
+    header = (
+        "fnum,org_name,dst_name,r_type,a_num,org_runway,dst_runway,"
+        "dep_stand_position,arr_stand_position,sche_dep,sche_arr,actual_dep,actual_arr,"
+        "time_,lon,lat,height,speed,vspeed,angle"
+    )
+    june_csv = tmp_path / "M_adsb_data_2024-06.csv"
+    june_csv.write_text(
+        "\n".join(
+            [
+                header,
+                # Arrival crossing midnight: June reports stand A1 and dst_runway 36R
+                "CA1234,上海虹桥,北京首都,A320,B-1234,18L,36R,,A1,"
+                "2024-06-30 22:00:00,2024-06-30 23:55:00,2024-06-30 22:05:00,2024-06-30 23:58:00,"
+                "2024-06-30 23:59:00,116.60,40.08,35,20,0,180",
+                # Departure crossing midnight: June reports stand D1 and org_runway 18R
+                "CA5678,北京首都,上海虹桥,A320,B-5678,18R,36L,D1,,"
+                "2024-06-30 23:55:00,2024-07-01 02:00:00,2024-06-30 23:58:00,2024-07-01 02:05:00,"
+                "2024-06-30 23:59:00,116.60,40.08,35,10,0,180",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    july_csv = tmp_path / "M_adsb_data_2024-07.csv"
+    july_csv.write_text(
+        "\n".join(
+            [
+                header,
+                # Arrival in July reports conflicting stand B2 and dst_runway 36L
+                "CA1234,上海虹桥,北京首都,A320,B-1234,18L,36L,,B2,"
+                "2024-06-30 22:00:00,2024-06-30 23:55:00,2024-06-30 22:05:00,2024-06-30 23:58:00,"
+                "2024-07-01 00:02:00,116.61,40.08,35,15,0,180",
+                # Departure in July reports conflicting stand D2 and org_runway 18L
+                "CA5678,北京首都,上海虹桥,A320,B-5678,18L,36L,D2,,"
+                "2024-06-30 23:55:00,2024-07-01 02:00:00,2024-06-30 23:58:00,2024-07-01 02:05:00,"
+                "2024-07-01 00:02:00,116.61,40.08,35,12,0,180",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    for csv_path, month in ((june_csv, "2024-06"), (july_csv, "2024-07")):
+        with duckdb.connect(":memory:") as con:
+            con.execute(
+                """
+                CREATE TEMP TABLE airport_boundary AS
+                SELECT 116.5 AS min_lon, 116.7 AS max_lon, 40.0 AS min_lat, 40.15 AS max_lat
+                """
+            )
+            summary = ingest.build_surface_observations(con, csv_path, spatial_predicate="TRUE")
+            ingest.verify_dominant_month(con, month)
+            ingest._write_to_postgres(con, pg_dsn, month, csv_path, summary)
+
+    with psycopg.connect(pg_dsn) as pg_con:
+        rows = {
+            row[0]: row[1:]
+            for row in pg_con.execute(
+                """
+                SELECT movement, stand, stand_count, org_runway, dst_runway, conflict_fields
+                FROM public.flights
+                ORDER BY movement
+                """
+            ).fetchall()
+        }
+
+    assert rows["arrival"] == (
+        None,
+        2,
+        "18L",
+        None,
+        {"arr_stand_position": ["A1", "B2"], "dst_runway": ["36L", "36R"]},
+    )
+    assert rows["departure"] == (
+        None,
+        2,
+        None,
+        "36L",
+        {"dep_stand_position": ["D1", "D2"], "org_runway": ["18L", "18R"]},
+    )
+
+
+def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> None:
+    """Prune SQL invalidates matches for modified/deleted flights and cleans deleted issues."""
+    import psycopg
+
+    from tests.flight_database_fixture import reset_test_database
+
+    dsn = reset_test_database()
+    pg_dsn = ingest._normalize_psycopg_dsn(dsn)
+    prune_sql = (REPO_ROOT / "sql" / "maintenance" / "prune_surface_observations.sql").read_text(
+        encoding="utf-8"
+    )
+
+    with psycopg.connect(pg_dsn, autocommit=True) as conn:
+        with conn.cursor() as cur:
+            # 1) Flight to be deleted (< 6 effective points after pruning)
+            # 2) Flight modified by pruning (keeps >= 6 effective points)
+            # 3) Flight untouched by pruning (>= 6 effective points, all valid)
+            cur.execute(
+                """
+                INSERT INTO public.flights (
+                    movement, flight_id, point_count, effective_point_count
+                ) VALUES
+                    ('arrival', 'DEL_1', 2, 2),
+                    ('arrival', 'MOD_1', 7, 7),
+                    ('departure', 'KEEP_1', 6, 6)
+                RETURNING flight_id, flight_pk
+                """
+            )
+            pks = dict(cur.fetchall())
+
+            # DEL_1: 1 high-speed + 1 normal -> drops to 1 effective point -> deleted
+            cur.execute(
+                """
+                INSERT INTO public.adsb_observations (
+                    flight_pk, ts, longitude, latitude, altitude, groundspeed
+                ) VALUES
+                    (%s, '2024-06-01T00:00:00Z', 116.600, 40.080, 0, 50.0),
+                    (%s, '2024-06-01T00:01:00Z', 116.601, 40.080, 0, 10.0)
+                """,
+                (pks["DEL_1"], pks["DEL_1"]),
+            )
+            # MOD_1: 6 valid + 1 high-speed observation -> stays with 6 effective points
+            for idx in range(6):
+                cur.execute(
+                    """
+                    INSERT INTO public.adsb_observations (
+                        flight_pk, ts, longitude, latitude, altitude, groundspeed
+                    ) VALUES (%s, %s, %s, 40.080, 0, 10.0)
+                    """,
+                    (pks["MOD_1"], f"2024-06-01T00:0{idx}:00Z", 116.600 + idx * 0.001),
+                )
+            cur.execute(
+                """
+                INSERT INTO public.adsb_observations (
+                    flight_pk, ts, longitude, latitude, altitude, groundspeed
+                ) VALUES (%s, '2024-06-01T00:09:00Z', 116.620, 40.080, 0, 60.0)
+                """,
+                (pks["MOD_1"],),
+            )
+            # KEEP_1: 6 valid observations
+            for idx in range(6):
+                cur.execute(
+                    """
+                    INSERT INTO public.adsb_observations (
+                        flight_pk, ts, longitude, latitude, altitude, groundspeed
+                    ) VALUES (%s, %s, %s, 40.090, 0, 10.0)
+                    """,
+                    (pks["KEEP_1"], f"2024-06-01T01:0{idx}:00Z", 116.600 + idx * 0.001),
+                )
+
+            # Seed match results across two graphs and match_issues for all three flights
+            cur.execute(
+                """
+                INSERT INTO public.flight_match_results (graph_id, movement, flight_id, status)
+                VALUES
+                    ('g1', 'arrival', 'DEL_1', 'success'),
+                    ('g2', 'arrival', 'DEL_1', 'success'),
+                    ('g1', 'arrival', 'MOD_1', 'success'),
+                    ('g2', 'arrival', 'MOD_1', 'failed'),
+                    ('g1', 'departure', 'KEEP_1', 'success')
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO public.match_issues (movement, flight_id, reason, graph_id)
+                VALUES
+                    ('arrival', 'DEL_1', 'bad', 'g1'),
+                    ('arrival', 'MOD_1', 'keep-issue', 'g1'),
+                    ('departure', 'KEEP_1', 'untouched', 'g1')
+                """
+            )
+
+            cur.execute(prune_sql)
+
+            remaining_flights = cur.execute(
+                "SELECT flight_id, point_count, effective_point_count "
+                "FROM public.flights ORDER BY flight_id"
+            ).fetchall()
+            remaining_matches = cur.execute(
+                "SELECT graph_id, flight_id "
+                "FROM public.flight_match_results ORDER BY graph_id, flight_id"
+            ).fetchall()
+            remaining_issues = cur.execute(
+                "SELECT flight_id FROM public.match_issues ORDER BY flight_id"
+            ).fetchall()
+
+    assert remaining_flights == [("KEEP_1", 6, 6), ("MOD_1", 6, 6)]
+    assert remaining_matches == [("g1", "KEEP_1")]
+    assert remaining_issues == [("KEEP_1",), ("MOD_1",)]
+
+
 def test_duckdb_and_api_normalization_agree_on_whitespace_and_case(tmp_path: Path) -> None:
     import networkx as nx
     from pydantic import ValidationError

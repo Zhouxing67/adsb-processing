@@ -274,19 +274,20 @@ function coordKey(coord: [number, number]): string {
 }
 
 /**
- * Merges consecutive same-count corridor edges into continuous chains so rounded caps do not
- * create dark overlap beads at intermediate vertices and corners can be smoothly filleted.
+ * Merges consecutive same-count, same-primaryKey corridor edges into continuous chains so rounded
+ * caps do not create dark overlap beads at intermediate vertices while preserving picking identity.
  */
 export function mergeCorridorChains(edges: ReadonlyArray<FlowCorridorEdge>): FlowCorridorEdge[] {
-  const byCount = new Map<number, FlowCorridorEdge[]>();
+  const byGroup = new Map<string, FlowCorridorEdge[]>();
   for (const edge of edges) {
-    const group = byCount.get(edge.count) ?? [];
+    const groupKey = `${edge.count}\0${edge.primaryKey}`;
+    const group = byGroup.get(groupKey) ?? [];
     group.push(edge);
-    byCount.set(edge.count, group);
+    byGroup.set(groupKey, group);
   }
 
   const merged: FlowCorridorEdge[] = [];
-  for (const group of byCount.values()) {
+  for (const group of byGroup.values()) {
     const outDegree = new Map<string, number>();
     const inDegree = new Map<string, number>();
     const outgoing = new Map<string, number[]>();

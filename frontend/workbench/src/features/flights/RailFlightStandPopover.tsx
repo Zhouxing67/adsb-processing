@@ -1,5 +1,5 @@
 import { api } from '@/api/client';
-import { flightQueryKeys } from '@/api/flightQueries';
+import { invalidateAfterStandUpdate } from '@/api/flightQueries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -72,10 +72,7 @@ export function RailFlightStandPopover({
     setSaving(true);
     try {
       await api.updateStand(flightKey, resolved);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
-        queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.details(), flightKey] }),
-      ]);
+      await invalidateAfterStandUpdate(queryClient, [flightKey]);
       showStatus(`已将 ${label} 机位修改为 ${resolved ?? '空机位'}`);
       setOpen(false);
     } catch (failure) {

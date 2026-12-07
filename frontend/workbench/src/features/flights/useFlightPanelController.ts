@@ -26,7 +26,11 @@ import {
   countAdvancedFlightFilters,
   buildFlightQueryParams as paramsFor,
 } from './flightFilterHelpers';
-import { flightQueryKeys, invalidateCachedFlightMatches } from '@/api/flightQueries';
+import {
+  flightQueryKeys,
+  invalidateAfterStandUpdate,
+  updateStandsInBatches,
+} from '@/api/flightQueries';
 
 import type { FlightPanelProps } from './flightPanelTypes';
 
@@ -202,33 +206,26 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const saveStand = useCallback(async (flightKey: string, standValue: string | null) => {
     try {
       await api.updateStand(flightKey, standValue);
-      invalidateCachedFlightMatches(queryClient, [flightKey]);
-      await Promise.all([
-        invalidateCatalogues(),
-        queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.details(), flightKey] }),
-        queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometry(flightKey) }),
-      ]);
+      await invalidateAfterStandUpdate(queryClient, [flightKey]);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '机位保存失败');
     }
-  }, [invalidateCatalogues, queryClient]);
+  }, [queryClient]);
 
   const batchSaveStand = useCallback(async (standValue: string | null) => {
     const keys = [...useMatchSelectionStore.getState().matchSelection];
     if (!keys.length) return;
-    try {
-      const result = await api.updateStandsBatch(keys, standValue);
-      invalidateCachedFlightMatches(queryClient, keys);
-      await Promise.all([
-        invalidateCatalogues(),
-        queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
-        queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }),
-      ]);
-      showStatus(`已更新 ${result.updated} 条航班机位`);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '批量修改机位失败');
+    const { updated, completedKeys, failedError } = await updateStandsInBatches(keys, standValue);
+    if (completedKeys.length > 0) {
+      await invalidateAfterStandUpdate(queryClient, completedKeys);
     }
-  }, [invalidateCatalogues, queryClient]);
+    if (failedError !== null) {
+      const message = failedError instanceof Error ? failedError.message : '批量修改机位失败';
+      setError(updated > 0 ? `已更新 ${updated} 条航班机位，剩余批次失败：${message}` : message);
+      return;
+    }
+    showStatus(`已更新 ${updated} 条航班机位`);
+  }, [queryClient]);
 
   const requestSubmit = useCallback((keys = [...useMatchSelectionStore.getState().matchSelection], force = false) => {
     if (!keys.length) return;

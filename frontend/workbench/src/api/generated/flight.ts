@@ -414,7 +414,7 @@ export interface components {
             /** Flight Keys */
             flight_keys: string[];
             /** Stand Position */
-            stand_position?: string | null;
+            stand_position: string | null;
         };
         /** BatchUpdateStandResponse */
         BatchUpdateStandResponse: {

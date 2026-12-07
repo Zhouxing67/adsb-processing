@@ -39,51 +39,75 @@ test('filter draft is committed explicitly and reset restores catalogue', async 
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
 });
 
-test('flight session restores only saved flight keys', async ({ page }) => {
-  const catalogue = await (await page.request.get('/api/flights?page_size=1')).json();
-  const savedKey = catalogue.items[0].flight_key as string;
-  await page.addInitScript(key => {
-    sessionStorage.setItem('airport-flight-workbench:default', JSON.stringify({
-      matchSelection: [key, 'missing-flight'],
+test('flight session restores saved filters and pagination across reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('airport-flight-workbench', JSON.stringify({
+      filters: { query: 'F01' },
+      page: 1,
+      pageSize: 20,
     }));
-  }, savedKey);
-  const validation = page.waitForResponse(response =>
-    new URL(response.url()).pathname === '/api/flight-selection',
-  );
+  });
   await page.goto('/');
-  const response = await validation;
-  expect(response.request().method()).toBe('POST');
-  expect(response.request().postDataJSON()).toEqual({ flight_keys: [savedKey, 'missing-flight'] });
-  expect(await response.json()).toEqual({ flight_keys: [savedKey], count: 1 });
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  await expect(page.getByText('搜索: F01')).toBeVisible();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
 });
 
 test('dense map traffic switches to bulk mode and hides origin badges', async ({ page }) => {
+  const denseItems = Array.from({ length: 31 }, (_, slot) => ({
+    flight_key: `dense-${slot}`,
+    flight_id: `dense-${slot}`,
+    movement: 'arrival',
+    flight_number: `D${String(slot).padStart(2, '0')}`,
+    aircraft_type: 'A320',
+    stand_position: 'A01',
+    runway: '01',
+    point_count: 10,
+    effective_point_count: 10,
+    start_time: '2024-06-01T00:00:00Z',
+    end_time: '2024-06-01T00:05:00Z',
+    match: { status: 'unmatched', has_path: false, error: null, error_kind: null, failure_type: null, task_id: null },
+  }));
+  await page.route('**/api/flights?**', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    return route.fulfill({
+      json: {
+        ...json,
+        items: denseItems,
+        total: denseItems.length,
+        total_pages: 1,
+        page: 1,
+        page_size: 50,
+      },
+    });
+  });
+  await page.route('**/api/flights/geometry-batch', route => {
+    const { flight_keys } = route.request().postDataJSON() as { flight_keys: string[] };
+    return route.fulfill({
+      json: {
+        items: flight_keys.map(key => ({
+          flight_key: key,
+          flight_id: key,
+          trajectory: [[116, 40], [116.001, 40]],
+          origin: [116, 40],
+          path_edges: null,
+          match: { status: 'unmatched', has_path: false, error: null, error_kind: null, failure_type: null, task_id: null },
+        })),
+      },
+    });
+  });
+
   await page.goto('/');
   await page.getByRole('button', { name: '地图', exact: true }).click();
   const mapEl = page.locator('#map[data-map-engine="deckgl"]');
   await expect(mapEl).toBeVisible();
   await expect(mapEl).toHaveAttribute('data-bulk-flights', 'false');
 
-  await page.evaluate(() => {
-    const displayed = Array.from({ length: 31 }, (_, slot) => ({
-      key: `dense-${slot}`, label: `Dense ${slot}`, slot, trajectoryVisible: true, pathVisible: false,
-    }));
-    sessionStorage.setItem('airport-flight-workbench:default', JSON.stringify({ displayed }));
-  });
-  await page.route('**/api/flight-selection', route => {
-    const { flight_keys } = route.request().postDataJSON();
-    return route.fulfill({ json: { flight_keys, count: flight_keys.length } });
-  });
-  await page.route('**/api/flights/dense-*/geometry', route => {
-    const key = new URL(route.request().url()).pathname.split('/').at(-2);
-    return route.fulfill({ json: {
-      flight_key: key, flight_id: key, match: { status: 'unmatched' }, path: null,
-      flight: { type: 'FeatureCollection', features: [{
-        type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[116, 40], [116.001, 40]] },
-      }] },
-    } });
-  });
-  await page.reload();
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(31);
+  await page.getByRole('checkbox', { name: '选择本页航班' }).click();
+  await page.getByRole('button', { name: '所选加入地图', exact: true }).click();
   await page.getByRole('button', { name: '地图', exact: true }).click();
   await expect(page.locator('.map-selection .selected-chip')).toHaveCount(31);
   await expect(mapEl).toHaveAttribute('data-bulk-flights', 'true');
@@ -209,19 +233,27 @@ test('all filtered flights can be displayed without a ten-flight cap', async ({ 
 });
 
 test('cross-page select all excludes flights outside the filter', async ({ page }) => {
-  const matching = await (await page.request.get('/api/flight-selection?q=F0')).json();
-  const outside = await (await page.request.get('/api/flight-selection?q=F17')).json();
-  const selection = [...matching.flight_keys.slice(0, -1), ...outside.flight_keys];
-  await page.addInitScript(keys => {
-    sessionStorage.setItem('airport-flight-workbench:default', JSON.stringify({
-      filters: { query: 'F0' }, matchSelection: keys,
-    }));
-  }, selection);
   await page.route('**/api/flights?**', route => {
     const url = new URL(route.request().url());
     url.searchParams.set('page_size', '5');
     return route.continue({ url: url.toString() });
   });
+  await page.goto('/');
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  // Select one flight outside the upcoming q=F0 filter
+  await page.getByPlaceholder('航班号 / ID').fill('F17');
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
+  await page.locator('.sheet-table tbody [role="checkbox"]').first().click();
+  await expect(page.getByText('已选 1 条')).toBeVisible();
+
+  // Switch filter to F0 (10 matching flights, 5 per page) and select page 1
+  await page.getByPlaceholder('航班号 / ID').fill('F0');
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(5);
+  await page.getByRole('checkbox', { name: '选择本页航班' }).click();
+  await expect(page.getByRole('checkbox', { name: '选择本页航班' })).toBeChecked();
+
   let releaseSelection!: () => void;
   const selectionPending = new Promise<void>(resolve => { releaseSelection = resolve; });
   await page.route('**/api/flight-selection?**', async route => {
@@ -232,9 +264,6 @@ test('cross-page select all excludes flights outside the filter', async ({ page 
     const url = new URL(request.url());
     return url.pathname === '/api/flight-selection' && url.searchParams.get('q') === 'F0';
   });
-  await page.goto('/');
-  await page.getByRole('button', { name: '航班', exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: '选择本页航班' })).toBeChecked();
   const selectAll = page.getByRole('checkbox', { name: '选择全部结果' });
   await expect(selectAll).not.toBeChecked();
   await selectAll.click();
@@ -251,7 +280,7 @@ test('cross-page select all excludes flights outside the filter', async ({ page 
   await expect(selectAll).toBeChecked();
 });
 
-test('selection and map display survive paging and reload', async ({ page }) => {
+test('selection and map display survive paging and filters survive reload', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await page.locator('.sheet-table tbody [role="checkbox"]').first().click();
@@ -264,8 +293,7 @@ test('selection and map display survive paging and reload', async ({ page }) => 
   await page.reload();
   await expect(page.getByRole('button', { name: '航班', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '航班', exact: true }).click();
-  await expect(page.getByText('已选 2 条')).toBeVisible();
-  await expect(page.locator('.map-selection .selected-chip')).toHaveCount(2);
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(3);
 });
 
 test('stand and date range filters default to dataset bounds and validate before committing', async ({ page }) => {
@@ -290,14 +318,15 @@ test('stand and date range filters default to dataset bounds and validate before
   await expect(page.getByRole('alert')).toContainText('最小观测点数不得大于最大观测点数');
 });
 
-test('stand editing only accepts a catalogue option or empty stand', async ({ page }) => {
+test('stand editing only accepts a graph stand option or empty stand', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await page.locator('.sheet-table tbody tr').first().locator('.stand-edit-trigger').click();
   const editor = page.getByRole('dialog', { name: /编辑 F\d+ 机位/ });
   await expect(editor).toBeVisible();
   await expect(editor.getByRole('radio', { name: '空机位' })).toBeVisible();
-  await expect(editor.getByRole('radio', { name: 'D02' })).toBeVisible();
+  await expect(editor.getByRole('radio', { name: 'A01' })).toBeVisible();
+  await expect(editor.getByRole('radio', { name: 'D02' })).toHaveCount(0);
   await editor.getByRole('radio', { name: 'A01' }).check();
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr').first().getByRole('button', { name: 'A01' })).toBeVisible();

@@ -147,7 +147,7 @@ class StandRecommendations(ApiModel):
 
 class BatchUpdateStandRequest(ApiModel):
     flight_keys: list[str] = Field(min_length=1, max_length=5000)
-    stand_position: str | None = None
+    stand_position: str | None
 
     @field_validator("stand_position")
     @classmethod
