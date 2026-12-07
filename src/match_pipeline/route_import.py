@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from airport_surface import AirportGraph, graph_id
-from flight.match_result_repository import (
+from flight.match_results import (
     FlightMatchResultRecord,
     FlightMatchResultRepository,
 )

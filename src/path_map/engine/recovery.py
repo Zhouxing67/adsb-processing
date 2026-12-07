@@ -10,7 +10,7 @@ from typing import Protocol
 from airport_surface import AirportGraph
 from flight import Flight
 
-from .path import DirectedEdge, EdgeId, parse_runway_refs
+from ..path import DirectedEdge, EdgeId, parse_runway_refs
 
 __all__ = [
     "PointLike",

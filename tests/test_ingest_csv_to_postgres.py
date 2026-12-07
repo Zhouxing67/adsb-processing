@@ -324,7 +324,7 @@ def test_july_csv_without_registration_runways_or_stands(tmp_path: Path):
 
 
 def test_cross_month_ingest_recomputes_flight_summary_across_months(tmp_path: Path):
-    from flight.flight_repository import FlightDatabase
+    from flight.database import FlightDatabase
     from tests.flight_database_fixture import reset_test_database
 
     dsn = reset_test_database()

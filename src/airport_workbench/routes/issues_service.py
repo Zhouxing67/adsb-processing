@@ -6,8 +6,8 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from flight.flight_repository import FlightDatabase, database_flight_key
-from flight.match_issue_repository import MatchIssueRepository
+from flight.database import FlightDatabase, database_flight_key
+from flight.match_issues import MatchIssueRepository
 
 logger = logging.getLogger(__name__)
 

@@ -11,7 +11,7 @@ from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
 
-from .path import EdgeId
+from ..path import EdgeId
 from .recovery import PointLike
 
 ZERO_DISTANCE_TOLERANCE_M = 1e-9

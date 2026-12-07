@@ -8,7 +8,7 @@ from math import ceil
 from typing import Any
 
 from airport_surface import AirportGraph
-from flight.flight_repository import FlightDatabase
+from flight.database import FlightDatabase
 from match_pipeline import import_routes_from_match_results
 from path_map import PathGraphMismatch
 from route_library.anomalies import detect_route_anomalies

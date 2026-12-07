@@ -10,16 +10,16 @@ from pyproj import Proj, Transformer
 from shapely.geometry import LineString, Point
 
 from airport_surface import AirportGraph
-from path_map.candidates import CandidateIndex
-from path_map.edge_dtw import (
+from path_map.engine.candidates import CandidateIndex
+from path_map.engine.edge_dtw import (
     decode_arrival_route,
     decode_departure_route,
     directed_edge_distances,
     observation_log_score,
 )
+from path_map.engine.router import DirectedNetworkRouter
+from path_map.engine.viterbi import viterbi
 from path_map.path import Path
-from path_map.router import DirectedNetworkRouter
-from path_map.viterbi import viterbi
 from tests.test_path_map import straight_airport_graph, straight_od_graph
 
 

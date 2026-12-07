@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from airport_surface import AirportGraph
-from flight.match_result_repository import (
+from flight.match_results import (
     FlightMatchResultRecord,
     FlightMatchResultRepository,
 )

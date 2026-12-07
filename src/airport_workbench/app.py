@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from airport_surface import DEFAULT_GRAPH_PATH
-from flight.flight_repository import FlightDatabase
+from flight.database import FlightDatabase
 
 from .flights.router import build_flights_router
 from .flights.workbench import FlightWorkbench

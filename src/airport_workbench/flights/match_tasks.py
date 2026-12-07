@@ -13,7 +13,7 @@ from typing import Any
 
 from airport_surface import AirportGraph
 from flight import Flight
-from flight.match_result_repository import FlightMatchResultRepository
+from flight.match_results import FlightMatchResultRepository
 from match_pipeline import MatchPipelineSession
 from path_map import (
     MatchConfig,

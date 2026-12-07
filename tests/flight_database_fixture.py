@@ -13,7 +13,7 @@ from typing import Any
 import psycopg
 
 from flight import Flight
-from flight.flight_repository import FlightDatabase
+from flight.database import FlightDatabase
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CORE_SCHEMA_SQL = REPO_ROOT / "sql" / "schema" / "01_core_tables.sql"

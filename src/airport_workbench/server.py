@@ -11,7 +11,7 @@ from typing import Any
 import uvicorn
 
 from airport_surface import DEFAULT_GRAPH_PATH, AirportGraph
-from flight.flight_repository import FlightDatabase
+from flight.database import FlightDatabase
 
 from .app import create_app
 from .graph.editor import EditorSession

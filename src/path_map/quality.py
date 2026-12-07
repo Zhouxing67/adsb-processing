@@ -9,8 +9,8 @@ import numpy as np
 
 from flight import Flight
 
+from .engine.recovery import PointLike
 from .path import EdgeId, Path
-from .recovery import PointLike
 
 type EdgeXYLookup = Callable[[EdgeId], tuple[np.ndarray, np.ndarray] | None]
 

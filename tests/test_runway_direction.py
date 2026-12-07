@@ -9,7 +9,7 @@ from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
 from flight import Flight, MovementType
-from path_map.runway_direction import infer_single_runway_ref
+from path_map.engine.runway_direction import infer_single_runway_ref
 
 
 def _north_south_runway_graph(runway_ref: str = "18L/36R") -> tuple[AirportGraph, Transformer]:

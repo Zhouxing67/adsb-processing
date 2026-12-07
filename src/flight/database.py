@@ -9,11 +9,11 @@ from sqlalchemy import Text, case, cast, func, tuple_, update
 
 from db import ConnectionProvider, PostgresConnection
 
-from .flight_catalogue_repository import FlightCatalogueRepository
-from .flight_observation_repository import FlightObservationRepository
+from .catalogue import FlightCatalogueRepository
 from .keys import database_flight_key, parse_flight_key, split_flight_keys
-from .match_issue_repository import MatchIssueRepository
-from .match_result_repository import FlightMatchResultRepository
+from .match_issues import MatchIssueRepository
+from .match_results import FlightMatchResultRepository
+from .observations import FlightObservationRepository
 from .tables import FlightRow
 
 __all__ = [

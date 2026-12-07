@@ -9,7 +9,7 @@ import typer
 
 from airport_surface import graph_id, load_graph
 from config import load_settings
-from flight.flight_repository import open_flight_database
+from flight.database import open_flight_database
 from match_pipeline import import_routes_from_match_results
 from route_library.repository import RouteLibraryRepository
 

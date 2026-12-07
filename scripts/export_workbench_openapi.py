@@ -14,7 +14,7 @@ from shapely.geometry import LineString
 from airport_surface import AirportGraph
 from airport_workbench.app import create_app
 from airport_workbench.graph.editor import EditorSession
-from flight.flight_repository import FlightDatabase
+from flight.database import FlightDatabase
 
 ROOT = Path(__file__).resolve().parents[1]
 OPENAPI_DIRECTORY = ROOT / "frontend" / "workbench" / "openapi"

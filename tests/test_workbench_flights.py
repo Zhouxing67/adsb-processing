@@ -23,8 +23,8 @@ from airport_workbench.flights import (
 from airport_workbench.flights.match_tasks import FlightMatchTasks
 from airport_workbench.graph.editor import EditorSession
 from flight import Flight
-from flight.flight_repository import database_flight_key
-from flight.match_result_repository import FlightMatchResultRecord
+from flight.database import database_flight_key
+from flight.match_results import FlightMatchResultRecord
 from path_map import MapMatchingError, MapMatchingFailure, MatchConfig, Path
 
 
@@ -473,8 +473,8 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
 
     import psycopg
 
-    from flight.flight_catalogue_repository import BEIJING
-    from flight.flight_repository import FlightDatabase, database_flight_key
+    from flight.catalogue import BEIJING
+    from flight.database import FlightDatabase, database_flight_key
     from tests.flight_database_fixture import reset_test_database
 
     dsn = reset_test_database()

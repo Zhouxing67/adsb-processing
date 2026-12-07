@@ -20,8 +20,8 @@ from airport_surface import (
     turn_angle_between_tangents,
 )
 
+from ..path import DirectedEdge, DirectedEdgeId, EdgeId
 from .candidates import CandidateIndex
-from .path import DirectedEdge, DirectedEdgeId, EdgeId
 from .recovery import ProjectedPoint
 
 ANGLE_COMPARISON_TOLERANCE_DEG = 1e-9

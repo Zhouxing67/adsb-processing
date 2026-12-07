@@ -11,8 +11,8 @@ import typer
 from airport_surface import load_graph
 from config import load_settings
 from flight import MovementType
-from flight.flight_catalogue_repository import BEIJING
-from flight.flight_repository import open_flight_database
+from flight.catalogue import BEIJING
+from flight.database import open_flight_database
 
 from .batch_matching import BatchMatchingRunner, DatabaseDataset
 

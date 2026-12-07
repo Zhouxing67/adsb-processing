@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from airport_surface import AirportGraph, EdgeId
-from flight.match_result_repository import (
+from flight.match_results import (
     BATCH_UPSERT_SIZE,
     FlightMatchResultRecord,
     FlightMatchResultRepository,

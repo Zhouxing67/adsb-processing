@@ -15,8 +15,8 @@ from math import hypot, inf, log, pi
 import networkx as nx
 import numpy as np
 
+from ..path import DirectedEdge, DirectedEdgeId
 from .candidates import Candidate
-from .path import DirectedEdge, DirectedEdgeId
 from .recovery import PointLike
 from .router import DirectedNetworkRouter
 from .viterbi import viterbi

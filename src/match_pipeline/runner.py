@@ -10,7 +10,7 @@ from dataclasses import asdict
 
 from airport_surface import AirportGraph, EdgeId, graph_id
 from flight import Flight
-from flight.match_result_repository import (
+from flight.match_results import (
     BATCH_UPSERT_SIZE,
     FlightMatchResultRepository,
 )

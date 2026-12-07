@@ -22,11 +22,11 @@ from pyproj import Proj
 from airport_surface import AirportGraph
 from flight import Flight, FlightObservation
 
+from .engine.runway_direction import infer_single_runway_ref
 from .matcher import Matcher
 from .models import MapMatchingError, MatchConfig
 from .path import EdgeId, Path
 from .quality import evaluate_path_coverage
-from .runway_direction import infer_single_runway_ref
 
 DEFAULT_MAX_WORKERS = 12
 DEFAULT_CHUNK_SIZE = 32

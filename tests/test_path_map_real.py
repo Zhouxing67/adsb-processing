@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from airport_surface import load_graph
-from path_map.candidates import CandidateIndex
-from path_map.router import DirectedNetworkRouter
+from path_map.engine.candidates import CandidateIndex
+from path_map.engine.router import DirectedNetworkRouter
 
 ROOT = Path(__file__).resolve().parents[1]
 GRAPH_FILE = ROOT / "data" / "graphs" / "zbaa_final.json"

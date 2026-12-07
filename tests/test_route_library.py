@@ -567,7 +567,7 @@ def test_import_matched_paths_deduplicates_before_entry_and_caches_edge_lengths(
 
 
 def test_import_routes_from_match_results_does_not_recompute_graph_id_per_path(monkeypatch):
-    from flight.match_result_repository import FlightMatchResultRecord
+    from flight.match_results import FlightMatchResultRecord
     from route_library import serialize_edges
 
     airport_graph, _ = _persisted_od_graph()

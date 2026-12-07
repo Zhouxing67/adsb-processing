@@ -13,17 +13,17 @@ from zoneinfo import ZoneInfo
 
 from airport_surface import AirportGraph
 from flight import Flight
-from flight.flight_catalogue_repository import (
+from flight.catalogue import (
     STAND_COLUMNS,
     FlightMatchStatusFilter,
 )
-from flight.flight_repository import (
+from flight.database import (
     FlightDatabase,
     StandRepository,
     database_flight_key,
     flight_source_name,
 )
-from flight.match_result_repository import FlightMatchResultRepository
+from flight.match_results import FlightMatchResultRepository
 from flight.models import FlightSummary
 from path_map import MapMatchingFailure, MatchConfig
 from utils.json_value import to_json_value

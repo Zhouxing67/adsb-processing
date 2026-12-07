@@ -386,8 +386,8 @@ def test_shared_edge_primitives_preserve_metadata_and_stand_clusters() -> None:
 
 
 def test_airport_graph_turn_angle_matches_router() -> None:
-    from path_map.candidates import CandidateIndex
-    from path_map.router import DirectedNetworkRouter
+    from path_map.engine.candidates import CandidateIndex
+    from path_map.engine.router import DirectedNetworkRouter
 
     ag = _build_flare_junction_graph()
     router = DirectedNetworkRouter(CandidateIndex(ag))

@@ -16,9 +16,9 @@ from airport_workbench.app import create_app
 from airport_workbench.flights import FlightFilter, FlightWorkbench
 from airport_workbench.graph.editor import EditorSession
 from flight import Flight
-from flight.flight_catalogue_repository import FlightMatchStatusFilter
-from flight.match_issue_repository import MatchIssueRepository
-from flight.match_result_repository import FlightMatchResultRecord
+from flight.catalogue import FlightMatchStatusFilter
+from flight.match_issues import MatchIssueRepository
+from flight.match_results import FlightMatchResultRecord
 from path_map import Path
 from route_library import RouteEntry, RouteFlightMatch, RouteLibraryRepository, RouteStatus
 from tests.flight_database_fixture import create_flight_database
@@ -1023,7 +1023,7 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
         flight_key = items[0]["flight_key"]
         assert items[0]["stand_position"] == "009"
 
-        from flight.match_result_repository import FlightMatchResultRepository
+        from flight.match_results import FlightMatchResultRepository
 
         original_delete = FlightMatchResultRepository.delete_one
         injected_error = store.database_error("simulated match_results delete failure")
