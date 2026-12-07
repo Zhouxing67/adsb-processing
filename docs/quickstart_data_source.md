@@ -39,7 +39,7 @@ psql postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb -f sql/schema/01_co
 psql postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb_test -f sql/schema/01_core_tables.sql
 ```
 
-执行后会创建核心业务表与按月分区函数：`public.flights`、`public.adsb_observations`（按 `ts` 按月分区）、`public.ingest_batches`、`public.route_library`、`public.route_flight_matches`、`public.match_issues` 与 `public.ensure_observations_month_partition()`。
+执行后会创建核心业务表与索引：`public.flights`、`public.adsb_observations`、`public.ingest_batches`、`public.route_library`、`public.flight_match_results`、`public.match_issues` 与 `public.airports_od`。
 
 ---
 
@@ -57,28 +57,23 @@ psql postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb_test -f sql/schema/
 ### 2.2 执行导入
 
 ```bash
-export ADSB_PG_DSN='postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb'
-uv run ingest_csv_to_postgres.py /path/to/M_adsb_data_2024-06-2.csv
+# 首次运行会在当前目录生成默认 ingest.toml，按需修改 [database]、[airport] 和 [[batches]] 后再次运行
+uv run ingest_csv_to_postgres.py --config ingest.toml
 ```
 
-常用参数说明：
+命令行参数说明：
 
 | 参数 / 环境变量 | 默认值 | 说明 |
 |---|---|---|
-| `ADSB_PG_DSN` / `DATABASE_URL` / `--pg-dsn` | 必填（本地回退 `config.local.toml`） | PostgreSQL 连接串；推荐用环境变量避免密码留在命令行历史。 |
-| `--source-month` | 自动从文件名推断 `YYYY-MM` | 批次月份标签，如 `2024-06`。 |
-| `--boundary-path` | 自动查找当前目录/脚本目录的 `airport_boundary.geojson` | 机场边界 GeoJSON 路径。 |
-| `--airport-name` / `--airport-iata` | `北京首都` / `PEK` | 目标机场中文名与 IATA 代码。 |
-| `--max-groundspeed-kt` | `30.0` | 场面低速过滤阈值（节，内部已完成 `km/h -> kt` 换算）。 |
-| `--skip-existing` | 关闭 | 若 `public.ingest_batches` 已有该月份记录，直接跳过不扫描 CSV。 |
-| `--dry-run` | 关闭 | 仅用 DuckDB 扫描过滤并打印统计，不连接或写入 PostgreSQL。 |
-| `--note` | 无 | 写入 `public.ingest_batches.note` 的备注。 |
+| `--config` | `ingest.toml` | TOML 配置文件路径（包含数据库连接、机场边界、过滤阈值及批次列表）。 |
+| `--dry-run` | 关闭 | 仅用 DuckDB 扫描验证 CSV 并打印统计，不写入 PostgreSQL。 |
+| `ADSB_PG_DSN` / `DATABASE_URL` | 可选 | 环境变量形式的 PostgreSQL 连接串，可替代配置文件中的明文密码。 |
 
 ### 2.3 内部执行机制与幂等性
 
-1. **前置校验（fail-fast）**：先连接 PG 检查核心表与分区函数是否已就绪（未建表立刻报错退出），随后断开连接。
+1. **前置校验（fail-fast）**：先连接 PG 检查核心表是否已就绪（未建表立刻报错退出）。
 2. **DuckDB 内存流式清洗**：通过 DuckDB `spatial` 扩展多线程读取原始 CSV，完成 bbox 预筛、`ST_Contains` 空间裁剪、低速过滤、北京时间转 UTC、轨迹点去重与按航班聚合（不产生本地中间文件）。
-3. **单事务原子入库**：确保对应 UTC 月分区存在后，在单事务内替换当月观测点（`DELETE` + `COPY FROM STDIN`）、upsert `public.flights` 并更新 `public.ingest_batches`。重导保留人工机位覆盖。
+3. **单事务原子入库**：在单事务内替换当月观测点（`DELETE` + `COPY FROM STDIN`）、upsert `public.flights` 并更新 `public.ingest_batches`。
 
 ---
 

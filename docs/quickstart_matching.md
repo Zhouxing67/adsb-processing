@@ -42,28 +42,21 @@ uv run adsb match batch
 - 批处理以只读连接依次处理进港和离港，按 `flight_id` 顺序读取输入。默认按 CPU 数选择 1–12 个工作进程，多进程结果按完成批次写出。默认每处理 100 条刷新进度，传 `--progress-interval 0` 可关闭进度输出；正常匹配失败会记录原因并继续下一条。
 - **小规模快速验证**：可直接传 `--limit 10`（或在 `config.local.toml` 的 `[batch]` 中设置 `limit = 10`；进、离港各最多 10 条；设为 `0` 生成零航班报告；省略则处理全量）。
 
-每次运行按北京时间在 `outputs/path_map/<YYYYMMDD_HHMMSS>/` 生成四类结果文件：
-
-| 文件 | 内容 |
-|---|---|
-| `graph.json` | 本次匹配使用的机场图快照。 |
-| `paths.jsonl` | 按有向边序列去重的路径，关联图内容标识 `graph_id`。 |
-| `matches.jsonl` | 每条航班的匹配结果（含 `stand_ref`、`runway_ref`）；成功记录引用 `path_id`，失败记录保存分类和原因。 |
-| `summary.json` | 整次运行及进港、离港两个批次的统计汇总（成功率、失败分类、耗时、去重路径数）。 |
+批处理结果直接持久化写入 PostgreSQL `public.flight_match_results` 表，同时按北京时间在 `outputs/path_map/<YYYYMMDD_HHMMSS>/` 输出本地汇总报告 `summary.json`（包含进港、离港的成功率、失败分类、耗时等统计）。
 
 ### 2.2 将批处理结果导入路径库（PostgreSQL 持久化）
 
-批处理完成后，将本次运行的去重路径导入 `public.route_library`（按 `(graph_id, movement, stand_ref, runway_ref)` 索引）：
+批处理完成后，从 `public.flight_match_results` 将当前图版本下匹配成功的去重路径导入 `public.route_library`（按 `(graph_id, movement, stand_ref, runway_ref)` 索引）：
 
 ```powershell
 # 默认模式：替换当前 graph_id 下旧的 candidate 路径，保留已审校/手动路径
-uv run adsb routes import outputs/path_map/<YYYYMMDD_HHMMSS>
+uv run adsb routes import
 
-# 增量追加模式：保留已有 candidate，仅追加本次新出现的路径
-uv run adsb routes import --append outputs/path_map/<YYYYMMDD_HHMMSS>
+# 指定机场图文件或增量追加模式（保留已有 candidate，仅追加新路径）
+uv run adsb routes import --graph data/output/airport_graph.json --append
 ```
 
-导入器按快照声明的 `graph_id` 解析路径，检查有向边是否存在、是否连续。导入完成后，命令会输出新增路径数和已有路径数。
+导入器按机场图的 `graph_id` 读取已持久化匹配结果，校验有向边序列并建立关联。导入完成后，命令会输出新增路径数和已有路径数。
 
 ---
 
@@ -83,7 +76,7 @@ uv run adsb match workbench
 2. **提交匹配任务**：勾选待匹配航班（支持跨页、本页或当前筛选全部结果），点击「匹配所选航班」提交，界面实时展示等待/运行中/成功/失败汇总。
 3. **地图轨迹对比**：将航班加入地图，对比虚线原始 ADS-B 轨迹与实线匹配路径；点击「并排」可同时浏览列表与地图。
 4. **观测详情**：点击「详情」查看按时间排序的观测点（默认每页 100 条），支持单点地图定位及展开全部字段。
-5. **机位人工编辑**：机位列支持行内编辑，保存时写入 `public.flights.stand_override`（与原始 `raw_stand_position` 解耦，重导原始 CSV 不会覆盖人工修正）。
+5. **机位人工编辑**：机位列支持行内编辑，保存时在同一事务内更新 `public.flights.stand` 并清理当前图上的旧匹配结果，地图与缓存同步刷新。
 6. **路径库审校与异常归档**：在路径库审校候选路径，在航班面板的「更多筛选」中通过「异常路径」查看匹配成功且已关联驳回路径的航班。异常归档由手工管理。工作台始终增量入库，已有候选路径会保留。CLI 的 `adsb routes import` 默认替换旧候选，传 `--append` 可增量入库。
 
 > 匹配任务队列与临时路径缓存在服务端内存中，关闭浏览器标签页不会中断任务；按 `Ctrl+C` 停止服务时，正在处理的航班会完成、排队任务取消。重启后需重新提交内存匹配任务，但已提交的**机位编辑、路径库审校与异常归档**均已持久化在 PostgreSQL 中。
