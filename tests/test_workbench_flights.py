@@ -762,9 +762,7 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
 
 def test_core_schema_upgrades_legacy_flights_table_and_creates_indexes() -> None:
     import psycopg
-    from flight_database_fixture import _psycopg_dsn, test_database_dsn
-
-    from db import apply_core_schema
+    from flight_database_fixture import _psycopg_dsn, apply_core_schema, test_database_dsn
 
     dsn = test_database_dsn()
     with psycopg.connect(_psycopg_dsn(dsn), autocommit=True) as conn:

@@ -1,19 +1,20 @@
-"""Shared PostgreSQL connection and schema helpers."""
+"""Shared PostgreSQL connection, ORM base, and pagination helpers."""
 
 from .connection import (
-    CORE_SCHEMA_SQL,
+    Base,
     ConnectionProvider,
     DatabaseSession,
     PostgresConnection,
-    apply_core_schema,
     normalize_postgres_dsn,
 )
+from .pagination import Page, paginate
 
 __all__ = [
-    "CORE_SCHEMA_SQL",
+    "Base",
     "ConnectionProvider",
     "DatabaseSession",
+    "Page",
     "PostgresConnection",
-    "apply_core_schema",
     "normalize_postgres_dsn",
+    "paginate",
 ]

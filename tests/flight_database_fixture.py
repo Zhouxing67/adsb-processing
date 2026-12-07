@@ -7,15 +7,28 @@ import math
 import os
 from collections.abc import Sequence
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import psycopg
 
-from db import apply_core_schema
 from flight import Flight
 from flight.flight_repository import FlightDatabase
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CORE_SCHEMA_SQL = REPO_ROOT / "sql" / "schema" / "01_core_tables.sql"
 DEFAULT_TEST_DATABASE_DSN = "postgresql+psycopg://postgres:123456@127.0.0.1:5432/adsb_test"
+
+
+def apply_core_schema(
+    connection: psycopg.Connection[Any],
+    schema_path: Path = CORE_SCHEMA_SQL,
+) -> None:
+    """Apply the canonical PostgreSQL DDL file to an open psycopg connection."""
+    sql = schema_path.read_text(encoding="utf-8")
+    with connection.cursor() as cur:
+        cur.execute(sql)
+    connection.commit()
 
 
 def test_database_dsn() -> str:

@@ -1,18 +1,19 @@
-"""PostgreSQL connections and schema helpers via SQLAlchemy + psycopg."""
+"""PostgreSQL connections via SQLAlchemy + psycopg."""
 
 from __future__ import annotations
 
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any, Protocol
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import DeclarativeBase, Session
 from sqlalchemy.pool import QueuePool
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-CORE_SCHEMA_SQL = REPO_ROOT / "sql" / "schema" / "01_core_tables.sql"
+
+class Base(DeclarativeBase):
+    """Shared SQLAlchemy 2.0 declarative base for PostgreSQL table mappings."""
 
 
 def normalize_postgres_dsn(dsn: str) -> str:
@@ -27,29 +28,6 @@ def normalize_postgres_dsn(dsn: str) -> str:
     if cleaned.startswith("postgres://"):
         return "postgresql+psycopg://" + cleaned.removeprefix("postgres://")
     raise ValueError(f"Unsupported database DSN scheme (expected postgresql://): {dsn!r}")
-
-
-def apply_core_schema(target: Any, schema_path: Path = CORE_SCHEMA_SQL) -> None:
-    """Apply the canonical PostgreSQL DDL file to an open connection or PostgresConnection."""
-    sql = schema_path.read_text(encoding="utf-8")
-    if isinstance(target, PostgresConnection):
-        raw_conn = target.raw_connection()
-        try:
-            with raw_conn.cursor() as cur:
-                cur.execute(sql)
-            raw_conn.commit()
-        finally:
-            raw_conn.close()
-        return
-
-    if hasattr(target, "cursor"):
-        with target.cursor() as cur:
-            cur.execute(sql)
-        if hasattr(target, "commit"):
-            target.commit()
-        return
-
-    target.execute(sql)
 
 
 class DatabaseSession:
@@ -71,13 +49,16 @@ class ConnectionProvider(Protocol):
     @contextmanager
     def connection(self, *, write: bool = False) -> Generator[DatabaseSession]: ...
 
+    @contextmanager
+    def session(self, *, write: bool = False) -> Generator[Session]: ...
+
 
 class TransactionConnection:
-    """Explicit transaction-bound connection source implementing ConnectionProvider."""
+    """Explicit transaction-bound session source implementing ConnectionProvider."""
 
     def __init__(
         self,
-        session: DatabaseSession,
+        session: Session,
         *,
         database_error: type[Exception] = SQLAlchemyError,
     ) -> None:
@@ -87,6 +68,10 @@ class TransactionConnection:
 
     @contextmanager
     def connection(self, *, write: bool = False) -> Generator[DatabaseSession]:
+        yield DatabaseSession(self._session.connection())
+
+    @contextmanager
+    def session(self, *, write: bool = False) -> Generator[Session]:
         yield self._session
 
 
@@ -110,9 +95,6 @@ class PostgresConnection:
             connect_args=connect_args,
         )
 
-    def raw_connection(self) -> Any:
-        return self._engine.raw_connection()
-
     def close(self) -> None:
         self._engine.dispose()
 
@@ -121,11 +103,12 @@ class PostgresConnection:
         """Open an explicit write transaction shared by repositories bound to the yielded handle."""
         if self.read_only:
             raise PermissionError("Database connection is read-only")
-        with self._engine.begin() as connection:
-            yield TransactionConnection(
-                DatabaseSession(connection),
-                database_error=self.database_error,
-            )
+        with Session(self._engine) as session:
+            with session.begin():
+                yield TransactionConnection(
+                    session,
+                    database_error=self.database_error,
+                )
 
     @contextmanager
     def connection(self, *, write: bool = False) -> Generator[DatabaseSession]:
@@ -134,3 +117,15 @@ class PostgresConnection:
         scope = self._engine.begin() if write else self._engine.connect()
         with scope as connection:
             yield DatabaseSession(connection)
+
+    @contextmanager
+    def session(self, *, write: bool = False) -> Generator[Session]:
+        """Open a SQLAlchemy 2.0 ORM/Core Session."""
+        if write and self.read_only:
+            raise PermissionError("Database connection is read-only")
+        with Session(self._engine) as session:
+            if write:
+                with session.begin():
+                    yield session
+            else:
+                yield session
