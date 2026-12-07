@@ -1,16 +1,16 @@
+from datetime import datetime, timezone
 from pathlib import Path
 
 import networkx as nx
-import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from flight_builders import make_flight
 from pyproj import Proj
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
 from airport_workbench.app import create_app
 from airport_workbench.graph.editor import EditorSession
-from flight import Flight
 
 
 @pytest.mark.parametrize(
@@ -27,15 +27,11 @@ def test_capabilities_keep_server_permissions(
     session = EditorSession(AirportGraph(graph, Proj("EPSG:32650")))
     flights = (
         [
-            Flight(
-                pd.DataFrame(
-                    {
-                        "flight_id": ["one", "one"],
-                        "timestamp": ["2024-01-01 00:00:00", "2024-01-01 00:01:00"],
-                        "longitude": [116.0, 116.001],
-                        "latitude": [40.0, 40.001],
-                    }
-                )
+            make_flight(
+                "one",
+                [(116.0, 40.0), (116.001, 40.001)],
+                start_time=datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+                step_seconds=60,
             )
         ]
         if with_flights

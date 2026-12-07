@@ -6,7 +6,6 @@ from dataclasses import asdict
 
 import networkx as nx
 import numpy as np
-import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from pyproj import Proj, Transformer
@@ -65,31 +64,32 @@ def FlightWorkbench(
 
 
 def flight(identifier: str, numbers: tuple[str, str] | None = None) -> Flight:
-    frame = pd.DataFrame(
-        {
-            "flight_id": [identifier, identifier],
-            "timestamp": ["2024-01-01 00:00:00", "2024-01-01 00:01:00"],
-            "longitude": [116.0, 116.001],
-            "latitude": [40.0, 40.001],
-        }
+    from datetime import datetime, timezone
+
+    from flight_builders import make_flight
+
+    metadata = [{"number": n} for n in numbers] if numbers else None
+    return make_flight(
+        identifier,
+        [(116.0, 40.0), (116.001, 40.001)],
+        start_time=datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+        step_seconds=60,
+        observation_metadata=metadata,
     )
-    if numbers:
-        frame["number"] = numbers
-    return Flight(frame)
 
 
 def flight_with_points(identifier: str, point_count: int) -> Flight:
-    return Flight(
-        pd.DataFrame(
-            {
-                "flight_id": [identifier] * point_count,
-                "timestamp": pd.date_range(
-                    "2024-01-01", periods=point_count, freq="1min", tz="UTC"
-                ),
-                "longitude": np.linspace(116.0, 116.01, point_count),
-                "latitude": np.linspace(40.0, 40.01, point_count),
-            }
-        )
+    from datetime import datetime, timezone
+
+    from flight_builders import make_flight
+
+    lons = np.linspace(116.0, 116.01, point_count)
+    lats = np.linspace(40.0, 40.01, point_count)
+    return make_flight(
+        identifier,
+        [(float(lon), float(lat)) for lon, lat in zip(lons, lats)],
+        start_time=datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+        step_seconds=60,
     )
 
 
@@ -356,7 +356,8 @@ def test_batch_rejects_unknown_atomically_and_reports_skip_reasons() -> None:
 
 def test_observation_detail_is_paginated_and_can_expand_fields() -> None:
     item = flight_with_points("many", 205)
-    item = Flight({**row, "source_month": "2024-06"} for row in item.rows)
+    for obs in item.observations:
+        obs.metadata["source_month"] = "2024-06"
     workbench = FlightWorkbench(SmallGraph(), [item])
     key = next(iter(workbench.items))
 
@@ -382,17 +383,17 @@ def test_real_path_and_nan_fields_serialize_through_all_endpoints(monkeypatch) -
     graph.add_node("2", pos=b)
     graph.add_edge("1", "2", key=0, geometry=LineString([a, b]))
     airport_graph = AirportGraph(graph, projection)
-    item = Flight(
-        pd.DataFrame(
-            {
-                "flight_id": ["real", "real"],
-                "NUMBER": ["CCA123", "CCA123"],
-                "altitude": [np.nan, np.nan],
-                "timestamp": pd.date_range("2026-01-01", periods=2, freq="1min", tz="UTC"),
-                "longitude": [a[0], b[0]],
-                "latitude": [a[1], b[1]],
-            }
-        )
+    from datetime import datetime, timezone
+
+    from flight_builders import make_flight
+
+    item = make_flight(
+        "real",
+        [a, b],
+        start_time=datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+        step_seconds=60,
+        number="CCA123",
+        observation_metadata=[{"altitude": np.nan}, {"altitude": np.nan}],
     )
     key = database_flight_key("departure", item.flight_id)
     store = _flight_database_factory([item], ["departure"])
@@ -903,3 +904,95 @@ def test_persist_failure_surfaces_error_and_reuses_path_on_retry(
         assert match_calls == 1
     finally:
         workbench.close()
+
+
+@pytest.mark.parametrize(
+    "legacy_links",
+    [
+        [("R1", "departure", "FAIL1")],
+        [("R1", "departure", "ORPHAN1")],
+        [("R1", "departure", "OTHER"), ("R2", "departure", "OTHER")],
+        [("R1", "arrival", "OTHER")],
+    ],
+    ids=["failed", "orphan", "ambiguous-success", "wrong-route-movement"],
+)
+def test_core_schema_preserves_unmappable_route_links(
+    legacy_links: list[tuple[str, str, str]],
+) -> None:
+    import psycopg
+    from flight_database_fixture import _psycopg_dsn, apply_core_schema, reset_test_database
+
+    dsn = reset_test_database()
+    with psycopg.connect(_psycopg_dsn(dsn)) as conn:
+        conn.execute(
+            """
+            INSERT INTO public.route_library (
+                route_id, graph_id, movement, stand_ref, runway_ref,
+                runway_interface_node, edges_json, edge_count, total_length_m
+            ) VALUES
+                ('R1', 'G1', 'departure', '009', '01', '3', '[]', 1, 10.0),
+                ('R2', 'G1', 'departure', '009', '01', '3', '[]', 1, 12.0)
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO public.flight_match_results (
+                graph_id, movement, flight_id, status
+            ) VALUES
+                ('G1', 'departure', 'OK1', 'success'),
+                ('G1', 'departure', 'OTHER', 'success'),
+                ('G1', 'arrival', 'OTHER', 'success'),
+                ('G1', 'departure', 'FAIL1', 'failed')
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE public.route_flight_matches (
+                route_id TEXT NOT NULL,
+                movement TEXT NOT NULL,
+                flight_id TEXT NOT NULL,
+                PRIMARY KEY (route_id, movement, flight_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO public.route_flight_matches (route_id, movement, flight_id) VALUES
+                ('R1', 'departure', 'OK1')
+            """
+        )
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO public.route_flight_matches VALUES (%s, %s, %s)", legacy_links
+            )
+        conn.commit()
+
+    with psycopg.connect(_psycopg_dsn(dsn)) as conn:
+        with pytest.raises(psycopg.errors.RaiseException, match="Cannot drop"):
+            apply_core_schema(conn)
+        conn.rollback()
+
+    with psycopg.connect(_psycopg_dsn(dsn)) as conn:
+        assert (
+            conn.execute("SELECT to_regclass('public.route_flight_matches')").fetchone()[0]
+            is not None
+        )
+        assert set(conn.execute("SELECT * FROM public.route_flight_matches")) == {
+            ("R1", "departure", "OK1"), *legacy_links,
+        }
+        assert conn.execute(
+            "SELECT COUNT(*) FROM public.flight_match_results WHERE route_id IS NOT NULL"
+        ).fetchone() == (0,)
+        conn.execute("DELETE FROM public.route_flight_matches WHERE flight_id <> 'OK1'")
+        conn.commit()
+
+    with psycopg.connect(_psycopg_dsn(dsn)) as conn:
+        apply_core_schema(conn)
+        rows = dict(
+            conn.execute(
+                "SELECT flight_id, route_id FROM public.flight_match_results ORDER BY flight_id"
+            ).fetchall()
+        )
+        assert rows == {"FAIL1": None, "OTHER": None, "OK1": "R1"}
+        legacy_table = conn.execute("SELECT to_regclass('public.route_flight_matches')").fetchone()
+        assert legacy_table is not None and legacy_table[0] is None

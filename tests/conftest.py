@@ -4,20 +4,16 @@ from flight_database_fixture import create_flight_database
 
 @pytest.fixture
 def flight_samples():
-    import pandas as pd
+    from datetime import datetime, timezone
 
-    from flight import Flight
+    from flight_builders import make_flight
 
     return [
-        Flight(
-            pd.DataFrame(
-                {
-                    "flight_id": ["sample", "sample"],
-                    "timestamp": ["2024-01-01 00:00:00", "2024-01-01 00:01:00"],
-                    "longitude": [0.0, 0.001],
-                    "latitude": [0.0, 0.001],
-                }
-            )
+        make_flight(
+            "sample",
+            [(0.0, 0.0), (0.001, 0.001)],
+            start_time=datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+            step_seconds=60,
         )
     ]
 

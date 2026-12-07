@@ -370,7 +370,7 @@ class _RawMatchInput:
     def to_flight(self) -> Flight:
         flight_id = self.flight_id
         observations = tuple(
-            FlightObservation.from_trusted(
+            FlightObservation(
                 flight_id=flight_id,
                 timestamp=_EPOCH_UTC,
                 longitude=lon,
@@ -378,7 +378,7 @@ class _RawMatchInput:
             )
             for lon, lat in zip(self.longitudes, self.latitudes)
         )
-        return Flight.from_database(
+        return Flight(
             flight_id=flight_id,
             movement=self.movement,
             observations=observations,

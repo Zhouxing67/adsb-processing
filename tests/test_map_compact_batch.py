@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import networkx as nx
-import pandas as pd
 from fastapi.testclient import TestClient
+from flight_builders import make_flight
 from pyproj import Proj
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
 from airport_workbench.app import create_app
 from airport_workbench.graph.editor import EditorSession
-from flight import Flight
 from path_map import Path
 from route_library import RouteEntry, RouteLibraryRepository
 from tests.flight_database_fixture import create_flight_database
@@ -41,40 +42,26 @@ def _mini_graph() -> AirportGraph:
 
 
 def _two_flights_db():
-    f1 = Flight(
-        pd.DataFrame(
-            {
-                "flight_id": ["F1", "F1", "F1"],
-                "number": ["CA1", "CA1", "CA1"],
-                "timestamp": [
-                    "2024-06-15 00:05:00+08:00",
-                    "2024-06-15 00:05:10+08:00",
-                    "2024-06-15 00:05:20+08:00",
-                ],
-                "longitude": [116.59, 116.595, 116.60],
-                "latitude": [40.07, 40.07, 40.07],
-                "dep_stand_position": ["009", "009", "009"],
-                "org_runway": ["01", "01", "01"],
-            }
-        ),
+    beijing = timezone(timedelta(hours=8))
+    f1 = make_flight(
+        "F1",
+        [(116.59, 40.07), (116.595, 40.07), (116.60, 40.07)],
         movement="departure",
+        number="CA1",
+        start_time=datetime(2024, 6, 15, 0, 5, 0, tzinfo=beijing).astimezone(timezone.utc),
+        step_seconds=10,
+        dep_stand_position="009",
+        org_runway="01",
     )
-    f2 = Flight(
-        pd.DataFrame(
-            {
-                "flight_id": ["F2", "F2"],
-                "number": ["CA2", "CA2"],
-                "timestamp": [
-                    "2024-06-15 00:10:00+08:00",
-                    "2024-06-15 00:10:10+08:00",
-                ],
-                "longitude": [116.60, 116.59],
-                "latitude": [40.07, 40.07],
-                "arr_stand_position": ["009", "009"],
-                "dst_runway": ["01", "01"],
-            }
-        ),
+    f2 = make_flight(
+        "F2",
+        [(116.60, 40.07), (116.59, 40.07)],
         movement="arrival",
+        number="CA2",
+        start_time=datetime(2024, 6, 15, 0, 10, 0, tzinfo=beijing).astimezone(timezone.utc),
+        step_seconds=10,
+        arr_stand_position="009",
+        dst_runway="01",
     )
     return create_flight_database([f1, f2], movement_types=["departure", "arrival"])
 

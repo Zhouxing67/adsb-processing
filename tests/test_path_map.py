@@ -4,7 +4,6 @@ import json
 from datetime import datetime, timezone
 
 import networkx as nx
-import pandas as pd
 import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString, Point
@@ -63,26 +62,29 @@ def straight_od_graph() -> tuple[AirportGraph, Transformer]:
 
 @pytest.mark.parametrize("direction", [MovementType.ARRIVAL, MovementType.DEPARTURE])
 def test_get_od_uses_direction_and_preserves_physical_runway(direction):
+    from dataclasses import replace
+
     graph, transform = straight_od_graph()
     points = [(450_001, 4_428_000), (450_026, 4_428_000)]
     departure = direction == MovementType.DEPARTURE
-    flight = make_flight(transform, points if departure else points[::-1], movement=direction)
-    rows = flight.rows
+    flight = make_flight(transform, points if departure else points[::-1], movement=direction.value)
     column = "org_runway" if departure else "dst_runway"
     config = MatchConfig(candidate_radius=1)
-    reported = get_od(graph, Flight(rows), direction, config=config)
+    reported = get_od(graph, replace(flight, movement=None), direction, config=config)
     expected = ("009", "01") if departure else ("01", "009")
     assert (reported.origin, reported.destination) == expected
     assert reported.runway_source == "reported"
-    inferred = Matcher(graph, config).get_od(
-        Flight([{**row, column: None} for row in rows], movement=direction)
-    )
+    inferred = Matcher(graph, config).get_od(replace(flight, **{column: None}))
     assert inferred.runway_source == "inferred"
     assert inferred.runway_ref == "01/19"
     assert graph.graph.edges[inferred.runway_hit_edge]["aeroway"] == "runway"
 
     with pytest.raises(MapMatchingError) as conflict:
-        get_od(graph, Flight([rows[0], {**rows[1], column: "19"}]), direction)
+        get_od(
+            graph,
+            replace(flight, movement=None, od_error=f"Conflicting OD fields: {column}"),
+            direction,
+        )
     assert conflict.value.code == MapMatchingFailure.INVALID_OD
     with pytest.raises(MapMatchingError) as mismatch:
         get_od(graph, flight, "arrival" if departure else "departure")
@@ -91,20 +93,9 @@ def test_get_od_uses_direction_and_preserves_physical_runway(direction):
 
 def test_reusing_matcher_does_not_mutate_graph_or_change_result():
     airport_graph, to_wgs84 = straight_od_graph()
-    points = [to_wgs84.transform(x, 4_428_000.0) for x in (450_001.0, 450_009.0, 450_019.0)]
-    flight = Flight(
-        pd.DataFrame(
-            {
-                "flight_id": ["test"] * len(points),
-                "dep_stand_position": "009",
-                "org_runway": "01",
-                "arr_stand_position": "009",
-                "dst_runway": "01",
-                "timestamp": pd.date_range("2026-01-01", periods=len(points), freq="5s", tz="UTC"),
-                "longitude": [point[0] for point in points],
-                "latitude": [point[1] for point in points],
-            }
-        ),
+    flight = make_flight(
+        to_wgs84,
+        [(x, 4_428_000.0) for x in (450_001.0, 450_009.0, 450_019.0)],
         movement="departure",
     )
     matcher = Matcher(
@@ -125,21 +116,19 @@ def test_reusing_matcher_does_not_mutate_graph_or_change_result():
 def make_flight(
     to_wgs84: Transformer, points: list[tuple[float, float]], *, movement="departure"
 ) -> Flight:
+    from flight_builders import make_flight as build_flight
+
     lon_lat = [to_wgs84.transform(x, y) for x, y in points]
-    return Flight(
-        pd.DataFrame(
-            {
-                "flight_id": ["test"] * len(points),
-                "dep_stand_position": "009",
-                "org_runway": "01",
-                "arr_stand_position": "009",
-                "dst_runway": "01",
-                "timestamp": pd.date_range("2026-01-01", periods=len(points), freq="5s", tz="UTC"),
-                "longitude": [point[0] for point in lon_lat],
-                "latitude": [point[1] for point in lon_lat],
-            }
-        ),
-        movement=movement,
+    resolved_movement = movement.value if isinstance(movement, MovementType) else movement
+    return build_flight(
+        "test",
+        lon_lat,
+        movement=resolved_movement,
+        step_seconds=5,
+        dep_stand_position="009",
+        org_runway="01",
+        arr_stand_position="009",
+        dst_runway="01",
     )
 
 
@@ -238,21 +227,22 @@ def test_database_flight_matches_using_its_od(
     if movement == "arrival":
         points.reverse()
         expected = tuple((v, u, key) for u, v, key in reversed(expected))
-    sample_rows = [
-        {
-            "flight_id": "flight",
-            "timestamp": f"2026-01-01 00:00:0{i}+08:00",
-            "longitude": to_wgs84.transform(px, y)[0],
-            "latitude": to_wgs84.transform(px, y)[1],
-            stand_column: " 009 " if i == 1 else None,
-            runway_column: " 01 ",
-            "number": "CA123",
-            "sche_dep": "2026-01-01 08:00:00+08:00",
-        }
-        for i, px in enumerate(points)
-    ]
+    from dataclasses import replace
+
+    from flight_builders import make_flight as build_flight
+
+    sample_flight = build_flight(
+        "flight",
+        [to_wgs84.transform(px, y) for px in points],
+        movement=movement,
+        start_time=datetime(2025, 12, 31, 16, 0, 0, tzinfo=timezone.utc),
+        step_seconds=1,
+        number="CA123",
+        sche_dep=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        **{stand_column: "009", runway_column: "01"},
+    )
     database = create_flight_database(
-        [Flight(sample_rows, movement=movement)],
+        [sample_flight],
         movement_types=[movement],
     )
     try:
@@ -271,15 +261,9 @@ def test_database_flight_matches_using_its_od(
             assert matcher.map_flight(flight).edge_ids == expected
     finally:
         database.close()
-    missing_runway = Flight(
-        [{**row, runway_column: None} for row in flight.rows],
-        movement=movement,
-    )
+    missing_runway = replace(flight, **{runway_column: None})
     assert matcher.map_flight(missing_runway).edge_ids == expected
-    missing_stand = Flight(
-        [{**row, stand_column: None} for row in flight.rows],
-        movement=movement,
-    )
+    missing_stand = replace(flight, **{stand_column: None})
     with pytest.raises(MapMatchingError, match="Missing flight OD"):
         matcher.map_flight(missing_stand)
 
@@ -595,14 +579,18 @@ def test_runway_roll_observations_disambiguate_symmetric_runway_entries():
     add_line("3", "5", 0, [coords["3"], coords["5"]], aeroway="runway", ref="01/19")
     airport_graph = AirportGraph(graph, projection)
 
+    from dataclasses import replace
+
     # Departure rolls north on the runway; missing runway_ref should still match north entry
     # and trim runway edges from the returned path.
-    flight = make_flight(
-        to_wgs84,
-        [(x0 - 110, y0), (x0 - 85, y0), (x0, y0 + 80), (x0, y0 + 160)],
-        movement="departure",
+    flight = replace(
+        make_flight(
+            to_wgs84,
+            [(x0 - 110, y0), (x0 - 85, y0), (x0, y0 + 80), (x0, y0 + 160)],
+            movement="departure",
+        ),
+        org_runway=None,
     )
-    flight = Flight([{**row, "org_runway": None} for row in flight.rows], movement="departure")
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=30))
 
     path = matcher.map_flight(flight)
@@ -611,16 +599,20 @@ def test_runway_roll_observations_disambiguate_symmetric_runway_entries():
 
 
 def test_missing_runway_ref_requires_runway_end_observation():
+    from dataclasses import replace
+
     airport_graph, to_wgs84 = pushback_airport_graph(with_detour_loop=False)
     x0, y0 = 450_000.0, 4_428_000.0
     # Track stops on a non-interface taxiway (2->3) without reaching the runway interface,
     # and runway_ref is missing.
-    flight = make_flight(
-        to_wgs84,
-        [(x0, y0 - 20), (x0, y0 + 40)],
-        movement="departure",
+    flight = replace(
+        make_flight(
+            to_wgs84,
+            [(x0, y0 - 20), (x0, y0 + 40)],
+            movement="departure",
+        ),
+        org_runway=None,
     )
-    flight = Flight([{**row, "org_runway": None} for row in flight.rows], movement="departure")
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=20))
 
     with pytest.raises(MapMatchingError, match="Missing flight OD") as exc_info:
@@ -631,6 +623,8 @@ def test_missing_runway_ref_requires_runway_end_observation():
 
 @pytest.mark.parametrize("movement", ["departure", "arrival"])
 def test_phase1_pure_trajectory_succeeds_without_od_labels(movement):
+    from dataclasses import replace
+
     airport_graph, to_wgs84 = straight_od_graph()
     # Points traverse stand (1->2), runway-interface taxiway (2->3), and runway roll (3->5).
     points = [(450_002, 4_428_000), (450_015, 4_428_000), (450_026, 4_428_000)]
@@ -639,18 +633,12 @@ def test_phase1_pure_trajectory_succeeds_without_od_labels(movement):
         points = points[::-1]
         expected = (("3", "2", 1), ("2", "1", 0))
     base = make_flight(to_wgs84, points, movement=movement)
-    unlabeled = Flight(
-        [
-            {
-                **row,
-                "dep_stand_position": None,
-                "arr_stand_position": None,
-                "org_runway": None,
-                "dst_runway": None,
-            }
-            for row in base.rows
-        ],
-        movement=movement,
+    unlabeled = replace(
+        base,
+        dep_stand_position=None,
+        arr_stand_position=None,
+        org_runway=None,
+        dst_runway=None,
     )
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=1.0))
 
@@ -805,14 +793,18 @@ def test_phase2_rejects_path_terminating_on_intersecting_other_runway():
     add_line("4", "5", 0, aeroway="runway", ref="18/36")
     airport_graph = AirportGraph(graph, projection)
 
+    from dataclasses import replace
+
     # Only path to reported runway 18 traverses runway 09/27 (3->4) into runway intersection 4.
     # After trimming runway 18 edges, the path ends on runway 09/27 with od=None and must fail.
-    flight = make_flight(
-        to_wgs84,
-        [(x0 + 30, y0), (x0 + 100, y0), (x0 + 200, y0)],
-        movement="departure",
+    flight = replace(
+        make_flight(
+            to_wgs84,
+            [(x0 + 30, y0), (x0 + 100, y0), (x0 + 200, y0)],
+            movement="departure",
+        ),
+        org_runway="18",
     )
-    flight = Flight([{**row, "org_runway": "18"} for row in flight.rows], movement="departure")
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=20))
 
     with pytest.raises(MapMatchingError, match="target runway interface") as exc_info:

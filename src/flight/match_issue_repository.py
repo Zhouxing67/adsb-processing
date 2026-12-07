@@ -7,9 +7,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from sqlalchemy import delete, exists, literal, select, tuple_
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
 from db import ConnectionProvider
 
-MATCH_ISSUES_TABLE = "public.match_issues"
+from .tables import FlightRow, MatchIssueRow
+
 BATCH_MUTATION_SIZE = 200
 
 
@@ -28,6 +32,17 @@ class MatchIssueEntry:
     created_at: datetime | None = None
 
 
+def _row_to_entry(row: MatchIssueRow) -> MatchIssueEntry:
+    return MatchIssueEntry(
+        issue_id=row.issue_id,
+        movement=row.movement,
+        flight_id=row.flight_id,
+        reason=row.reason,
+        graph_id=row.graph_id,
+        created_at=row.created_at,
+    )
+
+
 class MatchIssueRepository:
     """Manage archived problematic flights in public.match_issues."""
 
@@ -35,30 +50,23 @@ class MatchIssueRepository:
         self._database = database
 
     def list_all(self, *, catalogue_only: bool = False) -> list[MatchIssueEntry]:
-        visible_filter = (
-            "WHERE EXISTS (SELECT 1 FROM public.flights f "
-            "WHERE f.movement = issue.movement AND f.flight_id = issue.flight_id "
-            "AND f.start_time IS NOT NULL AND f.end_time IS NOT NULL) "
-            if catalogue_only
-            else ""
+        stmt = select(MatchIssueRow).order_by(
+            MatchIssueRow.created_at.desc(), MatchIssueRow.issue_id
         )
-        with self._database.connection() as connection:
-            rows = connection.execute(
-                f"SELECT issue_id, movement, flight_id, reason, graph_id, created_at "
-                f"FROM {MATCH_ISSUES_TABLE} issue {visible_filter}"
-                "ORDER BY created_at DESC, issue_id"
-            ).fetchall()
-            return [
-                MatchIssueEntry(
-                    issue_id=str(issue_id),
-                    movement=str(movement),
-                    flight_id=str(flight_id),
-                    reason=str(reason) if reason is not None else None,
-                    graph_id=str(graph_id) if graph_id is not None else None,
-                    created_at=created_at,
+        if catalogue_only:
+            stmt = stmt.where(
+                exists(
+                    select(literal(1)).where(
+                        FlightRow.movement == MatchIssueRow.movement,
+                        FlightRow.flight_id == MatchIssueRow.flight_id,
+                        FlightRow.start_time.is_not(None),
+                        FlightRow.end_time.is_not(None),
+                    )
                 )
-                for issue_id, movement, flight_id, reason, graph_id, created_at in rows
-            ]
+            )
+        with self._database.session() as session:
+            rows = session.scalars(stmt).all()
+        return [_row_to_entry(row) for row in rows]
 
     def add(
         self,
@@ -79,38 +87,27 @@ class MatchIssueRepository:
         now = datetime.now(timezone.utc)
         inserted = 0
         existing = 0
-        with self._database.connection(write=True) as conn:
+        with self._database.session(write=True) as session:
             for offset in range(0, len(deduped), BATCH_MUTATION_SIZE):
                 chunk = deduped[offset : offset + BATCH_MUTATION_SIZE]
-                rows = conn.execute(
-                    f"""
-                    INSERT INTO {MATCH_ISSUES_TABLE} (
-                        issue_id, movement, flight_id, reason, graph_id, created_at
-                    )
-                    SELECT * FROM UNNEST(
-                        CAST(:issue_ids AS TEXT[]),
-                        CAST(:movements AS TEXT[]),
-                        CAST(:flight_ids AS TEXT[]),
-                        CAST(:reasons AS TEXT[]),
-                        CAST(:graph_ids AS TEXT[]),
-                        CAST(:created_ats AS TIMESTAMPTZ[])
-                    )
-                    ON CONFLICT (movement, flight_id) DO NOTHING
-                    RETURNING issue_id
-                    """,
+                payload = [
                     {
-                        "issue_ids": [make_issue_id(m, fid) for m, fid, _, _ in chunk],
-                        "movements": [m for m, _, _, _ in chunk],
-                        "flight_ids": [fid for _, fid, _, _ in chunk],
-                        "reasons": [
-                            (reason.strip() or None) if reason is not None else None
-                            for _, _, reason, _ in chunk
-                        ],
-                        "graph_ids": [gid for _, _, _, gid in chunk],
-                        "created_ats": [now for _ in chunk],
-                    },
-                ).fetchall()
-                chunk_inserted = len(rows)
+                        "issue_id": make_issue_id(movement, flight_id),
+                        "movement": movement,
+                        "flight_id": flight_id,
+                        "reason": (reason.strip() or None) if reason is not None else None,
+                        "graph_id": graph_id,
+                        "created_at": now,
+                    }
+                    for movement, flight_id, reason, graph_id in chunk
+                ]
+                stmt = (
+                    pg_insert(MatchIssueRow)
+                    .values(payload)
+                    .on_conflict_do_nothing(index_elements=["movement", "flight_id"])
+                    .returning(MatchIssueRow.issue_id)
+                )
+                chunk_inserted = len(session.scalars(stmt).all())
                 inserted += chunk_inserted
                 existing += len(chunk) - chunk_inserted
         return inserted, existing
@@ -121,24 +118,13 @@ class MatchIssueRepository:
             return 0
         deduped = list(dict.fromkeys(pairs))
         deleted = 0
-        with self._database.connection(write=True) as conn:
+        with self._database.session(write=True) as session:
             for offset in range(0, len(deduped), BATCH_MUTATION_SIZE):
                 chunk = deduped[offset : offset + BATCH_MUTATION_SIZE]
-                rows = conn.execute(
-                    f"""
-                    DELETE FROM {MATCH_ISSUES_TABLE} AS target
-                    USING UNNEST(
-                        CAST(:movements AS TEXT[]),
-                        CAST(:flight_ids AS TEXT[])
-                    ) AS keys(movement, flight_id)
-                    WHERE target.movement = keys.movement
-                      AND target.flight_id = keys.flight_id
-                    RETURNING target.issue_id
-                    """,
-                    {
-                        "movements": [m for m, _ in chunk],
-                        "flight_ids": [fid for _, fid in chunk],
-                    },
-                ).fetchall()
-                deleted += len(rows)
+                stmt = (
+                    delete(MatchIssueRow)
+                    .where(tuple_(MatchIssueRow.movement, MatchIssueRow.flight_id).in_(chunk))
+                    .returning(MatchIssueRow.issue_id)
+                )
+                deleted += len(session.scalars(stmt).all())
         return deleted

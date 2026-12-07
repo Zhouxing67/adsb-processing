@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import networkx as nx
-import pandas as pd
 import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
@@ -89,20 +88,21 @@ def _make_flight(
     stand_ref: str = "009",
     runway_ref: str | None = "01",
 ) -> Flight:
+    from flight_builders import make_flight
+
     points = [to_wgs84.transform(x, 4_428_000.0) for x in xs]
-    data = {
-        "flight_id": [flight_id] * len(points),
-        "timestamp": pd.date_range("2026-01-01", periods=len(points), freq="5s", tz="UTC"),
-        "longitude": [point[0] for point in points],
-        "latitude": [point[1] for point in points],
-    }
-    if movement == "departure":
-        data["dep_stand_position"] = stand_ref
-        data["org_runway"] = runway_ref
-    else:
-        data["arr_stand_position"] = stand_ref
-        data["dst_runway"] = runway_ref
-    return Flight(pd.DataFrame(data), movement=movement)
+    extra = (
+        {"dep_stand_position": stand_ref, "org_runway": runway_ref}
+        if movement == "departure"
+        else {"arr_stand_position": stand_ref, "dst_runway": runway_ref}
+    )
+    return make_flight(
+        flight_id,
+        points,
+        movement=movement,
+        step_seconds=5,
+        **extra,
+    )
 
 
 def test_batch_matching_persists_od_and_imports_into_route_library(tmp_path):

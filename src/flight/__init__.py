@@ -1,6 +1,5 @@
 """Validated ADS-B flight trajectory models."""
 
-from .models import Flight, FlightObservation
-from .movement import MovementType
+from .models import Flight, FlightObservation, MovementType
 
 __all__ = ["Flight", "FlightObservation", "MovementType"]

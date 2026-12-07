@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 
 import networkx as nx
@@ -75,8 +75,10 @@ class Matcher:
                     f"Invalid movement {movetype!r} for flight with movement {flight.movement!r}",
                 )
             if flight.movement is None:
-                # Apply the same per-direction conflict checks as a database-loaded flight.
-                flight = Flight(flight.rows, movement=movetype)
+                resolved_movement = (
+                    movetype.value if isinstance(movetype, MovementType) else movetype
+                )
+                flight = replace(flight, movement=resolved_movement)
 
         is_departure = self._validate_flight_direction(flight)
         self._flight_stand_edges(flight)

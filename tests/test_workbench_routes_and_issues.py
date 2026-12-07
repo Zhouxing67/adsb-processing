@@ -6,7 +6,6 @@ import time
 from dataclasses import replace
 
 import networkx as nx
-import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from pyproj import Proj
@@ -49,19 +48,19 @@ def _mini_graph() -> AirportGraph:
 
 
 def _single_flight_db():
-    sample = Flight(
-        pd.DataFrame(
-            {
-                "flight_id": ["F1"],
-                "number": ["CA1"],
-                "timestamp": ["2024-06-15 00:05:00+08:00"],
-                "longitude": [116.59],
-                "latitude": [40.07],
-                "dep_stand_position": ["009"],
-                "org_runway": ["01"],
-            }
-        ),
+    from datetime import datetime, timedelta, timezone
+
+    from flight_builders import make_flight
+
+    beijing = timezone(timedelta(hours=8))
+    sample = make_flight(
+        "F1",
+        [(116.59, 40.07)],
         movement="departure",
+        number="CA1",
+        start_time=datetime(2024, 6, 15, 0, 5, 0, tzinfo=beijing).astimezone(timezone.utc),
+        dep_stand_position="009",
+        org_runway="01",
     )
     return create_flight_database([sample], movement_types=["departure"])
 
@@ -529,54 +528,39 @@ def test_route_and_flight_sorting_and_route_flights_traceability():
     )
     airport_graph = AirportGraph(graph, Proj("EPSG:32650"))
 
-    f_early_dense = Flight(
-        pd.DataFrame(
-            {
-                "flight_id": ["F1", "F1", "F1"],
-                "number": ["CA101", "CA101", "CA101"],
-                "timestamp": [
-                    "2024-06-15 08:00:00+08:00",
-                    "2024-06-15 08:01:00+08:00",
-                    "2024-06-15 08:02:00+08:00",
-                ],
-                "longitude": [116.59, 116.595, 116.60],
-                "latitude": [40.07, 40.07, 40.07],
-                "dep_stand_position": ["009", "009", "009"],
-                "org_runway": ["01", "01", "01"],
-            }
-        ),
+    from datetime import datetime, timedelta, timezone
+
+    from flight_builders import make_flight
+
+    beijing = timezone(timedelta(hours=8))
+    f_early_dense = make_flight(
+        "F1",
+        [(116.59, 40.07), (116.595, 40.07), (116.60, 40.07)],
         movement="departure",
+        number="CA101",
+        start_time=datetime(2024, 6, 15, 8, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
+        step_seconds=60,
+        dep_stand_position="009",
+        org_runway="01",
     )
-    f_late_sparse = Flight(
-        pd.DataFrame(
-            {
-                "flight_id": ["F2"],
-                "number": ["CA202"],
-                "timestamp": ["2024-06-15 10:00:00+08:00"],
-                "longitude": [116.59],
-                "latitude": [40.07],
-                "dep_stand_position": ["009"],
-                "org_runway": ["01"],
-            }
-        ),
+    f_late_sparse = make_flight(
+        "F2",
+        [(116.59, 40.07)],
         movement="departure",
+        number="CA202",
+        start_time=datetime(2024, 6, 15, 10, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
+        dep_stand_position="009",
+        org_runway="01",
     )
-    f_mid = Flight(
-        pd.DataFrame(
-            {
-                "flight_id": ["F3", "F3"],
-                "number": ["CA303", "CA303"],
-                "timestamp": [
-                    "2024-06-15 09:00:00+08:00",
-                    "2024-06-15 09:01:00+08:00",
-                ],
-                "longitude": [116.59, 116.595],
-                "latitude": [40.07, 40.07],
-                "dep_stand_position": ["009", "009"],
-                "org_runway": ["01", "01"],
-            }
-        ),
+    f_mid = make_flight(
+        "F3",
+        [(116.59, 40.07), (116.595, 40.07)],
         movement="departure",
+        number="CA303",
+        start_time=datetime(2024, 6, 15, 9, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
+        step_seconds=60,
+        dep_stand_position="009",
+        org_runway="01",
     )
     store = create_flight_database(
         [f_early_dense, f_late_sparse, f_mid],
@@ -766,19 +750,20 @@ def test_rejected_route_filter_and_manual_issue_independence():
     airport_graph = AirportGraph(graph, Proj("EPSG:32650"))
 
     def _make_flight(fid: str, number: str) -> Flight:
-        return Flight(
-            pd.DataFrame(
-                {
-                    "flight_id": [fid, fid],
-                    "number": [number, number],
-                    "timestamp": ["2024-06-15 08:00:00+08:00", "2024-06-15 08:01:00+08:00"],
-                    "longitude": [116.59, 116.595],
-                    "latitude": [40.07, 40.07],
-                    "dep_stand_position": ["009", "009"],
-                    "org_runway": ["01", "01"],
-                }
-            ),
+        from datetime import datetime, timedelta, timezone
+
+        from flight_builders import make_flight
+
+        beijing = timezone(timedelta(hours=8))
+        return make_flight(
+            fid,
+            [(116.59, 40.07), (116.595, 40.07)],
             movement="departure",
+            number=number,
+            start_time=datetime(2024, 6, 15, 8, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
+            step_seconds=60,
+            dep_stand_position="009",
+            org_runway="01",
         )
 
     store = create_flight_database(

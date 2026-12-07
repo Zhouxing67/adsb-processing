@@ -114,6 +114,8 @@ def create_flight_database(
                         )
                     }
                 )
+                if not distinct_numbers and (cleaned := _clean_text(flight.number)):
+                    distinct_numbers = [cleaned]
                 distinct_stands = sorted(
                     {
                         cleaned
@@ -121,6 +123,8 @@ def create_flight_database(
                         if (cleaned := _clean_text(obs.metadata.get(stand_key)))
                     }
                 )
+                if not distinct_stands and (cleaned := _clean_text(getattr(flight, stand_key))):
+                    distinct_stands = [cleaned]
                 distinct_runways = sorted(
                     {
                         cleaned
@@ -128,6 +132,8 @@ def create_flight_database(
                         if (cleaned := _clean_text(obs.metadata.get(runway_key)))
                     }
                 )
+                if not distinct_runways and (cleaned := _clean_text(getattr(flight, runway_key))):
+                    distinct_runways = [cleaned]
                 conflicts: dict[str, list[str]] = {}
                 if len(distinct_numbers) > 1:
                     conflicts["number"] = distinct_numbers

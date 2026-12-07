@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import networkx as nx
 import pytest
+from flight_builders import make_flight
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
@@ -25,18 +26,8 @@ def _straight_1000m_graph() -> tuple[AirportGraph, Transformer]:
 
 
 def _flight_at_xy(points_xy: list[tuple[float, float]], to_wgs84: Transformer) -> Flight:
-    rows = []
-    for idx, (x, y) in enumerate(points_xy):
-        lon, lat = to_wgs84.transform(x, y)
-        rows.append(
-            {
-                "flight_id": "F-QUAL",
-                "timestamp": f"2024-06-01T00:00:{idx:02d}Z",
-                "longitude": lon,
-                "latitude": lat,
-            }
-        )
-    return Flight(rows, movement="departure")
+    points = [to_wgs84.transform(x, y) for x, y in points_xy]
+    return make_flight("F-QUAL", points, movement="departure", step_seconds=1)
 
 
 def test_full_coverage_dense_track():

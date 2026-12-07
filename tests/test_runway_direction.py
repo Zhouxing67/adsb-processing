@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import networkx as nx
+from flight_builders import make_flight
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
@@ -65,19 +66,15 @@ def _make_flight(
     movement: MovementType,
     track: float | None = None,
 ) -> Flight:
-    rows = []
-    for idx, (x, y) in enumerate(xy_points):
-        lon, lat = to_wgs84.transform(x, y)
-        rows.append(
-            {
-                "flight_id": "TEST1",
-                "timestamp": f"2024-01-01 00:00:{idx:02d}",
-                "longitude": lon,
-                "latitude": lat,
-                "track": track,
-            }
-        )
-    return Flight(rows, movement=movement)
+    points = [to_wgs84.transform(x, y) for x, y in xy_points]
+    metadata = [{"track": track} for _ in points]
+    return make_flight(
+        "TEST1",
+        points,
+        movement=movement.value,
+        step_seconds=1,
+        observation_metadata=metadata,
+    )
 
 
 def test_infer_single_runway_ref_departure_north_and_south():

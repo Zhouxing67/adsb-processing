@@ -2,7 +2,6 @@ from dataclasses import replace
 from pathlib import Path
 
 import networkx as nx
-import pandas as pd
 import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
@@ -19,7 +18,6 @@ from airport_surface import (
     validate_edge_sources,
 )
 from airport_workbench import EditorSession
-from flight import Flight
 from path_map import MatchConfig, Matcher
 
 PROJECTION = Proj("EPSG:3857")
@@ -637,21 +635,18 @@ def test_retraced_source_uses_ordered_vertex_stations_and_selected_piece():
 
 
 def test_hmm_geometry_and_length_remain_stable_after_safe_manual_simplification():
+    from flight_builders import make_flight
+
     graph = crossing_graph()
     graph.graph.remove_edge("4", "2", 0)
     graph.graph.remove_edge("2", "5", 0)
-    flight = Flight(
-        pd.DataFrame(
-            {
-                "flight_id": ["test"] * 6,
-                "dep_stand_position": "009",
-                "org_runway": "01",
-                "timestamp": pd.date_range("2026-01-01", periods=6, freq="1s"),
-                "longitude": [position(x, 0)[0] for x in (1, 5, 9, 11, 15, 19)],
-                "latitude": [position(x, 0)[1] for x in (1, 5, 9, 11, 15, 19)],
-            }
-        ),
+    flight = make_flight(
+        "test",
+        [position(x, 0) for x in (1, 5, 9, 11, 15, 19)],
         movement="departure",
+        step_seconds=1,
+        dep_stand_position="009",
+        org_runway="01",
     )
     config = MatchConfig(candidate_radius=5, max_candidates=4, gps_sigma=2)
 

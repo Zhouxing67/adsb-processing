@@ -7,7 +7,7 @@ from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
 from airport_workbench.flights.stand_recommendations import StandGeometryIndex
-from flight import Flight
+from flight import Flight, FlightObservation
 
 
 @pytest.mark.parametrize("movement", ["arrival", "departure"])
@@ -24,15 +24,23 @@ def test_stand_geometry_uses_event_side_and_distinct_neighbour(movement):
     event = datetime(2024, 6, 1, tzinfo=timezone.utc)
 
     def candidates(samples):
-        rows = []
+        observations = []
         for seconds, y in samples:
             lon, lat = transform.transform(450020, 4428000 + y)
-            rows.append(dict(flight_id="T", longitude=lon, latitude=lat,
-                             timestamp=event + timedelta(seconds=seconds if movement == "departure"
-                                                         else -seconds)))
+            observations.append(
+                FlightObservation(
+                    flight_id="T",
+                    longitude=lon,
+                    latitude=lat,
+                    timestamp=event
+                    + timedelta(seconds=seconds if movement == "departure" else -seconds),
+                )
+            )
         if movement == "arrival":
-            rows.reverse()
-        return index.candidates(Flight(rows, movement=movement))
+            observations.reverse()
+        return index.candidates(
+            Flight(flight_id="T", observations=tuple(observations), movement=movement)
+        )
 
     # First point close enough (<= 8m) with >= 8m margin succeeds immediately.
     assert [c.stand for c in candidates([(0, 1)])] == ["A"]

@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol
 
+from sqlalchemy import Text, case, cast, func, tuple_, update
+
 from db import ConnectionProvider, PostgresConnection
 
 from .flight_catalogue_repository import FlightCatalogueRepository
@@ -12,6 +14,7 @@ from .flight_observation_repository import FlightObservationRepository
 from .keys import database_flight_key, parse_flight_key, split_flight_keys
 from .match_issue_repository import MatchIssueRepository
 from .match_result_repository import FlightMatchResultRepository
+from .tables import FlightRow
 
 __all__ = [
     "DatabaseConfig",
@@ -40,27 +43,22 @@ class StandRepository:
         stand_col = "dep_stand_position" if movement == "departure" else "arr_stand_position"
         stand_count = 0 if stand is None else 1
         try:
-            with self._database.connection(write=True) as connection:
-                row = connection.execute(
-                    """
-                    UPDATE public.flights
-                    SET stand = :stand,
-                        stand_count = :stand_count,
-                        conflict_fields = conflict_fields - CAST(:stand_col AS TEXT),
-                        stand_updated_at = now(),
-                        updated_at = now()
-                    WHERE movement = :movement AND flight_id = :flight_id
-                    RETURNING flight_pk
-                    """,
-                    {
-                        "stand": stand,
-                        "stand_count": stand_count,
-                        "stand_col": stand_col,
-                        "movement": movement,
-                        "flight_id": flight_id,
-                    },
-                ).fetchone()
-                if row is None:
+            with self._database.session(write=True) as session:
+                updated_pk = session.scalar(
+                    update(FlightRow)
+                    .where(FlightRow.movement == movement, FlightRow.flight_id == flight_id)
+                    .values(
+                        stand=stand,
+                        stand_count=stand_count,
+                        conflict_fields=FlightRow.conflict_fields.op("-")(
+                            cast(stand_col, Text)
+                        ),
+                        stand_updated_at=func.now(),
+                        updated_at=func.now(),
+                    )
+                    .returning(FlightRow.flight_pk)
+                )
+                if updated_pk is None:
                     raise ValueError("数据库中没有该航班的观测记录")
         except self._database.database_error as error:
             raise RuntimeError("机位更新事务失败") from error
@@ -72,39 +70,27 @@ class StandRepository:
         if not deduped:
             return 0
         stand_count = 0 if stand is None else 1
-        movements = [movement for movement, _ in deduped]
-        flight_ids = [flight_id for _, flight_id in deduped]
+        stand_col_expr = case(
+            (FlightRow.movement == "departure", "dep_stand_position"),
+            else_="arr_stand_position",
+        )
         try:
-            with self._database.connection(write=True) as connection:
-                rows = connection.execute(
-                    """
-                    UPDATE public.flights AS f
-                    SET stand = :stand,
-                        stand_count = :stand_count,
-                        conflict_fields = f.conflict_fields - CASE
-                            WHEN f.movement = 'departure' THEN 'dep_stand_position'
-                            ELSE 'arr_stand_position'
-                        END,
-                        stand_updated_at = now(),
-                        updated_at = now()
-                    FROM unnest(
-                        CAST(:movements AS TEXT[]),
-                        CAST(:flight_ids AS TEXT[])
-                    ) AS target(movement, flight_id)
-                    WHERE f.movement = target.movement
-                      AND f.flight_id = target.flight_id
-                    RETURNING f.flight_pk
-                    """,
-                    {
-                        "stand": stand,
-                        "stand_count": stand_count,
-                        "movements": movements,
-                        "flight_ids": flight_ids,
-                    },
-                ).fetchall()
-                if len(rows) != len(deduped):
+            with self._database.session(write=True) as session:
+                updated_pks = session.scalars(
+                    update(FlightRow)
+                    .where(tuple_(FlightRow.movement, FlightRow.flight_id).in_(deduped))
+                    .values(
+                        stand=stand,
+                        stand_count=stand_count,
+                        conflict_fields=FlightRow.conflict_fields.op("-")(stand_col_expr),
+                        stand_updated_at=func.now(),
+                        updated_at=func.now(),
+                    )
+                    .returning(FlightRow.flight_pk)
+                ).all()
+                if len(updated_pks) != len(deduped):
                     raise ValueError("部分航班在数据库中没有观测记录")
-                return len(rows)
+                return len(updated_pks)
         except self._database.database_error as error:
             raise RuntimeError("机位批量更新事务失败") from error
 

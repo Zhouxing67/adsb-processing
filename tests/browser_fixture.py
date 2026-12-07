@@ -1,11 +1,12 @@
 """Isolated browser-regression backend; never reads or writes user graph data."""
 
 import argparse
+from datetime import datetime, timezone
 from pathlib import Path
 
 import networkx as nx
-import pandas as pd
 import uvicorn
+from flight_builders import make_flight
 from flight_database_fixture import create_flight_database
 from pyproj import Proj
 from shapely.geometry import LineString
@@ -13,7 +14,6 @@ from shapely.geometry import LineString
 from airport_surface import AirportGraph
 from airport_workbench.app import create_app
 from airport_workbench.graph.editor import EditorSession
-from flight import Flight
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, required=True)
@@ -31,18 +31,14 @@ graph.add_edge(
     name="Stand A",
 )
 flights = [
-    Flight(
-        pd.DataFrame(
-            {
-                "flight_id": [f"F{i:02}"] * 3,
-                "timestamp": pd.date_range("2024-01-01", periods=3, freq="1min", tz="UTC"),
-                "actual_arr": [pd.Timestamp("2024-01-01 00:02", tz="UTC")] * 3,
-                "longitude": [116.59, 116.592, 116.595],
-                "latitude": [40.07] * 3,
-                "arr_stand_position": ["A01" if i == 0 else None] * 3,
-                "dep_stand_position": ["D02" if i == 1 else None] * 3,
-            }
-        )
+    make_flight(
+        f"F{i:02}",
+        [(116.59, 40.07), (116.592, 40.07), (116.595, 40.07)],
+        start_time=datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+        step_seconds=60,
+        actual_arr=datetime(2024, 1, 1, 0, 2, 0, tzinfo=timezone.utc),
+        arr_stand_position="A01" if i == 0 else None,
+        dep_stand_position="D02" if i == 1 else None,
     )
     for i in range(args.flights)
 ]
