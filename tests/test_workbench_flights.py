@@ -24,6 +24,7 @@ from airport_workbench.flights.match_tasks import FlightMatchTasks
 from airport_workbench.graph.editor import EditorSession
 from flight import Flight
 from flight.flight_repository import database_flight_key
+from flight.match_result_repository import FlightMatchResultRecord
 from path_map import MapMatchingError, MapMatchingFailure, MatchConfig, Path
 
 
@@ -41,6 +42,34 @@ class SmallGraph(AirportGraph):
 
 
 _flight_database_factory = None
+
+
+def _all_keys(workbench: DatabaseFlightWorkbench) -> list[str]:
+    return workbench.filtered_keys()["flight_keys"]
+
+
+def _seed_match_result(
+    workbench: DatabaseFlightWorkbench,
+    flight_key: str,
+    *,
+    status: str = "success",
+    failure_type: str | None = None,
+    config: dict[str, object] | None = None,
+) -> None:
+    item = workbench._resolve_item(flight_key)
+    assert item is not None
+    workbench.flight_database.match_results.upsert_many(
+        [
+            FlightMatchResultRecord(
+                graph_id=workbench.match_tasks.graph_id,
+                movement=item.movement_type,
+                flight_id=item.flight_id,
+                status=status,
+                failure_type=failure_type,
+                config=config if config is not None else asdict(workbench.match_config),
+            )
+        ]
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -137,10 +166,8 @@ def test_catalogue_combines_search_movement_status_and_point_range() -> None:
         [flight_with_points("target-arrival", 3), flight_with_points("target-departure", 3)],
         movement_types=["arrival", "departure"],
     )
-    arrival_key = next(
-        key for key, item in workbench.items.items() if item.flight_id == "target-arrival"
-    )
-    workbench.results[arrival_key].status = "success"
+    arrival_key = database_flight_key("arrival", "target-arrival")
+    _seed_match_result(workbench, arrival_key, status="success")
 
     result = workbench.catalogue(
         FlightFilter(
@@ -168,7 +195,7 @@ def test_filtered_key_selection_covers_all_pages_and_is_fixed() -> None:
 
     assert selected["count"] == 25
     assert len(selected["flight_keys"]) == 25
-    workbench.results[selected["flight_keys"][0]].status = "success"
+    _seed_match_result(workbench, selected["flight_keys"][0], status="success")
     assert len(selected["flight_keys"]) == 25
 
 
@@ -204,7 +231,7 @@ def test_batch_submission_is_not_limited_by_map_capacity_and_conflicts_are_expli
     flights = [flight(str(index)) for index in range(5)]
     flights.append(flight("5", ("CCA1", "CCA2")))
     workbench = FlightWorkbench(SmallGraph(), flights)
-    keys = list(workbench.items)
+    keys = _all_keys(workbench)
 
     submitted = workbench.submit(keys)
     assert submitted["queued_count"] == 6
@@ -216,24 +243,26 @@ def test_batch_submission_is_not_limited_by_map_capacity_and_conflicts_are_expli
 
 def test_partial_match_failure_keeps_other_success(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeMatcher:
-        def __init__(self, _graph: SmallGraph, _config: object) -> None:
-            pass
+        def __init__(self, graph: SmallGraph, _config: object) -> None:
+            self._graph = graph
 
-        def map_flight(self, item: Flight) -> object:
+        def map_flight(self, item: Flight) -> Path:
             if item.flight_id == "bad":
                 raise MapMatchingError(MapMatchingFailure.NO_CANDIDATES, "no candidate")
-            return object()
+            return Path(self._graph, [("1", "2", 0)])
 
     monkeypatch.setattr("airport_workbench.flights.match_tasks.Matcher", FakeMatcher)
     workbench = FlightWorkbench(SmallGraph(), [flight("good"), flight("bad")])
-    keys = list(workbench.items)
-    key_by_id = {item.flight_id: key for key, item in workbench.items.items()}
+    keys = _all_keys(workbench)
+    key_by_id = {
+        row["flight_id"]: row["flight_key"] for row in workbench.catalogue()["items"]
+    }
     submitted = workbench.submit(keys)
     workbench.match_tasks.executor.shutdown(wait=True)
 
-    assert workbench.results[key_by_id["good"]].status == "success"
-    assert workbench.results[key_by_id["bad"]].status == "failed"
-    assert workbench.results[key_by_id["bad"]].error == "no candidate"
+    assert workbench.match_tasks.result_public(key_by_id["good"])["status"] == "success"
+    assert workbench.match_tasks.result_public(key_by_id["bad"])["status"] == "failed"
+    assert workbench.match_tasks.result_public(key_by_id["bad"])["error"] == "no candidate"
     status = workbench.task_status([submitted["task_id"]])
     progress = status["tasks"][0]
     assert (progress["total"], progress["success"], progress["failed"]) == (2, 1, 1)
@@ -283,10 +312,9 @@ def test_background_match_failure_marks_pending_and_resets_parallel_matcher(
 
     assert runner.closed is True
     assert tasks._parallel_matcher is None
-    assert all(tasks.results[key].status == "failed" for key in keys)
-    assert all(
-        "OSError: worker pool unavailable" in (tasks.results[key].error or "") for key in keys
-    )
+    task_items = tasks.task_status([submitted["task_id"]])["tasks"][0]["items"]
+    assert all(item["status"] == "failed" for item in task_items)
+    assert all("OSError: worker pool unavailable" in (item["error"] or "") for item in task_items)
     assert tasks.task_status([submitted["task_id"]])["progress"]["complete"] is True
 
 
@@ -314,7 +342,7 @@ def test_retry_does_not_rewrite_completed_task_progress(
     workbench = FlightWorkbench(SmallGraph(), [flight("retry")])
     workbench.match_tasks.executor.shutdown(wait=True)
     workbench.match_tasks.executor = InlineExecutor()  # type: ignore[assignment]
-    key = next(iter(workbench.items))
+    key = _all_keys(workbench)[0]
 
     first = workbench.submit([key])
     first_before_retry = workbench.task_status([first["task_id"]])["tasks"][0]
@@ -335,16 +363,21 @@ def test_retry_does_not_rewrite_completed_task_progress(
 
 def test_batch_rejects_unknown_atomically_and_reports_skip_reasons() -> None:
     workbench = FlightWorkbench(SmallGraph(), [flight("one"), flight("two")])
-    first, second = workbench.items
+    first, second = _all_keys(workbench)
 
     with pytest.raises(KeyError, match="flight_key"):
         workbench.submit([first, "missing", second])
-    assert all(result.status == "unmatched" for result in workbench.results.values())
+    assert all(
+        workbench.match_tasks.result_public(key)["status"] == "unmatched"
+        for key in (first, second)
+    )
 
-    workbench.results[first].status = "matching"
-    workbench.results[second].status = "success"
-    workbench.results[second].graph_id = workbench.match_tasks.graph_id
-    workbench.results[second].config = asdict(workbench.match_config)
+    with workbench.lock:
+        active_item = workbench.match_tasks._store.enqueue_locked(
+            first, "t-active", asdict(workbench.match_config), "2026-01-01T00:00:00Z"
+        )
+        active_item.status = "matching"
+    _seed_match_result(workbench, second, status="success")
     result = workbench.submit([first, second])
 
     assert result["queued_count"] == 0
@@ -359,7 +392,7 @@ def test_observation_detail_is_paginated_and_can_expand_fields() -> None:
     for obs in item.observations:
         obs.metadata["source_month"] = "2024-06"
     workbench = FlightWorkbench(SmallGraph(), [item])
-    key = next(iter(workbench.items))
+    key = _all_keys(workbench)[0]
 
     second = workbench.detail(key, observation_page=2)
     expanded = workbench.detail(key, observation_page=3, all_fields=True)
@@ -549,7 +582,7 @@ def test_close_finishes_current_flight_and_cancels_queued_work(monkeypatch):
 
     monkeypatch.setattr("airport_workbench.flights.match_tasks.Matcher", BlockingMatcher)
     workbench = FlightWorkbench(SmallGraph(), [flight("active"), flight("next"), flight("queued")])
-    active, following, queued = workbench.items
+    active, following, queued = _all_keys(workbench)
     workbench.submit([active, following])
     workbench.submit([queued])
     shutdown = workbench.match_tasks.executor.shutdown
@@ -572,7 +605,12 @@ def test_close_finishes_current_flight_and_cancels_queued_work(monkeypatch):
         stopped.result(timeout=5)
 
     assert calls == ["active"]
-    assert [workbench.results[key].status for key in workbench.items] == [
+    items_by_key = {
+        item["flight_key"]: item["status"]
+        for task in workbench.task_status()["tasks"]
+        for item in task["items"]
+    }
+    assert [items_by_key[key] for key in [active, following, queued]] == [
         "success",
         "failed",
         "failed",
@@ -641,14 +679,14 @@ def test_flight_match_tasks_tracks_progress_and_preload_fallback(
     failed_status = failing_tasks.task_status([failed_sub["task_id"]])
     assert load_one_calls == 0
     assert failed_status["progress"]["failed"] == 2
-    good_res = failing_tasks.get_result("good")
-    assert good_res is not None
-    assert "batch fail" in (good_res.error or "")
+    failed_items = {item["flight_key"]: item for item in failed_status["tasks"][0]["items"]}
+    assert "batch fail" in (failed_items["good"]["error"] or "")
     assert progress["complete"] is True
     assert progress["summary"]["total_flights"] == 3
     assert progress["summary"]["failure_counts"] == {"no_legal_path": 1, "system": 1}
-    assert tasks.results["broken"].error_kind == "system"
-    assert "RuntimeError: corrupt flight" in (tasks.results["broken"].error or "")
+    first_items = {item["flight_key"]: item for item in status["tasks"][0]["items"]}
+    assert first_items["broken"]["error_kind"] == "system"
+    assert "RuntimeError: corrupt flight" in (first_items["broken"]["error"] or "")
 
 
 def test_catalogue_and_selection_filter_by_multiple_runways_and_empty_runway() -> None:
@@ -884,15 +922,15 @@ def test_persist_failure_surfaces_error_and_reuses_path_on_retry(
         )
 
         first = workbench.submit([key])
-        poll_done(first["task_id"])
-        item_first = workbench.match_tasks.get_result(key)
-        assert item_first is not None
-        assert item_first.status == "failed"
-        assert item_first.failure_type == "persist_failed"
-        assert "保存失败" in (item_first.error or "")
+        first_status = poll_done(first["task_id"])
+        first_item = first_status["tasks"][0]["items"][0]
+        assert first_item["status"] == "failed"
+        assert first_item["failure_type"] == "persist_failed"
+        assert "保存结果到数据库失败" in (first_item["error"] or "")
         assert match_calls == 1
+        assert workbench.match_tasks.get_result(key) is None
 
-        # Simulate DB recovery and retry without force: should NOT skip and should reuse path.
+        # After DB recovery, retrying without force re-matches and persists cleanly.
         monkeypatch.setattr(workbench.match_tasks._pipeline.writer, "flush", real_flush)
         retry = workbench.submit([key])
         assert retry["queued_count"] == 1
@@ -901,7 +939,7 @@ def test_persist_failure_surfaces_error_and_reuses_path_on_retry(
         item_retry = workbench.match_tasks.get_result(key)
         assert item_retry is not None
         assert item_retry.status == "success"
-        assert match_calls == 1
+        assert match_calls == 2
     finally:
         workbench.close()
 

@@ -16,7 +16,7 @@ from airport_workbench.app import create_app
 from airport_workbench.flights import FlightFilter, FlightWorkbench
 from airport_workbench.graph.editor import EditorSession
 from flight import Flight
-from flight.flight_catalogue_repository import FlightSuccessFilter
+from flight.flight_catalogue_repository import FlightMatchStatusFilter
 from flight.match_issue_repository import MatchIssueRepository
 from flight.match_result_repository import FlightMatchResultRecord
 from path_map import Path
@@ -465,24 +465,26 @@ def test_import_matched_routes_reuses_graph_id_and_catalogue_avoids_rescan(monke
     airport_graph = _mini_graph()
     store = _single_flight_db()
     workbench = FlightWorkbench(airport_graph, flight_database=store)
-    flight_key = next(iter(workbench.items))
+    flight_key = workbench.filtered_keys()["flight_keys"][0]
 
-    # Catalogue refresh must filter in-memory items without re-scanning flights table.
-    def fail_summaries(*_args, **_kwargs):
-        raise AssertionError("catalogue() must not rescan flights table")
-
-    monkeypatch.setattr(store.catalogue, "summaries", fail_summaries)
     refreshed = workbench.catalogue(FlightFilter(query="F1"))
     assert refreshed["total"] == 1
     assert refreshed["items"][0]["flight_key"] == flight_key
 
     # Route import must pass graph_identity=self.graph_id instead of re-hashing per flight.
-    result = workbench.results[flight_key]
-    result.status = "success"
-    result.graph_id = workbench.match_tasks.graph_id
-    result.path = Path(airport_graph, [("1", "2", 0), ("2", "3", 0)])
-    result.stand_ref = "009"
-    result.runway_ref = "01"
+    store.match_results.upsert_many(
+        [
+            FlightMatchResultRecord(
+                graph_id=workbench.match_tasks.graph_id,
+                movement="departure",
+                flight_id="F1",
+                status="success",
+                edges_json='[["1", "2", 0], ["2", "3", 0]]',
+                stand_ref="009",
+                runway_ref="01",
+            )
+        ]
+    )
 
     def fail_graph_id(_graph):
         raise AssertionError("import_matched_routes() must reuse cached graph_id")
@@ -712,11 +714,24 @@ def test_route_and_flight_sorting_and_route_flights_traceability():
     try:
         all_items = workbench.catalogue()["items"]
         f1_key = next(item["flight_key"] for item in all_items if item["flight_id"] == "F1")
-        f2_key = next(item["flight_key"] for item in all_items if item["flight_id"] == "F2")
-        workbench.results[f1_key].status = "failed"
-        workbench.results[f1_key].failure_type = "unknown_od"
-        workbench.results[f2_key].status = "failed"
-        workbench.results[f2_key].failure_type = "no_candidates"
+        store.match_results.upsert_many(
+            [
+                FlightMatchResultRecord(
+                    graph_id=workbench.match_tasks.graph_id,
+                    movement="departure",
+                    flight_id="F1",
+                    status="failed",
+                    failure_type="unknown_od",
+                ),
+                FlightMatchResultRecord(
+                    graph_id=workbench.match_tasks.graph_id,
+                    movement="departure",
+                    flight_id="F2",
+                    status="failed",
+                    failure_type="no_candidates",
+                ),
+            ]
+        )
 
         unknown_od_page = workbench.catalogue(
             FlightFilter(status="failed", failure_type="unknown_od")
@@ -845,16 +860,18 @@ def test_rejected_route_filter_and_manual_issue_independence():
         assert_filtered(client, ["F1", "F2"])
         all_flights = client.get("/api/flights").json()["items"]
         keys = {row["flight_id"]: row["flight_key"] for row in all_flights}
-        rows, total = store.catalogue.query_page(
+        rows, total, _ = store.catalogue.query_catalogue_page(
+            result_graph_id=route_a.graph_id,
             rejected_route_graph_id=route_a.graph_id,
-            match_success=FlightSuccessFilter(
-                route_a.graph_id,
-                successful_keys=(keys["F3"],),
+            match_status_filter=FlightMatchStatusFilter(
+                graph_id=route_a.graph_id,
+                status="success",
+                matched_memory_keys=(keys["F3"],),
                 overridden_keys=(keys["F1"], keys["F3"]),
             ),
         )
         assert total == 2
-        assert {row.flight_id for _, row in rows} == {"F2", "F3"}
+        assert {row.summary.flight_id for row in rows} == {"F2", "F3"}
         assert client.get(
             "/api/flights", params={"rejected_routes_only": True, "match_status": "failed"}
         ).json()["total"] == 0
@@ -1004,7 +1021,7 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
     try:
         items = workbench.catalogue()["items"]
         flight_key = items[0]["flight_key"]
-        assert workbench._item_cache[flight_key].stand_position == "009"
+        assert items[0]["stand_position"] == "009"
 
         from flight.match_result_repository import FlightMatchResultRepository
 
@@ -1023,8 +1040,7 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
         else:
             raise AssertionError("Expected RuntimeError when match result delete fails")
 
-        # Both tables must roll back cleanly, and in-memory cache must stay committed ("009").
-        assert workbench._item_cache[flight_key].stand_position == "009"
+        # Both tables must roll back cleanly and stay committed ("009").
         fresh_summary = store.catalogue.get_by_keys([flight_key])[flight_key]
         assert fresh_summary.stand_position == "009"
         persisted_match = store.match_results.get_by_keys(route.graph_id, [flight_key])

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from flight.flight_repository import FlightDatabase, database_flight_key
@@ -20,22 +20,11 @@ class MatchIssueService:
         flight_database: FlightDatabase,
         *,
         graph_id: str,
-        lock: Any,
-        items: Mapping[str, Any],
-        results: Mapping[str, Any],
-        resolve_items: Callable[[Sequence[str]], dict[str, Any]] | None = None,
+        resolve_items: Callable[[Sequence[str]], dict[str, Any]],
     ) -> None:
         self.flight_database = flight_database
         self.graph_id = graph_id
-        self.lock = lock
-        self.items = items
-        self.results = results
-        self._resolve_items_batch = resolve_items
-
-    def _resolve_items(self, keys: Sequence[str]) -> dict[str, Any]:
-        if self._resolve_items_batch is not None:
-            return self._resolve_items_batch(keys)
-        return {key: self.items[key] for key in dict.fromkeys(keys) if key in self.items}
+        self._resolve_items = resolve_items
 
     def issue_map(self) -> dict[str, str | None]:
         return self._issue_map(self.flight_database.issues)
@@ -57,8 +46,6 @@ class MatchIssueService:
         *,
         reason: str | None = None,
     ) -> dict[str, Any]:
-        if self.flight_database.read_only:
-            raise ValueError("当前数据库为只读模式，无法归档异常航班")
         keys = list(dict.fromkeys(flight_keys))
         if not keys:
             raise ValueError("至少选择一条航班")
@@ -68,18 +55,8 @@ class MatchIssueService:
                 raise KeyError(f"未知 flight_key: {key}")
         default_reasons: dict[str, str | None] = {}
         if reason is None:
-            batch_public_fn = getattr(self.results, "results_public_batch", None)
-            if callable(batch_public_fn):
-                batch_public = batch_public_fn(keys)
-                default_reasons = {
-                    key: entry.get("error") if isinstance(entry, Mapping) else None
-                    for key, entry in batch_public.items()
-                }
-            else:
-                with self.lock:
-                    for key in keys:
-                        result = self.results.get(key)
-                        default_reasons[key] = result.error if result is not None else None
+            stored = self.flight_database.match_results.get_by_keys(self.graph_id, keys)
+            default_reasons = {key: record.reason for key, record in stored.items()}
 
         records = [
             (
@@ -106,8 +83,6 @@ class MatchIssueService:
         }
 
     def remove_issues(self, flight_keys: Sequence[str]) -> dict[str, Any]:
-        if self.flight_database.read_only:
-            raise ValueError("当前数据库为只读模式，无法移除异常航班")
         keys = list(dict.fromkeys(flight_keys))
         if not keys:
             raise ValueError("至少选择一条航班")

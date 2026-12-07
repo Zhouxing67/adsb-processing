@@ -5,14 +5,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from math import ceil
-from typing import Any, Protocol
+from typing import Any
 
 from airport_surface import AirportGraph
 from flight.flight_repository import FlightDatabase
 from match_pipeline import import_routes_from_match_results
 from path_map import PathGraphMismatch
 from route_library.anomalies import detect_route_anomalies
-from route_library.importer import MatchedRouteItem
 from route_library.models import (
     RouteEntry,
     RouteStatus,
@@ -21,15 +20,10 @@ from route_library.models import (
 )
 from route_library.repository import RouteLibraryRepository
 
+from ..shared.errors import CataloguePageOutOfRange
 from ..shared.serializers import path_geojson
 
 logger = logging.getLogger(__name__)
-
-
-class MemoryMatchResultsProvider(Protocol):
-    """Explicit contract for reading in-memory active/ephemeral match results."""
-
-    def memory_results_snapshot(self) -> dict[str, Any]: ...
 
 
 class RouteLibraryService:
@@ -41,26 +35,13 @@ class RouteLibraryService:
         flight_database: FlightDatabase,
         *,
         graph_id: str,
-        lock: Any,
-        items: Mapping[str, Any],
-        results: MemoryMatchResultsProvider,
-        page_out_of_range_cls: Callable[[int, int], ValueError],
-        resolve_items: Callable[[Sequence[str]], dict[str, Any]] | None = None,
+        resolve_items: Callable[[Sequence[str]], dict[str, Any]],
     ) -> None:
         self.airport_graph = airport_graph
         self.flight_database = flight_database
         self.repository = RouteLibraryRepository(flight_database.postgres)
         self.graph_id = graph_id
-        self.lock = lock
-        self.items = items
-        self.results = results
-        self._page_out_of_range = page_out_of_range_cls
-        self._resolve_items_batch = resolve_items
-
-    def _resolve_items(self, keys: Sequence[str]) -> dict[str, Any]:
-        if self._resolve_items_batch is not None:
-            return self._resolve_items_batch(keys)
-        return {key: self.items[key] for key in dict.fromkeys(keys) if key in self.items}
+        self._resolve_items = resolve_items
 
     def serialize_entry(self, entry: RouteEntry) -> dict[str, Any]:
         return {
@@ -161,15 +142,15 @@ class RouteLibraryService:
         total = result["total"]
         total_pages = ceil(total / page_size) if total else 0
         if total_pages and page > total_pages:
-            raise self._page_out_of_range(page, total_pages)
+            raise CataloguePageOutOfRange(page, total_pages)
         if not total_pages and page != 1:
-            raise self._page_out_of_range(page, 0)
+            raise CataloguePageOutOfRange(page, 0)
         page_items = [self._serialize_metadata(entry) for entry in result["items"]]
         return {
             "items": page_items,
             "has_route_library": True,
             "current_graph_id": self.graph_id,
-            "can_edit": not self.flight_database.read_only,
+            "can_edit": True,
             "stand_options": result["stand_options"],
             "runway_options": result["runway_options"],
             "runway_interface_options": result["runway_interface_options"],
@@ -387,8 +368,6 @@ class RouteLibraryService:
         note: str | None = None,
         clear_note: bool = False,
     ) -> dict[str, Any]:
-        if self.flight_database.read_only:
-            raise ValueError("当前数据库为只读模式，无法更新路径审校状态")
         target_status = RouteStatus(status)
         cleaned_note = (note.strip() or None) if note is not None else None
         try:
@@ -407,8 +386,6 @@ class RouteLibraryService:
         note: str | None = None,
         clear_note: bool = False,
     ) -> dict[str, Any]:
-        if self.flight_database.read_only:
-            raise ValueError("当前数据库为只读模式，无法更新路径审校状态")
         target_status = RouteStatus(status)
         normalized_status = target_status.value
         cleaned_note = (note.strip() or None) if note is not None else None
@@ -496,55 +473,12 @@ class RouteLibraryService:
             "items": anomalous_items,
         }
 
-    def _collect_memory_route_items(
-        self,
-        candidate_keys: Sequence[str] | None,
-        resolved: Mapping[str, Any],
-    ) -> list[MatchedRouteItem]:
-        """Collect only in-memory active/ephemeral overrides without scanning PostgreSQL."""
-        mem_results = self.results.memory_results_snapshot()
-        if not mem_results:
-            return []
-        target_keys = candidate_keys if candidate_keys is not None else list(mem_results)
-        selected: list[tuple[str, Any]] = []
-        for key in target_keys:
-            res = mem_results.get(key)
-            if (
-                res is None
-                or res.status != "success"
-                or res.graph_id != self.graph_id
-                or res.path is None
-            ):
-                continue
-            selected.append((key, res))
-        if not selected:
-            return []
-        item_map = resolved if resolved else self._resolve_items([key for key, _ in selected])
-        items: list[MatchedRouteItem] = []
-        for key, res in selected:
-            item = item_map.get(key)
-            if item is None:
-                continue
-            items.append(
-                MatchedRouteItem(
-                    flight_id=str(item.flight_id),
-                    movement=item.movement_type,
-                    stand_ref=res.stand_ref or item.stand_position,
-                    runway_ref=res.runway_ref,
-                    path=res.path,
-                )
-            )
-        return items
-
     def import_matched_routes(
         self,
         flight_keys: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         """Incrementally import matched flights into the route library."""
-        if self.flight_database.read_only:
-            raise ValueError("当前数据库为只读模式，无法写入路径库")
         candidate_keys: list[str] | None = None
-        resolved: dict[str, Any] = {}
         if flight_keys is not None:
             candidate_keys = list(dict.fromkeys(flight_keys))
             resolved = self._resolve_items(candidate_keys)
@@ -552,7 +486,6 @@ class RouteLibraryService:
             if unknown:
                 raise KeyError(f"未知 flight_key: {unknown[0]}")
 
-        extra_items = self._collect_memory_route_items(candidate_keys, resolved)
         try:
             outcome = import_routes_from_match_results(
                 self.airport_graph,
@@ -560,7 +493,6 @@ class RouteLibraryService:
                 self.repository,
                 graph_identity=self.graph_id,
                 flight_keys=candidate_keys,
-                extra_items=extra_items,
                 replace_candidates=False,
             )
         except self.flight_database.database_error as error:

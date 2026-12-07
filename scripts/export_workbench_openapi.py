@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
@@ -16,7 +15,6 @@ from airport_surface import AirportGraph
 from airport_workbench.app import create_app
 from airport_workbench.graph.editor import EditorSession
 from flight.flight_repository import FlightDatabase
-from flight.models import FlightSummary
 
 ROOT = Path(__file__).resolve().parents[1]
 OPENAPI_DIRECTORY = ROOT / "frontend" / "workbench" / "openapi"
@@ -47,28 +45,14 @@ class _StubCatalogue:
             "stand_options": ["A01"],
         }
 
-    def summaries(self) -> list[FlightSummary]:
-        return [
-            FlightSummary(
-                movement="departure",
-                flight_id="OPENAPI",
-                flight_number="OPENAPI",
-                number_count=1,
-                start_time=datetime(2024, 1, 1, 0, 0, tzinfo=timezone.utc),
-                end_time=datetime(2024, 1, 1, 0, 1, tzinfo=timezone.utc),
-                point_count=2,
-                stand_position="A01",
-                stand_count=1,
-            )
-        ]
-
 
 class _StubFlightDatabase:
     """Minimal in-memory stand-in so OpenAPI export requires no live database."""
 
-    read_only = False
+    database_error = RuntimeError
     postgres = None
     catalogue = _StubCatalogue()
+    match_results = None
 
     def close(self) -> None:
         return None
