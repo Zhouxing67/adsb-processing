@@ -9,7 +9,7 @@
 ```mermaid
 flowchart LR
     subgraph Init["1. 首次建库（一次性）"]
-        DDL["sql/schema/01_core_tables.sql"]
+        DDL["sql/schema/create_core_tables.sql"]
     end
 
     subgraph Server["2. 远程服务器原位导入"]
@@ -35,8 +35,8 @@ flowchart LR
 在目标 PostgreSQL 16+（无需安装 PostGIS）中创建业务库与测试库（推荐命名为 `adsb` 与 `adsb_test`），并执行核心建表脚本（**建表 DDL 的单一事实来源**）：
 
 ```bash
-psql postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb -f sql/schema/01_core_tables.sql
-psql postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb_test -f sql/schema/01_core_tables.sql
+psql postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb -f sql/schema/create_core_tables.sql
+psql postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb_test -f sql/schema/create_core_tables.sql
 ```
 
 执行后会创建核心业务表与索引：`public.flights`、`public.adsb_observations`、`public.ingest_batches`、`public.route_library`、`public.flight_match_results`、`public.match_issues` 与 `public.airports_od`。

@@ -225,7 +225,7 @@ def test_verify_schema_ready_fails_fast_when_missing():
     all_objects = set(ingest.REQUIRED_TABLES)
     ingest.verify_schema_ready(_FakeCursor(all_objects))
 
-    with pytest.raises(RuntimeError, match="01_core_tables.sql"):
+    with pytest.raises(RuntimeError, match="create_core_tables.sql"):
         ingest.verify_schema_ready(_FakeCursor({"public.flights"}))
 
 

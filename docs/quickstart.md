@@ -60,7 +60,7 @@ pnpm --dir frontend/workbench build
 
 ## 常见问题
 
-- **数据库连接失败**：确认 PostgreSQL 已启动（连远程时 SSH 隧道已开启）、`config.local.toml` 中 `database.dsn` 正确，且已按 [主线二](quickstart_data_source.md) 执行 `sql/schema/01_core_tables.sql`。
+- **数据库连接失败**：确认 PostgreSQL 已启动（连远程时 SSH 隧道已开启）、`config.local.toml` 中 `database.dsn` 正确，且已按 [主线二](quickstart_data_source.md) 执行 `sql/schema/create_core_tables.sql`。
 - **提示 `No module named src.__main__`**：确认当前终端位于仓库根目录（而非 `frontend/workbench` 目录）。
 - **页面提示前端尚未构建（HTTP 503）**：在仓库根目录执行上方前端 `pnpm build` 命令后重启后端服务。
 - **机场图加载失败**：检查 `config.local.toml` 中的 `graph_path` 路径与图文件校验报错。

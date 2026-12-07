@@ -61,7 +61,7 @@ connection.close()
 | 文件 | 职责 |
 |---|---|
 | `models.py` | 定义 `RouteEntry`、`RouteStatus`、`RouteSource`，提供字段规范化、边序列 JSON 编解码、`make_route_id` 确定性哈希及 `RouteEntry.from_path()` / `resolve()`。 |
-| `repository.py` | `RouteLibraryRepository`：操作 `public.route_library`（DDL 由 `sql/schema/01_core_tables.sql` 统一维护），提供单事务 `replace_candidates()`、幂等 `upsert_routes()`、SQL 分页 `query_metadata_page()`、按分组键查询 `find_by_od()`、`get()` 与 `update_status()`。 |
+| `repository.py` | `RouteLibraryRepository`：操作 `public.route_library`（DDL 由 `sql/schema/create_core_tables.sql` 统一维护），提供单事务 `replace_candidates()`、幂等 `upsert_routes()`、SQL 分页 `query_metadata_page()`、按分组键查询 `find_by_od()`、`get()` 与 `update_status()`。 |
 | `importer.py` | `import_matched_paths()` 按路径去重并入库，由 `match_pipeline.import_routes_from_match_results()` 读取 PostgreSQL 中的匹配结果后调用。 |
 | `src/cli/routes.py` | `adsb routes import [--append] <run_dir>` 命令行入口。 |
 

@@ -47,7 +47,7 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
   - Keep individual `.tsx` components at ≤ 500 non-blank source lines; temporary exceptions live in `OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST` and must be removed as each component is split.
 - **Database DDL Single Source of Truth**:
   - All PostgreSQL `CREATE TABLE` / `CREATE INDEX` / schema DDL lives exclusively in `sql/schema/`.
-  - Python repositories and scripts perform CRUD/DML only (fail fast if a table is missing; tests apply `sql/schema/01_core_tables.sql` via `flight_database_fixture.apply_core_schema()`).
+  - Python repositories and scripts perform CRUD/DML only (fail fast if a table is missing; tests apply `sql/schema/create_core_tables.sql` via `flight_database_fixture.apply_core_schema()`).
   - Never access private `._database` attributes from outside repository classes.
 
 ## Python Type Annotation Conventions

@@ -1,12 +1,12 @@
 -- =============================================================================
 -- 核心业务表 DDL（PostgreSQL）
--- 适用场景：首次建库，或在增量导入/测试初始化前确保表结构已就绪。
+-- 适用场景：初始化新库的业务表与索引。
 -- 约定：
 --   1. 所有表名与列名统一使用小写蛇形命名，位于 public schema。
 --   2. 所有时间列统一使用 TIMESTAMPTZ（绝对时刻，原始北京时间按 Asia/Shanghai 解析）。
 --   3. groundspeed 单位为节（kt），在入库前清洗阶段完成 km/h -> kt 换算。
---   4. 航班静态元数据与人工修正机位（stand_override）独立存于 public.flights，
---      与原始轨迹点表 public.adsb_observations 解耦，重导原始数据不会覆盖人工编辑。
+--   4. 航班静态元数据与机位（stand）独立存于 public.flights，
+--      与原始轨迹点表 public.adsb_observations 解耦。
 -- =============================================================================
 
 CREATE TABLE IF NOT EXISTS public.flights (
@@ -20,9 +20,7 @@ CREATE TABLE IF NOT EXISTS public.flights (
     dst_name           TEXT,
     org_runway         TEXT,
     dst_runway         TEXT,
-    raw_stand_position TEXT,
-    stand_override     TEXT,
-    stand_is_overridden BOOLEAN NOT NULL DEFAULT FALSE,
+    stand              TEXT,
     sche_dep           TIMESTAMPTZ,
     sche_arr           TIMESTAMPTZ,
     actual_dep         TIMESTAMPTZ,
@@ -59,33 +57,21 @@ CREATE INDEX IF NOT EXISTS idx_flights_actual_arr
 ON public.flights (actual_arr)
 WHERE actual_arr IS NOT NULL;
 
-ALTER TABLE public.flights
-ADD COLUMN IF NOT EXISTS effective_point_count INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_flights_point_count
+ON public.flights (point_count)
+WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
 
-CREATE OR REPLACE FUNCTION public.flight_key_for(movement TEXT, flight_id TEXT)
-RETURNS TEXT
-LANGUAGE sql
-IMMUTABLE
-STRICT
-AS $$
-    SELECT 'f-' || substr(
-        encode(
-            sha256(
-                convert_to('duckdb', 'UTF8')
-                || decode('00', 'hex')
-                || convert_to(movement, 'UTF8')
-                || decode('00', 'hex')
-                || convert_to(flight_id, 'UTF8')
-            ),
-            'hex'
-        ),
-        1,
-        16
-    )
-$$;
+CREATE INDEX IF NOT EXISTS idx_flights_movement_start_time
+ON public.flights (movement, start_time)
+WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
 
-CREATE INDEX IF NOT EXISTS idx_flights_flight_key
-ON public.flights (public.flight_key_for(movement, flight_id));
+CREATE INDEX IF NOT EXISTS idx_flights_effective_point_count
+ON public.flights (effective_point_count)
+WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_flights_stand
+ON public.flights (stand)
+WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.adsb_observations (
     flight_pk     BIGINT NOT NULL,
@@ -118,7 +104,7 @@ CREATE TABLE IF NOT EXISTS public.ingest_batches (
 );
 
 CREATE TABLE IF NOT EXISTS public.match_issues (
-    issue_id   TEXT PRIMARY KEY,
+    issue_id   TEXT PRIMARY KEY DEFAULT 'iss-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 16),
     movement   TEXT NOT NULL CHECK (movement IN ('arrival', 'departure')),
     flight_id  TEXT NOT NULL,
     reason     TEXT,
@@ -137,7 +123,6 @@ CREATE TABLE IF NOT EXISTS public.route_library (
     edges_json            TEXT NOT NULL,
     edge_count            INTEGER NOT NULL,
     total_length_m        DOUBLE PRECISION NOT NULL,
-    flight_count          INTEGER NOT NULL DEFAULT 0,
     status                TEXT NOT NULL DEFAULT 'candidate',
     source                TEXT NOT NULL DEFAULT 'matched',
     note                  TEXT,
@@ -148,55 +133,8 @@ CREATE TABLE IF NOT EXISTS public.route_library (
 CREATE INDEX IF NOT EXISTS idx_route_library_od
 ON public.route_library (graph_id, movement, stand_ref, runway_ref);
 
-ALTER TABLE public.route_library
-ADD COLUMN IF NOT EXISTS flight_count INTEGER NOT NULL DEFAULT 0;
-
-ALTER TABLE public.route_library
-ALTER COLUMN runway_ref SET NOT NULL;
-
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1
-        FROM pg_constraint
-        WHERE conname = 'chk_route_library_runway_ref_not_blank'
-          AND conrelid = 'public.route_library'::regclass
-    ) THEN
-        ALTER TABLE public.route_library
-        ADD CONSTRAINT chk_route_library_runway_ref_not_blank
-        CHECK (btrim(runway_ref) <> '');
-    END IF;
-END $$;
-
-CREATE TABLE IF NOT EXISTS public.route_flight_matches (
-    route_id  TEXT NOT NULL REFERENCES public.route_library(route_id) ON DELETE CASCADE,
-    movement  TEXT NOT NULL CHECK (movement IN ('arrival', 'departure')),
-    flight_id TEXT NOT NULL,
-    PRIMARY KEY (route_id, movement, flight_id)
-);
-
-DO $$
-DECLARE
-    pk_cols TEXT;
-BEGIN
-    SELECT string_agg(a.attname, ',' ORDER BY u.ord)
-      INTO pk_cols
-      FROM pg_constraint c
-      CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS u(attnum, ord)
-      JOIN pg_attribute a
-        ON a.attrelid = c.conrelid AND a.attnum = u.attnum
-     WHERE c.conrelid = 'public.route_flight_matches'::regclass
-       AND c.contype = 'p';
-    IF pk_cols IS NOT NULL AND pk_cols <> 'route_id,movement,flight_id' THEN
-        ALTER TABLE public.route_flight_matches
-            DROP CONSTRAINT route_flight_matches_pkey;
-        ALTER TABLE public.route_flight_matches
-            ADD PRIMARY KEY (route_id, movement, flight_id);
-    END IF;
-END $$;
-
-CREATE INDEX IF NOT EXISTS idx_route_flight_matches_route
-ON public.route_flight_matches (route_id);
+CREATE INDEX IF NOT EXISTS idx_route_library_graph_status
+ON public.route_library (graph_id, status);
 
 CREATE TABLE IF NOT EXISTS public.flight_match_results (
     graph_id          TEXT NOT NULL,
@@ -218,6 +156,7 @@ CREATE TABLE IF NOT EXISTS public.flight_match_results (
     match_source      TEXT,
     coverage_ratio    DOUBLE PRECISION,
     max_gap_m         DOUBLE PRECISION,
+    route_id          TEXT REFERENCES public.route_library(route_id) ON DELETE SET NULL,
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (graph_id, movement, flight_id)
 );
@@ -228,8 +167,9 @@ ON public.flight_match_results (graph_id, status, failure_type);
 CREATE INDEX IF NOT EXISTS idx_flight_match_results_graph_od
 ON public.flight_match_results (graph_id, movement, stand_ref, runway_ref);
 
-CREATE INDEX IF NOT EXISTS idx_flight_match_results_graph_flight_key
-ON public.flight_match_results (graph_id, public.flight_key_for(movement, flight_id));
+CREATE INDEX IF NOT EXISTS idx_flight_match_results_route
+ON public.flight_match_results (route_id)
+WHERE route_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.airports_od (
     odid BIGSERIAL PRIMARY KEY,

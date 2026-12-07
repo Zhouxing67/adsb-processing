@@ -1,6 +1,6 @@
 """SQLAlchemy 2.0 table mappings for PostgreSQL flight and matching tables.
 
-DDL ownership remains exclusively in ``sql/schema/01_core_tables.sql``; these
+DDL ownership remains exclusively in ``sql/schema/create_core_tables.sql``; these
 models only describe existing tables for type-safe ORM/Core queries.
 """
 

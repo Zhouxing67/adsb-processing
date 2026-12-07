@@ -63,7 +63,7 @@ name = "北京首都"
 iata = "PEK"
 # 相对路径按本配置文件所在目录解析；留空时自动搜索默认位置
 boundary_path = "airport_boundary.geojson"
-# 留空或注释掉表示入库阶段不做速度截断，由 sql/analysis/surface_filter_experiments.sql 统一实验过滤
+# 留空或注释掉表示入库阶段不做速度截断，由 sql/analysis/analyze_surface_thresholds.sql 统一实验过滤
 # max_groundspeed_kt = 80.0
 
 [options]
@@ -533,7 +533,7 @@ def verify_schema_ready(cur: Any) -> None:
             "PostgreSQL schema is not initialized (tables: "
             + ", ".join(missing)
             + "). Initialize the database first with: "
-            "psql <dsn> -f sql/schema/01_core_tables.sql"
+            "psql <dsn> -f sql/schema/create_core_tables.sql"
         )
 
 

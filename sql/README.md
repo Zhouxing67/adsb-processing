@@ -6,13 +6,20 @@
 
 | 路径 | 用途 |
 |---|---|
-| `schema/01_core_tables.sql` | 5 张核心业务表显式 DDL（单一事实来源）。 |
-| `analysis/quality_checks.sql` | 按月汇总、点数分布、冲突字段、观测表容量及验证航班集检查模板。 |
-| `export/export_templates.sql` | 常用导出查询模板（去重机位清单、按最小点数导出进/离港轨迹）。 |
+| `schema/create_core_tables.sql` | 核心业务表显式 DDL（单一事实来源：`flights`、`adsb_observations`、`ingest_batches`、`route_library`、`flight_match_results`、`match_issues`、`airports_od`）。 |
+| `analysis/analyze_surface_thresholds.sql` | 只读查询地速、高度分布和各阈值的保留率。 |
+| `maintenance/prune_surface_observations.sql` | 全库删除超阈值观测，再删除有效点少于 6 个的航班及其观测，默认提交。 |
+| `export/list_distinct_stands.sql` | 查询去重机位清单，结果可导出为 CSV。 |
+
+初始化新库时，从仓库根目录执行以下命令，创建核心业务表和索引。
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f sql/schema/create_core_tables.sql
+```
 
 ## 核心表与约定
 
-- **`public.flights`**：航班主表（主键 `flight_pk`，业务唯一键 `(movement, flight_id)`），保存航班静态元数据、起止时间/点数摘要、多值冲突记录（`conflict_fields`）及独立的人工修正机位（`stand_override` / `stand_is_overridden`）。
+- **`public.flights`**：航班主表（主键 `flight_pk`，业务唯一键 `(movement, flight_id)`），保存航班静态元数据、机位（`stand`）、起止时间/点数摘要及多值冲突记录（`conflict_fields`）。
 - **`public.adsb_observations`**：进/离港合并的场面轨迹窄表，配 `(flight_pk, ts)` 复合索引与 `source_month` 索引。
 - **`public.ingest_batches`**：按月入库台账表，记录源文件、导入时间及进/离港行数与航班数。
 - **`public.route_library`**：滑行路径库表，配 OD 复合索引 `idx_route_library_od (graph_id, movement, stand_ref, runway_ref)`。
@@ -25,15 +32,14 @@
 
 ### 1. 直接从原始 CSV 导入一个月份（支持远程服务器单文件独立运行）
 
-[scripts/ingest_csv_to_postgres.py](../scripts/ingest_csv_to_postgres.py) 是零项目依赖的 PEP 723 单文件脚本（内部采用 **DuckDB `spatial` + `psycopg`**），**不负责建表**（运行前需已对目标库执行 `sql/schema/01_core_tables.sql`）。在存放原始 CSV 和 PostgreSQL 的远程服务器上，只需拷贝该脚本与 `data/Geojson/airport_boundary.geojson` 到同一目录即可执行（完整说明见 [数据源搭建与航班导入](../docs/quickstart_data_source.md)）：
+[scripts/ingest_csv_to_postgres.py](../scripts/ingest_csv_to_postgres.py) 是零项目依赖的 PEP 723 单文件脚本（内部采用 **DuckDB `spatial` + `psycopg`**），**不负责建表**（运行前需已对目标库执行 `sql/schema/create_core_tables.sql`）。在存放原始 CSV 和 PostgreSQL 的远程服务器上，只需拷贝该脚本与 `data/Geojson/airport_boundary.geojson` 到同一目录即可执行（完整说明见 [数据源搭建与航班导入](../docs/quickstart_data_source.md)）：
 
 ```bash
-ADSB_PG_DSN='postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb' \
-  uv run ingest_csv_to_postgres.py /path/to/M_adsb_data_2024-06-2.csv
+# 首次运行若缺少配置文件会自动生成 ingest.toml，按需填写 [database]、[airport]、[[batches]] 后再次执行
+uv run scripts/ingest_csv_to_postgres.py --config ingest.toml
 ```
 
-- `--source-month` 可省略（默认从文件名推断 `YYYY-MM`），也可显式指定；支持 `--skip-existing` 与 `--dry-run`。
-- 重导保留人工机位覆盖。
+- 支持 `--config <path>`（默认 `ingest.toml`）与 `--dry-run`（仅用 DuckDB 扫描验证不写库）；连接串也可通过环境变量 `ADSB_PG_DSN` / `DATABASE_URL` 提供。
 
 ### 2. 回滚删除某个月份
 

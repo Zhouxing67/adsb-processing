@@ -1,6 +1,6 @@
 """SQLAlchemy 2.0 table mappings for route_library and airports_od tables.
 
-DDL ownership remains exclusively in ``sql/schema/01_core_tables.sql``.
+DDL ownership remains exclusively in ``sql/schema/create_core_tables.sql``.
 """
 
 from __future__ import annotations

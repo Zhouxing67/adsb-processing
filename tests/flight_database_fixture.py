@@ -16,7 +16,7 @@ from flight import Flight
 from flight.database import FlightDatabase
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CORE_SCHEMA_SQL = REPO_ROOT / "sql" / "schema" / "01_core_tables.sql"
+CORE_SCHEMA_SQL = REPO_ROOT / "sql" / "schema" / "create_core_tables.sql"
 DEFAULT_TEST_DATABASE_DSN = "postgresql+psycopg://postgres:123456@127.0.0.1:5432/adsb_test"
 
 
