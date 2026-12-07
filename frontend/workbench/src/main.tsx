@@ -1,4 +1,5 @@
 import { StrictMode } from 'react';
+import { IconContext } from '@phosphor-icons/react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './styles/index.css';
@@ -20,7 +21,9 @@ const queryClient = new QueryClient({
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
+      <IconContext.Provider value={{ weight: 'regular' }}>
+        <App />
+      </IconContext.Provider>
     </QueryClientProvider>
   </StrictMode>,
 );

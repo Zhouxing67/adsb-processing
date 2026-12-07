@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { CheckCheck, MapPinOff, MapPinPlus, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { Checks as CheckCheck, MinusCircle as MapPinOff, MapPinPlus, ArrowsClockwise as RefreshCw, ShieldWarning as ShieldAlert, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { IconActionButton, PopoverFooter } from '@/components/ui/workbench-shell';
+import { cn } from '@/lib/utils';
 import { RouteStatusRadioGroup } from './RouteReviewCells';
 
 interface RouteBulkBarProps {
@@ -64,7 +65,12 @@ export function RouteBulkBar({
   };
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
+    <div
+      className={cn(
+        'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 transition-colors',
+        selectedCount > 0 ? 'border-primary/20 bg-primary/5' : 'border-border bg-background',
+      )}
+    >
       <div className="flex flex-wrap items-center gap-3">
         <Label className="inline-flex cursor-pointer items-center gap-1.5 font-normal text-foreground">
           <Checkbox
@@ -84,17 +90,25 @@ export function RouteBulkBar({
           />
           <span>选择全部结果</span>
         </Label>
-        <IconActionButton
-          variant="ghost"
-          size="icon-xs"
-          label="清空所选路径"
-          tooltip="清空所选路径"
-          disabled={!selectedCount}
-          onClick={onClearSelection}
+        {selectedCount > 0 && (
+          <IconActionButton
+            variant="ghost"
+            size="icon-xs"
+            label="清空所选路径"
+            tooltip="清空所选路径"
+            onClick={onClearSelection}
+          >
+            <X className="h-3.5 w-3.5" />
+          </IconActionButton>
+        )}
+        <span
+          className={cn(
+            'text-[11px] tabular-nums',
+            selectedCount > 0 ? 'font-medium text-primary' : 'text-muted-foreground/75',
+          )}
         >
-          <X className="h-3.5 w-3.5" />
-        </IconActionButton>
-        <span className="text-[11px] text-muted-foreground tabular-nums">已选 {selectedCount} 条</span>
+          已选 {selectedCount} 条
+        </span>
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
@@ -109,7 +123,7 @@ export function RouteBulkBar({
           <span>本页替换到地图</span>
         </Button>
         <Button
-          variant="default"
+          variant={selectedCount > 0 ? 'default' : 'outline'}
           size="sm"
           disabled={!selectedCount || Boolean(addingProgress)}
           onClick={onAddSelectedToMap}

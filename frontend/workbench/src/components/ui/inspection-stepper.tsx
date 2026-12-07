@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Layers, Maximize2, Trash2 } from 'lucide-react';
+import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, Stack as Layers, ArrowsOutSimple as Maximize2, Trash as Trash2 } from '@phosphor-icons/react';
 import { Button } from './button';
 import { IconActionButton } from './workbench-shell';
 

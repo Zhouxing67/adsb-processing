@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
-import { Calendar as CalendarIcon, Filter, RotateCcw, Search, X } from 'lucide-react';
+import { CalendarBlank as CalendarIcon, Funnel as Filter, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search, X } from '@phosphor-icons/react';
 import { format, isValid, parseISO } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import type { FlightCatalogue, StandCluster } from '@/api/types';

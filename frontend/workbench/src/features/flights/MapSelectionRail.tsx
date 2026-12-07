@@ -3,7 +3,7 @@ import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
-import { Eye, EyeOff, Layers, Plane, Route, Tag } from 'lucide-react';
+import { Eye, EyeSlash as EyeOff, Stack as Layers, Airplane as Plane, Path as Route, Tag } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
 

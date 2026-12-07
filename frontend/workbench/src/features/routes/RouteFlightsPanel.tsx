@@ -6,7 +6,7 @@ import { mapActions } from '@/state/map/mapActions';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, Layers, MapPinOff, MapPinPlus, RefreshCw, Route, X } from 'lucide-react';
+import { FileText, Stack as Layers, MinusCircle as MapPinOff, MapPinPlus, ArrowsClockwise as RefreshCw, Path as Route, X } from '@phosphor-icons/react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

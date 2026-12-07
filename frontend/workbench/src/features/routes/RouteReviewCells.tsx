@@ -13,7 +13,7 @@ import { STATUS_ORDER } from './RouteFilterBar';
 export function routeStatusBadgeVariant(status: string) {
   if (status === 'verified' || status === 'manual') return 'success' as const;
   if (status === 'rejected') return 'destructive' as const;
-  return 'secondary' as const;
+  return 'outline' as const;
 }
 
 export function RouteStatusRadioGroup({
@@ -51,7 +51,7 @@ export function RouteStatusCell({ item, canEdit, saving, onSave }: RouteReviewCe
 
   if (!canEdit) {
     return (
-      <Badge variant={routeStatusBadgeVariant(item.status)}>
+      <Badge dot variant={routeStatusBadgeVariant(item.status)}>
         {statusLabels[item.status] ?? item.status}
       </Badge>
     );
@@ -66,8 +66,8 @@ export function RouteStatusCell({ item, canEdit, saving, onSave }: RouteReviewCe
       }}
     >
       <PopoverTrigger asChild>
-        <InlineEditTrigger aria-label={`编辑路径 ${item.route_id} 状态`}>
-          <Badge variant={routeStatusBadgeVariant(item.status)}>
+        <InlineEditTrigger aria-label={`编辑路径 ${item.route_id} 状态`} className="border-b-0">
+          <Badge dot variant={routeStatusBadgeVariant(item.status)}>
             {statusLabels[item.status] ?? item.status}
           </Badge>
         </InlineEditTrigger>

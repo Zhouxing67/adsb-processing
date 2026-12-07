@@ -1,5 +1,5 @@
 import type { FlightItem } from '@/api/types';
-import { Crosshair, FileText, MapPinOff, MapPinPlus, RotateCw } from 'lucide-react';
+import { Crosshair, FileText, MinusCircle as MapPinOff, MapPinPlus, ArrowClockwise as RotateCw } from '@phosphor-icons/react';
 import { memo } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -69,7 +69,7 @@ export const FlightRow = memo(function FlightRow({
               <Button
                 variant="ghost"
                 size="xs"
-                className="h-auto px-0 py-0 font-medium text-foreground hover:bg-transparent hover:text-primary"
+                className="h-auto px-0 py-0 font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
                 onClick={() => onCopyFlightId(item.flight_id)}
               >
                 {item.flight_number || item.flight_id}
@@ -94,11 +94,11 @@ export const FlightRow = memo(function FlightRow({
       <TableCell>
         <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
       </TableCell>
-      <TableCell className="tabular-nums text-foreground">
+      <TableCell className="font-mono text-xs tabular-nums text-foreground">
         {item.runway || <span className="text-muted-foreground">—</span>}
       </TableCell>
       <TableCell>
-        <Badge variant={statusBadgeVariant(item.match.status)}>
+        <Badge dot variant={statusBadgeVariant(item.match.status)}>
           {statusLabels[item.match.status] || item.match.status}
         </Badge>
         {item.match.error && (
@@ -107,8 +107,8 @@ export const FlightRow = memo(function FlightRow({
           </small>
         )}
       </TableCell>
-      <TableCell className="tabular-nums text-foreground">{item.point_count}</TableCell>
-      <TableCell className="tabular-nums text-muted-foreground">
+      <TableCell className="font-mono text-xs tabular-nums text-foreground">{item.point_count}</TableCell>
+      <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">
         {item.start_time.replace('T', ' ').slice(0, 19)}
       </TableCell>
       <TableCell>

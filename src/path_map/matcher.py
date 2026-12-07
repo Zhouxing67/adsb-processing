@@ -17,7 +17,7 @@ from .engine.recovery import PointLike, ProjectedPoint, project_observations
 from .engine.router import DirectedNetworkRouter
 from .engine.runway_direction import infer_single_runway_ref
 from .models import FlightOD, MapMatchingError, MapMatchingFailure, MatchConfig
-from .path import DirectedEdge, DirectedEdgeId, Path
+from .path import DirectedEdge, DirectedEdgeId, Path, parse_runway_refs
 
 logger = logging.getLogger(__name__)
 
@@ -278,7 +278,7 @@ class Matcher:
             return False
         if flight.stand_ref and od.stand_ref != flight.stand_ref:
             return False
-        if flight.runway_ref and flight.runway_ref.upper() not in od.runway_refs:
+        if flight.runway_ref and flight.runway_ref not in od.runway_refs:
             return False
         return True
 
@@ -295,11 +295,7 @@ class Matcher:
         if not flight.runway_ref and runway.od.runway_ref:
             od = path.od
             assert od is not None
-            inferred_refs = {
-                ref.strip().upper()
-                for ref in runway.od.runway_ref.split("/")
-                if ref.strip()
-            }
+            inferred_refs = set(parse_runway_refs(runway.od.runway_ref))
             if inferred_refs and not (inferred_refs & od.runway_refs):
                 return False
         return True
@@ -336,7 +332,7 @@ class Matcher:
         stand = flight.stand_ref
         assert stand is not None  # validated by _flight_stand_edges
         if flight.runway_ref:
-            runway_ref = flight.runway_ref.upper()
+            runway_ref = flight.runway_ref
             boundary = self._runway_boundary(runway_ref, is_departure)
             if not boundary.boundary_edges:
                 raise MapMatchingError(

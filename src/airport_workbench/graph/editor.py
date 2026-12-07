@@ -27,6 +27,7 @@ from airport_surface import (
     validate_edge_endpoints,
     validate_edge_sources,
 )
+from airport_surface.models import SURFACE_EDGE_AEROWAYS, normalize_surface_attributes
 from airport_surface.source_chain import (
     geometry_from_source_interval,
     split_source_chain,
@@ -407,7 +408,7 @@ class EditorSession:
             else:
                 assert end_position is not None
                 end_coord = self._validate_wgs84_point(end_position)
-            if aeroway not in {"taxiway", "runway", "parking_position"}:
+            if aeroway not in SURFACE_EDGE_AEROWAYS:
                 raise ValueError("不支持的线路类型")
             coordinates = [
                 tuple(self.graph.nodes[u]["pos"][:2]),
@@ -702,8 +703,10 @@ class EditorSession:
     ) -> CommandResult[None]:
         with self._checked(expected_revision):
             u, v, key = self.require_edge(u, v, key)
-            attributes = deepcopy(attributes)
+            attributes = normalize_surface_attributes(deepcopy(attributes), edge=True)
             existing = self.graph.edges[u, v, key]
+            if existing.get("aeroway") and not attributes.get("aeroway"):
+                raise ValueError("更新已分类的边时必须保留 aeroway")
             semantic_change = (
                 existing.get("aeroway") != attributes.get("aeroway")
                 or existing.get("ref") != attributes.get("ref")

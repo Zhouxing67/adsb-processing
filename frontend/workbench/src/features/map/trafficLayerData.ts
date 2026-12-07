@@ -1,6 +1,6 @@
 import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
 import { extractFlightObservationCoords, flattenPathCoordinates } from '@/domain/edgeGeometryIndex';
-import { segmentScreenAngleDegrees } from '@/domain/geometry';
+import { filletPolyline, segmentScreenAngleDegrees } from '@/domain/geometry';
 import type { RgbaColor } from '@/domain/palette';
 import {
   FLIGHT_COLORS as flightColors,
@@ -10,7 +10,13 @@ import {
 } from '@/domain/palette';
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import { escapeHtml } from './mapFormatting';
-import { applySpreadOffset, computeMaxEdgeOccupancy } from './pathOverlay';
+import {
+  applySpreadOffset,
+  buildFlowCorridorEdges,
+  computeMaxEdgeOccupancy,
+  mergeCorridorChains,
+  type PathCollectionLike,
+} from './pathOverlay';
 
 export interface TrafficPickBase {
   kind: 'flight' | 'route';
@@ -126,10 +132,81 @@ export function buildSpacedArrows(
   return arrows;
 }
 
+function lerpRgb(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  t: number,
+): [number, number, number] {
+  const k = Math.max(0, Math.min(1, t));
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * k),
+    Math.round(a[1] + (b[1] - a[1]) * k),
+    Math.round(a[2] + (b[2] - a[2]) * k),
+  ];
+}
+
+const HEATMAP_STOPS: ReadonlyArray<{ t: number; rgb: readonly [number, number, number] }> = [
+  { t: 0.0, rgb: [148, 173, 200] }, // cool slate-blue (low frequency)
+  { t: 0.35, rgb: [20, 122, 110] }, // teal (moderate flow)
+  { t: 0.7, rgb: [217, 119, 6] },   // amber (busy trunk)
+  { t: 1.0, rgb: [200, 50, 40] },   // crimson-orange (hottest corridor)
+];
+
+function sampleHeatmapRgb(t: number): [number, number, number] {
+  const clamped = Math.max(0, Math.min(1, t));
+  for (let i = 0; i < HEATMAP_STOPS.length - 1; i += 1) {
+    const a = HEATMAP_STOPS[i];
+    const b = HEATMAP_STOPS[i + 1];
+    if (clamped <= b.t) {
+      const localT = b.t > a.t ? (clamped - a.t) / (b.t - a.t) : 0;
+      return lerpRgb(a.rgb, b.rgb, localT);
+    }
+  }
+  const last = HEATMAP_STOPS[HEATMAP_STOPS.length - 1].rgb;
+  return [last[0], last[1], last[2]];
+}
+
+function buildCorridorPathData(
+  kind: 'route' | 'flight',
+  items: Array<{ id: string; path: PathCollectionLike }>,
+  unitLabel: string,
+): { corridorData: DeckPathDatum[]; corridorArrows: DeckArrowDatum[] } {
+  const { edges, maxCount } = buildFlowCorridorEdges(items);
+  const chains = mergeCorridorChains(edges);
+  const corridorData: DeckPathDatum[] = [];
+  const logMax = Math.log1p(maxCount);
+
+  for (const chain of chains) {
+    const ratio = logMax > 0 ? Math.log1p(chain.count) / logMax : 1;
+    const width = 1.6 + ratio * 1.9;
+    const rgb = sampleHeatmapRgb(ratio);
+    const alpha = Math.round(165 + ratio * 85);
+    const smoothPath = filletPolyline(chain.coordinates, 10, 4);
+    corridorData.push({
+      kind,
+      key: chain.primaryKey,
+      hoverId: `${kind}:${chain.primaryKey}`,
+      tooltip: `<strong>${chain.count} 条${unitLabel}</strong>经过此滑行段`,
+      path: smoothPath,
+      color: [rgb[0], rgb[1], rgb[2], alpha],
+      haloAlpha: 0,
+      width,
+      haloWidth: 0,
+      dashed: false,
+    });
+  }
+
+  return {
+    corridorData,
+    corridorArrows: [],
+  };
+}
+
 export function buildRouteTrafficData(
   routes: Map<string, MapRouteEntry>,
   isBulkRoutes: boolean,
   spreadRoutes: boolean,
+  useCorridor: boolean,
   routeEdgeOccupants: Map<string, string[]>,
   spreadZoom: number,
 ) {
@@ -137,6 +214,7 @@ export function buildRouteTrafficData(
   const routeDashedData: DeckPathDatum[] = [];
   const routeAllData: DeckPathDatum[] = [];
   const routeByKey = new Map<string, DeckPathDatum[]>();
+  const corridorInputs: Array<{ id: string; path: PathCollectionLike }> = [];
 
   for (const [routeId, entry] of routes.entries()) {
     if (!entry.visible) continue;
@@ -144,7 +222,11 @@ export function buildRouteTrafficData(
     const rejected = route.status === 'rejected';
     const verified = route.status === 'verified' || route.status === 'manual';
     const hex = routeColors[entry.slot % routeColors.length];
-    const dense = !isBulkRoutes && spreadRoutes && computeMaxEdgeOccupancy(entry.geometry.path, routeEdgeOccupants) >= 5;
+    const dense =
+      !useCorridor &&
+      !isBulkRoutes &&
+      spreadRoutes &&
+      computeMaxEdgeOccupancy(entry.geometry.path, routeEdgeOccupants) >= 4;
     const alpha = rejected ? (isBulkRoutes ? 135 : 165) : isBulkRoutes ? 200 : 242;
     const haloAlpha = rejected ? 120 : isBulkRoutes ? 200 : 225;
     const color = hexToRgba(hex, alpha);
@@ -165,10 +247,18 @@ export function buildRouteTrafficData(
             : 4.2;
     const haloWidth = width + (isBulkRoutes ? 2.6 : 3.2);
     const tooltip = `<strong>${escapeHtml(entry.label)}</strong> · ${Math.round(route.total_length_m)} m · ${route.edge_count} 边 · ${route.flight_count ?? 0} 架次 · ${escapeHtml(routeStatusLabels[route.status] ?? route.status)}`;
-    const displayPath = !isBulkRoutes && spreadRoutes
-      ? applySpreadOffset(entry.geometry.path, routeId, routeEdgeOccupants, true, spreadZoom)
-      : entry.geometry.path;
-    const polylines = flattenPathCoordinates(displayPath);
+
+    if (useCorridor) {
+      corridorInputs.push({ id: routeId, path: entry.geometry.path });
+    }
+
+    const displayPath =
+      !useCorridor && !isBulkRoutes && spreadRoutes
+        ? applySpreadOffset(entry.geometry.path, routeId, routeEdgeOccupants, true, spreadZoom)
+        : entry.geometry.path;
+    const polylines = flattenPathCoordinates(displayPath).map(path =>
+      isBulkRoutes ? path : filletPolyline(path, 10, 4),
+    );
     const bucket: DeckPathDatum[] = [];
     for (const path of polylines) {
       const datum: DeckPathDatum = {
@@ -183,12 +273,25 @@ export function buildRouteTrafficData(
         haloWidth,
         dashed: rejected,
       };
-      routeAllData.push(datum);
-      if (rejected) routeDashedData.push(datum);
-      else routeSolidData.push(datum);
+      if (!useCorridor) {
+        routeAllData.push(datum);
+        if (rejected) routeDashedData.push(datum);
+        else routeSolidData.push(datum);
+      }
       bucket.push(datum);
     }
     if (bucket.length > 0) routeByKey.set(routeId, bucket);
+  }
+
+  if (useCorridor) {
+    const { corridorData, corridorArrows } = buildCorridorPathData('route', corridorInputs, '路径');
+    return {
+      routeSolidData: corridorData,
+      routeDashedData: [] as DeckPathDatum[],
+      routeAllData: corridorData,
+      routeByKey,
+      routeArrows: corridorArrows,
+    };
   }
 
   return {
@@ -196,7 +299,7 @@ export function buildRouteTrafficData(
     routeDashedData,
     routeAllData,
     routeByKey,
-    routeArrows: isBulkRoutes ? [] : buildSpacedArrows(routeAllData, 120),
+    routeArrows: isBulkRoutes ? [] : buildSpacedArrows(routeAllData, 140),
   };
 }
 
@@ -204,6 +307,7 @@ export function buildFlightTrafficData(
   flights: Map<string, MapFlightEntry>,
   isBulkFlights: boolean,
   spreadRoutes: boolean,
+  useCorridor: boolean,
   flightEdgeOccupants: Map<string, string[]>,
   spreadZoom: number,
 ) {
@@ -212,6 +316,7 @@ export function buildFlightTrafficData(
   const flightDotData: DeckObservationDotDatum[] = [];
   const flightOriginData: DeckOriginDatum[] = [];
   const flightByKey = new Map<string, DeckPathDatum[]>();
+  const corridorInputs: Array<{ id: string; path: PathCollectionLike }> = [];
 
   for (const [key, entry] of flights.entries()) {
     const hex = flightColors[entry.slot % flightColors.length];
@@ -220,14 +325,23 @@ export function buildFlightTrafficData(
     const bucket: DeckPathDatum[] = [];
 
     if (entry.pathVisible && entry.geometry.path) {
-      const dense = !isBulkFlights && spreadRoutes && computeMaxEdgeOccupancy(entry.geometry.path, flightEdgeOccupants) >= 5;
-      const displayPath = !isBulkFlights && spreadRoutes
-        ? applySpreadOffset(entry.geometry.path, key, flightEdgeOccupants, true, spreadZoom)
-        : entry.geometry.path;
+      if (useCorridor) {
+        corridorInputs.push({ id: key, path: entry.geometry.path });
+      }
+      const dense =
+        !useCorridor &&
+        !isBulkFlights &&
+        spreadRoutes &&
+        computeMaxEdgeOccupancy(entry.geometry.path, flightEdgeOccupants) >= 4;
+      const displayPath =
+        !useCorridor && !isBulkFlights && spreadRoutes
+          ? applySpreadOffset(entry.geometry.path, key, flightEdgeOccupants, true, spreadZoom)
+          : entry.geometry.path;
       const width = isBulkFlights ? 3.2 : dense ? 3.5 : 4.6;
       const haloWidth = width + (isBulkFlights ? 2.6 : 3.2);
       const color = hexToRgba(hex, isBulkFlights ? 205 : 242);
-      for (const path of flattenPathCoordinates(displayPath)) {
+      for (const rawPath of flattenPathCoordinates(displayPath)) {
+        const path = isBulkFlights ? rawPath : filletPolyline(rawPath, 10, 4);
         const datum: DeckPathDatum = {
           kind: 'flight',
           key,
@@ -240,7 +354,9 @@ export function buildFlightTrafficData(
           haloWidth,
           dashed: false,
         };
-        flightPathData.push(datum);
+        if (!useCorridor) {
+          flightPathData.push(datum);
+        }
         bucket.push(datum);
       }
     }
@@ -306,13 +422,25 @@ export function buildFlightTrafficData(
     if (bucket.length > 0) flightByKey.set(key, bucket);
   }
 
+  if (useCorridor && corridorInputs.length > 0) {
+    const { corridorData, corridorArrows } = buildCorridorPathData('flight', corridorInputs, '航班路径');
+    return {
+      flightPathData: corridorData,
+      flightTrajData,
+      flightDotData,
+      flightOriginData,
+      flightByKey,
+      flightArrows: corridorArrows,
+    };
+  }
+
   return {
     flightPathData,
     flightTrajData,
     flightDotData,
     flightOriginData,
     flightByKey,
-    flightArrows: isBulkFlights ? [] : buildSpacedArrows(flightPathData, 120),
+    flightArrows: isBulkFlights ? [] : buildSpacedArrows(flightPathData, 140),
   };
 }
 

@@ -17,7 +17,7 @@ import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { useQueryClient } from '@tanstack/react-query';
-import { BoxSelect, Check, Crosshair, Lock, Unlock, X } from 'lucide-react';
+import { Selection as BoxSelect, Check, Crosshair, LockSimple as Lock, LockSimpleOpen as Unlock, X } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 

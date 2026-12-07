@@ -23,6 +23,19 @@
   --color-brand-red: var(--brand-red);
   --color-accent-amber: var(--accent-amber);
   --color-accent-teal: var(--accent-teal);
+  --color-border-strong: var(--border-strong);
+  --color-surface-hover: var(--surface-hover);
+  --color-status-success: var(--status-success);
+  --color-status-success-soft: var(--status-success-soft);
+  --color-status-success-border: var(--status-success-border);
+  --color-status-warning: var(--status-warning);
+  --color-status-warning-soft: var(--status-warning-soft);
+  --color-status-warning-border: var(--status-warning-border);
+  --color-status-danger: var(--status-danger);
+  --color-status-danger-soft: var(--status-danger-soft);
+  --color-status-danger-border: var(--status-danger-border);
+  --font-sans: var(--font-family-ui);
+  --font-mono: var(--font-family-mono);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -50,10 +63,21 @@
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
   --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --surface-hover: #e2e8f0;
   --input: #e2e8f0;
   --ring: #1d5fa7;
   --canvas: #eef2f6;
   --brand-red: #dc2626;
+  --status-success: var(--accent-teal);
+  --status-success-soft: #eef8f6;
+  --status-success-border: #b7dfd9;
+  --status-warning: var(--accent-amber);
+  --status-warning-soft: #fdf4ee;
+  --status-warning-border: #f0ceb6;
+  --status-danger: var(--destructive);
+  --status-danger-soft: #fef2f2;
+  --status-danger-border: #fecaca;
 
   --sidebar-width: 304px;
   --left-sidebar-width: 304px;
@@ -61,6 +85,7 @@
   --sidebar-min-width: 240px;
   --sidebar-max-width: 480px;
   --font-family-ui: "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-family-mono: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 @layer base {

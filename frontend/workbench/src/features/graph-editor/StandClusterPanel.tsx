@@ -1,6 +1,6 @@
 import type { StandCluster } from '@/api/types';
 import { useGraphBusy, useGraphCommands } from '@/features/graph-editor/useGraphCommands';
-import { Check, Crosshair, Pencil, Trash2, X } from 'lucide-react';
+import { Check, Crosshair, PencilSimple as Pencil, Trash as Trash2, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import {

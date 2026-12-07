@@ -11,7 +11,7 @@ import { IconActionButton, PopoverFooter } from '@/components/ui/workbench-shell
 import { standPreviewActions } from '@/state/flights/useStandPreviewStore';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { useQueryClient } from '@tanstack/react-query';
-import { Pencil } from 'lucide-react';
+import { PencilSimple as Pencil } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 
 interface RailFlightStandPopoverProps {

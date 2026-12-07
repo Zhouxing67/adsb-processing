@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import type { MapHighlightState } from '@/features/map/types';
 import { cn } from '@/lib/utils';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
-import { Layers, Network } from 'lucide-react';
+import { Stack as Layers, Graph as Network } from '@phosphor-icons/react';
 import type { LayerSettings } from './Inspector';
 import { Inspector } from './Inspector';
 import type { AngleMeasureEdge } from './TopologyPanel';

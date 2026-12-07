@@ -6,9 +6,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..shared.errors import ActiveMatchConflict, CataloguePageOutOfRange, ErrorResponse
+from ..shared.schemas import normalize_optional_code
 from .schemas import (
     BatchUpdateStandRequest,
     BatchUpdateStandResponse,
@@ -31,6 +32,11 @@ from .workbench import FlightFilter, FlightWorkbench
 
 class UpdateStandRequest(BaseModel):
     stand_position: str | None
+
+    @field_validator("stand_position")
+    @classmethod
+    def _clean_stand(cls, value: str | None) -> str | None:
+        return normalize_optional_code(value)
 
 
 class MatchFlightsRequest(BaseModel):

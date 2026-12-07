@@ -1,6 +1,6 @@
 import { useGraphBusy } from '@/features/graph-editor/useGraphCommands';
 import { useEditorStore } from '@/state/editor/useEditorStore';
-import { PlusCircle, SquareDashedMousePointer } from 'lucide-react';
+import { PlusCircle, Selection as SquareDashedMousePointer } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import type { EdgeIdentity, NodeId, StandCluster } from '@/api/types';

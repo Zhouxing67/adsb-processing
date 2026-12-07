@@ -11,7 +11,7 @@ import { formatEdgeId, isNodeFeature, isParkingEdgeFeature, isSameEdge } from '@
 import { cn } from '@/lib/utils';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
-import { Crosshair, X } from 'lucide-react';
+import { Crosshair, X } from '@phosphor-icons/react';
 import { useState } from 'react';
 
 type EdgeFeature = GeoFeature<LineGeometry, EdgeProperties>;

@@ -40,6 +40,12 @@ import duckdb
 import psycopg
 
 KMH_TO_KT = 0.54
+# DuckDB trim accepts a character set. Keep it identical to Python str.strip().
+TRIM_CHARS = (
+    "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000"
+)
 COPY_FETCH_BATCH = 50_000
 DEFAULT_CONFIG_PATH = Path("ingest.toml")
 SOURCE_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -105,26 +111,29 @@ _SQL_SURFACE_OBS = """
 CREATE OR REPLACE TEMP TABLE surface_obs AS
 WITH parsed AS (
     SELECT
-        NULLIF(TRIM(fnum), '') AS number,
-        NULLIF(TRIM(org_name), '') AS org_name,
-        NULLIF(TRIM(dst_name), '') AS dst_name,
-        NULLIF(TRIM(r_type), '') AS r_type,
-        UPPER(NULLIF(TRIM(a_num), '')) AS a_num,
-        NULLIF(TRIM(org_runway), '') AS org_runway,
-        NULLIF(TRIM(dst_runway), '') AS dst_runway,
-        NULLIF(TRIM(dep_stand_position), '') AS dep_stand_position,
-        NULLIF(TRIM(arr_stand_position), '') AS arr_stand_position,
-        TRY_CAST(NULLIF(TRIM(sche_dep), '') AS TIMESTAMP) AS sche_dep_local,
-        TRY_CAST(NULLIF(TRIM(sche_arr), '') AS TIMESTAMP) AS sche_arr_local,
-        TRY_CAST(NULLIF(TRIM(actual_dep), '') AS TIMESTAMP) AS actual_dep_local,
-        TRY_CAST(NULLIF(TRIM(actual_arr), '') AS TIMESTAMP) AS actual_arr_local,
-        TRY_CAST(NULLIF(TRIM(time_), '') AS TIMESTAMP) AS ts_local,
-        TRY_CAST(NULLIF(TRIM(lon), '') AS DOUBLE) AS longitude,
-        TRY_CAST(NULLIF(TRIM(lat), '') AS DOUBLE) AS latitude,
-        TRY_CAST(NULLIF(TRIM(height), '') AS DOUBLE) AS altitude,
-        TRY_CAST(NULLIF(TRIM(speed), '') AS DOUBLE) * $kmh_to_kt AS groundspeed,
-        TRY_CAST(NULLIF(TRIM(vspeed), '') AS DOUBLE) AS vertical_rate,
-        TRY_CAST(NULLIF(TRIM(angle), '') AS DOUBLE) AS track
+        UPPER(NULLIF(TRIM(fnum, $trim_chars), '')) AS number,
+        NULLIF(TRIM(org_name, $trim_chars), '') AS org_name,
+        NULLIF(TRIM(dst_name, $trim_chars), '') AS dst_name,
+        UPPER(NULLIF(TRIM(r_type, $trim_chars), '')) AS r_type,
+        UPPER(NULLIF(TRIM(a_num, $trim_chars), '')) AS a_num,
+        UPPER(NULLIF(TRIM(org_runway, $trim_chars), '')) AS org_runway,
+        UPPER(NULLIF(TRIM(dst_runway, $trim_chars), '')) AS dst_runway,
+        UPPER(NULLIF(TRIM(dep_stand_position, $trim_chars), '')) AS dep_stand_position,
+        UPPER(NULLIF(TRIM(arr_stand_position, $trim_chars), '')) AS arr_stand_position,
+        TRY_CAST(NULLIF(TRIM(sche_dep, $trim_chars), '') AS TIMESTAMP) AS sche_dep_local,
+        TRY_CAST(NULLIF(TRIM(sche_arr, $trim_chars), '') AS TIMESTAMP) AS sche_arr_local,
+        TRY_CAST(NULLIF(TRIM(actual_dep, $trim_chars), '') AS TIMESTAMP)
+            AS actual_dep_local,
+        TRY_CAST(NULLIF(TRIM(actual_arr, $trim_chars), '') AS TIMESTAMP)
+            AS actual_arr_local,
+        TRY_CAST(NULLIF(TRIM(time_, $trim_chars), '') AS TIMESTAMP) AS ts_local,
+        TRY_CAST(NULLIF(TRIM(lon, $trim_chars), '') AS DOUBLE) AS longitude,
+        TRY_CAST(NULLIF(TRIM(lat, $trim_chars), '') AS DOUBLE) AS latitude,
+        TRY_CAST(NULLIF(TRIM(height, $trim_chars), '') AS DOUBLE) AS altitude,
+        TRY_CAST(NULLIF(TRIM(speed, $trim_chars), '') AS DOUBLE) * $kmh_to_kt
+            AS groundspeed,
+        TRY_CAST(NULLIF(TRIM(vspeed, $trim_chars), '') AS DOUBLE) AS vertical_rate,
+        TRY_CAST(NULLIF(TRIM(angle, $trim_chars), '') AS DOUBLE) AS track
     FROM (
         SELECT * FROM read_csv(
             $csv_path,
@@ -615,6 +624,7 @@ def build_surface_observations(
     con.execute("SET TimeZone = 'UTC'")
     params: dict[str, Any] = {
         "kmh_to_kt": KMH_TO_KT,
+        "trim_chars": TRIM_CHARS,
         "csv_path": str(csv_path),
         "airport_name": airport_name,
     }

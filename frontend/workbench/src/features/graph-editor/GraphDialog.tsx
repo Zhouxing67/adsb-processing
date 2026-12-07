@@ -10,7 +10,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { PAIR_PREVIEW_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/types';
-import { X } from 'lucide-react';
+import { X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CollapseNodesDialog } from './CollapseNodesDialog';
 import type { GraphDialogState } from './types';

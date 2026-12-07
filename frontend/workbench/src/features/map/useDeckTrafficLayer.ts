@@ -6,7 +6,7 @@ import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
 import type { RgbaColor } from '@/domain/palette';
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import { useMemo } from 'react';
-import { buildEdgeOccupants, BULK_TRAFFIC_THRESHOLD } from './pathOverlay';
+import { buildEdgeOccupants, BULK_TRAFFIC_THRESHOLD, FLOW_CORRIDOR_THRESHOLD } from './pathOverlay';
 import {
   buildComparisonTrafficData,
   buildDirectedArrows,
@@ -36,22 +36,32 @@ const ARROW_ICON_MAPPING = {
   arrow: { x: 0, y: 0, width: 24, height: 24, anchorX: 12, anchorY: 12, mask: true },
 };
 
-function buildArrowIconLayers(idPrefix: string, data: DeckArrowDatum[], sizePx: number): Layer[] {
+function buildArrowIconLayers(
+  idPrefix: string,
+  data: DeckArrowDatum[],
+  sizePx: number,
+  withHalo = true,
+): Layer[] {
   if (data.length === 0) return [];
-  return [
-    new IconLayer<DeckArrowDatum>({
-      id: `${idPrefix}-halo`,
-      data,
-      iconAtlas: ARROW_ICON_URL,
-      iconMapping: ARROW_ICON_MAPPING,
-      getIcon: () => 'arrow',
-      getPosition: d => d.position,
-      getAngle: d => d.angle,
-      getColor: [255, 255, 255, 235],
-      getSize: sizePx + 3.5,
-      sizeUnits: 'pixels',
-      pickable: false,
-    }),
+  const layers: Layer[] = [];
+  if (withHalo) {
+    layers.push(
+      new IconLayer<DeckArrowDatum>({
+        id: `${idPrefix}-halo`,
+        data,
+        iconAtlas: ARROW_ICON_URL,
+        iconMapping: ARROW_ICON_MAPPING,
+        getIcon: () => 'arrow',
+        getPosition: d => d.position,
+        getAngle: d => d.angle,
+        getColor: [255, 255, 255, 235],
+        getSize: sizePx + 3.5,
+        sizeUnits: 'pixels',
+        pickable: false,
+      }),
+    );
+  }
+  layers.push(
     new IconLayer<DeckArrowDatum>({
       id: idPrefix,
       data,
@@ -65,7 +75,8 @@ function buildArrowIconLayers(idPrefix: string, data: DeckArrowDatum[], sizePx: 
       sizeUnits: 'pixels',
       pickable: false,
     }),
-  ];
+  );
+  return layers;
 }
 
 export interface TrafficDeckLayersOptions {
@@ -96,27 +107,30 @@ export function useDeckTrafficLayers({
 }: TrafficDeckLayersOptions): TrafficDeckLayersResult {
   const spreadZoom = deckZoom + 1;
 
-  const isBulkFlights = useMemo(() => {
-    let count = 0;
+  const { visibleFlightPathCount, isBulkFlights } = useMemo(() => {
+    let visibleCount = 0;
+    let pathCount = 0;
     for (const entry of flights.values()) {
-      if (entry.trajectoryVisible || entry.pathVisible) count += 1;
-      if (count > BULK_TRAFFIC_THRESHOLD) return true;
+      if (entry.trajectoryVisible || entry.pathVisible) visibleCount += 1;
+      if (entry.pathVisible && entry.geometry.path) pathCount += 1;
     }
-    return false;
+    return { visibleFlightPathCount: pathCount, isBulkFlights: visibleCount > BULK_TRAFFIC_THRESHOLD };
   }, [flights]);
 
-  const isBulkRoutes = useMemo(() => {
+  const { visibleRouteCount, isBulkRoutes } = useMemo(() => {
     let count = 0;
     for (const entry of routes.values()) {
       if (entry.visible) count += 1;
-      if (count > BULK_TRAFFIC_THRESHOLD) return true;
     }
-    return false;
+    return { visibleRouteCount: count, isBulkRoutes: count > BULK_TRAFFIC_THRESHOLD };
   }, [routes]);
+
+  const useFlightCorridor = spreadRoutes && visibleFlightPathCount >= FLOW_CORRIDOR_THRESHOLD;
+  const useRouteCorridor = spreadRoutes && visibleRouteCount >= FLOW_CORRIDOR_THRESHOLD;
 
   const flightEdgeOccupants = useMemo(
     () =>
-      spreadRoutes && !isBulkFlights
+      spreadRoutes && !useFlightCorridor && !isBulkFlights
         ? buildEdgeOccupants(
             [...flights.entries()]
               .filter(([, entry]) => entry.pathVisible && Boolean(entry.geometry.path))
@@ -124,12 +138,12 @@ export function useDeckTrafficLayers({
               .map(([id, entry]) => ({ id, path: entry.geometry.path! })),
           )
         : new Map<string, string[]>(),
-    [flights, spreadRoutes, isBulkFlights],
+    [flights, spreadRoutes, useFlightCorridor, isBulkFlights],
   );
 
   const routeEdgeOccupants = useMemo(
     () =>
-      spreadRoutes && !isBulkRoutes
+      spreadRoutes && !useRouteCorridor && !isBulkRoutes
         ? buildEdgeOccupants(
             [...routes.entries()]
               .filter(([, entry]) => entry.visible)
@@ -137,17 +151,33 @@ export function useDeckTrafficLayers({
               .map(([id, entry]) => ({ id, path: entry.geometry.path })),
           )
         : new Map<string, string[]>(),
-    [routes, spreadRoutes, isBulkRoutes],
+    [routes, spreadRoutes, useRouteCorridor, isBulkRoutes],
   );
 
   const { routeSolidData, routeDashedData, routeAllData, routeByKey, routeArrows } = useMemo(
-    () => buildRouteTrafficData(routes, isBulkRoutes, spreadRoutes, routeEdgeOccupants, spreadZoom),
-    [routes, isBulkRoutes, spreadRoutes, routeEdgeOccupants, spreadZoom],
+    () =>
+      buildRouteTrafficData(
+        routes,
+        isBulkRoutes,
+        spreadRoutes,
+        useRouteCorridor,
+        routeEdgeOccupants,
+        spreadZoom,
+      ),
+    [routes, isBulkRoutes, spreadRoutes, useRouteCorridor, routeEdgeOccupants, spreadZoom],
   );
 
   const { flightPathData, flightTrajData, flightDotData, flightOriginData, flightByKey, flightArrows } = useMemo(
-    () => buildFlightTrafficData(flights, isBulkFlights, spreadRoutes, flightEdgeOccupants, spreadZoom),
-    [flights, isBulkFlights, spreadRoutes, flightEdgeOccupants, spreadZoom],
+    () =>
+      buildFlightTrafficData(
+        flights,
+        isBulkFlights,
+        spreadRoutes,
+        useFlightCorridor,
+        flightEdgeOccupants,
+        spreadZoom,
+      ),
+    [flights, isBulkFlights, spreadRoutes, useFlightCorridor, flightEdgeOccupants, spreadZoom],
   );
 
   const { comparisonPaths, comparisonDots, comparisonOrigins } = useMemo(
@@ -284,29 +314,35 @@ export function useDeckTrafficLayers({
     }
 
     if (flightPathData.length > 0) {
+      const dimFlightContext = useFlightCorridor && highlightData.length > 0;
+      if (!useFlightCorridor) {
+        result.push(
+          new PathLayer<DeckPathDatum>({
+            id: 'traffic-flight-paths-halo',
+            data: flightPathData,
+            getPath: d => d.path,
+            getColor: d => [255, 255, 255, d.haloAlpha],
+            getWidth: d => d.haloWidth,
+            widthUnits: 'pixels',
+            widthMinPixels: 4,
+            widthMaxPixels: 11,
+            capRounded: true,
+            jointRounded: true,
+            pickable: false,
+          }),
+        );
+      }
       result.push(
-        new PathLayer<DeckPathDatum>({
-          id: 'traffic-flight-paths-halo',
-          data: flightPathData,
-          getPath: d => d.path,
-          getColor: d => [255, 255, 255, d.haloAlpha],
-          getWidth: d => d.haloWidth,
-          widthUnits: 'pixels',
-          widthMinPixels: 4,
-          widthMaxPixels: 11,
-          capRounded: true,
-          jointRounded: true,
-          pickable: false,
-        }),
         new PathLayer<DeckPathDatum>({
           id: 'traffic-flight-paths',
           data: flightPathData,
+          opacity: dimFlightContext ? 0.28 : 1,
           getPath: d => d.path,
           getColor: d => d.color,
           getWidth: d => d.width,
           widthUnits: 'pixels',
-          widthMinPixels: 2,
-          widthMaxPixels: 8,
+          widthMinPixels: useFlightCorridor ? 1.5 : 2,
+          widthMaxPixels: useFlightCorridor ? 4 : 8,
           capRounded: true,
           jointRounded: true,
           pickable: true,
@@ -332,35 +368,46 @@ export function useDeckTrafficLayers({
       );
     }
 
-    result.push(...buildArrowIconLayers('traffic-flight-arrows', flightArrows, 10));
+    result.push(
+      ...buildArrowIconLayers(
+        'traffic-flight-arrows',
+        flightArrows,
+        useFlightCorridor ? 7.5 : 10,
+        !useFlightCorridor,
+      ),
+    );
 
     if (routeAllData.length > 0) {
-      result.push(
-        new PathLayer<DeckPathDatum>({
-          id: 'traffic-routes-halo',
-          data: routeAllData,
-          getPath: d => d.path,
-          getColor: d => [255, 255, 255, d.haloAlpha],
-          getWidth: d => d.haloWidth,
-          widthUnits: 'pixels',
-          widthMinPixels: 3.5,
-          widthMaxPixels: 10.5,
-          capRounded: true,
-          jointRounded: true,
-          pickable: false,
-        }),
-      );
+      const dimRouteContext = useRouteCorridor && highlightData.length > 0;
+      if (!useRouteCorridor) {
+        result.push(
+          new PathLayer<DeckPathDatum>({
+            id: 'traffic-routes-halo',
+            data: routeAllData,
+            getPath: d => d.path,
+            getColor: d => [255, 255, 255, d.haloAlpha],
+            getWidth: d => d.haloWidth,
+            widthUnits: 'pixels',
+            widthMinPixels: 3.5,
+            widthMaxPixels: 10.5,
+            capRounded: true,
+            jointRounded: true,
+            pickable: false,
+          }),
+        );
+      }
       if (routeSolidData.length > 0) {
         result.push(
           new PathLayer<DeckPathDatum>({
             id: 'traffic-routes-solid',
             data: routeSolidData,
+            opacity: dimRouteContext ? 0.28 : 1,
             getPath: d => d.path,
             getColor: d => d.color,
             getWidth: d => d.width,
             widthUnits: 'pixels',
             widthMinPixels: 1.5,
-            widthMaxPixels: 8,
+            widthMaxPixels: useRouteCorridor ? 4 : 8,
             capRounded: true,
             jointRounded: true,
             pickable: true,
@@ -400,7 +447,14 @@ export function useDeckTrafficLayers({
       }
     }
 
-    result.push(...buildArrowIconLayers('traffic-route-arrows', routeArrows, 10));
+    result.push(
+      ...buildArrowIconLayers(
+        'traffic-route-arrows',
+        routeArrows,
+        useRouteCorridor ? 7.5 : 10,
+        !useRouteCorridor,
+      ),
+    );
 
     if (highlightData.length > 0) {
       result.push(
@@ -490,6 +544,8 @@ export function useDeckTrafficLayers({
     comparisonPaths,
     comparisonDots,
     comparisonOrigins,
+    useFlightCorridor,
+    useRouteCorridor,
     flightTrajData,
     flightPathData,
     flightDotData,

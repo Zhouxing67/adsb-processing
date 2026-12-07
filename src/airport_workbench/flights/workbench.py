@@ -97,8 +97,6 @@ class FlightFilter:
             raise ValueError("起始日期不得晚于终止日期")
         return replace(
             self,
-            query=self.query.strip(),
-            route_id=self.route_id.strip() if self.route_id and self.route_id.strip() else None,
             max_points=maximum,
             stands=tuple(self.stands),
             runways=tuple(self.runways),
@@ -241,7 +239,6 @@ class FlightWorkbench:
         return StandRecommendations(high=self._stand_geometry.candidates(flight))
 
     def update_stand(self, key: str, stand: str | None) -> None:
-        stand = (stand.strip() or None) if stand is not None else None
         item = self._resolve_item(key)
         if item is None:
             raise KeyError(f"未知 flight_key: {key}")
@@ -271,7 +268,6 @@ class FlightWorkbench:
         deduped = list(dict.fromkeys(flight_keys))
         if not deduped:
             raise ValueError("flight_keys 不能为空")
-        normalized = (stand.strip() or None) if stand is not None else None
         resolved = self._resolve_items_batch(deduped)
         missing = [key for key in deduped if key not in resolved]
         if missing:
@@ -286,7 +282,7 @@ class FlightWorkbench:
                     )
             try:
                 with self.flight_database.postgres.transaction() as tx:
-                    updated = StandRepository(tx).update_batch(pairs, normalized)
+                    updated = StandRepository(tx).update_batch(pairs, stand)
                     FlightMatchResultRepository(tx).delete_many(graph_id, pairs)
             except self.flight_database.database_error as error:
                 raise RuntimeError("机位批量更新事务失败") from error

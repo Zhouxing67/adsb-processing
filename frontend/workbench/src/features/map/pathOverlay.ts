@@ -23,10 +23,12 @@ export interface PathCollectionLike<F extends PathFeatureLike = PathFeatureLike>
 }
 
 const EARTH_EQUATOR_METERS_PER_PX = 156_543.03392;
-const BASE_LANE_SPACING_PX = 6.5;
-const MAX_BUNDLE_WIDTH_PX = 36;
+const BASE_LANE_SPACING_PX = 5.0;
+const MAX_BUNDLE_WIDTH_PX = 18;
 const FALLBACK_ZOOM = 17.5;
 
+/** Visible path count at which parallel lane spreading switches to aggregated flow corridors. */
+export const FLOW_CORRIDOR_THRESHOLD = 6;
 export const BULK_TRAFFIC_THRESHOLD = 30;
 
 function traversalToken(id: string, featureIndex: number): string {
@@ -195,6 +197,153 @@ export function applySpreadOffset<C extends PathCollectionLike>(
       };
     }),
   };
+}
+
+export interface FlowCorridorEdge {
+  edgeKey: string;
+  coordinates: Array<[number, number]>;
+  count: number;
+  forwardCount: number;
+  reverseCount: number;
+  primaryKey: string;
+}
+
+/**
+ * Aggregates visible paths by undirected graph edge into flow corridors so dense overlays
+ * render clean frequency-weighted trunk/branch bands instead of tangled parallel ribbons.
+ */
+export function buildFlowCorridorEdges(
+  items: Array<{ id: string; path: PathCollectionLike }>,
+): { edges: FlowCorridorEdge[]; maxCount: number } {
+  const buckets = new Map<
+    string,
+    {
+      forwardCoords: Array<[number, number]>;
+      forwardCount: number;
+      reverseCount: number;
+      routeIds: Set<string>;
+      primaryKey: string;
+    }
+  >();
+
+  for (const { id, path } of items) {
+    for (const feature of path.features) {
+      if (feature.geometry.type !== 'LineString') continue;
+      const coords = feature.geometry.coordinates as Array<[number, number]>;
+      if (coords.length < 2) continue;
+      const { key, reversed } = canonicalSegmentKey(coords);
+      if (!key) continue;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          forwardCoords: reversed ? [...coords].reverse() : coords.slice(),
+          forwardCount: 0,
+          reverseCount: 0,
+          routeIds: new Set<string>(),
+          primaryKey: id,
+        };
+        buckets.set(key, bucket);
+      }
+      bucket.routeIds.add(id);
+      if (reversed) bucket.reverseCount += 1;
+      else bucket.forwardCount += 1;
+    }
+  }
+
+  const edges: FlowCorridorEdge[] = [];
+  let maxCount = 1;
+  for (const [edgeKey, bucket] of buckets.entries()) {
+    const count = bucket.routeIds.size;
+    if (count > maxCount) maxCount = count;
+    const dominantReversed = bucket.reverseCount > bucket.forwardCount;
+    edges.push({
+      edgeKey,
+      coordinates: dominantReversed ? [...bucket.forwardCoords].reverse() : bucket.forwardCoords,
+      count,
+      forwardCount: bucket.forwardCount,
+      reverseCount: bucket.reverseCount,
+      primaryKey: bucket.primaryKey,
+    });
+  }
+  edges.sort((a, b) => a.count - b.count);
+  return { edges, maxCount };
+}
+
+function coordKey(coord: [number, number]): string {
+  return `${coord[0].toFixed(6)},${coord[1].toFixed(6)}`;
+}
+
+/**
+ * Merges consecutive same-count corridor edges into continuous chains so rounded caps do not
+ * create dark overlap beads at intermediate vertices and corners can be smoothly filleted.
+ */
+export function mergeCorridorChains(edges: ReadonlyArray<FlowCorridorEdge>): FlowCorridorEdge[] {
+  const byCount = new Map<number, FlowCorridorEdge[]>();
+  for (const edge of edges) {
+    const group = byCount.get(edge.count) ?? [];
+    group.push(edge);
+    byCount.set(edge.count, group);
+  }
+
+  const merged: FlowCorridorEdge[] = [];
+  for (const group of byCount.values()) {
+    const outDegree = new Map<string, number>();
+    const inDegree = new Map<string, number>();
+    const outgoing = new Map<string, number[]>();
+
+    group.forEach((edge, idx) => {
+      const startK = coordKey(edge.coordinates[0]);
+      const endK = coordKey(edge.coordinates[edge.coordinates.length - 1]);
+      outDegree.set(startK, (outDegree.get(startK) ?? 0) + 1);
+      inDegree.set(endK, (inDegree.get(endK) ?? 0) + 1);
+      const list = outgoing.get(startK) ?? [];
+      list.push(idx);
+      outgoing.set(startK, list);
+    });
+
+    const used = new Array<boolean>(group.length).fill(false);
+
+    const buildChainFrom = (startIdx: number) => {
+      used[startIdx] = true;
+      const seed = group[startIdx];
+      const coords = seed.coordinates.slice();
+      let currEndKey = coordKey(coords[coords.length - 1]);
+
+      while (true) {
+        if ((inDegree.get(currEndKey) ?? 0) !== 1 || (outDegree.get(currEndKey) ?? 0) !== 1) break;
+        const candidates = outgoing.get(currEndKey);
+        if (!candidates || candidates.length !== 1) break;
+        const nextIdx = candidates[0];
+        if (used[nextIdx]) break;
+        used[nextIdx] = true;
+        const nextCoords = group[nextIdx].coordinates;
+        for (let i = 1; i < nextCoords.length; i += 1) {
+          coords.push(nextCoords[i]);
+        }
+        currEndKey = coordKey(coords[coords.length - 1]);
+      }
+
+      merged.push({
+        ...seed,
+        coordinates: coords,
+      });
+    };
+
+    // Start chains at branch/start vertices first, then handle any remaining closed loops.
+    for (let i = 0; i < group.length; i += 1) {
+      if (used[i]) continue;
+      const startK = coordKey(group[i].coordinates[0]);
+      if ((inDegree.get(startK) ?? 0) !== 1 || (outDegree.get(startK) ?? 0) !== 1) {
+        buildChainFrom(i);
+      }
+    }
+    for (let i = 0; i < group.length; i += 1) {
+      if (!used[i]) buildChainFrom(i);
+    }
+  }
+
+  merged.sort((a, b) => a.count - b.count);
+  return merged;
 }
 
 export function computeGeoJsonEntriesBounds<T>(

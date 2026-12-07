@@ -106,7 +106,7 @@ def _row_to_summary(row: FlightRow) -> FlightSummary:
         if row.movement == "arrival"
         else None
     )
-    runway = raw_runway.strip() if raw_runway is not None else ""
+    runway = raw_runway or ""
     assert row.start_time is not None and row.end_time is not None
     return FlightSummary(
         movement=row.movement,
@@ -213,7 +213,7 @@ def _build_filter_clauses(
     if max_points is not None:
         clauses.append(FlightRow.point_count <= max_points)
 
-    search = query.strip().lower()
+    search = query.lower()
     if search:
         clauses.append(
             or_(
@@ -268,12 +268,11 @@ def _build_filter_clauses(
         )
         clauses.append(FlightRow.start_time < end_ts.astimezone(timezone.utc))
 
-    cleaned_route_id = route_id.strip() if route_id else ""
-    if cleaned_route_id:
+    if route_id:
         clauses.append(
             exists(
                 select(literal(1)).where(
-                    FlightMatchResultRow.route_id == cleaned_route_id,
+                    FlightMatchResultRow.route_id == route_id,
                     FlightMatchResultRow.movement == FlightRow.movement,
                     FlightMatchResultRow.flight_id == FlightRow.flight_id,
                 )
@@ -337,7 +336,7 @@ def _mapping_to_summary(row: Any) -> FlightSummary:
         if movement == "arrival"
         else None
     )
-    runway = str(raw_runway).strip() if raw_runway is not None else ""
+    runway = str(raw_runway) if raw_runway is not None else ""
     number = row["number"]
     number_count = int(row["number_count"])
     stand = row["stand"]

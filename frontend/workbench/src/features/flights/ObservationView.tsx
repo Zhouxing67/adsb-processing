@@ -2,7 +2,7 @@ import { flightDetailOptions } from '@/api/flightQueries';
 import { setObservationLocation, useObservationStore } from '@/state/map/useObservationStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Crosshair, X } from 'lucide-react';
+import { ArrowLeft, Crosshair, X } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';

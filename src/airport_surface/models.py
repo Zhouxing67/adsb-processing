@@ -70,7 +70,11 @@ class SourceNode:
             "osm_node_ids",
             tuple(normalize_osm_id(node_id) for node_id in self.osm_node_ids),
         )
-        object.__setattr__(self, "attributes", _freeze_source_value(self.attributes))
+        object.__setattr__(
+            self,
+            "attributes",
+            _freeze_source_value(normalize_surface_attributes(self.attributes)),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +96,11 @@ class SourceEdge:
             "osm_node_ids",
             tuple(normalize_osm_id(node_id) for node_id in self.osm_node_ids),
         )
-        object.__setattr__(self, "attributes", _freeze_source_value(self.attributes))
+        object.__setattr__(
+            self,
+            "attributes",
+            _freeze_source_value(normalize_surface_attributes(self.attributes, edge=True)),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +186,29 @@ class StandCluster:
         object.__setattr__(self, "name", cleaned_name or None)
 
 
+SURFACE_EDGE_AEROWAYS = frozenset({"taxiway", "runway", "parking_position"})
+
+
+def normalize_surface_attributes(attrs: Mapping[str, Any], *, edge: bool = False) -> dict[str, Any]:
+    """Normalize known graph tags while preserving arbitrary source metadata."""
+    result = dict(attrs)
+    for key in ("aeroway", "ref", "name"):
+        value = attrs.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ValueError(f"{key} 必须为字符串或空值")
+        value = value.strip()
+        if key == "ref":
+            value = value.upper()
+        elif key == "aeroway":
+            value = value.lower()
+            if edge and value and value not in SURFACE_EDGE_AEROWAYS:
+                raise ValueError(f"不支持的 aeroway 类型：{value}")
+        result[key] = value or None
+    return result
+
+
 def parse_runway_refs(raw_ref: object) -> tuple[str, ...]:
     """Split a runway ref into its ordered uppercase designators."""
     return tuple(part.strip() for part in str(raw_ref or "").upper().split("/") if part.strip())
@@ -224,7 +255,10 @@ class AirportGraph:
             self.stand_clusters = {int(c_id): cluster for c_id, cluster in stand_clusters.items()}
         else:
             self.stand_clusters = {cluster.c_id: cluster for cluster in stand_clusters}
+        for _, data in self.graph.nodes(data=True):
+            data.update(normalize_surface_attributes(data))
         for _, _, data in self.graph.edges(data=True):
+            data.update(normalize_surface_attributes(data, edge=True))
             segments = edge_source_segments(data)
             if segments:
                 data["source_segments"] = segments
@@ -265,7 +299,7 @@ class AirportGraph:
             ref = data.get("ref")
             if ref is None or not str(ref).strip():
                 continue
-            stand_id = str(ref)
+            stand_id = str(ref).strip().upper()
             edge_id = canonical_edge_id((u, v, key))
             forward.setdefault(stand_id, []).append(edge_id)
             reverse[edge_id] = stand_id
@@ -310,7 +344,7 @@ class AirportGraph:
 
     def cluster_for_stand(self, stand_ref: str) -> StandCluster | None:
         """Return the StandCluster containing ``stand_ref``, if assigned."""
-        c_id = self.stand_ref_to_cluster.get(stand_ref.strip())
+        c_id = self.stand_ref_to_cluster.get(stand_ref.strip().upper())
         return self.stand_clusters.get(c_id) if c_id is not None else None
 
     def stand_refs_in_cluster(self, c_id: int) -> tuple[str, ...]:

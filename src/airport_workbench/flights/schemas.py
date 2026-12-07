@@ -5,10 +5,18 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, field_validator
 
 from ..routes.schemas import RouteItemResponse
-from ..shared.schemas import ApiModel, GeoJsonFeatureCollection, SortDir
+from ..shared.schemas import (
+    ApiModel,
+    GeoJsonFeatureCollection,
+    SortDir,
+    normalize_code_list,
+    normalize_optional_code,
+    normalize_optional_enum,
+    normalize_optional_text,
+)
 
 
 class FlightKeysRequest(ApiModel):
@@ -30,6 +38,26 @@ class FlightFilterRequest(ApiModel):
     issues_only: bool = False
     rejected_routes_only: bool = False
     invalid_stand_only: bool = False
+
+    @field_validator("q")
+    @classmethod
+    def _clean_query(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("route_id")
+    @classmethod
+    def _clean_route_id(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+    @field_validator("movement_type", "match_status", "failure_type")
+    @classmethod
+    def _clean_enums(cls, value: str | None) -> str | None:
+        return normalize_optional_enum(value)
+
+    @field_validator("stands", "runways")
+    @classmethod
+    def _clean_codes(cls, values: list[str]) -> list[str]:
+        return normalize_code_list(values)
 
 
 FlightSortBy = Literal["point_count", "effective_point_count", "start_time"]
@@ -120,6 +148,11 @@ class StandRecommendations(ApiModel):
 class BatchUpdateStandRequest(ApiModel):
     flight_keys: list[str] = Field(min_length=1, max_length=5000)
     stand_position: str | None = None
+
+    @field_validator("stand_position")
+    @classmethod
+    def _clean_stand(cls, value: str | None) -> str | None:
+        return normalize_optional_code(value)
 
 
 class BatchUpdateStandResponse(ApiModel):

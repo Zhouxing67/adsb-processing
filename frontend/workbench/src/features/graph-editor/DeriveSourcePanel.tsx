@@ -1,4 +1,4 @@
-import { Crosshair, Maximize2, X } from 'lucide-react';
+import { Crosshair, ArrowsOutSimple as Maximize2, X } from '@phosphor-icons/react';
 import type {
   DeriveEndpointPreview,
   DeriveEndpointSpec,

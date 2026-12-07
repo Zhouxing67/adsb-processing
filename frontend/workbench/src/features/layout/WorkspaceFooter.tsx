@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
 import type { MainView } from '@/state/workbench/types';
-import { X } from 'lucide-react';
+import { X } from '@phosphor-icons/react';
 import type { DragEvent } from 'react';
 import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -59,7 +59,7 @@ function GraphStatusBar() {
     <div
       className={cn(
         'status relative z-[1150] col-span-full row-start-3 flex h-[34px] items-center justify-center gap-2 border-t border-border px-3.5 text-[11px]',
-        error ? 'bg-red-50 text-destructive' : 'pointer-events-none bg-background text-muted-foreground',
+        error ? 'bg-status-danger-soft text-status-danger' : 'pointer-events-none bg-background text-muted-foreground',
       )}
     >
       <span>{error || status}</span>

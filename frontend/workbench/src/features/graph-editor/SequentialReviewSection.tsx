@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Play, Square } from 'lucide-react';
+import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, Play, Stop as Square } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 

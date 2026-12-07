@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, Crosshair, RefreshCw, X } from 'lucide-react';
+import { CaretDown as ChevronDown, Crosshair, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { Badge } from '@/components/ui/badge';

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowsDownUp as ArrowUpDown, CaretLeft as ChevronLeft, CaretRight as ChevronRight, CaretDoubleLeft as ChevronsLeft, CaretDoubleRight as ChevronsRight } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
 import type { ButtonProps } from './button';
@@ -169,41 +169,65 @@ export function TablePagination({
           </Select>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Button variant="outline" size="sm" disabled={atFirst} onClick={() => onPageChange(1)}>
-          首页
-        </Button>
-        <Button variant="outline" size="sm" disabled={atFirst} onClick={() => onPageChange(Math.max(1, page - 1))}>
-          上一页
-        </Button>
-        <Input
-          type="number"
-          min={1}
-          max={Math.max(1, safeTotalPages)}
-          value={draft}
-          disabled={disabled || safeTotalPages <= 1}
-          aria-label="跳转页码"
-          className="h-7 w-16 text-center text-xs tabular-nums"
-          onChange={event => setDraft(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter') jump();
-          }}
-        />
-        <Button variant="outline" size="sm" disabled={disabled || safeTotalPages <= 1} onClick={jump}>
-          跳转
-        </Button>
-        <Button
+      <div className="flex flex-wrap items-center gap-1">
+        <IconActionButton
           variant="outline"
-          size="sm"
+          size="icon-sm"
+          label="首页"
+          tooltip="首页"
+          disabled={atFirst}
+          onClick={() => onPageChange(1)}
+        >
+          <ChevronsLeft className="h-3.5 w-3.5" />
+        </IconActionButton>
+        <IconActionButton
+          variant="outline"
+          size="icon-sm"
+          label="上一页"
+          tooltip="上一页"
+          disabled={atFirst}
+          onClick={() => onPageChange(Math.max(1, page - 1))}
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+        </IconActionButton>
+        <div className="flex items-center gap-1 px-1 text-xs text-muted-foreground tabular-nums">
+          <Input
+            type="number"
+            min={1}
+            max={Math.max(1, safeTotalPages)}
+            value={draft}
+            disabled={disabled || safeTotalPages <= 1}
+            aria-label="跳转页码"
+            className="h-7 w-14 px-1.5 text-center font-mono text-xs tabular-nums"
+            onChange={event => setDraft(event.target.value)}
+            onBlur={jump}
+            onKeyDown={event => {
+              if (event.key === 'Enter') jump();
+            }}
+          />
+          <span className="font-mono text-muted-foreground/80">/ {Math.max(1, safeTotalPages)}</span>
+        </div>
+        <IconActionButton
+          variant="outline"
+          size="icon-sm"
+          label="下一页"
+          tooltip="下一页"
           disabled={atLast}
           onClick={() => onPageChange(Math.min(safeTotalPages, page + 1))}
         >
-          下一页
-        </Button>
-        <Button variant="outline" size="sm" disabled={atLast} onClick={() => onPageChange(safeTotalPages)}>
-          尾页
-        </Button>
-        {error && <p className="m-0 text-xs text-destructive">{error}</p>}
+          <ChevronRight className="h-3.5 w-3.5" />
+        </IconActionButton>
+        <IconActionButton
+          variant="outline"
+          size="icon-sm"
+          label="尾页"
+          tooltip="尾页"
+          disabled={atLast}
+          onClick={() => onPageChange(safeTotalPages)}
+        >
+          <ChevronsRight className="h-3.5 w-3.5" />
+        </IconActionButton>
+        {error && <p className="m-0 ml-1 text-xs text-destructive">{error}</p>}
       </div>
     </>
   );

@@ -2,7 +2,7 @@ import { IconActionButton } from '@/components/ui/workbench-shell';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { useGraphBusy, useGraphCommands } from '@/features/graph-editor/useGraphCommands';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
-import { ArrowLeft, X } from 'lucide-react';
+import { ArrowLeft, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';

@@ -7,7 +7,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import type { MapExportFormat } from '@/features/map/mapExport';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
-import { Download, FileCode2, GitFork, Image, Lock, Network, Pencil, Search, Unlock } from 'lucide-react';
+import { DownloadSimple as Download, FileCode as FileCode2, GitFork, Image, LockSimple as Lock, Graph as Network, PencilSimple as Pencil, MagnifyingGlass as Search, LockSimpleOpen as Unlock } from '@phosphor-icons/react';
 import { useState } from 'react';
 
 interface MapToolbarProps {

@@ -166,18 +166,21 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     }
   }, [splitView, loadRoute]);
 
-  const addRouteItemsToMap = batch.addRouteItemsToMap;
-  const overlaySameOd = useCallback((item: RouteItem) => {
-    if (!data) return;
-    const peers = data.items.filter(
-      candidate =>
-        candidate.matches_current_graph &&
-        candidate.movement === item.movement &&
-        candidate.stand_ref === item.stand_ref &&
-        candidate.runway_ref === item.runway_ref,
-    );
-    addRouteItemsToMap(peers);
-  }, [data, addRouteItemsToMap]);
+  const filterSameOd = useCallback((item: RouteItem, granularity: 'runway' | 'runway_interface') => {
+    const patch: Partial<RouteFilters> = {
+      movement: item.movement,
+      clusterIds: [],
+      stands: [item.stand_ref],
+      runways: granularity === 'runway' && item.runway_ref ? [item.runway_ref] : [],
+      runwayInterfaceNodes:
+        granularity === 'runway_interface' && item.runway_interface_node
+          ? [item.runway_interface_node]
+          : [],
+    };
+    setDraft(current => ({ ...current, ...patch }));
+    setFilters(current => ({ ...current, ...patch }));
+    setPage(1);
+  }, []);
 
   const mutateReviewAsync = reviewMutation.mutateAsync;
   const applyReview = useCallback(async (routeId: string, status: string, note?: string | null): Promise<boolean> => {
@@ -218,15 +221,6 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     setPage(1);
   };
 
-  const odCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const item of data?.items ?? []) {
-      const key = `${item.movement}\0${item.stand_ref}\0${item.runway_ref ?? ''}`;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return counts;
-  }, [data]);
-
   const totalAllStatuses = useMemo(
     () => Object.values(data?.status_counts ?? {}).reduce((sum, count) => sum + count, 0),
     [data],
@@ -259,8 +253,8 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     allResultsChecked: filteredSelection.checked, toggleAllResults: filteredSelection.toggle,
     detectingAnomalies, detectSelectedAnomalies, anomalousIdSet,
     savingReview: reviewMutation.isPending, batchSavingReview: batchReviewMutation.isPending,
-    odCounts, totalAllStatuses,
-    invalidateRoutes, toggleOnMap, overlaySameOd, applyReview, applyBatchReview,
+    totalAllStatuses,
+    invalidateRoutes, toggleOnMap, filterSameOd, applyReview, applyBatchReview,
     applyFilters, applyImmediatePatch, resetFilters, openRouteFlights, copyRouteId,
   };
 }

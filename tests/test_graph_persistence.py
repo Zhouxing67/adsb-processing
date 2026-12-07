@@ -81,6 +81,48 @@ def test_loader_rejects_non_line_source_geometry(tmp_path):
         load_graph(path)
 
 
+@pytest.mark.parametrize("section", ["edges", "source_edges", "nodes", "source_nodes"])
+def test_loader_rejects_non_string_ref(tmp_path, section):
+    path = save_graph(topology(), tmp_path / "invalid-ref.json")
+    document = json.loads(path.read_text(encoding="utf-8"))
+    records = document[section]
+    record = next(iter(records.values())) if isinstance(records, dict) else records[0]
+    record["attributes"]["ref"] = ["a12"]
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="ref"):
+        load_graph(path)
+
+
+def test_update_cannot_clear_a_classified_edge():
+    from fastapi.testclient import TestClient
+
+    from airport_workbench.app import create_app
+
+    graph = topology()
+    edge = next(iter(graph.graph.edges(keys=True)))
+    graph.graph.edges[edge].update(aeroway="parking_position", ref="A12")
+    session = EditorSession(graph)
+    identity = dict(zip(("u", "v", "key"), edge, strict=True))
+    with TestClient(create_app(session)) as client:
+        for attributes in ({"ref": "A12"}, {"aeroway": None}, {"aeroway": " \t "}):
+            response = client.post(
+                "/api/update-edge",
+                json={"edge": identity, "attributes": attributes, "expected_revision": 0},
+            )
+            assert response.status_code == 400
+            assert session.revision == session.topology_revision == 0
+            assert session.airport_graph.stand_for_edge(edge) == "A12"
+
+        response = client.post(
+            "/api/update-edge",
+            json={"edge": identity, "attributes": {"aeroway": " RunWay "}, "expected_revision": 0},
+        )
+        assert response.status_code == 200
+        assert session.graph.edges[edge]["aeroway"] == "runway"
+        assert session.airport_graph.stand_for_edge(edge) is None
+
+
 def test_loader_rejects_schema_v1_without_implicit_migration(tmp_path):
     path = save_graph(topology(), tmp_path / "schema-v1.json")
     document = json.loads(path.read_text(encoding="utf-8"))

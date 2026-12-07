@@ -5,7 +5,7 @@ import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
-import { Ban, Check, Crosshair, Eye, Plane, X } from 'lucide-react';
+import { Prohibit as Ban, Check, Crosshair, Eye, Airplane as Plane, X } from '@phosphor-icons/react';
 import { useRef } from 'react';
 
 import { Badge } from '@/components/ui/badge';

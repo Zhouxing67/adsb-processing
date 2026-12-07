@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { standAssignActions } from '@/state/flights/useStandAssignStore';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { Crosshair, Eye, FileText, Flag, LoaderCircle, Route, X } from 'lucide-react';
+import { Crosshair, Eye, FileText, Flag, CircleNotch as LoaderCircle, Path as Route, X } from '@phosphor-icons/react';
 import { memo } from 'react';
 import { RailFlightStandPopover } from './RailFlightStandPopover';
 
@@ -58,6 +58,14 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
   const match = entry.geometry.match;
   const matching = submitting || match.status === 'queued' || match.status === 'matching';
   const matchLabel = matching ? '匹配中' : hasPath ? '重新匹配路径' : '匹配路径';
+  const labelParts = entry.label.split('_');
+  const primaryLabel = labelParts[0] || entry.label;
+  const rawSuffix = labelParts.slice(1).join('_');
+  const shortSuffix = /^\d{8}$/.test(rawSuffix)
+    ? `${rawSuffix.slice(4, 6)}-${rawSuffix.slice(6, 8)}`
+    : rawSuffix.length > 10
+      ? rawSuffix.slice(-6)
+      : rawSuffix;
 
   return (
     <div
@@ -91,7 +99,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             <Button
               variant="ghost"
               size="xs"
-              className="h-auto min-w-0 flex-1 justify-start px-0 py-0 text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
+              className="h-auto min-w-0 flex-1 justify-start gap-1.5 px-0 py-0 font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
               onClick={() => {
                 const flightId = entry.geometry.flight_id;
                 void copyToClipboard(flightId).then(
@@ -100,9 +108,12 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
                 );
               }}
             >
-              <span className="truncate">
-                {entry.label.includes('_') ? entry.label.split('_')[0] : entry.label}
-              </span>
+              <span className="truncate">{primaryLabel}</span>
+              {shortSuffix && (
+                <span className="shrink-0 text-[11px] font-normal text-muted-foreground/75 tabular-nums">
+                  {shortSuffix}
+                </span>
+              )}
             </Button>
           </TooltipTrigger>
           <TooltipContent side="right" className="font-mono text-[11px]">
@@ -159,7 +170,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             disabled={togglingIssue}
             onClick={() => onToggleIssue(flightKey, entry.label, match.error)}
           >
-            <Flag className={cn('h-3 w-3', isIssue && 'fill-current')} />
+            <Flag weight={isIssue ? 'fill' : 'regular'} className="h-3 w-3" />
           </IconActionButton>
           <IconActionButton
             variant="ghost"

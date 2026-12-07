@@ -336,3 +336,60 @@ export function nearestPointOnPolyline(
   }
   return [bestLng, bestLat];
 }
+
+/**
+ * Rounds sharp interior corners of a `[lng, lat][]` polyline using quadratic Bézier fillets
+ * so taxiway paths follow realistic aircraft turning arcs rather than rigid graph kinks.
+ */
+export function filletPolyline(
+  coordinates: ReadonlyArray<LngLat>,
+  radiusMeters = 10,
+  arcSegments = 4,
+): Array<[number, number]> {
+  if (coordinates.length < 3 || radiusMeters <= 0 || arcSegments < 1) {
+    return coordinates.map(([lng, lat]) => [lng, lat]);
+  }
+  const result: Array<[number, number]> = [[coordinates[0][0], coordinates[0][1]]];
+  for (let i = 1; i < coordinates.length - 1; i += 1) {
+    const prev = coordinates[i - 1];
+    const curr = coordinates[i];
+    const next = coordinates[i + 1];
+    const metersPerDegLng = METERS_PER_DEG_LAT * Math.max(0.1, Math.cos(curr[1] * (Math.PI / 180)));
+    const inDx = (prev[0] - curr[0]) * metersPerDegLng;
+    const inDy = (prev[1] - curr[1]) * METERS_PER_DEG_LAT;
+    const outDx = (next[0] - curr[0]) * metersPerDegLng;
+    const outDy = (next[1] - curr[1]) * METERS_PER_DEG_LAT;
+    const inLen = Math.hypot(inDx, inDy);
+    const outLen = Math.hypot(outDx, outDy);
+    if (inLen < 1.5 || outLen < 1.5) {
+      result.push([curr[0], curr[1]]);
+      continue;
+    }
+    const cosAngle = Math.max(-1, Math.min(1, (inDx * outDx + inDy * outDy) / (inLen * outLen)));
+    const interiorDeg = (Math.acos(cosAngle) * 180) / Math.PI;
+    // Skip nearly straight segments (>170°) or hairpin reversals (<12°).
+    if (interiorDeg > 170 || interiorDeg < 12) {
+      result.push([curr[0], curr[1]]);
+      continue;
+    }
+    const cut = Math.min(radiusMeters, inLen * 0.42, outLen * 0.42);
+    const tIn = cut / inLen;
+    const tOut = cut / outLen;
+    const pInLng = curr[0] + (prev[0] - curr[0]) * tIn;
+    const pInLat = curr[1] + (prev[1] - curr[1]) * tIn;
+    const pOutLng = curr[0] + (next[0] - curr[0]) * tOut;
+    const pOutLat = curr[1] + (next[1] - curr[1]) * tOut;
+
+    for (let s = 0; s <= arcSegments; s += 1) {
+      const t = s / arcSegments;
+      const omt = 1 - t;
+      result.push([
+        omt * omt * pInLng + 2 * omt * t * curr[0] + t * t * pOutLng,
+        omt * omt * pInLat + 2 * omt * t * curr[1] + t * t * pOutLat,
+      ]);
+    }
+  }
+  const last = coordinates[coordinates.length - 1];
+  result.push([last[0], last[1]]);
+  return result;
+}

@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import type { EditorTool } from '@/state/workbench/types';
-import { Crosshair, Layers, Minimize2, PenLine, Route, Scissors, Trash2 } from 'lucide-react';
+import { Crosshair, Stack as Layers, ArrowsInSimple as Minimize2, PenNib as PenLine, Path as Route, Scissors, Trash as Trash2 } from '@phosphor-icons/react';
 import type { ComponentType } from 'react';
 
 const tools: Array<{ key: EditorTool; shortcut: string; label: string; icon: ComponentType<{ className?: string }> }> = [
@@ -111,8 +111,8 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
                 active && !danger && 'font-medium',
                 danger &&
                   (active
-                    ? 'bg-red-50 font-medium text-destructive ring-1 ring-inset ring-destructive/30 hover:bg-red-50 hover:text-destructive'
-                    : 'text-destructive hover:bg-red-50/70 hover:text-destructive'),
+                    ? 'bg-status-danger-soft font-medium text-status-danger ring-1 ring-inset ring-status-danger-border hover:bg-status-danger-soft hover:text-status-danger'
+                    : 'text-status-danger hover:bg-status-danger-soft/70 hover:text-status-danger'),
               )}
               onClick={() => {
                 editorActions.setTool(tool.key);

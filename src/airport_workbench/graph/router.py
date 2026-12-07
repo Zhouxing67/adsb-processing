@@ -6,11 +6,16 @@ from pathlib import Path as FilePath
 from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictInt, field_validator
 
+from airport_surface.models import normalize_surface_attributes
 from utils.json_value import to_json_value
 
 from ..shared.identifiers import EdgeIdentity, NodeIdField
+from ..shared.schemas import (
+    normalize_optional_code,
+    normalize_optional_text,
+)
 from .editor import EditorSession
 from .schemas import (
     CollapseNodesPreviewResponse,
@@ -40,6 +45,16 @@ class DrawConnectionRequest(VersionedRequest):
     intermediate_points: list[tuple[float, float]] = Field(default_factory=list, max_length=10000)
     aeroway: str = "taxiway"
     ref: str | None = None
+
+    @field_validator("aeroway")
+    @classmethod
+    def _clean_aeroway(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @field_validator("ref")
+    @classmethod
+    def _clean_ref(cls, value: str | None) -> str | None:
+        return normalize_optional_code(value)
 
 
 class DeriveEndpointSpecRequest(BaseModel):
@@ -80,10 +95,20 @@ class UpdatedNodeAttributes(VersionedRequest):
     node: NodeIdField
     attributes: dict[str, Any]
 
+    @field_validator("attributes")
+    @classmethod
+    def _clean_attributes(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return normalize_surface_attributes(value)
+
 
 class UpdatedEdgeAttributes(VersionedRequest):
     edge: EdgeIdentity
     attributes: dict[str, Any]
+
+    @field_validator("attributes")
+    @classmethod
+    def _clean_attributes(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return normalize_surface_attributes(value, edge=True)
 
 
 class EdgeRequest(VersionedRequest):
@@ -107,6 +132,11 @@ class CreateStandClusterRequest(VersionedRequest):
     edges: list[EdgeIdentity] = Field(min_length=1)
     name: str | None = None
 
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
 
 class AssignStandClusterRequest(VersionedRequest):
     edges: list[EdgeIdentity] = Field(min_length=1)
@@ -116,6 +146,11 @@ class AssignStandClusterRequest(VersionedRequest):
 class RenameStandClusterRequest(VersionedRequest):
     c_id: StrictInt
     name: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
 
 
 class DeleteStandClusterRequest(VersionedRequest):
@@ -376,9 +411,12 @@ def build_graph_router(
     @router.post("/api/update-edge")
     def update_edge(item: UpdatedEdgeAttributes) -> GraphCommandResponse:
         edge = item.edge.as_tuple()
-        result = session.update_edge_attributes(
-            *edge, item.attributes, expected_revision=item.expected_revision
-        )
+        try:
+            result = session.update_edge_attributes(
+                *edge, item.attributes, expected_revision=item.expected_revision
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
         return GraphCommandResponse(message=f"已更新边 {edge!r} 的属性", revision=result.revision)
 
     @router.post("/api/stand-clusters/create")

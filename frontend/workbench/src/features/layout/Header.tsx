@@ -1,7 +1,7 @@
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { useGraphCommands } from '@/features/graph-editor/useGraphCommands';
 import { useEditorStore } from '@/state/editor/useEditorStore';
-import { PanelLeft, PanelRight, Undo2 } from 'lucide-react';
+import { SidebarSimple as PanelLeft, SidebarSimple as PanelRight, ArrowUUpLeft as Undo2 } from '@phosphor-icons/react';
 import { useState } from 'react';
 
 import {
@@ -50,26 +50,36 @@ export function Header({ editing, leftOpen, rightOpen, showRightToggle = true, o
         <PanelLeft className="h-4 w-4" />
       </IconActionButton>
 
-      <div className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-primary text-xs font-bold tracking-tight text-primary-foreground shadow-xs">
-        AW
+      <div
+        aria-hidden="true"
+        className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-primary/20 bg-primary/10 text-primary"
+      >
+        <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4">
+          <path d="M5 3v14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          <path d="M5 13c4 0 5-2 7-5.5L15 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M9.5 11.5L15 16" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          <circle cx="15" cy="3" r="1.5" fill="currentColor" />
+          <circle cx="15" cy="16" r="1.5" fill="currentColor" />
+        </svg>
       </div>
 
-      <div className="flex min-w-0 flex-col leading-tight">
-        <div className="flex items-center gap-2">
-          <strong className="truncate text-sm font-semibold text-foreground">Airport Workbench</strong>
-          {hasUnsavedChanges && (
-            <Badge variant="warning" title="有未保存的图修改">
-              未保存
-            </Badge>
-          )}
-        </div>
-        <span className="truncate text-[11px] text-muted-foreground tabular-nums">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <strong className="truncate text-sm font-semibold tracking-tight text-foreground">
+          Airport Workbench
+        </strong>
+        <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border" />
+        <span className="truncate font-mono text-[11px] text-muted-foreground tabular-nums">
           {!state
             ? '载入中…'
             : state.flight_mode
               ? '航班工作台'
               : `${state.node_count} 节点 · ${state.edge_count} 边`}
         </span>
+        {hasUnsavedChanges && (
+          <Badge dot variant="warning" title="有未保存的图修改">
+            未保存
+          </Badge>
+        )}
       </div>
 
       <div className="ml-auto flex items-center gap-1.5">
@@ -104,7 +114,7 @@ export function Header({ editing, leftOpen, rightOpen, showRightToggle = true, o
           aria-expanded={rightOpen}
           onClick={onRight}
         >
-          <PanelRight className="h-4 w-4" />
+          <PanelRight mirrored className="h-4 w-4" />
         </IconActionButton>
       )}
 

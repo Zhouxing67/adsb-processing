@@ -16,7 +16,6 @@ from route_library.models import (
     RouteEntry,
     RouteStatus,
     normalize_movement,
-    normalize_runway_ref,
 )
 from route_library.repository import RouteLibraryRepository
 
@@ -104,19 +103,9 @@ class RouteLibraryService:
         if page < 1 or not 1 <= page_size <= 200:
             raise ValueError("page must be >= 1 and page_size must be between 1 and 200")
         normalized_movement = normalize_movement(movement) if movement else None
-        normalized_stand = stand_ref.strip() if stand_ref and stand_ref.strip() else None
-        normalized_stands = (
-            None
-            if stand_refs is None
-            else [item.strip() for item in stand_refs if item and item.strip()]
-        )
-        normalized_runway = (
-            normalize_runway_ref(runway_ref) if runway_ref and runway_ref.strip() else None
-        )
+        normalized_stands = None if stand_refs is None else [item for item in stand_refs if item]
         normalized_runways = (
-            None
-            if runway_refs is None
-            else [normalize_runway_ref(item) for item in runway_refs if item and item.strip()]
+            None if runway_refs is None else [item for item in runway_refs if item]
         )
         normalized_status = RouteStatus(status).value if status else None
         start = (page - 1) * page_size
@@ -124,14 +113,12 @@ class RouteLibraryService:
         result = self.repository.query_metadata_page(
             graph_id=None if all_graphs else self.graph_id,
             movement=normalized_movement,
-            stand_ref=normalized_stand,
+            stand_ref=stand_ref,
             stand_refs=normalized_stands,
-            runway_ref=normalized_runway,
+            runway_ref=runway_ref,
             runway_refs=normalized_runways,
-            runway_interface_node=(runway_interface_node or "").strip() or None,
-            runway_interface_nodes=[
-                node.strip() for node in runway_interface_nodes if node.strip()
-            ],
+            runway_interface_node=runway_interface_node,
+            runway_interface_nodes=[node for node in runway_interface_nodes if node],
             status=normalized_status,
             query=query,
             sort_by=sort_by,
@@ -176,32 +163,20 @@ class RouteLibraryService:
     ) -> dict[str, Any]:
         """Return selectable (current-graph) route_ids matching active filters."""
         normalized_movement = normalize_movement(movement) if movement else None
-        normalized_stand = stand_ref.strip() if stand_ref and stand_ref.strip() else None
-        normalized_stands = (
-            None
-            if stand_refs is None
-            else [item.strip() for item in stand_refs if item and item.strip()]
-        )
-        normalized_runway = (
-            normalize_runway_ref(runway_ref) if runway_ref and runway_ref.strip() else None
-        )
+        normalized_stands = None if stand_refs is None else [item for item in stand_refs if item]
         normalized_runways = (
-            None
-            if runway_refs is None
-            else [normalize_runway_ref(item) for item in runway_refs if item and item.strip()]
+            None if runway_refs is None else [item for item in runway_refs if item]
         )
         normalized_status = RouteStatus(status).value if status else None
         route_ids = self.repository.query_route_ids(
             graph_id=self.graph_id,
             movement=normalized_movement,
-            stand_ref=normalized_stand,
+            stand_ref=stand_ref,
             stand_refs=normalized_stands,
-            runway_ref=normalized_runway,
+            runway_ref=runway_ref,
             runway_refs=normalized_runways,
-            runway_interface_node=(runway_interface_node or "").strip() or None,
-            runway_interface_nodes=[
-                node.strip() for node in runway_interface_nodes if node.strip()
-            ],
+            runway_interface_node=runway_interface_node,
+            runway_interface_nodes=[node for node in runway_interface_nodes if node],
             status=normalized_status,
             query=query,
         )
@@ -369,10 +344,9 @@ class RouteLibraryService:
         clear_note: bool = False,
     ) -> dict[str, Any]:
         target_status = RouteStatus(status)
-        cleaned_note = (note.strip() or None) if note is not None else None
         try:
             updated = self.repository.update_status(
-                route_id, target_status, note=cleaned_note, clear_note=clear_note
+                route_id, target_status, note=note, clear_note=clear_note
             )
         except self.flight_database.database_error as error:
             raise RuntimeError("路径审校更新失败") from error
@@ -388,10 +362,9 @@ class RouteLibraryService:
     ) -> dict[str, Any]:
         target_status = RouteStatus(status)
         normalized_status = target_status.value
-        cleaned_note = (note.strip() or None) if note is not None else None
         try:
             updated_ids = self.repository.batch_update_status(
-                route_ids, normalized_status, note=cleaned_note, clear_note=clear_note
+                route_ids, normalized_status, note=note, clear_note=clear_note
             )
         except self.flight_database.database_error as error:
             raise RuntimeError("批量路径审校更新失败") from error
@@ -418,27 +391,19 @@ class RouteLibraryService:
             entries = self.repository.get_many(route_ids)
         else:
             normalized_movement = normalize_movement(movement) if movement else None
-            normalized_stand = stand_ref.strip() if stand_ref and stand_ref.strip() else None
             normalized_stands = (
-                None
-                if stand_refs is None
-                else [item.strip() for item in stand_refs if item and item.strip()]
-            )
-            normalized_runway = (
-                normalize_runway_ref(runway_ref) if runway_ref and runway_ref.strip() else None
+                None if stand_refs is None else [item for item in stand_refs if item]
             )
             normalized_runways = (
-                None
-                if runway_refs is None
-                else [normalize_runway_ref(item) for item in runway_refs if item and item.strip()]
+                None if runway_refs is None else [item for item in runway_refs if item]
             )
             normalized_status = RouteStatus(status).value if status else None
             entries = self.repository.find_by_od(
                 graph_id=None if all_graphs else self.graph_id,
                 movement=normalized_movement,
-                stand_ref=normalized_stand,
+                stand_ref=stand_ref,
                 stand_refs=normalized_stands,
-                runway_ref=normalized_runway,
+                runway_ref=runway_ref,
                 runway_refs=normalized_runways,
                 status=normalized_status,
                 query=query,

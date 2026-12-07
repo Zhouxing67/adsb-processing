@@ -30,7 +30,7 @@ class RouteSource(StrEnum):
 
 
 def normalize_stand_ref(stand_ref: str) -> str:
-    value = stand_ref.strip()
+    value = stand_ref.strip().upper()
     if not value:
         raise ValueError("stand_ref must be a non-empty string")
     return value

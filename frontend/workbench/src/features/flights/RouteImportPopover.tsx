@@ -1,7 +1,7 @@
 import { api } from '@/api/client';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { useQueryClient } from '@tanstack/react-query';
-import { Database } from 'lucide-react';
+import { Database } from '@phosphor-icons/react';
 import { useState } from 'react';
 
 import { Alert } from '@/components/ui/alert';

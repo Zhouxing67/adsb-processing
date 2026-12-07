@@ -10,7 +10,7 @@ import { Toggle } from '@/components/ui/toggle';
 import { MAP_OVERLAY_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/types';
 import { cn } from '@/lib/utils';
-import { AlertTriangle, CheckCircle2, ChevronDown, Crosshair, X } from 'lucide-react';
+import { Warning as AlertTriangle, CheckCircle as CheckCircle2, CaretDown as ChevronDown, Crosshair, X } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { CollapsePreview } from './types';
 

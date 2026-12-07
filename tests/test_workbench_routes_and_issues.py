@@ -235,6 +235,14 @@ def test_route_interface_options_and_multiselect_match_route_selection():
         assert selection["count"] == 2
         assert set(selection["route_ids"]) == {"route-12", "route-56"}
 
+        for field in ("stand_refs", "runway_refs"):
+            blank = {field: " \t "}
+            assert client.get("/api/routes", params=blank).json()["total"] == 0
+            assert client.get("/api/route-selection", params=blank).json() == {
+                "route_ids": [], "count": 0,
+            }
+
+
 
 def test_route_coverage_endpoint_computes_fine_and_cluster_coverage():
     from airport_surface import StandCluster
@@ -677,6 +685,20 @@ def test_route_and_flight_sorting_and_route_flights_traceability():
             "/api/routes", params={"stand_refs": ["999"]}
         ).json()
         assert by_stand_refs_empty["total"] == 0
+
+        # Explicit blank-only list must return 0 rows, while mixed blank + valid matches valid only.
+        assert client.get("/api/routes", params={"stand_refs": [" "]}).json()["total"] == 0
+        assert client.get("/api/route-selection", params={"stand_refs": [" \t "]}).json() == {
+            "count": 0,
+            "route_ids": [],
+        }
+        assert client.get("/api/routes", params={"stand_refs": [" ", "009"]}).json()["total"] == 2
+        assert client.get("/api/routes", params={"runway_refs": [" \t "]}).json()["total"] == 0
+        assert client.get("/api/route-selection", params={"runway_refs": [" "]}).json() == {
+            "count": 0,
+            "route_ids": [],
+        }
+        assert client.get("/api/routes", params={"runway_refs": [" ", "01"]}).json()["total"] == 2
 
         selected_routes = client.get(
             "/api/route-selection", params={"stand_refs": ["009"]}

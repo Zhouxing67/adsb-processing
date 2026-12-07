@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { RefreshCw, RotateCcw, Search } from 'lucide-react';
+import { ArrowsClockwise as RefreshCw, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search } from '@phosphor-icons/react';
 import type { RouteList, StandCluster } from '@/api/types';
 import { formatClusterLabel } from '@/domain/features';
 import { Alert, AlertDescription } from '@/components/ui/alert';

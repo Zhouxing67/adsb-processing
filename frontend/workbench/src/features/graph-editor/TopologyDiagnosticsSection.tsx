@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, Minimize2 } from 'lucide-react';
+import { CaretDown as ChevronDown, CaretLeft as ChevronLeft, CaretRight as ChevronRight, Crosshair, ArrowsInSimple as Minimize2 } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { graphQueryKeys } from './graphQueryKeys';
 import type { ComplexJunctionCluster, SharpTurnIssue } from './types';

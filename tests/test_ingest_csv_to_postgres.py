@@ -399,3 +399,142 @@ def test_cross_month_ingest_recomputes_flight_summary_across_months(tmp_path: Pa
         assert loaded.effective_point_count == 2
     finally:
         flight_db.close()
+
+
+def test_duckdb_and_api_normalization_agree_on_whitespace_and_case(tmp_path: Path) -> None:
+    import networkx as nx
+    from pydantic import ValidationError
+    from pyproj import Proj
+    from shapely.geometry import LineString
+
+    from airport_surface import AirportGraph, SourceEdge, load_graph, save_graph
+    from airport_workbench.graph.router import (
+        CreateStandClusterRequest,
+        RenameStandClusterRequest,
+        UpdatedEdgeAttributes,
+        UpdatedNodeAttributes,
+    )
+    from airport_workbench.routes.schemas import RouteSelectionRequest
+    from airport_workbench.shared.identifiers import EdgeIdentity
+    from route_library.models import normalize_stand_ref
+
+    csv_path = tmp_path / "tabbed.csv"
+    csv_path.write_text(
+        "\n".join(
+            [
+                "fnum,org_name,dst_name,r_type,a_num,org_runway,dst_runway,"
+                "dep_stand_position,arr_stand_position,"
+                "sche_dep,sche_arr,actual_dep,actual_arr,time_,lon,lat,height,speed,vspeed,angle",
+                "\tca999 ,上海虹桥,北京首都, a320\t,\tb-1234 , 01l , 36r\t,"
+                "\ta12\t,\u3000\u00a0\u202fb05\u2009\u00a0\u3000,"
+                "2024-06-15 08:00:00,2024-06-15 10:00:00,2024-06-15 08:05:00,2024-06-15 10:05:00,"
+                "2024-06-15 10:06:00,116.60,40.07,35,10,0,180",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with duckdb.connect(":memory:") as con:
+        con.execute(
+            """
+            CREATE TEMP TABLE airport_boundary AS
+            SELECT 116.5 AS min_lon, 116.7 AS max_lon, 40.0 AS min_lat, 40.15 AS max_lat
+            """
+        )
+        ingest.build_surface_observations(con, csv_path, spatial_predicate="TRUE")
+        row = con.execute(
+            """
+            SELECT number, flight_id, r_type, a_num, org_runway, dst_runway, stand_raw
+            FROM surface_obs
+            """
+        ).fetchone()
+
+    assert row == ("CA999", "CA999_20240615100500", "A320", "B-1234", "01L", "36R", "B05")
+
+    req = RouteSelectionRequest(
+        stand_ref="\u3000\u00a0b05\t",
+        runway_ref=" 36r\t",
+        stand_refs=[" \t "],
+    )
+    assert req.stand_ref == "B05" == normalize_stand_ref("\u3000\u00a0b05\t")
+    assert req.runway_ref == "36R"
+    # Explicit blank list stays non-empty [''] so router's `stand_refs or None` does not widen.
+    assert req.stand_refs == [""]
+
+    edge_update = UpdatedEdgeAttributes(
+        expected_revision=0,
+        edge=EdgeIdentity(u="1", v="2", key=0),
+        attributes={"aeroway": " Parking_Position\t", "ref": "\ta12 ", "name": "  North  "},
+    )
+    assert edge_update.attributes == {
+        "aeroway": "parking_position",
+        "ref": "A12",
+        "name": "North",
+    }
+    with pytest.raises(ValidationError):
+        UpdatedEdgeAttributes(
+            expected_revision=0,
+            edge=EdgeIdentity(u="1", v="2", key=0),
+            attributes={"aeroway": " bogus "},
+        )
+    with pytest.raises(ValidationError):
+        UpdatedEdgeAttributes(
+            expected_revision=0,
+            edge=EdgeIdentity(u="1", v="2", key=0),
+            attributes={"ref": ["a12"]},
+        )
+
+    node_update = UpdatedNodeAttributes(
+        expected_revision=0,
+        node="1",
+        attributes={"name": "  North  "},
+    )
+    assert node_update.attributes["name"] == "North"
+    assert (
+        CreateStandClusterRequest(
+            expected_revision=0,
+            edges=[EdgeIdentity(u="1", v="2", key=0)],
+            name="  Cluster A  ",
+        ).name
+        == "Cluster A"
+    )
+    assert RenameStandClusterRequest(expected_revision=0, c_id=1, name="  East ").name == "East"
+
+    # Graph save -> load normalizes raw edge, node, and source_edge attributes and stand index.
+    graph = nx.MultiGraph()
+    graph.add_node("1", pos=(116.59, 40.07), name="  N1  ")
+    graph.add_node("2", pos=(116.595, 40.07))
+    line = LineString([(116.59, 40.07), (116.595, 40.07)])
+    graph.add_edge("1", "2", key=0, geometry=line, aeroway=" Parking_Position ", ref=" a12 ")
+    source = SourceEdge(
+        source_id="src-1",
+        source_type="way",
+        osm_node_ids=("1", "2"),
+        geometry=line,
+        attributes={"aeroway": " Parking_Position ", "ref": " a12 ", "name": "  S1  "},
+    )
+    ag = AirportGraph(graph, Proj("EPSG:32650"), source_edges={"src-1": source})
+    graph_file = tmp_path / "normalized_graph.json"
+    save_graph(ag, graph_file)
+    reloaded = load_graph(graph_file)
+    assert reloaded.graph.nodes["1"]["name"] == "N1"
+    assert reloaded.graph.edges["1", "2", 0]["aeroway"] == "parking_position"
+    assert reloaded.graph.edges["1", "2", 0]["ref"] == "A12"
+    assert reloaded.source_edges["src-1"].attributes == {
+        "aeroway": "parking_position",
+        "ref": "A12",
+        "name": "S1",
+    }
+    assert "A12" in reloaded.stand_to_edges
+
+def test_duckdb_trim_set_matches_python_strip():
+    import sys
+
+    whitespace = {chr(i) for i in range(sys.maxunicode + 1) if chr(i).isspace()}
+    assert set(ingest.TRIM_CHARS) == whitespace
+    with duckdb.connect(":memory:") as con:
+        values = [space + "a12" + space for space in whitespace]
+        trimmed = con.execute(
+            "SELECT trim(value, ?) FROM unnest(?::VARCHAR[]) AS t(value)",
+            [ingest.TRIM_CHARS, values],
+        ).fetchall()
+    assert trimmed == [("a12",)] * len(values)

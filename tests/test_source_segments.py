@@ -156,10 +156,9 @@ def test_business_boundary_blocks_node_simplification_and_mixed_source_restore()
     plan = session.node_deletion_plan("2", expected_revision=session.revision).value
     assert plan["pair_candidates"]
 
-    # Empty/whitespace aeroway normalizes to None ("未分类") instead of producing blank labels.
-    session.update_edge_attributes(
-        "2", "3", 0, {"aeroway": "   "}, expected_revision=session.revision
-    )
+    # An initially unclassified incident edge also prevents simplification.
+    airport.graph.edges["2", "3", 0]["aeroway"] = None
+    session = EditorSession(airport)
     with pytest.raises(ValueError, match="必须保留.*taxiway、未分类"):
         session.node_deletion_plan("2", expected_revision=session.revision)
 

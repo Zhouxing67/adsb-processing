@@ -5,7 +5,7 @@ import { useMapBatchLoader } from '@/features/map/useMapBatchLoader';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { Ban, Crosshair, MapPinPlus, ShieldAlert, X } from 'lucide-react';
+import { Prohibit as Ban, Crosshair, MapPinPlus, ShieldWarning as ShieldAlert, X } from '@phosphor-icons/react';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -147,10 +147,10 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
             {result.items.map(item => (
               <div
                 key={item.route_id}
-                className="group flex flex-col gap-1 rounded-md px-2 py-2 transition-colors hover:bg-background"
+                className="group flex flex-col gap-1 rounded-md px-2 py-2 transition-colors hover:bg-muted/70"
               >
                 <div className="flex items-center justify-between gap-1.5">
-                  <strong className="truncate text-xs font-medium text-foreground" title={item.route_id}>
+                  <strong className="truncate font-mono text-xs font-medium text-foreground" title={item.route_id}>
                     {formatRouteOd(item)}
                   </strong>
                   <IconActionButton
@@ -165,7 +165,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
                   </IconActionButton>
                 </div>
                 <div className="flex items-center justify-between gap-1.5 text-[11px]">
-                  <span className="text-muted-foreground tabular-nums">
+                  <span className="font-mono text-muted-foreground tabular-nums">
                     {Math.round(item.total_length_m)} m / {item.flight_count} 架次
                   </span>
                   <div className="flex flex-wrap items-center gap-1">

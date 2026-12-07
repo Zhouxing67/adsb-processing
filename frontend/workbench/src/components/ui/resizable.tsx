@@ -1,4 +1,4 @@
-import { GripVertical } from 'lucide-react';
+import { DotsSixVertical as GripVertical } from '@phosphor-icons/react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import type { GroupProps, PanelProps, SeparatorProps } from 'react-resizable-panels';
 import { cn } from '@/lib/utils';
@@ -24,7 +24,7 @@ export function ResizableHandle({
   return (
     <Separator
       className={cn(
-        'relative flex w-1.5 items-center justify-center bg-border/70 transition-colors hover:bg-slate-400/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[separator=active]:bg-slate-500 cursor-col-resize',
+        'relative flex w-1.5 items-center justify-center bg-border/70 transition-colors hover:bg-muted-foreground/45 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[separator=active]:bg-muted-foreground/70 cursor-col-resize',
         className,
       )}
       {...props}

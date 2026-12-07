@@ -4,9 +4,17 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
-from ..shared.schemas import ApiModel, GeoJsonFeatureCollection, SortDir
+from ..shared.schemas import (
+    ApiModel,
+    GeoJsonFeatureCollection,
+    SortDir,
+    normalize_code_list,
+    normalize_optional_code,
+    normalize_optional_enum,
+    normalize_optional_text,
+)
 
 RouteSortBy = Literal["flight_count", "total_length_m", "edge_count"]
 
@@ -21,6 +29,36 @@ class RouteSelectionRequest(ApiModel):
     runway_interface_nodes: list[str] = Field(default_factory=list)
     status: str | None = None
     all_graphs: bool = False
+
+    @field_validator("q")
+    @classmethod
+    def _clean_query(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("movement", "status")
+    @classmethod
+    def _clean_enums(cls, value: str | None) -> str | None:
+        return normalize_optional_enum(value)
+
+    @field_validator("stand_ref", "runway_ref")
+    @classmethod
+    def _clean_codes(cls, value: str | None) -> str | None:
+        return normalize_optional_code(value)
+
+    @field_validator("stand_refs", "runway_refs")
+    @classmethod
+    def _clean_code_lists(cls, values: list[str]) -> list[str]:
+        return normalize_code_list(values)
+
+    @field_validator("runway_interface_node")
+    @classmethod
+    def _clean_interface_node(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
+    @field_validator("runway_interface_nodes")
+    @classmethod
+    def _clean_interface_nodes(cls, values: list[str]) -> list[str]:
+        return [v.strip() for v in values if v.strip()]
 
 
 class RouteSelectionResponse(ApiModel):
@@ -114,12 +152,32 @@ class UpdateRouteReviewRequest(ApiModel):
     note: str | None = None
     clear_note: bool = Field(False, description="Remove the existing note, overriding note.")
 
+    @field_validator("status")
+    @classmethod
+    def _clean_status(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @field_validator("note")
+    @classmethod
+    def _clean_note(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
+
 
 class BatchUpdateRouteReviewRequest(ApiModel):
     route_ids: list[str] = Field(min_length=1)
     status: str
     note: str | None = None
     clear_note: bool = Field(False, description="Remove the existing note, overriding note.")
+
+    @field_validator("status")
+    @classmethod
+    def _clean_status(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @field_validator("note")
+    @classmethod
+    def _clean_note(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
 
 
 class BatchUpdateRouteReviewResponse(ApiModel):
@@ -136,6 +194,21 @@ class DetectRouteAnomaliesRequest(ApiModel):
     runway_ref: str | None = None
     status: str | None = None
     all_graphs: bool = False
+
+    @field_validator("q")
+    @classmethod
+    def _clean_query(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("movement", "status")
+    @classmethod
+    def _clean_enums(cls, value: str | None) -> str | None:
+        return normalize_optional_enum(value)
+
+    @field_validator("stand_ref", "runway_ref")
+    @classmethod
+    def _clean_codes(cls, value: str | None) -> str | None:
+        return normalize_optional_code(value)
 
 
 class RouteAnomalyReasonResponse(ApiModel):
@@ -177,6 +250,11 @@ class ImportRoutesSummaryResponse(ApiModel):
 class MatchIssueKeysRequest(ApiModel):
     flight_keys: list[str] = Field(default_factory=list)
     reason: str | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def _clean_reason(cls, value: str | None) -> str | None:
+        return normalize_optional_text(value)
 
 
 class MatchIssueListResponse(ApiModel):

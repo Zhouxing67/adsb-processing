@@ -1,5 +1,5 @@
 import { AEROWAY_EDGE_COLORS, FLIGHT_COLORS, INTERMEDIATE_NODE_COLOR } from '@/domain/palette';
-import { Crosshair } from 'lucide-react';
+import { Crosshair } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 import type { WorkbenchState } from '@/api/types';
 import { Checkbox } from '@/components/ui/checkbox';

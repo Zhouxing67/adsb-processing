@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Crosshair, Search, X } from 'lucide-react';
+import { CaretRight as ChevronRight, Crosshair, MagnifyingGlass as Search, X } from '@phosphor-icons/react';
 import type { EdgeProperties, GeoFeature, LineGeometry, StandCluster } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

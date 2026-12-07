@@ -1,8 +1,9 @@
-import { Flag, FlagOff, MapPinPlus, RefreshCw, X } from 'lucide-react';
+import { Flag, Prohibit as FlagOff, MapPinPlus, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { IconActionButton } from '@/components/ui/workbench-shell';
+import { cn } from '@/lib/utils';
 import { useMatchProgressStore } from '@/state/flights/useMatchProgressStore';
 import { BatchStandPopover } from './BatchStandPopover';
 import { RouteImportPopover } from './RouteImportPopover';
@@ -24,11 +25,11 @@ function MatchProgressStrip() {
         </div>
         <div className="flex items-baseline gap-1">
           <dt className="text-muted-foreground">运行</dt>
-          <dd className="m-0 font-semibold text-amber-700">{progress.running}</dd>
+          <dd className="m-0 font-semibold text-accent-amber">{progress.running}</dd>
         </div>
         <div className="flex items-baseline gap-1">
           <dt className="text-muted-foreground">成功</dt>
-          <dd className="m-0 font-semibold text-emerald-700">{progress.success}</dd>
+          <dd className="m-0 font-semibold text-accent-teal">{progress.success}</dd>
         </div>
         <div className="flex items-baseline gap-1">
           <dt className="text-muted-foreground">失败</dt>
@@ -84,7 +85,12 @@ export function FlightBulkBar({
 }: FlightBulkBarProps) {
   return (
     <>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
+      <div
+        className={cn(
+          'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 transition-colors',
+          selectedCount > 0 ? 'border-primary/20 bg-primary/5' : 'border-border bg-background',
+        )}
+      >
         <div className="flex flex-wrap items-center gap-3">
           <Label className="inline-flex cursor-pointer items-center gap-1.5 font-normal text-foreground">
             <Checkbox
@@ -102,16 +108,24 @@ export function FlightBulkBar({
             />
             <span>选择全部结果</span>
           </Label>
-          <IconActionButton
-            variant="ghost"
-            size="icon-xs"
-            label="清空所选航班"
-            disabled={!selectedCount}
-            onClick={onClearSelection}
+          {selectedCount > 0 && (
+            <IconActionButton
+              variant="ghost"
+              size="icon-xs"
+              label="清空所选航班"
+              onClick={onClearSelection}
+            >
+              <X className="h-3.5 w-3.5" />
+            </IconActionButton>
+          )}
+          <span
+            className={cn(
+              'text-[11px] tabular-nums',
+              selectedCount > 0 ? 'font-medium text-primary' : 'text-muted-foreground/75',
+            )}
           >
-            <X className="h-3.5 w-3.5" />
-          </IconActionButton>
-          <span className="text-[11px] text-muted-foreground tabular-nums">已选 {selectedCount} 条</span>
+            已选 {selectedCount} 条
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -173,7 +187,7 @@ export function FlightBulkBar({
           )}
           <RouteImportPopover disabled={tracking} />
           <Button
-            variant="default"
+            variant={selectedCount > 0 ? 'default' : 'outline'}
             size="sm"
             disabled={!selectedCount || tracking}
             onClick={onRequestSubmit}

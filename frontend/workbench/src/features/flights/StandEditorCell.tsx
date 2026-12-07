@@ -58,7 +58,7 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
   }, [search, standOptions]);
 
   if (!item.can_edit_stand) {
-    return <span className="text-muted-foreground">{item.stand_position || '—'}</span>;
+    return <span className="font-mono text-xs text-muted-foreground">{item.stand_position || '—'}</span>;
   }
 
   const handleSave = async () => {
@@ -84,7 +84,14 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
       }}
     >
       <PopoverTrigger asChild>
-        <InlineEditTrigger className="stand-edit-trigger" title="点击编辑机位">
+        <InlineEditTrigger
+          className={
+            item.stand_position
+              ? 'stand-edit-trigger font-mono text-xs'
+              : 'stand-edit-trigger text-xs text-muted-foreground hover:text-foreground'
+          }
+          title="点击编辑机位"
+        >
           {item.stand_position || '选择机位'}
         </InlineEditTrigger>
       </PopoverTrigger>

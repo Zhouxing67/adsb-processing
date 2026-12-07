@@ -12,7 +12,7 @@ import type { MapHighlightState } from '@/features/map/types';
 import { useSequentialInspection } from '@/features/shared/useSequentialInspection';
 import { cn } from '@/lib/utils';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
-import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, RotateCcw, X } from 'lucide-react';
+import { CaretDown as ChevronDown, CaretLeft as ChevronLeft, CaretRight as ChevronRight, Crosshair, ArrowCounterClockwise as RotateCcw, X } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { SequentialReviewSection } from './SequentialReviewSection';
 import { TopologyDiagnosticsSection } from './TopologyDiagnosticsSection';

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ChevronDown } from 'lucide-react';
+import { CaretDown as ChevronDown } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
 import { Badge } from './badge';
 import { Button } from './button';

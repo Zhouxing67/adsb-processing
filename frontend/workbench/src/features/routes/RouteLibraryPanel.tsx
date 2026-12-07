@@ -1,9 +1,11 @@
+import type { RouteItem } from '@/api/types';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription, EmptyTitle } from '@/components/ui/empty';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -16,8 +18,8 @@ import {
 } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
-import { BarChart3, Crosshair, Layers, MapPinOff, MapPinPlus, ShieldAlert } from 'lucide-react';
-import { memo } from 'react';
+import { ChartBar as BarChart3, Crosshair, Funnel as Filter, GitMerge, MinusCircle as MapPinOff, MapPinPlus, ShieldWarning as ShieldAlert } from '@phosphor-icons/react';
+import { memo, useState } from 'react';
 import { RouteBulkBar } from './RouteBulkBar';
 import { RouteFilterBar } from './RouteFilterBar';
 import { RouteNoteCell, RouteStatusCell } from './RouteReviewCells';
@@ -25,6 +27,68 @@ import type { useRouteLibraryController } from './useRouteLibraryController';
 
 interface RouteLibraryPanelProps {
   controller: ReturnType<typeof useRouteLibraryController>;
+}
+
+function FilterSameOdPopover({
+  item,
+  onSelect,
+}: {
+  item: RouteItem;
+  onSelect(granularity: 'runway' | 'runway_interface'): void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <IconActionButton
+          reveal={open ? undefined : 'table'}
+          variant={open ? 'secondary' : 'ghost'}
+          label="筛选同 OD"
+          tooltip="筛选同 OD"
+        >
+          <Filter className="h-3.5 w-3.5" />
+        </IconActionButton>
+      </PopoverTrigger>
+      {open && (
+        <PopoverContent align="end" className="w-56 p-1">
+          <div className="grid gap-0.5">
+            {item.runway_ref && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 justify-between gap-2 px-2 text-xs font-normal"
+                onClick={() => {
+                  onSelect('runway');
+                  setOpen(false);
+                }}
+              >
+                <span>按跑道</span>
+                <span className="truncate font-mono text-[11px] text-muted-foreground">
+                  {formatRouteOd(item)}
+                </span>
+              </Button>
+            )}
+            {item.runway_interface_node && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 justify-between gap-2 px-2 text-xs font-normal"
+                onClick={() => {
+                  onSelect('runway_interface');
+                  setOpen(false);
+                }}
+              >
+                <span>按跑道口</span>
+                <span className="truncate font-mono text-[11px] text-muted-foreground">
+                  {item.runway_interface_node}
+                </span>
+              </Button>
+            )}
+          </div>
+        </PopoverContent>
+      )}
+    </Popover>
+  );
 }
 
 export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: ctrl }: RouteLibraryPanelProps) {
@@ -168,8 +232,6 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                 const onMap = mapRoutes.has(item.route_id);
                 const checked = batch.selectedRouteIds.has(item.route_id);
                 const busy = ctrl.busyRouteId === item.route_id || batch.addingProgress !== null;
-                const odKey = `${item.movement}\0${item.stand_ref}\0${item.runway_ref ?? ''}`;
-                const sameOdCount = ctrl.odCounts.get(odKey) ?? 1;
                 return (
                   <TableRow
                     key={item.route_id}
@@ -191,7 +253,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                             <Button
                               variant="ghost"
                               size="xs"
-                              className="h-auto px-0 py-0 font-medium text-foreground hover:bg-transparent hover:text-primary"
+                              className="h-auto px-0 py-0 font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
                               onClick={() => ctrl.copyRouteId(item.route_id)}
                             >
                               {formatRouteOd(item)}
@@ -204,11 +266,12 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         <Button
                           variant="ghost"
                           size="xs"
-                          className="font-mono text-muted-foreground"
+                          className="h-5 gap-1 px-1.5 font-mono text-[11px] font-normal text-muted-foreground/80 hover:text-foreground"
                           aria-label={`筛选跑道口 ${item.runway_interface_node}`}
                           onClick={() => ctrl.applyImmediatePatch({ runwayInterfaceNodes: [item.runway_interface_node] })}
                         >
-                          {item.runway_interface_node}
+                          <GitMerge className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
+                          <span>{item.runway_interface_node}</span>
                         </Button>
                         {ctrl.anomalousIdSet.has(item.route_id) && (
                           <Badge variant="warning" className="h-5 px-1.5 text-[11px]">
@@ -222,16 +285,16 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="tabular-nums text-foreground">
+                    <TableCell className="font-mono text-xs tabular-nums text-foreground">
                       {Math.round(item.total_length_m)} m
                     </TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">{item.edge_count}</TableCell>
-                    <TableCell className="tabular-nums text-foreground">
+                    <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{item.edge_count}</TableCell>
+                    <TableCell className="font-mono text-xs tabular-nums text-foreground">
                       {(item.flight_count ?? 0) > 0 ? (
                         <Button
                           variant={inspectedRouteId === item.route_id ? 'secondary' : 'ghost'}
                           size="xs"
-                          className="h-6 px-1.5 font-medium tabular-nums text-primary hover:text-primary"
+                          className="h-6 px-1.5 font-mono text-xs font-medium tabular-nums text-primary hover:text-primary"
                           title="查看支撑该路径的航班并叠加原始轨迹"
                           onClick={() => ctrl.openRouteFlights(item.route_id)}
                         >
@@ -284,20 +347,10 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         >
                           <Crosshair className="h-3.5 w-3.5" />
                         </IconActionButton>
-                        {sameOdCount > 1 && (
-                          <IconActionButton
-                            size="xs"
-                            reveal="table"
-                            className="h-7 gap-1 px-1.5 text-xs [&_svg]:size-3.5"
-                            disabled={busy || !item.matches_current_graph}
-                            label={`同 OD 对比（${sameOdCount} 条）`}
-                            tooltip={`叠加本页同 OD 的 ${sameOdCount} 条路径对比`}
-                            onClick={() => ctrl.overlaySameOd(item)}
-                          >
-                            <Layers />
-                            <span className="tabular-nums">{sameOdCount}</span>
-                          </IconActionButton>
-                        )}
+                        <FilterSameOdPopover
+                          item={item}
+                          onSelect={granularity => ctrl.filterSameOd(item, granularity)}
+                        />
                       </div>
                     </TableCell>
                   </TableRow>
