@@ -69,7 +69,7 @@ def run_batch(
     faulthandler.enable()
     try:
         settings = load_settings()
-        database = open_flight_database(settings.database, read_only=False)
+        database = open_flight_database(settings.database)
         try:
             datasets = tuple(
                 DatabaseDataset(movement.value, movement, database)
@@ -120,7 +120,7 @@ def run_workbench(
 
     try:
         settings = load_settings()
-        database = open_flight_database(settings.database, read_only=False)
+        database = open_flight_database(settings.database)
         try:
             wb = settings.workbench
             try:

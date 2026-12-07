@@ -70,7 +70,7 @@ def test_airport_od_record_rejects_blank_ref():
 
 def test_airport_od_repository_sync_is_idempotent_and_preserves_odids():
     dsn = reset_test_database()
-    connection = PostgresConnection(dsn, read_only=False)
+    connection = PostgresConnection(dsn)
     try:
         repo = AirportOdRepository(connection)
 

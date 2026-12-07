@@ -54,7 +54,6 @@ def import_routes_from_match_results(
     *,
     graph_identity: str | None = None,
     flight_keys: Sequence[str] | None = None,
-    extra_items: Sequence[MatchedRouteItem] = (),
     replace_candidates: bool = True,
 ) -> RouteImportOutcome:
     """Import deduplicated routes from ``public.flight_match_results`` into ``route_library``.
@@ -74,7 +73,7 @@ def import_routes_from_match_results(
             else []
         )
 
-    if replace_candidates and not records and not extra_items:
+    if replace_candidates and not records:
         raise EmptyMatchResultsError(
             f"No match results found in public.flight_match_results for graph "
             f"{identity}. Run `adsb match batch` first."
@@ -82,16 +81,8 @@ def import_routes_from_match_results(
 
     resolved_cache: dict[str, MatchedPath] = {}
     matched_items: list[MatchedRouteItem] = []
-    seen_identities: set[tuple[str, str]] = set()
-
-    for item in extra_items:
-        matched_items.append(item)
-        if item.flight_id:
-            seen_identities.add((item.movement, item.flight_id))
 
     for record in records:
-        if (record.movement, record.flight_id) in seen_identities:
-            continue
         if record.status != "success" or not record.edges_json:
             continue
         matched_path = resolved_cache.get(record.edges_json)
@@ -120,7 +111,7 @@ def import_routes_from_match_results(
     )
     return RouteImportOutcome(
         graph_id=result.graph_id,
-        total_match_rows=len(records) + len(extra_items),
+        total_match_rows=len(records),
         evaluated_flights=result.evaluated_flights,
         unique_routes=result.unique_routes,
         deleted_candidates=result.deleted_candidates,

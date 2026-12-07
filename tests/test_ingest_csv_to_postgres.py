@@ -383,7 +383,8 @@ def test_cross_month_ingest_recomputes_flight_summary_across_months(tmp_path: Pa
 
     flight_db = FlightDatabase(dsn)
     try:
-        summaries = list(flight_db.catalogue.summaries())
+        keys = flight_db.catalogue.query_flight_keys()
+        summaries = list(flight_db.catalogue.get_by_keys(keys).values())
         assert len(summaries) == 1
         assert summaries[0].flight_id == "CA1234_20240630235800"
         assert summaries[0].point_count == 3

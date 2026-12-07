@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
@@ -28,7 +28,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import aliased
 
-from db import PostgresConnection, paginate
+from db import PostgresConnection
 
 from .keys import split_flight_keys
 from .models import FlightSummary
@@ -124,13 +124,6 @@ def _row_to_summary(row: FlightRow) -> FlightSummary:
 
 
 @dataclass(frozen=True, slots=True)
-class FlightSuccessFilter:
-    graph_id: str
-    successful_keys: tuple[str, ...]
-    overridden_keys: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
 class FlightMatchStatusFilter:
     """SQL-pushed match status / failure_type filter with in-memory overrides."""
 
@@ -206,10 +199,8 @@ def _build_filter_clauses(
     end_date: date | None = None,
     issues_only: bool = False,
     rejected_route_graph_id: str | None = None,
-    match_success: FlightSuccessFilter | None = None,
     match_status_filter: FlightMatchStatusFilter | None = None,
     include_keys: Sequence[str] | None = None,
-    exclude_keys: Sequence[str] | None = None,
     display_timezone: str = BEIJING,
 ) -> list[ColumnElement[bool]]:
     clauses: list[ColumnElement[bool]] = [
@@ -315,32 +306,11 @@ def _build_filter_clauses(
             )
         )
 
-    if match_success is not None:
-        persisted_success: ColumnElement[bool] = exists(
-            select(literal(1)).where(
-                FlightMatchResultRow.graph_id == match_success.graph_id,
-                FlightMatchResultRow.status == "success",
-                FlightMatchResultRow.movement == FlightRow.movement,
-                FlightMatchResultRow.flight_id == FlightRow.flight_id,
-            )
-        )
-        if match_success.overridden_keys:
-            ovr_clause = _key_membership_clause(match_success.overridden_keys)
-            persisted_success = and_(persisted_success, not_(ovr_clause))
-        if match_success.successful_keys:
-            succ_clause = _key_membership_clause(match_success.successful_keys)
-            persisted_success = or_(persisted_success, succ_clause)
-        clauses.append(persisted_success)
-
     if match_status_filter is not None:
         clauses.append(_build_match_status_clause(match_status_filter))
 
     if include_keys is not None:
         clauses.append(_key_membership_clause(include_keys))
-
-    if exclude_keys:
-        exc_clause = _key_membership_clause(exclude_keys)
-        clauses.append(not_(exc_clause))
 
     return clauses
 
@@ -500,65 +470,6 @@ class FlightCatalogueRepository:
             ).all()
         return {f"{row.movement}:{row.flight_id}": _row_to_summary(row) for row in rows}
 
-    def query_page(
-        self,
-        *,
-        movement: str | None = None,
-        query: str = "",
-        route_id: str | None = None,
-        min_points: int = 0,
-        max_points: int | None = None,
-        stands: tuple[str, ...] = (),
-        valid_stands: Sequence[str] | None = None,
-        runways: tuple[str, ...] = (),
-        start_date: date | None = None,
-        end_date: date | None = None,
-        issues_only: bool = False,
-        rejected_route_graph_id: str | None = None,
-        match_success: FlightSuccessFilter | None = None,
-        match_status_filter: FlightMatchStatusFilter | None = None,
-        include_keys: Sequence[str] | None = None,
-        exclude_keys: Sequence[str] | None = None,
-        display_timezone: str = BEIJING,
-        sort_by: str | None = None,
-        sort_dir: str | None = None,
-        offset: int = 0,
-        limit: int = 20,
-    ) -> tuple[list[tuple[str, FlightSummary]], int]:
-        """Filter, sort, and paginate flights directly in PostgreSQL."""
-        order_by = _flight_order_by(sort_by, sort_dir)
-        if include_keys is not None and len(include_keys) == 0:
-            return [], 0
-        clauses = _build_filter_clauses(
-            movement=movement,
-            query=query,
-            route_id=route_id,
-            min_points=min_points,
-            max_points=max_points,
-            stands=stands,
-            valid_stands=valid_stands,
-            runways=runways,
-            start_date=start_date,
-            end_date=end_date,
-            issues_only=issues_only,
-            rejected_route_graph_id=rejected_route_graph_id,
-            match_success=match_success,
-            match_status_filter=match_status_filter,
-            include_keys=include_keys,
-            exclude_keys=exclude_keys,
-            display_timezone=display_timezone,
-        )
-        stmt = select(FlightRow).where(*clauses).order_by(*order_by)
-        with self._database.session() as session:
-            page = paginate(
-                session,
-                stmt,
-                offset=offset,
-                limit=limit,
-                transform=lambda row: (f"{row.movement}:{row.flight_id}", _row_to_summary(row)),
-            )
-        return page.items, page.total
-
     def query_catalogue_page(
         self,
         *,
@@ -575,10 +486,8 @@ class FlightCatalogueRepository:
         end_date: date | None = None,
         issues_only: bool = False,
         rejected_route_graph_id: str | None = None,
-        match_success: FlightSuccessFilter | None = None,
         match_status_filter: FlightMatchStatusFilter | None = None,
         include_keys: Sequence[str] | None = None,
-        exclude_keys: Sequence[str] | None = None,
         display_timezone: str = BEIJING,
         sort_by: str | None = None,
         sort_dir: str | None = None,
@@ -605,10 +514,8 @@ class FlightCatalogueRepository:
                 end_date=end_date,
                 issues_only=issues_only,
                 rejected_route_graph_id=rejected_route_graph_id,
-                match_success=match_success,
                 match_status_filter=match_status_filter,
                 include_keys=include_keys,
-                exclude_keys=exclude_keys,
                 display_timezone=display_timezone,
             )
             counts_row = session.execute(
@@ -733,10 +640,8 @@ class FlightCatalogueRepository:
         end_date: date | None = None,
         issues_only: bool = False,
         rejected_route_graph_id: str | None = None,
-        match_success: FlightSuccessFilter | None = None,
         match_status_filter: FlightMatchStatusFilter | None = None,
         include_keys: Sequence[str] | None = None,
-        exclude_keys: Sequence[str] | None = None,
         display_timezone: str = BEIJING,
     ) -> list[str]:
         """Return ordered flight_keys matching filters."""
@@ -755,10 +660,8 @@ class FlightCatalogueRepository:
             end_date=end_date,
             issues_only=issues_only,
             rejected_route_graph_id=rejected_route_graph_id,
-            match_success=match_success,
             match_status_filter=match_status_filter,
             include_keys=include_keys,
-            exclude_keys=exclude_keys,
             display_timezone=display_timezone,
         )
         with self._database.session() as session:
@@ -768,39 +671,3 @@ class FlightCatalogueRepository:
                 .order_by(FlightRow.movement, FlightRow.flight_id)
             ).all()
         return [f"{movement_val}:{flight_id_val}" for movement_val, flight_id_val in rows]
-
-    def summaries(
-        self,
-        *,
-        movement: str | None = None,
-        query: str = "",
-        min_points: int = 0,
-        max_points: int | None = None,
-        stands: tuple[str, ...] = (),
-        valid_stands: Sequence[str] | None = None,
-        runways: tuple[str, ...] = (),
-        start_date: date | None = None,
-        end_date: date | None = None,
-        display_timezone: str = BEIJING,
-    ) -> Iterator[FlightSummary]:
-        clauses = _build_filter_clauses(
-            movement=movement,
-            query=query,
-            min_points=min_points,
-            max_points=max_points,
-            stands=stands,
-            valid_stands=valid_stands,
-            runways=runways,
-            start_date=start_date,
-            end_date=end_date,
-            display_timezone=display_timezone,
-        )
-        with self._database.session() as session:
-            rows = session.scalars(
-                select(FlightRow)
-                .where(*clauses)
-                .order_by(FlightRow.movement, FlightRow.flight_id)
-            ).all()
-
-        for row in rows:
-            yield _row_to_summary(row)

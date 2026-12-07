@@ -33,7 +33,6 @@ class MatchResultWriter:
         config: Mapping[str, Any],
         source: str,
         batch_size: int = BATCH_UPSERT_SIZE,
-        read_only: bool = False,
     ) -> None:
         if batch_size < 1:
             raise ValueError("batch_size must be >= 1")
@@ -43,13 +42,12 @@ class MatchResultWriter:
         self.config = dict(config)
         self.source = source
         self.batch_size = batch_size
-        self.read_only = read_only
         self._edge_lengths: dict[EdgeId, float] = {}
         self._buffer: list[FlightMatchResultRecord] = []
 
     @property
     def can_persist(self) -> bool:
-        return self.repository is not None and not self.read_only
+        return self.repository is not None
 
     def __len__(self) -> int:
         return len(self._buffer)

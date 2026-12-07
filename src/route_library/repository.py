@@ -161,7 +161,6 @@ def _build_route_clauses(
     runway_interface_node: str | None = None,
     runway_interface_nodes: Sequence[str] = (),
     status: RouteStatus | str | None = None,
-    exclude_rejected: bool = False,
     query: str = "",
 ) -> list[ColumnElement[bool]] | None:
     """Build SQLAlchemy WHERE predicates. Returns None when a list filter is explicitly empty."""
@@ -195,8 +194,6 @@ def _build_route_clauses(
         )
     if status is not None:
         clauses.append(RouteLibraryRow.status == RouteStatus(status).value)
-    elif exclude_rejected:
-        clauses.append(RouteLibraryRow.status != RouteStatus.REJECTED.value)
     search = query.strip().casefold()
     if search:
         clauses.append(
@@ -400,7 +397,6 @@ class RouteLibraryRepository:
         runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
         status: RouteStatus | str | None = None,
-        exclude_rejected: bool = False,
         query: str = "",
     ) -> list[RouteEntry]:
         """Query routes using the (graph_id, movement, stand_ref, runway_ref) index."""
@@ -412,7 +408,6 @@ class RouteLibraryRepository:
             runway_ref=runway_ref,
             runway_refs=runway_refs,
             status=status,
-            exclude_rejected=exclude_rejected,
             query=query,
         )
         if clauses is None:

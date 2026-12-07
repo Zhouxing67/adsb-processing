@@ -173,14 +173,8 @@ class FlightObservationRepository:
         self,
         movement: str,
         identifiers: Sequence[str],
-        *,
-        lightweight: bool = False,
     ) -> dict[str, Flight]:
-        """Load multiple flights for one movement in two indexed queries.
-
-        When ``lightweight=True``, fetches only ``(flight_pk, longitude, latitude)`` and
-        skips per-observation metadata/timestamp parsing (ideal for map matching).
-        """
+        """Load multiple flights for one movement with lightweight coordinates for map matching."""
         unique_ids = list(dict.fromkeys(identifiers))
         if not unique_ids:
             return {}
@@ -195,44 +189,29 @@ class FlightObservationRepository:
                 return {}
             pk_to_row = {row.flight_pk: row for row in flight_rows}
             pks = list(pk_to_row.keys())
-
-            if lightweight:
-                coords_by_pk = _load_coordinates_by_pk(session, pks)
-                result: dict[str, Flight] = {}
-                for fpk, coords in coords_by_pk.items():
-                    row = pk_to_row[fpk]
-                    if coords:
-                        result[row.flight_id] = Flight(
-                            flight_id=row.flight_id,
-                            movement=movement,
-                            observations=tuple(
-                                FlightObservation(
-                                    flight_id=row.flight_id,
-                                    timestamp=_EPOCH_UTC,
-                                    longitude=lon,
-                                    latitude=lat,
-                                )
-                                for lon, lat in coords
-                            ),
-                            org_runway=row.org_runway,
-                            dst_runway=row.dst_runway,
-                            dep_stand_position=row.stand if movement == "departure" else None,
-                            arr_stand_position=row.stand if movement == "arrival" else None,
-                            od_error=_od_error_for_row(row),
-                        )
-                return result
-
-            obs_rows = session.execute(
-                select(_OBS.flight_pk, *_FULL_OBS_COLUMNS)
-                .where(_OBS.flight_pk == any_(cast(pks, ARRAY(BigInteger))))
-                .order_by(_OBS.flight_pk, _OBS.ts, _CTID)
-            ).mappings()
-            result = {}
-            for fpk, group in groupby(obs_rows, key=lambda r: int(r["flight_pk"])):
+            coords_by_pk = _load_coordinates_by_pk(session, pks)
+            result: dict[str, Flight] = {}
+            for fpk, coords in coords_by_pk.items():
                 row = pk_to_row[fpk]
-                obs_list = list(group)
-                if obs_list:
-                    result[row.flight_id] = _build_flight(row, obs_list)
+                if coords:
+                    result[row.flight_id] = Flight(
+                        flight_id=row.flight_id,
+                        movement=movement,
+                        observations=tuple(
+                            FlightObservation(
+                                flight_id=row.flight_id,
+                                timestamp=_EPOCH_UTC,
+                                longitude=lon,
+                                latitude=lat,
+                            )
+                            for lon, lat in coords
+                        ),
+                        org_runway=row.org_runway,
+                        dst_runway=row.dst_runway,
+                        dep_stand_position=row.stand if movement == "departure" else None,
+                        arr_stand_position=row.stand if movement == "arrival" else None,
+                        od_error=_od_error_for_row(row),
+                    )
             return result
 
     def trajectories_batch(
@@ -311,7 +290,6 @@ class FlightObservationRepository:
         limit: int | None,
         *,
         exclude_flight_ids: set[str] | frozenset[str] | None = None,
-        lightweight: bool = False,
     ) -> Iterator[Flight]:
         batch_size = 1000
         with self._database.session() as session:
@@ -331,7 +309,7 @@ class FlightObservationRepository:
 
         for start in range(0, len(flight_ids), batch_size):
             chunk_ids = flight_ids[start : start + batch_size]
-            loaded = self.flights_batch(movement, chunk_ids, lightweight=lightweight)
+            loaded = self.flights_batch(movement, chunk_ids)
             for fid in chunk_ids:
                 flight = loaded.get(fid)
                 if flight is not None:

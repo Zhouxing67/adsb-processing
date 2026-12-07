@@ -85,7 +85,6 @@ class MatchPipelineSession:
         source: str = "batch",
         workers: int | None = None,
         batch_size: int = BATCH_UPSERT_SIZE,
-        read_only: bool = False,
         matcher: Matcher | None = None,
     ) -> None:
         self.airport_graph = airport_graph
@@ -103,7 +102,6 @@ class MatchPipelineSession:
             config=asdict(self.match_config),
             source=source,
             batch_size=batch_size,
-            read_only=read_only,
         )
 
     @property

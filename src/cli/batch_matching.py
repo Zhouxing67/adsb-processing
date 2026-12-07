@@ -40,7 +40,6 @@ class DatabaseDataset:
             self.movement_type.value,
             limit,
             exclude_flight_ids=exclude_flight_ids,
-            lightweight=True,
         )
 
 

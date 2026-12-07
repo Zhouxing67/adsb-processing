@@ -188,7 +188,7 @@ def export_surface_od(
             raise typer.Exit(code=1)
 
         airport_graph = load_graph(input_path)
-        connection = PostgresConnection(settings.database.dsn, read_only=False)
+        connection = PostgresConnection(settings.database.dsn)
         try:
             repository = AirportOdRepository(connection)
             try:

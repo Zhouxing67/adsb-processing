@@ -81,9 +81,8 @@ def test_surface_export_od_dispatches_to_repository(tmp_path: Path, monkeypatch)
     class FakeConnection:
         database_error = RuntimeError
 
-        def __init__(self, dsn: str, *, read_only: bool) -> None:
+        def __init__(self, dsn: str) -> None:
             recorded["dsn"] = dsn
-            recorded["read_only"] = read_only
 
         def close(self) -> None:
             closed.append(True)
@@ -116,7 +115,6 @@ def test_surface_export_od_dispatches_to_repository(tmp_path: Path, monkeypatch)
     result = runner.invoke(app, ["surface", "export-od", "--append"])
     assert result.exit_code == 0
     assert recorded["dsn"] == "postgresql://test"
-    assert recorded["read_only"] is False
     assert recorded["graph"] == ("loaded", graph_file.resolve())
     assert recorded["replace"] is False
     assert "stands=351 runways=6 total=357" in result.output
@@ -169,7 +167,7 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
         matching=SimpleNamespace(),
     )
     monkeypatch.setattr(match_cli, "load_settings", lambda: settings)
-    monkeypatch.setattr(match_cli, "open_flight_database", lambda db, read_only: FakeDatabase())
+    monkeypatch.setattr(match_cli, "open_flight_database", lambda db: FakeDatabase())
     monkeypatch.setattr(match_cli, "BatchMatchingRunner", FakeRunner)
     monkeypatch.setattr(match_cli.faulthandler, "enable", lambda: None)
 
@@ -208,9 +206,7 @@ def test_routes_import_dispatches_append_flag(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(
         routes_cli,
         "open_flight_database",
-        lambda db, *, read_only: (
-            recorded.update(dsn=db.dsn, read_only=read_only) or FakeDatabase()
-        ),
+        lambda db: recorded.update(dsn=db.dsn) or FakeDatabase(),
     )
     monkeypatch.setattr(routes_cli, "RouteLibraryRepository", lambda conn: ("repo", conn))
 
@@ -272,9 +268,7 @@ def test_routes_import_exits_without_wiping_candidates_when_no_match_results(
     monkeypatch.setattr(routes_cli, "load_settings", lambda: settings)
     monkeypatch.setattr(routes_cli, "load_graph", lambda _path: "graph")
     monkeypatch.setattr(routes_cli, "graph_id", lambda _graph: "sha256:empty")
-    monkeypatch.setattr(
-        routes_cli, "open_flight_database", lambda _db, *, read_only: FakeDatabase()
-    )
+    monkeypatch.setattr(routes_cli, "open_flight_database", lambda _db: FakeDatabase())
     monkeypatch.setattr(routes_cli, "RouteLibraryRepository", lambda _conn: FakeRouteRepo())
 
     result = runner.invoke(app, ["routes", "import", "--graph", str(graph_file)])

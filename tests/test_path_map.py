@@ -247,18 +247,19 @@ def test_database_flight_matches_using_its_od(
     )
     try:
         matcher = Matcher(airport_graph, MatchConfig(candidate_radius=0.5))
-        for flight in (
-            database.observations.flight(movement, "flight"),
-            *database.observations.iterate(movement, None),
-        ):
-            assert (flight.stand_ref, flight.runway_ref) == ("009", "01")
-            assert flight.number == "CA123"
-            assert flight.sche_dep == datetime(2026, 1, 1, tzinfo=timezone.utc)
-            assert flight.observations[0].timestamp == datetime(
-                2025, 12, 31, 16, tzinfo=timezone.utc
-            )
-            assert flight.actual_dep is None
-            assert matcher.map_flight(flight).edge_ids == expected
+        full_flight = database.observations.flight(movement, "flight")
+        assert (full_flight.stand_ref, full_flight.runway_ref) == ("009", "01")
+        assert full_flight.number == "CA123"
+        assert full_flight.sche_dep == datetime(2026, 1, 1, tzinfo=timezone.utc)
+        assert full_flight.observations[0].timestamp == datetime(
+            2025, 12, 31, 16, tzinfo=timezone.utc
+        )
+        assert full_flight.actual_dep is None
+        assert matcher.map_flight(full_flight).edge_ids == expected
+
+        flight = next(database.observations.iterate(movement, None))
+        assert (flight.stand_ref, flight.runway_ref) == ("009", "01")
+        assert matcher.map_flight(flight).edge_ids == expected
     finally:
         database.close()
     missing_runway = replace(flight, **{runway_column: None})

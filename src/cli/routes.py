@@ -42,7 +42,7 @@ def import_routes(
         target_graph = graph if graph is not None else settings.graph_path
         airport_graph = load_graph(target_graph)
         identity = graph_id(airport_graph)
-        database = open_flight_database(settings.database, read_only=False)
+        database = open_flight_database(settings.database)
         try:
             repository = RouteLibraryRepository(database.postgres)
             try:

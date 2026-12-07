@@ -291,26 +291,6 @@ class FlightMatchResultRepository:
             ).all()
         return set(rows)
 
-    def query_flight_keys(
-        self,
-        graph_id: str,
-        *,
-        status: str | None = None,
-        failure_type: str | None = None,
-    ) -> list[str]:
-        stmt = (
-            select(FlightMatchResultRow.movement, FlightMatchResultRow.flight_id)
-            .where(FlightMatchResultRow.graph_id == graph_id)
-            .order_by(FlightMatchResultRow.movement, FlightMatchResultRow.flight_id)
-        )
-        if status is not None:
-            stmt = stmt.where(FlightMatchResultRow.status == status)
-        if failure_type is not None:
-            stmt = stmt.where(FlightMatchResultRow.failure_type == failure_type)
-        with self._database.session() as session:
-            rows = session.execute(stmt).all()
-        return [f"{movement}:{flight_id}" for movement, flight_id in rows]
-
     def delete_one(self, graph_id: str, movement: str, flight_id: str) -> int:
         with self._database.session(write=True) as session:
             rows = session.scalars(

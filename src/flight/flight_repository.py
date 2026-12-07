@@ -98,8 +98,8 @@ class StandRepository:
 class FlightDatabase:
     """Own one PostgreSQL connection pool and its focused repositories."""
 
-    def __init__(self, dsn: str, *, read_only: bool = False) -> None:
-        self._database = PostgresConnection(dsn, read_only=read_only)
+    def __init__(self, dsn: str) -> None:
+        self._database = PostgresConnection(dsn)
         self.catalogue = FlightCatalogueRepository(self._database)
         self.observations = FlightObservationRepository(self._database)
         self.stands = StandRepository(self._database)
@@ -110,20 +110,13 @@ class FlightDatabase:
     def postgres(self) -> PostgresConnection:
         return self._database
 
-    def connection(self, *, write: bool = False):
-        return self._database.connection(write=write)
-
     def close(self) -> None:
         self._database.close()
-
-    @property
-    def read_only(self) -> bool:
-        return self._database.read_only
 
     @property
     def database_error(self) -> type[Exception]:
         return self._database.database_error
 
 
-def open_flight_database(settings: DatabaseConfig, *, read_only: bool = False) -> FlightDatabase:
-    return FlightDatabase(settings.dsn, read_only=read_only)
+def open_flight_database(settings: DatabaseConfig) -> FlightDatabase:
+    return FlightDatabase(settings.dsn)
