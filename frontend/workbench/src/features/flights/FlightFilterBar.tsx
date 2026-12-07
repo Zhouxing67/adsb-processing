@@ -49,6 +49,7 @@ export interface DraftFilters {
   end: string;
   issues: boolean;
   rejectedRoutes: boolean;
+  invalidStand: boolean;
 }
 
 export interface ActiveFilterChip {
@@ -409,6 +410,14 @@ export const FlightFilterBar = memo(function FlightFilterBar({
                 }}
               />
               <span>异常路径</span>
+            </Label>
+
+            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
+              <Checkbox
+                checked={draft.invalidStand}
+                onCheckedChange={checked => setDraft(current => ({ ...current, invalidStand: checked === true }))}
+              />
+              <span>无效机位</span>
             </Label>
 
             <PopoverFooter>

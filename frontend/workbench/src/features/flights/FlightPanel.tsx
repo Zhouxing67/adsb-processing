@@ -11,6 +11,7 @@ import {
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
 import { cn } from '@/lib/utils';
 import { matchSelectionActions } from '@/state/flights/useMatchSelectionStore';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { FlightBulkBar } from './FlightBulkBar';
 import { FlightConfirmDialog } from './FlightConfirmDialog';
 import { FlightFilterBar } from './FlightFilterBar';
@@ -33,11 +34,16 @@ export const FlightPanel = memo(function FlightPanel({
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked,
     mutatingIssues, mapLoader, toggleFiltered,
     mutateIssues, addSelectedToMap, page, requestSubmit, loading,
-    sort, toggleSort, mapFlights, handleToggleMatch, saveStand,
+    sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand,
     handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
     pageSize, setPage, setPageSize, confirmDialog, setConfirmDialog,
     executeConfirm,
   } = useFlightPanelController({ active, splitView, onOpenDetail, submitMatches });
+
+  const isolatedMapFlightKey = useMapLayerStore(store => store.flightsLayer.isolatedKey);
+  const editableStandOptions = catalogue?.graph_stand_options?.length
+    ? catalogue.graph_stand_options
+    : (catalogue?.stand_options ?? []);
 
   return (
     <section
@@ -71,6 +77,7 @@ export const FlightPanel = memo(function FlightPanel({
         allResultsChecked={allResultsChecked}
         canEditIssues={Boolean(catalogue?.can_edit_issues)}
         mutatingIssues={mutatingIssues}
+        standOptions={editableStandOptions}
         addingProgress={mapLoader.addingProgress}
         tracking={tracking}
         onTogglePage={() => {
@@ -84,6 +91,7 @@ export const FlightPanel = memo(function FlightPanel({
         onClearSelection={() => matchSelectionActions.setSelection([])}
         onArchiveIssues={() => void mutateIssues('add')}
         onRemoveIssues={() => void mutateIssues('remove')}
+        onBatchSaveStand={batchSaveStand}
         onAddSelectedToMap={addSelectedToMap}
         onReplacePageToMap={() =>
           void mapLoader.replaceItems(
@@ -130,8 +138,8 @@ export const FlightPanel = memo(function FlightPanel({
                 checked={matchSelection.has(item.flight_key)}
                 onMap={mapFlights.has(item.flight_key)}
                 isIssue={issuesLoaded ? issueKeys.has(item.flight_key) : Boolean(item.is_issue)}
-                isInspecting={activeDetailKey === item.flight_key}
-                standOptions={catalogue.stand_options}
+                isInspecting={activeDetailKey === item.flight_key || isolatedMapFlightKey === item.flight_key}
+                standOptions={editableStandOptions}
                 onToggleMatch={handleToggleMatch}
                 onSaveStand={saveStand}
                 onOpenDetail={handleOpenDetailRow}

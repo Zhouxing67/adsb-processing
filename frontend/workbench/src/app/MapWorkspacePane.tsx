@@ -1,6 +1,8 @@
 import type { SelectedFeature, SourceEdgeFeatureCollection, WorkbenchState } from '@/api/types';
+import { isParkingEdgeFeature } from '@/domain/features';
 import type { GeoBounds } from '@/domain/geometry';
 import { lineIntersectsBounds } from '@/domain/geometry';
+import { findFlightsByEndpointBounds } from '@/features/flights/standBoxSelect';
 import { EditorToolOverlay } from '@/features/graph-editor/EditorToolOverlay';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import { SearchPanel } from '@/features/graph-editor/SearchPanel';
@@ -15,9 +17,11 @@ import type { MapExportFormat } from '@/features/map/mapExport';
 import type { MapPreviewLine } from '@/features/map/types';
 import { cn } from '@/lib/utils';
 import { useEditorStore } from '@/state/editor/useEditorStore';
+import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { mapActions } from '@/state/map/mapActions';
 import { useWorkspaceMapLayers, useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useObservationStore } from '@/state/map/useObservationStore';
+import { showStatus } from '@/state/notifications/useStatusStore';
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { lazy, Suspense, useMemo, useState } from 'react';
@@ -71,6 +75,8 @@ export function MapWorkspacePane({
   const focusFeatureRequest = useEditorStore(store => store.focusFeatureRequest);
   const observationLocation = useObservationStore(store => store.location);
   const routesVisible = useMapLayerStore(store => store.routesLayer.visible);
+  const standAssignActive = useStandAssignStore(store => store.active);
+  const standBoxSelectActive = useStandAssignStore(store => store.boxSelectActive);
   const comparisonTrajectories = useRouteInspectionStore(store => store.comparisonTrajectories);
   const visibleComparisonTrajectories = routesVisible ? comparisonTrajectories : EMPTY_COMPARISONS;
   const {
@@ -90,10 +96,31 @@ export function MapWorkspacePane({
   const handleMapFeature = (feature: SelectedFeature, clickPoint?: [number, number]) => {
     derive.clearInspectedSource();
     if (onPickAngleEdge(feature)) return;
+    if (state.flight_mode && standAssignActive && isParkingEdgeFeature(feature) && feature.properties.ref) {
+      standAssignActions.setTargetStand(feature.properties.ref);
+      showStatus(`目标机位：${feature.properties.ref}`);
+      return;
+    }
     void editor.handleFeature(feature, clickPoint);
   };
 
   const handleBoxSelect = (bounds: GeoBounds) => {
+    if (state.flight_mode && standAssignActive && standBoxSelectActive) {
+      const matchedKeys = findFlightsByEndpointBounds(
+        useMapLayerStore.getState().flightsLayer.entries,
+        bounds,
+      );
+      standAssignActions.setBoxSelectActive(false);
+      if (matchedKeys.length === 0) {
+        showStatus('框选范围内无航班端点');
+        return;
+      }
+      standAssignActions.setScopedKeys(matchedKeys);
+      mapActions.isolateFlight({ key: matchedKeys[0] });
+      onOpenLeftRail();
+      showStatus(`已框选 ${matchedKeys.length} 条航班`);
+      return;
+    }
     if (editorTool === 'collapse') {
       const matchedNodes = state.nodes.features.filter(node => {
         const [lng, lat] = node.geometry.coordinates;
@@ -179,8 +206,18 @@ export function MapWorkspacePane({
           spreadRoutes={layers.spreadRoutes}
           colorByCluster={effectiveColorByCluster}
           zoomLocked={zoomLocked}
-          boxSelectEnabled={editorTool === 'cluster' || editorTool === 'collapse'}
-          boxSelectSticky={editorTool === 'cluster' ? editor.clusterBoxSelect : editor.collapseBoxSelect}
+          boxSelectEnabled={
+            editorTool === 'cluster' ||
+            editorTool === 'collapse' ||
+            (state.flight_mode && standAssignActive && standBoxSelectActive)
+          }
+          boxSelectSticky={
+            state.flight_mode && standAssignActive && standBoxSelectActive
+              ? true
+              : editorTool === 'cluster'
+                ? editor.clusterBoxSelect
+                : editor.collapseBoxSelect
+          }
           selected={selectedFeatures}
           highlightOverlays={highlightOverlays}
           suppressIncidentHighlight={editor.dialog?.kind === 'collapse' || suppressIncidentHighlight}

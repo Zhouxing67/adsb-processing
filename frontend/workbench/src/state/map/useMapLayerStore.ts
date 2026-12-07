@@ -24,6 +24,8 @@ export type MapLayerAction =
   | { type: 'map-flight'; key: string; value: MapFlightInput | null }
   | { type: 'map-flights-batch'; entries: Array<{ key: string; value: MapFlightInput }> }
   | { type: 'replace-map-flights-batch'; entries: Array<{ key: string; value: MapFlightInput }>; isolateFirst?: boolean; preserveView?: boolean }
+  | { type: 'remove-map-flights-batch'; flightKeys: string[] }
+  | { type: 'invalidate-flight-matches'; flightKeys: string[] }
   | { type: 'clear-map-flights' }
   | { type: 'isolate-flight'; key: string | null }
   | { type: 'highlight-flight'; key: string | null }
@@ -58,6 +60,36 @@ export const useMapLayerStore = create<MapLayerState>(set => ({
         return { flightsLayer: addLayerBatch(state.flightsLayer, action.entries) };
       case 'replace-map-flights-batch':
         return { flightsLayer: replaceLayerBatch(state.flightsLayer, action.entries, { isolateFirst: action.isolateFirst }) };
+      case 'remove-map-flights-batch':
+        return { flightsLayer: removeLayerBatch(state.flightsLayer, action.flightKeys) };
+      case 'invalidate-flight-matches': {
+        if (!action.flightKeys.length || state.flightsLayer.entries.size === 0) return state;
+        let changed = false;
+        const nextEntries = new Map(state.flightsLayer.entries);
+        for (const key of action.flightKeys) {
+          const existing = nextEntries.get(key);
+          if (!existing) continue;
+          if (!existing.geometry.path && existing.geometry.match.status === 'unmatched') continue;
+          changed = true;
+          nextEntries.set(key, {
+            ...existing,
+            geometry: {
+              ...existing.geometry,
+              path: null,
+              match: {
+                ...existing.geometry.match,
+                status: 'unmatched',
+                error: null,
+                error_kind: null,
+                failure_type: null,
+                has_path: false,
+                task_id: null,
+              },
+            },
+          });
+        }
+        return changed ? { flightsLayer: { ...state.flightsLayer, entries: nextEntries } } : state;
+      }
       case 'clear-map-flights':
         return { flightsLayer: clearLayerCollection(state.flightsLayer) };
       case 'isolate-flight':

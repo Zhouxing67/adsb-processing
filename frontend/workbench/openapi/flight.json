@@ -68,6 +68,50 @@
         "title": "BatchUpdateRouteReviewResponse",
         "type": "object"
       },
+      "BatchUpdateStandRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "flight_keys": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Flight Keys",
+            "type": "array"
+          },
+          "stand_position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stand Position"
+          }
+        },
+        "required": [
+          "flight_keys"
+        ],
+        "title": "BatchUpdateStandRequest",
+        "type": "object"
+      },
+      "BatchUpdateStandResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated"
+        ],
+        "title": "BatchUpdateStandResponse",
+        "type": "object"
+      },
       "CompactFlightGeometryItem": {
         "additionalProperties": false,
         "properties": {
@@ -711,6 +755,13 @@
             "title": "Graph Id",
             "type": "string"
           },
+          "graph_stand_options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Graph Stand Options",
+            "type": "array"
+          },
           "issue_count": {
             "default": 0,
             "title": "Issue Count",
@@ -1159,30 +1210,6 @@
           "features"
         ],
         "title": "GeoJsonFeatureCollection",
-        "type": "object"
-      },
-      "HistoricalStandCandidate": {
-        "additionalProperties": false,
-        "properties": {
-          "stand": {
-            "title": "Stand",
-            "type": "string"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          },
-          "uses": {
-            "title": "Uses",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "stand",
-          "uses",
-          "total"
-        ],
-        "title": "HistoricalStandCandidate",
         "type": "object"
       },
       "ImportMatchesToRouteLibraryRequest": {
@@ -2476,18 +2503,10 @@
             },
             "title": "High",
             "type": "array"
-          },
-          "medium": {
-            "items": {
-              "$ref": "#/components/schemas/HistoricalStandCandidate"
-            },
-            "title": "Medium",
-            "type": "array"
           }
         },
         "required": [
-          "high",
-          "medium"
+          "high"
         ],
         "title": "StandRecommendations",
         "type": "object"
@@ -2981,6 +3000,16 @@
               "title": "Rejected Routes Only",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "invalid_stand_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Invalid Stand Only",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3250,6 +3279,16 @@
           },
           {
             "in": "query",
+            "name": "invalid_stand_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Invalid Stand Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "page",
             "required": false,
             "schema": {
@@ -3393,6 +3432,64 @@
           }
         },
         "summary": "Flight Geometries Batch"
+      }
+    },
+    "/api/flights/stands/batch": {
+      "patch": {
+        "operationId": "update_stands_batch_api_flights_stands_batch_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchUpdateStandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchUpdateStandResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flight matching in progress"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Update Stands Batch"
       }
     },
     "/api/flights/{flight_key}": {

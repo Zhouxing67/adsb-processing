@@ -3,8 +3,8 @@ import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
-import { Crosshair, Eye, EyeOff, FileText, Flag, Layers, LoaderCircle, Plane, Route, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Eye, EyeOff, Layers, Plane, Route, Tag } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
 
 import { Button } from '@/components/ui/button';
@@ -12,17 +12,18 @@ import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-stepper';
 import { KeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Toggle } from '@/components/ui/toggle';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { IconActionButton, RAIL_ACTION_REVEAL } from '@/components/ui/workbench-shell';
-import { FLIGHT_COLORS as colors } from '@/domain/palette';
+import { IconActionButton } from '@/components/ui/workbench-shell';
+import { isParkingEdgeFeature } from '@/domain/features';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import { Inspector } from '@/features/graph-editor/Inspector';
 import { useRailInspection } from '@/features/map/useRailInspection';
-import { copyToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
+import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
+import { useShallow } from 'zustand/react/shallow';
+import { MapFlightRailItem } from './MapFlightRailItem';
 import { MapRouteList } from './MapRouteList';
+import { RailStandAssignPanel } from './RailStandAssignPanel';
 
 type RailTab = 'flights' | 'routes' | 'layers';
 
@@ -52,6 +53,14 @@ export function MapSelectionRail({
   const { updateIssues } = useMatchIssueMutation();
   const flightsLayer = useMapLayerStore(store => store.flightsLayer);
   const routesLayer = useMapLayerStore(store => store.routesLayer);
+  const standAssign = useStandAssignStore(
+    useShallow(store => ({
+      active: store.active,
+      viewLockedOnStand: store.viewLockedOnStand,
+      scopedKeys: store.scopedKeys,
+      queuedKeys: store.queuedKeys,
+    })),
+  );
   const [tab, setTab] = useState<RailTab>('flights');
   const [loadingDetailKey, setLoadingDetailKey] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<Set<string>>(new Set());
@@ -110,35 +119,94 @@ export function MapSelectionRail({
     }
   };
 
-  const sortedFlights = [...flightsLayer.entries].sort((a, b) => a[1].slot - b[1].slot);
+  const graphStandOptions = useMemo(() => {
+    const refs = new Set<string>();
+    for (const edge of state.edges.features) {
+      if (isParkingEdgeFeature(edge) && edge.properties.ref) {
+        refs.add(edge.properties.ref);
+      }
+    }
+    return [...refs].sort();
+  }, [state.edges.features]);
+
+  const sortedFlights = useMemo(
+    () => [...flightsLayer.entries].sort((a, b) => a[1].slot - b[1].slot),
+    [flightsLayer.entries],
+  );
+  const displayedFlights = useMemo(() => {
+    if (!standAssign.active || standAssign.scopedKeys === null) return sortedFlights;
+    const allowed = new Set(standAssign.scopedKeys);
+    return sortedFlights.filter(([key]) => allowed.has(key));
+  }, [sortedFlights, standAssign.active, standAssign.scopedKeys]);
+  const displayedFlightKeys = useMemo(() => displayedFlights.map(([key]) => key), [displayedFlights]);
   const sortedRoutes = [...routesLayer.entries].sort((a, b) => a[1].slot - b[1].slot);
 
   const toggleIsolatedFlightIssue = async () => {
     const currentIndex = flightsLayer.isolatedKey
-      ? sortedFlights.findIndex(([key]) => key === flightsLayer.isolatedKey)
+      ? displayedFlights.findIndex(([key]) => key === flightsLayer.isolatedKey)
       : -1;
     if (currentIndex < 0) {
-      if (sortedFlights.length > 0) {
+      if (displayedFlights.length > 0) {
         showStatus('请先单独显示一条航班，再按 I 切换异常归档');
       }
       return;
     }
-    const [key, entry] = sortedFlights[currentIndex];
+    const [key, entry] = displayedFlights[currentIndex];
     if (togglingIssue.has(key)) return;
     await toggleIssue(key, entry.label, entry.geometry.match.error);
   };
 
+  const toggleIsolatedStandQueue = () => {
+    if (!standAssign.active || displayedFlights.length === 0) return;
+    const currentIndex = flightsLayer.isolatedKey
+      ? displayedFlights.findIndex(([key]) => key === flightsLayer.isolatedKey)
+      : -1;
+    if (currentIndex < 0) {
+      mapActions.isolateFlight({ key: displayedFlights[0][0] });
+      return;
+    }
+    const [key] = displayedFlights[currentIndex];
+    standAssignActions.toggleQueued(key);
+    const nextIndex = currentIndex + 1;
+    if (nextIndex < displayedFlights.length) {
+      mapActions.isolateFlight({ key: displayedFlights[nextIndex][0] });
+    }
+  };
+
   const flightInspection = useRailInspection({
     kind: 'flights',
-    sortedEntries: sortedFlights,
+    sortedEntries: displayedFlights,
     isolatedKey: flightsLayer.isolatedKey,
     highlighted: flightsLayer.highlighted,
     onIsolate: key => mapActions.isolateFlight({ key }),
-    onFocus: key => mapActions.focusFlight({ key, preserveView: splitView }),
+    onFocus: key => {
+      if (standAssign.active && standAssign.viewLockedOnStand) return;
+      mapActions.focusFlight({ key, preserveView: splitView });
+    },
     onFitAll: () => mapActions.fitFlights({ preserveView: splitView }),
     onHighlightMatch: () => setTab('flights'),
-    extraBindings: [{ key: 'i', label: '切换异常归档', category: '地图巡检', onTrigger: () => void toggleIsolatedFlightIssue() }],
+    extraBindings: [
+      { key: 'i', label: '切换异常归档', category: '地图巡检', onTrigger: () => void toggleIsolatedFlightIssue() },
+      ...(standAssign.active
+        ? [{ key: ' ', label: '标记待改并下一条', category: '机位修改', onTrigger: toggleIsolatedStandQueue }]
+        : []),
+    ],
   });
+
+  const windowBounds = useMemo(() => {
+    const total = displayedFlights.length;
+    const limit = 80;
+    if (total <= limit) return { start: 0, end: total };
+    if (flightInspection.currentIndex >= 0) {
+      const start = Math.max(0, Math.min(flightInspection.currentIndex - 20, total - limit));
+      return { start, end: Math.min(total, start + limit) };
+    }
+    return { start: 0, end: limit };
+  }, [displayedFlights.length, flightInspection.currentIndex]);
+  const visibleFlights = useMemo(
+    () => displayedFlights.slice(windowBounds.start, windowBounds.end),
+    [displayedFlights, windowBounds],
+  );
 
   const tabTitle = tab === 'flights' ? '地图航班' : tab === 'routes' ? '地图路径' : '机场网络与图层';
 
@@ -149,6 +217,16 @@ export function MapSelectionRail({
         {tab === 'flights' && (
           <div className="flex items-center gap-1">
             <span className="text-[11px] text-muted-foreground tabular-nums">{flightsLayer.entries.size}</span>
+            <IconActionButton
+              variant={standAssign.active ? 'secondary' : 'ghost'}
+              size="icon-xs"
+              className={standAssign.active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}
+              label="机位巡检修改"
+              aria-pressed={standAssign.active}
+              onClick={() => (standAssign.active ? standAssignActions.close() : standAssignActions.open())}
+            >
+              <Tag className="h-3.5 w-3.5" />
+            </IconActionButton>
             <IconActionButton
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
@@ -185,12 +263,15 @@ export function MapSelectionRail({
               tab === 'flights' &&
               (splitView || currentView === 'map') &&
               flightsLayer.visible &&
-              sortedFlights.length > 0
+              displayedFlights.length > 0
             }
             bindings={flightInspection.bindings}
           />
+          {standAssign.active && (
+            <RailStandAssignPanel state={state} displayedKeys={displayedFlightKeys} />
+          )}
           <InspectionStepper
-            total={sortedFlights.length}
+            total={displayedFlights.length}
             currentIndex={flightInspection.currentIndex}
             onPrev={() => flightInspection.step(-1)}
             onNext={() => flightInspection.step(1)}
@@ -198,182 +279,43 @@ export function MapSelectionRail({
           />
           <ScrollArea className="min-h-0 flex-1 bg-background/60">
             <div className="divide-y divide-border/60 px-2 py-1">
-              {flightsLayer.entries.size === 0 && (
+              {displayedFlights.length === 0 && (
                 <Empty className="py-12">
                   <EmptyDescription>尚无地图展示航班</EmptyDescription>
                 </Empty>
               )}
-              {sortedFlights.map(([key, entry]) => {
-                const isolated = flightsLayer.isolatedKey === key;
-                const highlighted = flightInspection.flashingKey === key;
-                const slotColor = colors[entry.slot % colors.length];
-                const hasPath = Boolean(entry.geometry.path);
-                const match = entry.geometry.match;
-                const matching = submitting.has(key) || match.status === 'queued' || match.status === 'matching';
-                const matchLabel = matching ? '匹配中' : hasPath ? '重新匹配路径' : '匹配路径';
-                return (
-                  <div
-                    key={key}
-                    ref={element => flightInspection.setItemRef(key, element)}
-                    data-highlighted={highlighted ? 'true' : undefined}
-                    className={cn(
-                      'selected-chip group relative flex flex-col gap-1 rounded-md py-1.5 pl-3 pr-1.5 transition-all hover:bg-background',
-                      isolated && 'bg-background shadow-2xs',
-                      highlighted && 'bg-accent/80 ring-2 ring-primary/45',
-                    )}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="absolute bottom-1.5 left-1 top-1.5 w-[3px] rounded-full"
-                      style={{ backgroundColor: slotColor }}
-                    />
-
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="w-4 shrink-0 text-[11px] font-medium text-muted-foreground tabular-nums">
-                        {entry.slot + 1}
-                      </span>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="xs"
-                            className="h-auto min-w-0 flex-1 justify-start px-0 py-0 text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
-                            onClick={() => {
-                              const flightId = entry.geometry.flight_id;
-                              void copyToClipboard(flightId).then(
-                                () => showStatus(`已复制航班 ID：${flightId}`),
-                                () => showError('复制失败，请手动复制'),
-                              );
-                            }}
-                          >
-                            <span className="truncate">
-                              {entry.label.includes('_') ? entry.label.split('_')[0] : entry.label}
-                            </span>
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="right" className="font-mono text-[11px]">
-                          点击复制 {entry.geometry.flight_id}
-                        </TooltipContent>
-                      </Tooltip>
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <IconActionButton
-                          variant="ghost"
-                          size="icon-xs"
-                          className={cn(
-                            'flight-isolate-action h-5 w-5',
-                            isolated
-                              ? 'bg-primary text-primary-foreground opacity-100 hover:bg-primary/90 hover:text-primary-foreground'
-                              : RAIL_ACTION_REVEAL,
-                          )}
-                          label={isolated ? '恢复全部航班' : `仅显示 ${entry.label}`}
-                          aria-pressed={isolated}
-                          tooltip={isolated ? '恢复全部地图航班' : '仅显示此航班'}
-                          onClick={() => mapActions.isolateFlight({ key: isolated ? null : key })}
-                        >
-                          <Eye className="h-3 w-3" />
-                        </IconActionButton>
-                        <IconActionButton
-                          variant="ghost"
-                          size="icon-xs"
-                          className={cn(
-                            'h-5 w-5',
-                            match.status === 'failed'
-                              ? 'text-destructive opacity-100'
-                              : matching
-                                ? 'text-primary opacity-100'
-                                : RAIL_ACTION_REVEAL,
-                          )}
-                          label={`${matchLabel} ${entry.label}`}
-                          tooltip={match.status === 'failed' && !matching ? `上次匹配失败：${match.error ?? '未生成路径'}。点击重试` : matchLabel}
-                          disabled={matching}
-                          onClick={() => void matchFlight(key, entry.label)}
-                        >
-                          {matching ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Route className="h-3 w-3" />}
-                        </IconActionButton>
-                        <IconActionButton
-                          variant="ghost"
-                          size="icon-xs"
-                          className={cn(
-                            'h-5 w-5',
-                            issueKeys.has(key)
-                              ? 'text-destructive opacity-100 hover:text-destructive/80'
-                              : cn(RAIL_ACTION_REVEAL, 'hover:text-destructive'),
-                          )}
-                          label={issueKeys.has(key) ? `将 ${entry.label} 移出异常归档` : `将 ${entry.label} 加入异常归档`}
-                          aria-pressed={issueKeys.has(key)}
-                          tooltip={issueKeys.has(key) ? '已在异常归档中（点击移出）' : '加入异常归档'}
-                          disabled={togglingIssue.has(key)}
-                          onClick={() => void toggleIssue(key, entry.label, match.error)}
-                        >
-                          <Flag className={cn('h-3 w-3', issueKeys.has(key) && 'fill-current')} />
-                        </IconActionButton>
-                        <IconActionButton
-                          variant="ghost"
-                          size="icon-xs"
-                          className={cn('flight-remove-action h-5 w-5', RAIL_ACTION_REVEAL, 'hover:text-destructive')}
-                          label={`移除 ${entry.label}`}
-                          tooltip="移出地图"
-                          onClick={() => mapActions.setFlight({ key, value: null })}
-                        >
-                          <X className="h-3 w-3" />
-                        </IconActionButton>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-1 pl-5">
-                      <div className="flex items-center gap-1">
-                        <Toggle
-                          size="xs"
-                          role="switch"
-                          pressed={entry.trajectoryVisible}
-                          aria-checked={entry.trajectoryVisible}
-                          aria-label={`${entry.label} 轨迹`}
-                          title="显示/隐藏原始轨迹"
-                          onClick={() => updateMapEntry(key, { trajectoryVisible: !entry.trajectoryVisible })}
-                        >
-                          轨迹
-                        </Toggle>
-                        <Toggle
-                          size="xs"
-                          role="switch"
-                          pressed={hasPath && entry.pathVisible}
-                          aria-checked={entry.pathVisible}
-                          aria-label={`${entry.label} 路径`}
-                          title={hasPath ? '显示/隐藏匹配路径' : '尚无匹配路径'}
-                          disabled={!hasPath}
-                          onClick={() => hasPath && updateMapEntry(key, { pathVisible: !entry.pathVisible })}
-                        >
-                          路径
-                        </Toggle>
-                      </div>
-
-                      <div className="flex items-center gap-0.5">
-                        <IconActionButton
-                          size="icon-xs"
-                          reveal="rail"
-                          className="h-5 w-5 [&_svg]:size-3"
-                          label="定位"
-                          tooltip="在地图中定位"
-                          onClick={() => mapActions.focusFlight({ key, preserveView: splitView })}
-                        >
-                          <Crosshair />
-                        </IconActionButton>
-                        <IconActionButton
-                          size="icon-xs"
-                          reveal="rail"
-                          disabled={loadingDetailKey === key}
-                          className="h-5 w-5 [&_svg]:size-3"
-                          label="详情"
-                          tooltip="查看观测记录"
-                          onClick={() => void openDetail(key)}
-                        >
-                          <FileText />
-                        </IconActionButton>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {windowBounds.start > 0 && (
+                <div className="px-2 py-1 text-center text-[11px] text-muted-foreground tabular-nums">
+                  上方已折叠 {windowBounds.start} 条
+                </div>
+              )}
+              {visibleFlights.map(([key, entry]) => (
+                <MapFlightRailItem
+                  key={key}
+                  flightKey={key}
+                  entry={entry}
+                  isolated={flightsLayer.isolatedKey === key}
+                  highlighted={flightInspection.flashingKey === key}
+                  isIssue={issueKeys.has(key)}
+                  togglingIssue={togglingIssue.has(key)}
+                  submitting={submitting.has(key)}
+                  loadingDetail={loadingDetailKey === key}
+                  splitView={splitView}
+                  standAssignActive={standAssign.active}
+                  queuedForStand={standAssign.queuedKeys.has(key)}
+                  standOptions={graphStandOptions}
+                  setItemRef={flightInspection.setItemRef}
+                  onUpdateEntry={updateMapEntry}
+                  onMatchFlight={(flightKey, label) => void matchFlight(flightKey, label)}
+                  onToggleIssue={(flightKey, label, reason) => void toggleIssue(flightKey, label, reason)}
+                  onOpenDetail={flightKey => void openDetail(flightKey)}
+                />
+              ))}
+              {windowBounds.end < displayedFlights.length && (
+                <div className="px-2 py-1 text-center text-[11px] text-muted-foreground tabular-nums">
+                  其余 {displayedFlights.length - windowBounds.end} 条
+                </div>
+              )}
             </div>
           </ScrollArea>
 

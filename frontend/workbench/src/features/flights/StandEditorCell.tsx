@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { InlineEditTrigger, PopoverFooter } from '@/components/ui/workbench-shell';
+import { standPreviewActions } from '@/state/flights/useStandPreviewStore';
 
 interface StandEditorCellProps {
   item: FlightItem;
@@ -24,6 +25,12 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
   const [recommendations, setRecommendations] = useState<Awaited<ReturnType<typeof api.recommendStands>> | null>(null);
   const [recommendationError, setRecommendationError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    standPreviewActions.setPreviewStand(value || null);
+    return () => standPreviewActions.setPreviewStand(null);
+  }, [open, value]);
 
   useEffect(() => {
     if (!open || !showRecommendations) return;
@@ -105,7 +112,12 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
         <ScrollArea className="h-44">
           <RadioGroup
             value={value ? value : '__empty__'}
-            onValueChange={next => setValue(next === '__empty__' ? '' : next)}
+            onValueChange={next => {
+              const resolved = next === '__empty__' ? '' : next;
+              setValue(resolved);
+              standPreviewActions.setPreviewStand(resolved || null);
+            }}
+            onMouseLeave={() => standPreviewActions.setPreviewStand(value || null)}
             className="gap-0.5 pr-2"
           >
             {showRecommendations && !recommendations && (
@@ -114,35 +126,29 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
               </small>
             )}
             {showRecommendations && recommendations && (
-              recommendations.high.length + recommendations.medium.length === 0 ? (
+              recommendations.high.length === 0 ? (
                 <small role="status" className="px-2 text-muted-foreground">
                   暂无推荐机位
                 </small>
               ) : (
-                (['high', 'medium'] as const).map(
-                  group =>
-                    recommendations[group].length > 0 && (
-                      <div key={group} className="space-y-1 py-1">
-                        <Badge variant="secondary">{group === 'high' ? '高置信度' : '中置信度'}</Badge>
-                        {recommendations[group].map(candidate => (
-                          <Label
-                            key={candidate.stand}
-                            className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal hover:bg-accent"
-                          >
-                            <RadioGroupItem value={candidate.stand} aria-label={candidate.stand} />
-                            <span>
-                              {candidate.stand}
-                              <small className="block text-muted-foreground">
-                                {'nearest_m' in candidate
-                                  ? `停靠端 ${candidate.consecutive_points} 个点，最近 ${candidate.nearest_m.toFixed(1)} 米`
-                                  : `近 90 天使用 ${candidate.uses}/${candidate.total} 次，未发现同期占用`}
-                              </small>
-                            </span>
-                          </Label>
-                        ))}
-                      </div>
-                    ),
-                )
+                <div className="space-y-1 py-1">
+                  <Badge variant="secondary">高置信度</Badge>
+                  {recommendations.high.map(candidate => (
+                    <Label
+                      key={candidate.stand}
+                      onMouseEnter={() => standPreviewActions.setPreviewStand(candidate.stand)}
+                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal hover:bg-accent"
+                    >
+                      <RadioGroupItem value={candidate.stand} aria-label={candidate.stand} />
+                      <span>
+                        {candidate.stand}
+                        <small className="block text-muted-foreground">
+                          {`停靠端 ${candidate.consecutive_points} 个点，最近 ${candidate.nearest_m.toFixed(1)} 米`}
+                        </small>
+                      </span>
+                    </Label>
+                  ))}
+                </div>
               )
             )}
             {!showRecommendations &&
@@ -151,6 +157,7 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
                 return (
                   <Label
                     key={stand || '__empty'}
+                    onMouseEnter={() => standPreviewActions.setPreviewStand(stand || null)}
                     className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal text-foreground hover:bg-accent"
                   >
                     <RadioGroupItem value={stand || '__empty__'} aria-label={label} />

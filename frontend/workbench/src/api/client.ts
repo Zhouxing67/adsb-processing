@@ -73,6 +73,8 @@ export const api = {
   detail: (key: string, page = 1, allFields = false, signal?: AbortSignal) =>
     request<FlightDetail>(`/api/flights/${encodeURIComponent(key)}?observation_page=${page}&observation_page_size=100&all_fields=${allFields}`, { signal }),
   updateStand: (key: string, stand_position: string | null) => request<void>(`/api/flights/${encodeURIComponent(key)}/stand`, json('PATCH', { stand_position })),
+  updateStandsBatch: (flight_keys: string[], stand_position: string | null) =>
+    request<FlightApi['schemas']['BatchUpdateStandResponse']>('/api/flights/stands/batch', json('PATCH', { flight_keys, stand_position })),
   recommendStands: (key: string, signal: AbortSignal) =>
     request<FlightApi['schemas']['StandRecommendations']>(`/api/flights/${encodeURIComponent(key)}/stand-recommendations`, { signal }),
   submitMatches: (flight_keys: string[], force = false) => request<FlightApi['schemas']['MatchSubmissionResponse']>('/api/matches', json('POST', { flight_keys, force })),

@@ -207,12 +207,31 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const saveStand = useCallback(async (flightKey: string, standValue: string | null) => {
     try {
       await api.updateStand(flightKey, standValue);
+      mapActions.invalidateFlightMatches({ flightKeys: [flightKey] });
       await Promise.all([
         invalidateCatalogues(),
         queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.details(), flightKey] }),
+        queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometry(flightKey) }),
       ]);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '机位保存失败');
+    }
+  }, [invalidateCatalogues, queryClient]);
+
+  const batchSaveStand = useCallback(async (standValue: string | null) => {
+    const keys = [...useMatchSelectionStore.getState().matchSelection];
+    if (!keys.length) return;
+    try {
+      const result = await api.updateStandsBatch(keys, standValue);
+      mapActions.invalidateFlightMatches({ flightKeys: keys });
+      await Promise.all([
+        invalidateCatalogues(),
+        queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
+        queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }),
+      ]);
+      showStatus(`已更新 ${result.updated} 条航班机位`);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '批量修改机位失败');
     }
   }, [invalidateCatalogues, queryClient]);
 
@@ -293,7 +312,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked,
     mutatingIssues, mapLoader, toggleFiltered: filteredSelection.toggle,
     mutateIssues, addSelectedToMap, page, requestSubmit, loading,
-    sort, toggleSort, mapFlights, handleToggleMatch, saveStand,
+    sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand,
     handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
     pageSize, setPage, setPageSize, confirmDialog, setConfirmDialog,
     executeConfirm,

@@ -56,6 +56,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flights/stands/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Stands Batch */
+        patch: operations["update_stands_batch_api_flights_stands_batch_patch"];
+        trace?: never;
+    };
     "/api/flights/{flight_key}": {
         parameters: {
             query?: never;
@@ -392,6 +409,18 @@ export interface components {
             /** Updated Count */
             updated_count: number;
         };
+        /** BatchUpdateStandRequest */
+        BatchUpdateStandRequest: {
+            /** Flight Keys */
+            flight_keys: string[];
+            /** Stand Position */
+            stand_position?: string | null;
+        };
+        /** BatchUpdateStandResponse */
+        BatchUpdateStandResponse: {
+            /** Updated */
+            updated: number;
+        };
         /** CompactFlightGeometryItem */
         CompactFlightGeometryItem: {
             /** Flight Id */
@@ -598,6 +627,8 @@ export interface components {
             dataset_min_date?: string | null;
             /** Graph Id */
             graph_id: string;
+            /** Graph Stand Options */
+            graph_stand_options?: string[];
             /**
              * Issue Count
              * @default 0
@@ -750,15 +781,6 @@ export interface components {
              * @constant
              */
             type: "FeatureCollection";
-        };
-        /** HistoricalStandCandidate */
-        HistoricalStandCandidate: {
-            /** Stand */
-            stand: string;
-            /** Total */
-            total: number;
-            /** Uses */
-            uses: number;
         };
         /** ImportMatchesToRouteLibraryRequest */
         ImportMatchesToRouteLibraryRequest: {
@@ -1219,8 +1241,6 @@ export interface components {
         StandRecommendations: {
             /** High */
             high: components["schemas"]["SpatialStandCandidate"][];
-            /** Medium */
-            medium: components["schemas"]["HistoricalStandCandidate"][];
         };
         /** TimeDisplayResponse */
         TimeDisplayResponse: {
@@ -1347,6 +1367,7 @@ export interface operations {
                 end_date?: string | null;
                 issues_only?: boolean;
                 rejected_routes_only?: boolean;
+                invalid_stand_only?: boolean;
             };
             header?: never;
             path?: never;
@@ -1441,6 +1462,7 @@ export interface operations {
                 end_date?: string | null;
                 issues_only?: boolean;
                 rejected_routes_only?: boolean;
+                invalid_stand_only?: boolean;
                 page?: number;
                 page_size?: number;
                 sort_by?: ("point_count" | "effective_point_count" | "start_time") | null;
@@ -1501,6 +1523,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FlightGeometryBatchResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_stands_batch_api_flights_stands_batch_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchUpdateStandRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchUpdateStandResponse"];
+                };
+            };
+            /** @description Flight matching in progress */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Request validation error */

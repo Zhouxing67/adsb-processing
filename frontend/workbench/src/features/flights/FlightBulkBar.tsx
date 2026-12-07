@@ -4,6 +4,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { useMatchProgressStore } from '@/state/flights/useMatchProgressStore';
+import { BatchStandPopover } from './BatchStandPopover';
 import { RouteImportPopover } from './RouteImportPopover';
 
 function MatchProgressStrip() {
@@ -45,6 +46,7 @@ interface FlightBulkBarProps {
   allResultsChecked: boolean;
   canEditIssues: boolean;
   mutatingIssues: boolean;
+  standOptions: string[];
   addingProgress: { done: number; total: number } | null;
   tracking: boolean;
   onTogglePage(): void;
@@ -52,6 +54,7 @@ interface FlightBulkBarProps {
   onClearSelection(): void;
   onArchiveIssues(): void;
   onRemoveIssues(): void;
+  onBatchSaveStand(standValue: string | null): Promise<void>;
   onAddSelectedToMap(): void;
   onReplacePageToMap(): void;
   onCancelAddToMap(): void;
@@ -65,6 +68,7 @@ export function FlightBulkBar({
   allResultsChecked,
   canEditIssues,
   mutatingIssues,
+  standOptions,
   addingProgress,
   tracking,
   onTogglePage,
@@ -72,6 +76,7 @@ export function FlightBulkBar({
   onClearSelection,
   onArchiveIssues,
   onRemoveIssues,
+  onBatchSaveStand,
   onAddSelectedToMap,
   onReplacePageToMap,
   onCancelAddToMap,
@@ -112,6 +117,12 @@ export function FlightBulkBar({
         <div className="flex flex-wrap items-center gap-1.5">
           {canEditIssues && (
             <>
+              <BatchStandPopover
+                selectedCount={selectedCount}
+                disabled={tracking}
+                standOptions={standOptions}
+                onBatchSaveStand={onBatchSaveStand}
+              />
               <IconActionButton
                 variant="outline"
                 disabled={!selectedCount || mutatingIssues}

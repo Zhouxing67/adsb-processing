@@ -16,12 +16,18 @@ import { RailResizer, RestoreRailWidth } from '@/features/layout/RailResizer';
 import { FlightStatusBanner, LoadingFallback, WorkspaceFooter } from '@/features/layout/WorkspaceFooter';
 import { RouteLibraryPanel } from '@/features/routes/RouteLibraryPanel';
 import { useRouteLibraryController } from '@/features/routes/useRouteLibraryController';
+import { isParkingEdgeFeature } from '@/domain/features';
+import { MAP_OVERLAY_COLORS } from '@/domain/palette';
+import type { MapPreviewLine } from '@/features/map/types';
 import { cn } from '@/lib/utils';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { useStandAssignStore } from '@/state/flights/useStandAssignStore';
+import { useStandPreviewStore } from '@/state/flights/useStandPreviewStore';
 import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { type MainView } from '@/state/workbench/types';
 import { navigateTo, useNavigationStore } from '@/state/workbench/useNavigationStore';
 import { WorkbenchLifecycle } from '@/state/workbench/WorkbenchLifecycle';
+import { useMemo } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { MapWorkspacePane } from './MapWorkspacePane';
 import { useStandFocusActions } from './useStandFocusActions';
@@ -95,7 +101,25 @@ function Workspace() {
     setRightOpen,
   });
 
-  const highlightOverlays = reviewedCluster ? clusterHighlightOverlays : topology.mapHighlight.overlays;
+  const previewStand = useStandPreviewStore(store => store.previewStand);
+  const standAssignTarget = useStandAssignStore(store => (store.active ? store.targetStand : null));
+  const previewStandOverlays: MapPreviewLine[] = useMemo(() => {
+    const activeStand = previewStand || standAssignTarget;
+    if (!activeStand || !state) return [];
+    return state.edges.features
+      .filter(edge => isParkingEdgeFeature(edge) && edge.properties.ref === activeStand)
+      .map(edge => ({
+        geometry: edge.geometry,
+        color: MAP_OVERLAY_COLORS.clusterFocusEdge,
+        emphasis: true,
+      }));
+  }, [previewStand, standAssignTarget, state]);
+
+  const baseHighlightOverlays = reviewedCluster ? clusterHighlightOverlays : topology.mapHighlight.overlays;
+  const highlightOverlays = useMemo(
+    () => (previewStandOverlays.length > 0 ? [...baseHighlightOverlays, ...previewStandOverlays] : baseHighlightOverlays),
+    [baseHighlightOverlays, previewStandOverlays],
+  );
 
   if (!state) return <LoadingFallback />;
 

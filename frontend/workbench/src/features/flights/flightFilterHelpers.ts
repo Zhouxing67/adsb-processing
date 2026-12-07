@@ -44,6 +44,7 @@ export function buildFlightQueryParams(
     end_date: filters.end || undefined,
     issues_only: filters.issues || undefined,
     rejected_routes_only: filters.rejectedRoutes || undefined,
+    invalid_stand_only: filters.invalidStand || undefined,
     sort_by: page !== undefined ? (sort?.sortBy ?? undefined) : undefined,
     sort_dir: page !== undefined && sort?.sortBy ? sort.sortDir : undefined,
     page,
@@ -97,6 +98,7 @@ export function countAdvancedFlightFilters(filters: FlightFilters, datasetMax: n
   if (filters.start || filters.end) count += 1;
   if (filters.issues) count += 1;
   if (filters.rejectedRoutes) count += 1;
+  if (filters.invalidStand) count += 1;
   return count;
 }
 
@@ -153,6 +155,9 @@ export function buildFlightFilterChips(
   if (filters.issues) chips.push({ id: 'issues', label: '仅异常归档航班', clear: () => applyFilterPatch({ issues: false }) });
   if (filters.rejectedRoutes) {
     chips.push({ id: 'rejectedRoutes', label: '异常路径', clear: () => applyFilterPatch({ rejectedRoutes: false }) });
+  }
+  if (filters.invalidStand) {
+    chips.push({ id: 'invalidStand', label: '无效机位', clear: () => applyFilterPatch({ invalidStand: false }) });
   }
   return chips;
 }
