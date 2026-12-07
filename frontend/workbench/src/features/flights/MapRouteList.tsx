@@ -1,4 +1,6 @@
-import type { MapRouteEntry } from '@/api/types';
+import { routeQueryKeys } from '@/api/routeQueries';
+import type { MapRouteEntry, RouteGeometry } from '@/api/types';
+import { useQueryClient } from '@tanstack/react-query';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
@@ -28,6 +30,7 @@ interface MapRouteListProps {
 }
 
 export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
+  const queryClient = useQueryClient();
   const currentView = useNavigationStore(store => store.view);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const comparisonRouteId = useRouteInspectionStore(store => store.comparisonRouteId);
@@ -55,11 +58,12 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
     if (reviewMutation.isPending) return;
     const entry = useMapLayerStore.getState().routesLayer.entries.get(routeId);
     if (!entry) return;
+    const routeGeometry = queryClient.getQueryData<RouteGeometry>(routeQueryKeys.geometry(routeId));
     try {
       const updated = await reviewMutation.mutateAsync({
         routeId,
         status,
-        note: entry.geometry.route.note ?? null,
+        note: routeGeometry?.route.note ?? null,
       });
       const statusLabel = routeStatusLabels[updated.status] ?? updated.status;
       const currentIdx = sortedRoutes.findIndex(([key]) => key === routeId);

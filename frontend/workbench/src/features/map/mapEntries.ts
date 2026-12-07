@@ -1,12 +1,13 @@
 import { api } from '@/api/client';
+import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
+import { routeGeometryOptions, routeQueryKeys } from '@/api/routeQueries';
+import type { FlightGeometry, RouteGeometry } from '@/api/types';
 import type { EdgeGeometryIndex } from '@/domain/edgeGeometryIndex';
 import {
   buildFlightFeatureCollectionFromCompact,
   buildPathFeatureCollectionFromEdges,
 } from '@/domain/edgeGeometryIndex';
 import { formatRouteOd } from '@/domain/features';
-import { flightGeometryOptions } from '@/api/flightQueries';
-import { routeGeometryOptions } from '@/api/routeQueries';
 import { mapActions } from '@/state/map/mapActions';
 import type { MapFlightInput, MapRouteInput } from '@/state/map/useMapLayerStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
@@ -19,16 +20,19 @@ export async function loadFlightEntry(client: QueryClient, item: FlightLoadTarge
   signal?.throwIfAborted();
   const geometry = await client.fetchQuery(flightGeometryOptions(item.flight_key));
   signal?.throwIfAborted();
-  return { geometry, label: item.label || geometry.flight_id, trajectoryVisible: true, pathVisible: item.pathVisible ?? true };
+  return { label: item.label || geometry.flight_id, trajectoryVisible: true, pathVisible: item.pathVisible ?? true };
 }
+
 export async function loadRouteEntry(client: QueryClient, item: RouteLoadTarget, signal?: AbortSignal): Promise<MapRouteInput> {
   signal?.throwIfAborted();
   if (item.matches_current_graph === false) throw new Error('该路径属于历史机场图版本，无法在当前地图上渲染');
   const geometry = await client.fetchQuery(routeGeometryOptions(item.route_id));
   signal?.throwIfAborted();
-  return { geometry, label: item.label || formatRouteOd(geometry.route), visible: true };
+  return { label: item.label || formatRouteOd(geometry.route), visible: true };
 }
+
 export async function loadRouteEntriesBatch(
+  client: QueryClient,
   items: RouteLoadTarget[],
   edgeIndex: EdgeGeometryIndex,
   signal?: AbortSignal,
@@ -44,18 +48,18 @@ export async function loadRouteEntriesBatch(
   signal?.throwIfAborted();
   return response.items.map(compact => {
     const path = buildPathFeatureCollectionFromEdges(compact.edges, edgeIndex);
+    const geometry: RouteGeometry = { route: compact.route, path };
+    client.setQueryData(routeQueryKeys.geometry(compact.route.route_id), geometry);
     const label = labelById.get(compact.route.route_id) || formatRouteOd(compact.route);
     return {
       key: compact.route.route_id,
-      value: {
-        geometry: { route: compact.route, path },
-        label,
-        visible: true,
-      },
+      value: { label, visible: true },
     };
   });
 }
+
 export async function loadFlightEntriesBatch(
+  client: QueryClient,
   items: FlightLoadTarget[],
   edgeIndex: EdgeGeometryIndex,
   signal?: AbortSignal,
@@ -78,16 +82,17 @@ export async function loadFlightEntriesBatch(
     const path = compact.path_edges
       ? buildPathFeatureCollectionFromEdges(compact.path_edges, edgeIndex, compact.flight_key)
       : null;
+    const geometry: FlightGeometry = {
+      flight_key: compact.flight_key,
+      flight_id: compact.flight_id,
+      flight,
+      path,
+      match: compact.match,
+    };
+    client.setQueryData(flightQueryKeys.geometry(compact.flight_key), geometry);
     return {
       key: compact.flight_key,
       value: {
-        geometry: {
-          flight_key: compact.flight_key,
-          flight_id: compact.flight_id,
-          flight,
-          path,
-          match: compact.match,
-        },
         label: target?.label || compact.flight_id,
         trajectoryVisible: true,
         pathVisible: target?.pathVisible ?? true,
@@ -95,6 +100,7 @@ export async function loadFlightEntriesBatch(
     };
   });
 }
+
 export async function ensureRouteOnMap(client: QueryClient, item: RouteLoadTarget, signal?: AbortSignal) {
   signal?.throwIfAborted();
   if (item.matches_current_graph === false) return false;

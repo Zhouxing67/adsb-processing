@@ -1,4 +1,6 @@
-import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
+import { flightQueryKeys } from '@/api/flightQueries';
+import { routeQueryKeys } from '@/api/routeQueries';
+import type { FlightGeometry, MapFlightEntry, MapRouteEntry, RouteGeometry } from '@/api/types';
 import type { MapLayerCollection, MapLayerInput } from '@/state/map/mapLayerCollection';
 import {
   addLayerBatch,
@@ -13,19 +15,33 @@ import {
   toggleLayerVisible,
   upsertLayerEntry,
 } from '@/state/map/mapLayerCollection';
-import { useMemo } from 'react';
+import type { QueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 
-export type MapFlightInput = MapLayerInput<MapFlightEntry>;
-export type MapRouteInput = MapLayerInput<MapRouteEntry>;
+export interface MapFlightMeta {
+  label: string;
+  slot: number;
+  trajectoryVisible: boolean;
+  pathVisible: boolean;
+}
+
+export interface MapRouteMeta {
+  label: string;
+  slot: number;
+  visible: boolean;
+}
+
+export type MapFlightInput = MapLayerInput<MapFlightMeta>;
+export type MapRouteInput = MapLayerInput<MapRouteMeta>;
 
 export type MapLayerAction =
   | { type: 'map-flight'; key: string; value: MapFlightInput | null }
   | { type: 'map-flights-batch'; entries: Array<{ key: string; value: MapFlightInput }> }
   | { type: 'replace-map-flights-batch'; entries: Array<{ key: string; value: MapFlightInput }>; isolateFirst?: boolean; preserveView?: boolean }
   | { type: 'remove-map-flights-batch'; flightKeys: string[] }
-  | { type: 'invalidate-flight-matches'; flightKeys: string[] }
   | { type: 'clear-map-flights' }
   | { type: 'isolate-flight'; key: string | null }
   | { type: 'highlight-flight'; key: string | null }
@@ -44,14 +60,14 @@ export type MapLayerAction =
   | { type: 'toggle-map-routes-group' };
 
 interface MapLayerState {
-  flightsLayer: MapLayerCollection<MapFlightEntry>;
-  routesLayer: MapLayerCollection<MapRouteEntry>;
+  flightsLayer: MapLayerCollection<MapFlightMeta>;
+  routesLayer: MapLayerCollection<MapRouteMeta>;
   dispatchMapLayer(action: MapLayerAction): void;
 }
 
 export const useMapLayerStore = create<MapLayerState>(set => ({
-  flightsLayer: createMapLayerCollection<MapFlightEntry>(),
-  routesLayer: createMapLayerCollection<MapRouteEntry>(),
+  flightsLayer: createMapLayerCollection<MapFlightMeta>(),
+  routesLayer: createMapLayerCollection<MapRouteMeta>(),
   dispatchMapLayer: action => set(state => {
     switch (action.type) {
       case 'map-flight':
@@ -62,34 +78,6 @@ export const useMapLayerStore = create<MapLayerState>(set => ({
         return { flightsLayer: replaceLayerBatch(state.flightsLayer, action.entries, { isolateFirst: action.isolateFirst }) };
       case 'remove-map-flights-batch':
         return { flightsLayer: removeLayerBatch(state.flightsLayer, action.flightKeys) };
-      case 'invalidate-flight-matches': {
-        if (!action.flightKeys.length || state.flightsLayer.entries.size === 0) return state;
-        let changed = false;
-        const nextEntries = new Map(state.flightsLayer.entries);
-        for (const key of action.flightKeys) {
-          const existing = nextEntries.get(key);
-          if (!existing) continue;
-          if (!existing.geometry.path && existing.geometry.match.status === 'unmatched') continue;
-          changed = true;
-          nextEntries.set(key, {
-            ...existing,
-            geometry: {
-              ...existing.geometry,
-              path: null,
-              match: {
-                ...existing.geometry.match,
-                status: 'unmatched',
-                error: null,
-                error_kind: null,
-                failure_type: null,
-                has_path: false,
-                task_id: null,
-              },
-            },
-          });
-        }
-        return changed ? { flightsLayer: { ...state.flightsLayer, entries: nextEntries } } : state;
-      }
       case 'clear-map-flights':
         return { flightsLayer: clearLayerCollection(state.flightsLayer) };
       case 'isolate-flight':
@@ -142,17 +130,82 @@ export const useMapLayerStore = create<MapLayerState>(set => ({
 const EMPTY_FLIGHTS: Map<string, MapFlightEntry> = new Map();
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 
+function useGeometryCacheVersion(domain: 'flights' | 'routes'): number {
+  const queryClient = useQueryClient();
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    return queryClient.getQueryCache().subscribe(event => {
+      if (event.type !== 'updated' && event.type !== 'added' && event.type !== 'removed') return;
+      const key = event.query.queryKey;
+      if (key[0] === domain && key[1] === 'geometry') {
+        setVersion(v => v + 1);
+      }
+    });
+  }, [queryClient, domain]);
+  return version;
+}
+
+export function resolveMapFlights(
+  queryClient: QueryClient,
+  entries: Map<string, MapFlightMeta>,
+): Map<string, MapFlightEntry> {
+  if (entries.size === 0) return EMPTY_FLIGHTS;
+  const resolved = new Map<string, MapFlightEntry>();
+  for (const [key, meta] of entries) {
+    const geometry = queryClient.getQueryData<FlightGeometry>(flightQueryKeys.geometry(key));
+    if (geometry) {
+      resolved.set(key, { ...meta, geometry });
+    }
+  }
+  return resolved;
+}
+
+export function resolveMapRoutes(
+  queryClient: QueryClient,
+  entries: Map<string, MapRouteMeta>,
+): Map<string, MapRouteEntry> {
+  if (entries.size === 0) return EMPTY_ROUTES;
+  const resolved = new Map<string, MapRouteEntry>();
+  for (const [routeId, meta] of entries) {
+    const geometry = queryClient.getQueryData<RouteGeometry>(routeQueryKeys.geometry(routeId));
+    if (geometry) {
+      resolved.set(routeId, { ...meta, geometry });
+    }
+  }
+  return resolved;
+}
+
+export function useResolvedMapFlights(): Map<string, MapFlightEntry> {
+  const queryClient = useQueryClient();
+  const entries = useMapLayerStore(store => store.flightsLayer.entries);
+  const version = useGeometryCacheVersion('flights');
+  return useMemo(() => {
+    void version;
+    return resolveMapFlights(queryClient, entries);
+  }, [queryClient, entries, version]);
+}
+
+export function useResolvedMapRoutes(): Map<string, MapRouteEntry> {
+  const queryClient = useQueryClient();
+  const entries = useMapLayerStore(store => store.routesLayer.entries);
+  const version = useGeometryCacheVersion('routes');
+  return useMemo(() => {
+    void version;
+    return resolveMapRoutes(queryClient, entries);
+  }, [queryClient, entries, version]);
+}
+
 export function useWorkspaceMapLayers() {
+  const flightEntries = useResolvedMapFlights();
+  const routeEntries = useResolvedMapRoutes();
   const {
-    flightEntries, flightVisible, isolatedFlightKey, flightFocusRequest, flightFitVersion,
-    routeEntries, routeVisible, isolatedRouteId, routeFocusRequest, routeFitVersion,
+    flightVisible, isolatedFlightKey, flightFocusRequest, flightFitVersion,
+    routeVisible, isolatedRouteId, routeFocusRequest, routeFitVersion,
   } = useMapLayerStore(useShallow(store => ({
-    flightEntries: store.flightsLayer.entries,
     flightVisible: store.flightsLayer.visible,
     isolatedFlightKey: store.flightsLayer.isolatedKey,
     flightFocusRequest: store.flightsLayer.focusRequest,
     flightFitVersion: store.flightsLayer.fitVersion,
-    routeEntries: store.routesLayer.entries,
     routeVisible: store.routesLayer.visible,
     isolatedRouteId: store.routesLayer.isolatedKey,
     routeFocusRequest: store.routesLayer.focusRequest,

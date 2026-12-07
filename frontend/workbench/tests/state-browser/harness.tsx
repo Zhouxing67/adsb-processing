@@ -3,7 +3,7 @@ import { memo, StrictMode, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WorkbenchLifecycle } from '@/state/workbench/WorkbenchLifecycle';
-import { useMapLayerStore } from '@/state/map/useMapLayerStore';
+import { useMapLayerStore, useResolvedMapFlights } from '@/state/map/useMapLayerStore';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { useFlightSession } from '@/features/flights/useFlightSession';
 import { ObservationView } from '@/features/flights/ObservationView';
@@ -32,7 +32,8 @@ const RouteProbe = memo(function RouteProbe() {
 function Harness() {
   const session = useFlightSession(true);
   const currentView = useNavigationStore(store => store.view);
-  const geometryStatus = useMapLayerStore(store => store.flightsLayer.entries.get('A')?.geometry.match.status);
+  const resolvedFlights = useResolvedMapFlights();
+  const geometryStatus = resolvedFlights.get('A')?.geometry.match.status;
   const error = useStatusStore(store => store.error);
   return <>
     <EditorProbe /><RouteProbe />
@@ -44,9 +45,11 @@ function Harness() {
     <button onClick={() => void session.openFlightDetail('A')}>open A</button>
     <button onClick={() => void session.openFlightDetail('B')}>open B</button>
     <button onClick={() => {
+      client.setQueryData(flightQueryKeys.geometry('A'), {
+        flight_key: 'A', flight_id: 'A', flight: { type: 'FeatureCollection', features: [] },
+        path: null, match: { status: 'unmatched', task_id: null },
+      } as FlightGeometry);
       useMapLayerStore.getState().dispatchMapLayer({ type: 'map-flight', key: 'A', value: {
-        geometry: { flight_key: 'A', flight_id: 'A', flight: { type: 'FeatureCollection', features: [] },
-          path: null, match: { status: 'unmatched', task_id: null } } as FlightGeometry,
         label: 'A', trajectoryVisible: true, pathVisible: true,
       } });
     }}>display A</button>

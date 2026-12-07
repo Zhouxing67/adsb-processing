@@ -86,7 +86,6 @@ export const mapActions = {
   addFlights: (input: MapActionInput<'map-flights-batch'>) => applyMapAction({ type: 'map-flights-batch', ...input }),
   replaceFlights: (input: MapActionInput<'replace-map-flights-batch'>) => applyMapAction({ type: 'replace-map-flights-batch', ...input }),
   removeFlights: (input: MapActionInput<'remove-map-flights-batch'>) => applyMapAction({ type: 'remove-map-flights-batch', ...input }),
-  invalidateFlightMatches: (input: MapActionInput<'invalidate-flight-matches'>) => applyMapAction({ type: 'invalidate-flight-matches', ...input }),
   clearFlights: () => applyMapAction({ type: 'clear-map-flights' }),
   isolateFlight: (input: MapActionInput<'isolate-flight'>) => applyMapAction({ type: 'isolate-flight', ...input }),
   highlightFlight: (input: MapActionInput<'highlight-flight'>) => applyMapAction({ type: 'highlight-flight', ...input }),

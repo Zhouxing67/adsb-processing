@@ -1,46 +1,39 @@
-import { api } from '@/api/client';
-import type { MatchStatus } from '@/api/types';
-import { flightQueryKeys } from '@/api/flightQueries';
+import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
+import type { FlightGeometry, MatchStatus } from '@/api/types';
 import { createConcurrencyLimiter } from '@/lib/async';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { useQueries } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 
-/** Geometry retries continue independently after the matching task has completed. */
+/** Refresh TanStack Query's single flight geometry cache whenever a displayed flight's match state changes. */
 export function useMatchedFlightGeometry(status: MatchStatus | undefined, onError: (message: string) => void) {
+  const queryClient = useQueryClient();
   const flights = useMapLayerStore(store => store.flightsLayer.entries);
   const load = useMemo(() => createConcurrencyLimiter(5), []);
-  const latest = new Map(status?.tasks.flatMap(task => task.items.map(item => [item.flight_key, item] as const)));
-  const changed = [...latest.values()].filter(result => {
-    const entry = flights.get(result.flight_key);
-    return entry && (entry.geometry.match.status !== result.status || entry.geometry.match.task_id !== result.task_id);
-  });
-  const queries = useQueries({
-    queries: changed.map(result => ({
-      queryKey: flightQueryKeys.matchedGeometry(result.flight_key, result.task_id, result.status),
-      queryFn: ({ signal }: { signal: AbortSignal }) => load(() => api.geometry(result.flight_key, signal), signal),
-      staleTime: Infinity,
-      retry: 2,
-    })),
-  });
-  const queriesRef = useRef(queries);
-  queriesRef.current = queries;
-  const querySig = queries.map(query => `${query.dataUpdatedAt}:${query.errorUpdatedAt}`).join('|');
-  const reportedErrors = useRef(new Set<unknown>());
+  const requestedSigRef = useRef(new Map<string, string>());
+
   useEffect(() => {
-    const currentQueries = queriesRef.current;
-    const store = useMapLayerStore.getState();
-    const entries = currentQueries.flatMap(query => {
-      if (!query.data) return [];
-      const key = query.data.flight_key;
-      const entry = store.flightsLayer.entries.get(key);
-      return entry && entry.geometry !== query.data ? [{ key, value: { ...entry, geometry: query.data } }] : [];
-    });
-    if (entries.length) store.dispatchMapLayer({ type: 'map-flights-batch', entries });
-    for (const query of currentQueries) {
-      if (!query.error || reportedErrors.current.has(query.error)) continue;
-      reportedErrors.current.add(query.error);
-      onError(`地图几何更新失败：${query.error.message}`);
+    if (!status) return;
+    const latest = new Map(status.tasks.flatMap(task => task.items.map(item => [item.flight_key, item] as const)));
+    for (const result of latest.values()) {
+      if (!flights.has(result.flight_key)) continue;
+      const cached = queryClient.getQueryData<FlightGeometry>(flightQueryKeys.geometry(result.flight_key));
+      if (cached && cached.match.status === result.status && cached.match.task_id === result.task_id) continue;
+      const sig = `${result.task_id ?? ''}:${result.status}`;
+      if (requestedSigRef.current.get(result.flight_key) === sig) continue;
+      requestedSigRef.current.set(result.flight_key, sig);
+
+      void load(() =>
+        queryClient.fetchQuery({
+          ...flightGeometryOptions(result.flight_key),
+          staleTime: 0,
+          retry: 2,
+        }),
+      ).catch(error => {
+        if (error instanceof Error && error.name === 'AbortError') return;
+        const message = error instanceof Error ? error.message : '未知错误';
+        onError(`地图几何更新失败：${message}`);
+      });
     }
-  }, [querySig, onError]);
+  }, [status, flights, queryClient, load, onError]);
 }

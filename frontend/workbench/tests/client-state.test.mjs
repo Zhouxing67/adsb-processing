@@ -50,8 +50,8 @@ test('coverage, anomalies and route-flight inspection remain mutually exclusive'
 
 test('map focus preserves split-view navigation and reuses collection focus transitions', t => {
   reset(t);
-  mapActions.setFlight({ key: 'A', value: { geometry: {}, label: 'A', trajectoryVisible: true, pathVisible: true } });
-  mapActions.setRoute({ routeId: 'R', value: { geometry: {}, label: 'R', visible: true } });
+  mapActions.setFlight({ key: 'A', value: { label: 'A', trajectoryVisible: true, pathVisible: true } });
+  mapActions.setRoute({ routeId: 'R', value: { label: 'R', visible: true } });
   navigateTo('flights');
   mapActions.focusRoute({ routeId: 'R', preserveView: true });
   assert.equal(useNavigationStore.getState().view, 'flights');
@@ -76,12 +76,14 @@ test('an older page-step registration cannot remove the current handler', async 
 
 test('route comparison trajectories stay isolated from flightsLayer and clear on route switch', t => {
   reset(t);
-  mapActions.setFlight({ key: 'user-flight', value: { geometry: {}, label: 'CA1001', trajectoryVisible: true, pathVisible: true } });
-  mapActions.setRoute({ routeId: 'R1', value: { geometry: {}, label: 'R1', visible: true } });
-  mapActions.setRoute({ routeId: 'R2', value: { geometry: {}, label: 'R2', visible: true } });
+  mapActions.setFlight({ key: 'user-flight', value: { label: 'CA1001', trajectoryVisible: true, pathVisible: true } });
+  mapActions.setRoute({ routeId: 'R1', value: { label: 'R1', visible: true } });
+  mapActions.setRoute({ routeId: 'R2', value: { label: 'R2', visible: true } });
   mapActions.isolateRoute({ routeId: 'R1' });
 
-  routeInspectionActions.setComparisonTrajectories({
+  const epoch = routeInspectionActions.beginComparisonBatch();
+  routeInspectionActions.commitComparisonBatch({
+    epoch,
     routeId: 'R1',
     entries: [
       { flightKey: 'cmp-1', label: 'HU7679', geometry: {} },
@@ -101,41 +103,14 @@ test('route comparison trajectories stay isolated from flightsLayer and clear on
   assert.deepEqual([...useMapLayerStore.getState().flightsLayer.entries.keys()], ['user-flight']);
 
   // Removing or clearing routes also clears comparison trajectories
-  routeInspectionActions.toggleComparisonTrajectory({
+  const req = routeInspectionActions.requestSingleComparison({ routeId: 'R2', flightKey: 'cmp-3' });
+  assert.equal(req.action, 'load');
+  routeInspectionActions.commitSingleComparison({
+    epoch: req.epoch,
     routeId: 'R2',
     entry: { flightKey: 'cmp-3', label: 'CA1813', geometry: {} },
   });
   assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 1);
   mapActions.setRoute({ routeId: 'R2', value: null });
   assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 0);
-});
-
-test('invalidateFlightMatches clears stale matched path while preserving raw trajectory', () => {
-  mapActions.clearFlights();
-  const rawFlight = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: [[116.5, 40.0], [116.51, 40.0]] }, properties: {} }] };
-  const matchedPath = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: [[116.5, 40.0], [116.51, 40.0]] }, properties: {} }] };
-  mapActions.setFlight({
-    key: 'arrival:F1',
-    value: {
-      label: 'F1',
-      trajectoryVisible: true,
-      pathVisible: true,
-      geometry: {
-        flight_key: 'arrival:F1',
-        flight_id: 'F1',
-        flight: rawFlight,
-        path: matchedPath,
-        match: { status: 'success', has_path: true, error: null, error_kind: null, failure_type: null, task_id: 't1', config: {}, elapsed_seconds: 0.1, flight_key: 'arrival:F1', graph_id: 'g1', updated_at: null },
-      },
-    },
-  });
-
-  mapActions.invalidateFlightMatches({ flightKeys: ['arrival:F1'] });
-  const updated = useMapLayerStore.getState().flightsLayer.entries.get('arrival:F1');
-  assert.ok(updated);
-  assert.equal(updated.geometry.flight, rawFlight);
-  assert.equal(updated.geometry.path, null);
-  assert.equal(updated.geometry.match.status, 'unmatched');
-  assert.equal(updated.geometry.match.has_path, false);
-  assert.equal(updated.trajectoryVisible, true);
 });

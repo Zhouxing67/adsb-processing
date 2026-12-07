@@ -1,4 +1,4 @@
-import type { MapFlightEntry, WorkbenchState } from '@/api/types';
+import type { WorkbenchState } from '@/api/types';
 import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
@@ -19,7 +19,8 @@ import { Inspector } from '@/features/graph-editor/Inspector';
 import { useRailInspection } from '@/features/map/useRailInspection';
 import { cn } from '@/lib/utils';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
-import { useMapLayerStore } from '@/state/map/useMapLayerStore';
+import type { MapFlightMeta } from '@/state/map/useMapLayerStore';
+import { useMapLayerStore, useResolvedMapFlights, useResolvedMapRoutes } from '@/state/map/useMapLayerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { MapFlightRailItem } from './MapFlightRailItem';
 import { MapRouteList } from './MapRouteList';
@@ -105,7 +106,10 @@ export function MapSelectionRail({
     if (flightsLayer.focusRequest) setTab('flights');
   }, [flightsLayer.focusRequest]);
 
-  const updateMapEntry = (key: string, patch: Partial<MapFlightEntry>) => {
+  const resolvedFlights = useResolvedMapFlights();
+  const resolvedRoutes = useResolvedMapRoutes();
+
+  const updateMapEntry = (key: string, patch: Partial<MapFlightMeta>) => {
     const entry = flightsLayer.entries.get(key);
     if (entry) mapActions.setFlight({ key, value: { ...entry, ...patch } });
   };
@@ -130,8 +134,8 @@ export function MapSelectionRail({
   }, [state.edges.features]);
 
   const sortedFlights = useMemo(
-    () => [...flightsLayer.entries].sort((a, b) => a[1].slot - b[1].slot),
-    [flightsLayer.entries],
+    () => [...resolvedFlights].sort((a, b) => a[1].slot - b[1].slot),
+    [resolvedFlights],
   );
   const displayedFlights = useMemo(() => {
     if (!standAssign.active || standAssign.scopedKeys === null) return sortedFlights;
@@ -139,7 +143,10 @@ export function MapSelectionRail({
     return sortedFlights.filter(([key]) => allowed.has(key));
   }, [sortedFlights, standAssign.active, standAssign.scopedKeys]);
   const displayedFlightKeys = useMemo(() => displayedFlights.map(([key]) => key), [displayedFlights]);
-  const sortedRoutes = [...routesLayer.entries].sort((a, b) => a[1].slot - b[1].slot);
+  const sortedRoutes = useMemo(
+    () => [...resolvedRoutes].sort((a, b) => a[1].slot - b[1].slot),
+    [resolvedRoutes],
+  );
 
   const toggleIsolatedFlightIssue = async () => {
     const currentIndex = flightsLayer.isolatedKey

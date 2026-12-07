@@ -19,11 +19,12 @@ import { cn } from '@/lib/utils';
 import { useEditorStore } from '@/state/editor/useEditorStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { mapActions } from '@/state/map/mapActions';
-import { useWorkspaceMapLayers, useMapLayerStore } from '@/state/map/useMapLayerStore';
+import { resolveMapFlights, useWorkspaceMapLayers, useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useObservationStore } from '@/state/map/useObservationStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useState } from 'react';
 
 const MapView = lazy(async () => ({ default: (await import('@/features/map/MapView')).MapView }));
@@ -93,6 +94,7 @@ export function MapWorkspacePane({
     return angleEdges.length ? [...base, ...angleEdges] : base;
   }, [editor.selection, selectedFeature, angleEdges]);
 
+  const queryClient = useQueryClient();
   const handleMapFeature = (feature: SelectedFeature, clickPoint?: [number, number]) => {
     derive.clearInspectedSource();
     if (onPickAngleEdge(feature)) return;
@@ -107,7 +109,7 @@ export function MapWorkspacePane({
   const handleBoxSelect = (bounds: GeoBounds) => {
     if (state.flight_mode && standAssignActive && standBoxSelectActive) {
       const matchedKeys = findFlightsByEndpointBounds(
-        useMapLayerStore.getState().flightsLayer.entries,
+        resolveMapFlights(queryClient, useMapLayerStore.getState().flightsLayer.entries),
         bounds,
       );
       standAssignActions.setBoxSelectActive(false);

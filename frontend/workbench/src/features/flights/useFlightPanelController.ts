@@ -26,7 +26,7 @@ import {
   countAdvancedFlightFilters,
   buildFlightQueryParams as paramsFor,
 } from './flightFilterHelpers';
-import { flightQueryKeys } from '@/api/flightQueries';
+import { flightQueryKeys, invalidateCachedFlightMatches } from '@/api/flightQueries';
 
 import type { FlightPanelProps } from './flightPanelTypes';
 
@@ -41,21 +41,16 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const { loadFlight, loadFlightsBatch } = useMapEntries();
 
   const saved = useMemo(readStoredFlightState, []);
-  const initialFilters = useMemo(() => {
-    const raw = saved.filters as (Partial<FlightFilters> & { clusterId?: number | null }) | undefined;
-    const clusterIds = Array.isArray(raw?.clusterIds)
-      ? raw.clusterIds
-      : typeof raw?.clusterId === 'number'
-        ? [raw.clusterId]
-        : [];
-    return {
+  const initialFilters = useMemo(
+    () => ({
       ...defaultFlightFilters,
       ...saved.filters,
-      clusterIds,
+      clusterIds: Array.isArray(saved.filters?.clusterIds) ? saved.filters.clusterIds : [],
       stands: saved.filters?.stands ?? [],
       runways: saved.filters?.runways ?? [],
-    };
-  }, [saved]);
+    }),
+    [saved],
+  );
   const [filters, setFilters] = useState<FlightFilters>(initialFilters);
   const [page, setPage] = useState(Number.isInteger(saved.page) && saved.page! > 0 ? saved.page! : 1);
   const [pageSize, setPageSize] = useState(
@@ -207,7 +202,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const saveStand = useCallback(async (flightKey: string, standValue: string | null) => {
     try {
       await api.updateStand(flightKey, standValue);
-      mapActions.invalidateFlightMatches({ flightKeys: [flightKey] });
+      invalidateCachedFlightMatches(queryClient, [flightKey]);
       await Promise.all([
         invalidateCatalogues(),
         queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.details(), flightKey] }),
@@ -223,7 +218,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     if (!keys.length) return;
     try {
       const result = await api.updateStandsBatch(keys, standValue);
-      mapActions.invalidateFlightMatches({ flightKeys: keys });
+      invalidateCachedFlightMatches(queryClient, keys);
       await Promise.all([
         invalidateCatalogues(),
         queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),

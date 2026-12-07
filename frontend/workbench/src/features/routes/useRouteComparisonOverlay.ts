@@ -1,6 +1,7 @@
 import { api } from '@/api/client';
+import { flightGeometryOptions } from '@/api/flightQueries';
 import type { FlightItem } from '@/api/types';
-import { isAborted, loadFlightEntry } from '@/features/map/mapEntries';
+import { isAborted } from '@/features/map/mapEntries';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import type { RouteComparisonInput } from '@/state/routes/useRouteInspectionStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
@@ -25,22 +26,16 @@ export async function toggleSingleComparisonFlight(
   if (request.action === 'removed') return false;
 
   try {
-    const entry = await loadFlightEntry(
-      queryClient,
-      {
-        flight_key: item.flight_key,
-        label: item.flight_id,
-        pathVisible: false,
-      },
-      signal,
-    );
+    signal?.throwIfAborted();
+    const geometry = await queryClient.fetchQuery(flightGeometryOptions(item.flight_key));
+    signal?.throwIfAborted();
     return routeInspectionActions.commitSingleComparison({
       epoch: request.epoch,
       routeId,
       entry: {
         flightKey: item.flight_key,
         label: String(item.flight_number || item.flight_id),
-        geometry: entry.geometry,
+        geometry,
       },
     });
   } catch (failure) {
@@ -105,15 +100,13 @@ export function useRouteComparisonOverlay() {
         const loaded = await Promise.all(
           sample.map(async (item): Promise<RouteComparisonInput | null> => {
             try {
-              const entry = await loadFlightEntry(
-                queryClient,
-                { flight_key: item.flight_key, label: item.flight_id, pathVisible: false },
-                controller.signal,
-              );
+              controller.signal.throwIfAborted();
+              const geometry = await queryClient.fetchQuery(flightGeometryOptions(item.flight_key));
+              controller.signal.throwIfAborted();
               return {
                 flightKey: item.flight_key,
                 label: String(item.flight_number || item.flight_id),
-                geometry: entry.geometry,
+                geometry,
               };
             } catch (failure) {
               if (isAborted(failure)) throw failure;

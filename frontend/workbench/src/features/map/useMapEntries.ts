@@ -25,19 +25,7 @@ async function getEdgeIndex(client: QueryClient): Promise<EdgeGeometryIndex> {
 }
 
 function combineSignals(primary: AbortSignal, secondary?: AbortSignal): AbortSignal {
-  if (!secondary) return primary;
-  if (typeof AbortSignal.any === 'function') {
-    return AbortSignal.any([primary, secondary]);
-  }
-  const combined = new AbortController();
-  const abort = () => combined.abort();
-  if (primary.aborted || secondary.aborted) {
-    combined.abort();
-    return combined.signal;
-  }
-  primary.addEventListener('abort', abort, { once: true });
-  secondary.addEventListener('abort', abort, { once: true });
-  return combined.signal;
+  return secondary ? AbortSignal.any([primary, secondary]) : primary;
 }
 
 /** Cancels consumers on unmount/scope changes; shared Query reads keep their own lifetime. */
@@ -71,7 +59,7 @@ export function useMapEntries(scope?: string) {
     async (items: FlightLoadTarget[], signal?: AbortSignal) => {
       const consumer = combineSignals(getSignal(), signal);
       consumer.throwIfAborted();
-      return loadFlightEntriesBatch(items, await getEdgeIndex(client), consumer);
+      return loadFlightEntriesBatch(client, items, await getEdgeIndex(client), consumer);
     },
     [client, getSignal],
   );
@@ -79,7 +67,7 @@ export function useMapEntries(scope?: string) {
     async (items: RouteLoadTarget[], signal?: AbortSignal) => {
       const consumer = combineSignals(getSignal(), signal);
       consumer.throwIfAborted();
-      return loadRouteEntriesBatch(items, await getEdgeIndex(client), consumer);
+      return loadRouteEntriesBatch(client, items, await getEdgeIndex(client), consumer);
     },
     [client, getSignal],
   );
