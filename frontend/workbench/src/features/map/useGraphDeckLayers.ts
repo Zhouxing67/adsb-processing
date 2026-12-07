@@ -4,6 +4,7 @@ import { PathStyleExtension } from '@deck.gl/extensions';
 import { TileLayer } from '@deck.gl/geo-layers';
 import { BitmapLayer, PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import type { SelectedFeature, SourceEdgeFeature, SourceEdgeFeatureCollection, WorkbenchState } from '@/api/types';
+import { formatEdgeId } from '@/domain/features';
 import { hexToRgba, RUNWAY_INTERFACE_COLOR, type RgbaColor } from '@/domain/palette';
 import { useMemo } from 'react';
 import type { DeckPickItem } from './deckViewport';
@@ -75,11 +76,12 @@ function toEdgeData(features: GraphEdgeFeature[], prefix: string): GraphEdgeDatu
     const coords = feature.geometry.coordinates;
     if (coords.length < 2) continue;
     const rawClusterId = feature.properties.cluster_id;
+    const edgeKey = feature.properties.id ? formatEdgeId(feature.properties.id) : String(i);
     result.push({
       kind: 'graph-feature',
       feature: feature as SelectedFeature,
       tooltip: formatGraphFeatureTooltip(feature as unknown as GeoJSON.Feature),
-      hoverId: `${prefix}:${String(feature.properties.id ?? i)}`,
+      hoverId: `${prefix}:${edgeKey}`,
       path: coords,
       aeroway: feature.properties.aeroway,
       clusterId: typeof rawClusterId === 'number' ? rawClusterId : null,

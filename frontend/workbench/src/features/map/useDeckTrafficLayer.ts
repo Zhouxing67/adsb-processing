@@ -27,15 +27,46 @@ export { buildDirectedArrows, BULK_TRAFFIC_THRESHOLD, type DeckArrowDatum };
 const DASH_EXTENSION = new PathStyleExtension({ dash: true });
 
 const ARROW_ICON_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">' +
-    '<path d="M4.2 3.2L11.8 8L4.2 12.8" fill="none" stroke="#ffffff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '<path d="M4.2 3.2L11.8 8L4.2 12.8" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
+    '<path d="M5.5 4.8L19.2 12L5.5 19.2L9.2 12Z" fill="#ffffff"/>' +
   '</svg>',
 )}`;
 
 const ARROW_ICON_MAPPING = {
-  arrow: { x: 0, y: 0, width: 16, height: 16, anchorX: 8, anchorY: 8, mask: false },
+  arrow: { x: 0, y: 0, width: 24, height: 24, anchorX: 12, anchorY: 12, mask: true },
 };
+
+function buildArrowIconLayers(idPrefix: string, data: DeckArrowDatum[], sizePx: number): Layer[] {
+  if (data.length === 0) return [];
+  return [
+    new IconLayer<DeckArrowDatum>({
+      id: `${idPrefix}-halo`,
+      data,
+      iconAtlas: ARROW_ICON_URL,
+      iconMapping: ARROW_ICON_MAPPING,
+      getIcon: () => 'arrow',
+      getPosition: d => d.position,
+      getAngle: d => d.angle,
+      getColor: [255, 255, 255, 235],
+      getSize: sizePx + 3.5,
+      sizeUnits: 'pixels',
+      pickable: false,
+    }),
+    new IconLayer<DeckArrowDatum>({
+      id: idPrefix,
+      data,
+      iconAtlas: ARROW_ICON_URL,
+      iconMapping: ARROW_ICON_MAPPING,
+      getIcon: () => 'arrow',
+      getPosition: d => d.position,
+      getAngle: d => d.angle,
+      getColor: d => d.color ?? [29, 95, 167, 245],
+      getSize: sizePx,
+      sizeUnits: 'pixels',
+      pickable: false,
+    }),
+  ];
+}
 
 export interface TrafficDeckLayersOptions {
   flights: Map<string, MapFlightEntry>;
@@ -124,7 +155,7 @@ export function useDeckTrafficLayers({
     [comparisonTrajectories],
   );
 
-  const { highlightData, highlightPoints } = useMemo(
+  const { highlightData, highlightPoints, highlightArrows } = useMemo(
     () => buildTrafficHighlightData(hoveredTarget ?? clickedTarget, routeByKey, flightByKey, flights),
     [hoveredTarget, clickedTarget, routeByKey, flightByKey, flights],
   );
@@ -301,22 +332,7 @@ export function useDeckTrafficLayers({
       );
     }
 
-    if (flightArrows.length > 0) {
-      result.push(
-        new IconLayer<DeckArrowDatum>({
-          id: 'traffic-flight-arrows',
-          data: flightArrows,
-          iconAtlas: ARROW_ICON_URL,
-          iconMapping: ARROW_ICON_MAPPING,
-          getIcon: () => 'arrow',
-          getPosition: d => d.position,
-          getAngle: d => d.angle,
-          getSize: 12,
-          sizeUnits: 'pixels',
-          pickable: false,
-        }),
-      );
-    }
+    result.push(...buildArrowIconLayers('traffic-flight-arrows', flightArrows, 10));
 
     if (routeAllData.length > 0) {
       result.push(
@@ -384,22 +400,7 @@ export function useDeckTrafficLayers({
       }
     }
 
-    if (routeArrows.length > 0) {
-      result.push(
-        new IconLayer<DeckArrowDatum>({
-          id: 'traffic-route-arrows',
-          data: routeArrows,
-          iconAtlas: ARROW_ICON_URL,
-          iconMapping: ARROW_ICON_MAPPING,
-          getIcon: () => 'arrow',
-          getPosition: d => d.position,
-          getAngle: d => d.angle,
-          getSize: 12,
-          sizeUnits: 'pixels',
-          pickable: false,
-        }),
-      );
-    }
+    result.push(...buildArrowIconLayers('traffic-route-arrows', routeArrows, 10));
 
     if (highlightData.length > 0) {
       result.push(
@@ -431,6 +432,8 @@ export function useDeckTrafficLayers({
         }),
       );
     }
+
+    result.push(...buildArrowIconLayers('traffic-highlight-arrows', highlightArrows, 11.5));
 
     if (highlightPoints.length > 0) {
       result.push(
@@ -497,6 +500,7 @@ export function useDeckTrafficLayers({
     routeArrows,
     highlightData,
     highlightPoints,
+    highlightArrows,
     flightOriginData,
   ]);
 

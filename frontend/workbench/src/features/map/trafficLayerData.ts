@@ -54,6 +54,7 @@ export interface ComparisonPointDatum {
 export interface DeckArrowDatum {
   position: [number, number];
   angle: number;
+  color?: RgbaColor;
 }
 
 export interface TrafficTargetRef {
@@ -90,6 +91,35 @@ export function buildDirectedArrows(paths: ReadonlyArray<{ path: Array<[number, 
       arrows.push({
         position: [(prev[0] + next[0]) / 2, (prev[1] + next[1]) / 2],
         angle: -segmentScreenAngleDegrees(prev, next) || 0,
+      });
+    }
+  }
+  return arrows;
+}
+
+export function buildSpacedArrows(
+  paths: ReadonlyArray<{ path: Array<[number, number]>; color: RgbaColor }>,
+  minSpacingMeters = 120,
+): DeckArrowDatum[] {
+  const arrows: DeckArrowDatum[] = [];
+  for (const { path, color } of paths) {
+    if (path.length < 2) continue;
+    let accum = minSpacingMeters * 0.55;
+    for (let i = 0; i < path.length - 1; i += 1) {
+      const prev = path[i];
+      const next = path[i + 1];
+      const segLen = approxMeters(prev, next);
+      if (segLen < 8) {
+        accum += segLen;
+        continue;
+      }
+      accum += segLen;
+      if (accum < minSpacingMeters) continue;
+      accum = 0;
+      arrows.push({
+        position: [(prev[0] + next[0]) / 2, (prev[1] + next[1]) / 2],
+        angle: -segmentScreenAngleDegrees(prev, next) || 0,
+        color: [color[0], color[1], color[2], 245],
       });
     }
   }
@@ -166,7 +196,7 @@ export function buildRouteTrafficData(
     routeDashedData,
     routeAllData,
     routeByKey,
-    routeArrows: buildDirectedArrows(routeAllData),
+    routeArrows: isBulkRoutes ? [] : buildSpacedArrows(routeAllData, 120),
   };
 }
 
@@ -282,7 +312,7 @@ export function buildFlightTrafficData(
     flightDotData,
     flightOriginData,
     flightByKey,
-    flightArrows: buildDirectedArrows(flightPathData),
+    flightArrows: isBulkFlights ? [] : buildSpacedArrows(flightPathData, 120),
   };
 }
 
@@ -332,6 +362,7 @@ export function buildTrafficHighlightData(
     return {
       highlightData: [] as DeckPathDatum[],
       highlightPoints: [] as Array<{ position: [number, number]; color: RgbaColor }>,
+      highlightArrows: [] as DeckArrowDatum[],
     };
   }
   const bucket = active.kind === 'route' ? routeByKey.get(active.key) : flightByKey.get(active.key);
@@ -339,6 +370,7 @@ export function buildTrafficHighlightData(
     return {
       highlightData: [] as DeckPathDatum[],
       highlightPoints: [] as Array<{ position: [number, number]; color: RgbaColor }>,
+      highlightArrows: [] as DeckArrowDatum[],
     };
   }
   const highlightData: DeckPathDatum[] = bucket.map(item => ({
@@ -360,5 +392,9 @@ export function buildTrafficHighlightData(
       }
     }
   }
-  return { highlightData, highlightPoints };
+  return {
+    highlightData,
+    highlightPoints,
+    highlightArrows: buildSpacedArrows(highlightData, 80),
+  };
 }

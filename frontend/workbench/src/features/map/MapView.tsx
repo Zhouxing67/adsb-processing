@@ -22,7 +22,7 @@ import { useGraphDeckLayers } from './useGraphDeckLayers';
 import { useMapBoxSelect } from './useMapBoxSelect';
 import { useMapFocus } from './useMapFocus';
 import { useMapPreviewLayers } from './useMapPreviewLayers';
-import { useStandLabelLayer } from './useStandLabelLayer';
+import { useStandLabelRenderer } from './useStandLabelLayer';
 
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
@@ -43,6 +43,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const labelCanvasRef = useRef<HTMLCanvasElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const deckRef = useRef<Deck<DeckMapView> | null>(null);
   const cameraRef = useRef<MapCameraState>({ ...DEFAULT_CAMERA });
@@ -81,7 +82,16 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   flightClickHandler.current = onFlightClick;
   routeClickHandler.current = onRouteClick;
 
-  const hasOverlay = flights.size > 0 || routes.size > 0 || comparisonTrajectories.size > 0;
+  const renderStandLabels = useStandLabelRenderer({
+    state,
+    visible: showParking && showStandLabels,
+  });
+
+  const drawStandLabels = useCallback(() => {
+    const { width, height } = sizeRef.current;
+    const viewport = width > 0 && height > 0 ? createViewport(cameraRef.current, width, height) : null;
+    renderStandLabels(labelCanvasRef.current, viewport, width, height);
+  }, [renderStandLabels]);
 
   const syncDeckCamera = useCallback((next: MapCameraState) => {
     cameraRef.current = next;
@@ -248,6 +258,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       },
       onHover: handleDeckHover,
       onClick: handleDeckClick,
+      onAfterRender: drawStandLabels,
     });
     deckRef.current = deck;
 
@@ -286,7 +297,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       deckRef.current = null;
       fittedRef.current = false;
     };
-  }, [handleDeckClick, handleDeckHover, hideTooltip, syncDeckCamera]);
+  }, [drawStandLabels, handleDeckClick, handleDeckHover, hideTooltip, syncDeckCamera]);
 
   // Update controller options when box-select mode changes.
   useEffect(() => {
@@ -313,6 +324,8 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     }
   }, [state, getViewportSize, syncDeckCamera]);
 
+  const hasOverlay = flights.size > 0 || routes.size > 0 || comparisonTrajectories.size > 0;
+
   const graphLayers = useGraphDeckLayers({
     state,
     baseLayer,
@@ -330,11 +343,9 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     hoveredId,
   });
 
-  const standLabelLayer = useStandLabelLayer({
-    state,
-    visible: showParking && showStandLabels,
-    deckZoom,
-  });
+  useEffect(() => {
+    drawStandLabels();
+  }, [drawStandLabels, state, showParking, showStandLabels]);
 
   useEffect(() => {
     setClickedTraffic(current => {
@@ -366,17 +377,16 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   });
 
   const allLayers = useMemo<Layer[]>(() => {
-    const combined: Layer[] = [
+    return [
       ...graphLayers.baseLayers,
       ...graphLayers.lowerSourceLayers,
       ...graphLayers.edgeLayers,
       ...graphLayers.upperSourceLayers,
       ...graphLayers.nodeLayers,
+      ...traffic.layers,
+      ...previewLayers,
     ];
-    if (standLabelLayer) combined.push(standLabelLayer);
-    combined.push(...traffic.layers, ...previewLayers);
-    return combined;
-  }, [graphLayers, standLabelLayer, traffic.layers, previewLayers]);
+  }, [graphLayers, traffic.layers, previewLayers]);
 
   useEffect(() => {
     layersRef.current = allLayers;
@@ -418,6 +428,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       data-origin-badges={String(traffic.originBadgeCount)}
     >
       <canvas ref={canvasRef} className="block" />
+      <canvas ref={labelCanvasRef} className="pointer-events-none absolute top-0 left-0 block" />
       <div ref={tooltipRef} className="map-tooltip" />
     </div>
   );

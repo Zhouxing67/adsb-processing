@@ -27,7 +27,7 @@ interface RouteAnomaliesPanelProps {
 }
 
 export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomaliesPanelProps) {
-  const { loadRoute, ensureRoute } = useMapEntries();
+  const { loadRoute, loadRoutesBatch, ensureRoute } = useMapEntries();
   const [focusingId, setFocusingId] = useState<string | null>(null);
   const rejectMutation = useBatchUpdateRouteReview({
     onSuccess: summary => showStatus(`已批量驳回 ${summary.updated_count} 条异常路径`),
@@ -57,8 +57,15 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
   };
 
   const mapLoader = useMapBatchLoader({
-    unitLabel: '异常路径', getKey: (item: RouteAnomalyItem) => item.route_id,
+    unitLabel: '异常路径',
+    getKey: (item: RouteAnomalyItem) => item.route_id,
     fetchEntry: (item, signal) => loadRoute({ route_id: item.route_id, label: formatRouteOd(item) }, signal),
+    fetchBatch: (items, signal) =>
+      loadRoutesBatch(
+        items.map(item => ({ route_id: item.route_id, label: formatRouteOd(item) })),
+        signal,
+      ),
+    batchSize: 500,
     onCommitAdd: entries => {
       mapActions.addRoutes({ entries: entries.map(({ key, value }) => ({ routeId: key, value })) });
       mapActions.fitRoutes({ preserveView: splitView });
