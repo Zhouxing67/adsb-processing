@@ -2,7 +2,6 @@ import { Button } from '@/components/ui/button';
 import { useEffect, useRef } from 'react';
 
 type Side = 'left' | 'right';
-const legacyStorageKey = 'airport-workbench.sidebar-width';
 const defaultWidth = 304;
 
 function cssVar(side: Side): string {
@@ -38,7 +37,7 @@ export function RestoreRailWidth() {
   useEffect(() => {
     const restore = (side: Side) => {
       try {
-        const raw = localStorage.getItem(storageKeyFor(side)) ?? localStorage.getItem(legacyStorageKey);
+        const raw = localStorage.getItem(storageKeyFor(side));
         const stored = raw === null ? Number.NaN : Number(raw);
         if (Number.isFinite(stored)) setWidth(side, stored);
       } catch {

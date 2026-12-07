@@ -16,14 +16,6 @@ export interface FlightFilters {
   invalidStand: boolean;
 }
 
-export interface StoredDisplay {
-  key: string;
-  label: string;
-  slot: number;
-  trajectoryVisible: boolean;
-  pathVisible: boolean;
-}
-
 export type FlightSortColumn = 'point_count' | 'start_time';
 
 export interface StoredFlightState {
@@ -32,8 +24,6 @@ export interface StoredFlightState {
   pageSize?: number;
   sortBy?: FlightSortColumn | null;
   sortDir?: 'asc' | 'desc';
-  matchSelection?: string[];
-  displayed?: StoredDisplay[];
 }
 
 export const defaultFlightFilters: FlightFilters = {
@@ -54,14 +44,11 @@ export const defaultFlightFilters: FlightFilters = {
   invalidStand: false,
 };
 
-function getStorageKey(): string {
-  const session = new URLSearchParams(location.search).get('session') || 'default';
-  return `airport-flight-workbench:${session}`;
-}
+const STORAGE_KEY = 'airport-flight-workbench';
 
 export function readStoredFlightState(): StoredFlightState {
   try {
-    return JSON.parse(sessionStorage.getItem(getStorageKey()) || '{}') as StoredFlightState;
+    return JSON.parse(sessionStorage.getItem(STORAGE_KEY) || '{}') as StoredFlightState;
   } catch {
     return {};
   }
@@ -69,7 +56,7 @@ export function readStoredFlightState(): StoredFlightState {
 
 export function writeStoredFlightState(value: StoredFlightState): void {
   try {
-    sessionStorage.setItem(getStorageKey(), JSON.stringify(value));
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
   } catch {
     /* storage is optional */
   }

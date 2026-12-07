@@ -104,20 +104,6 @@ export function useWorkspaceLayout({
     };
   }, [splitterResizing]);
 
-  useEffect(() => {
-    const target = workspaceRef.current;
-    if (!target || !splitView) return;
-    const observer = new ResizeObserver(entries => {
-      const width = entries[0]?.contentRect.width ?? 0;
-      if (width > 0 && width < 640) {
-        setSplitViews(null);
-        setSplitterResizing(false);
-      }
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [splitView]);
-
   const startDrag = (event: DragEvent, view: MainView) => {
     setDraggedView(view);
     event.dataTransfer.effectAllowed = 'move';

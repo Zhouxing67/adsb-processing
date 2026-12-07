@@ -1,4 +1,3 @@
-import { readStoredFlightState } from '@/state/flights/storage';
 import { create } from 'zustand';
 
 export type MatchSelectionAction =
@@ -13,7 +12,7 @@ interface MatchSelectionState {
 }
 
 export const useMatchSelectionStore = create<MatchSelectionState>(set => ({
-  matchSelection: new Set(readStoredFlightState().matchSelection ?? []),
+  matchSelection: new Set(),
   dispatchMatchSelection: action => set(state => {
     switch (action.type) {
       case 'toggle-match': {

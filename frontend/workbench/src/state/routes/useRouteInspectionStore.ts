@@ -134,10 +134,6 @@ export const routeInspectionActions = {
     });
     return committed;
   },
-  setComparisonTrajectories({ routeId, entries }: { routeId: string; entries: RouteComparisonInput[] }) {
-    const epoch = routeInspectionActions.beginComparisonBatch();
-    routeInspectionActions.commitComparisonBatch({ epoch, routeId, entries });
-  },
   requestSingleComparison({
     routeId,
     flightKey,
@@ -219,12 +215,6 @@ export const routeInspectionActions = {
         comparisonDesiredSlots: nextDesired,
       };
     });
-  },
-  toggleComparisonTrajectory({ routeId, entry }: { routeId: string; entry: RouteComparisonInput }) {
-    const request = routeInspectionActions.requestSingleComparison({ routeId, flightKey: entry.flightKey });
-    if (request.action === 'load') {
-      routeInspectionActions.commitSingleComparison({ epoch: request.epoch, routeId, entry });
-    }
   },
   clearComparisonTrajectories() {
     useRouteInspectionStore.setState(state => ({
