@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from math import ceil
-from typing import Any
+from typing import Any, Protocol
 
 from airport_surface import AirportGraph
 from flight.flight_repository import FlightDatabase
@@ -26,6 +26,12 @@ from ..shared.serializers import path_geojson
 logger = logging.getLogger(__name__)
 
 
+class MemoryMatchResultsProvider(Protocol):
+    """Explicit contract for reading in-memory active/ephemeral match results."""
+
+    def memory_results_snapshot(self) -> dict[str, Any]: ...
+
+
 class RouteLibraryService:
     """Coordinate route_library queries, review updates, and matched-flight imports."""
 
@@ -37,7 +43,7 @@ class RouteLibraryService:
         graph_id: str,
         lock: Any,
         items: Mapping[str, Any],
-        results: Mapping[str, Any],
+        results: MemoryMatchResultsProvider,
         page_out_of_range_cls: Callable[[int, int], ValueError],
         resolve_items: Callable[[Sequence[str]], dict[str, Any]] | None = None,
     ) -> None:
@@ -496,12 +502,7 @@ class RouteLibraryService:
         resolved: Mapping[str, Any],
     ) -> list[MatchedRouteItem]:
         """Collect only in-memory active/ephemeral overrides without scanning PostgreSQL."""
-        snapshot_fn = getattr(self.results, "memory_results_snapshot", None)
-        if callable(snapshot_fn):
-            mem_results = snapshot_fn()
-        else:
-            with self.lock:
-                mem_results = dict(self.results)
+        mem_results = self.results.memory_results_snapshot()
         if not mem_results:
             return []
         target_keys = candidate_keys if candidate_keys is not None else list(mem_results)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import JSONResponse
 
 from ..shared.errors import CataloguePageOutOfRange
 from .schemas import (
@@ -89,13 +90,11 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
     def route_coverage() -> RouteCoverageResponse:
         return RouteCoverageResponse.model_validate(routes_service.coverage())
 
-    @router.post("/api/routes/compact-batch")
+    @router.post("/api/routes/compact-batch", response_model=CompactRouteBatchResponse)
     def route_geometries_compact_batch(
         item: CompactRouteBatchRequest,
-    ) -> CompactRouteBatchResponse:
-        return CompactRouteBatchResponse.model_validate(
-            routes_service.compact_geometries_batch(item.route_ids)
-        )
+    ) -> JSONResponse:
+        return JSONResponse(content=routes_service.compact_geometries_batch(item.route_ids))
 
     @router.get("/api/routes/{route_id}/geometry")
     def route_geometry(route_id: str) -> RouteGeometryResponse:

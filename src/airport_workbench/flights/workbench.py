@@ -14,7 +14,11 @@ from zoneinfo import ZoneInfo
 
 from airport_surface import AirportGraph
 from flight import Flight
-from flight.flight_catalogue_repository import STAND_COLUMNS, FlightSuccessFilter
+from flight.flight_catalogue_repository import (
+    STAND_COLUMNS,
+    FlightMatchStatusFilter,
+    FlightSuccessFilter,
+)
 from flight.flight_repository import (
     FlightDatabase,
     StandRepository,
@@ -24,7 +28,6 @@ from flight.flight_repository import (
 from flight.match_result_repository import FlightMatchResultRepository
 from flight.models import FlightSummary
 from path_map import MapMatchingFailure, MatchConfig
-from route_library.repository import RouteLibraryRepository
 from utils.json_value import to_json_value
 
 from ..routes.issues_service import MatchIssueService
@@ -32,7 +35,7 @@ from ..routes.service import RouteLibraryService
 from ..shared.errors import ActiveMatchConflict, CataloguePageOutOfRange
 from ..shared.serializers import flight_geojson, path_geojson
 from .match_tasks import FlightMatchTasks, MatchResultItem
-from .schemas import HistoricalStandCandidate, StandRecommendations
+from .schemas import StandRecommendations
 from .stand_recommendations import StandGeometryIndex
 
 logger = logging.getLogger(__name__)
@@ -73,6 +76,7 @@ class FlightFilter:
     end_date: date | None = None
     issues_only: bool = False
     rejected_routes_only: bool = False
+    invalid_stand_only: bool = False
 
     def validate(
         self,
@@ -174,6 +178,7 @@ class FlightWorkbench:
         self.dataset_min_date: str | None = stats["dataset_min_date"]
         self.dataset_max_date: str | None = stats["dataset_max_date"]
         self._stand_options: list[str] = list(stats["stand_options"])
+        self._graph_stand_options: list[str] = sorted(self.airport_graph.stand_to_edges)
         self._runway_options: list[str] = list(stats.get("runway_options", ()))
 
         self.items: Any = _OnDemandItemsProxy(self)
@@ -195,7 +200,7 @@ class FlightWorkbench:
             graph_id=self.match_tasks.graph_id,
             lock=self.lock,
             items=self.items,
-            results=self.match_tasks.results,
+            results=self.match_tasks,
             page_out_of_range_cls=CataloguePageOutOfRange,
             resolve_items=self._resolve_items_batch,
         )
@@ -312,28 +317,8 @@ class FlightWorkbench:
         flight = self._flight(key)
         movement = flight.movement
         if movement is None or movement not in STAND_COLUMNS:
-            return StandRecommendations(high=[], medium=[])
-        _, column = STAND_COLUMNS[movement]
-        event = flight.actual_dep if movement == "departure" else flight.actual_arr
-        if flight.stand_ref or (flight.od_error and column in flight.od_error) or event is None:
-            return StandRecommendations(high=[], medium=[])
-        high = self._stand_geometry.candidates(flight, event)
-        history = (
-            self.flight_database.stands.historical_candidates(
-                movement, flight.flight_id, flight.number, event, flight.a_num
-            )
-            if flight.number
-            else []
-        )
-        spatial_stands = {candidate.stand for candidate in high}
-        return StandRecommendations(
-            high=high,
-            medium=[
-                HistoricalStandCandidate(stand=stand, uses=uses, total=total)
-                for stand, uses, total in history
-                if stand not in spatial_stands
-            ],
-        )
+            return StandRecommendations(high=[])
+        return StandRecommendations(high=self._stand_geometry.candidates(flight))
 
     def update_stand(self, key: str, stand: str | None) -> None:
         stand = (stand.strip() or None) if stand is not None else None
@@ -356,10 +341,6 @@ class FlightWorkbench:
                 with self.flight_database.postgres.transaction() as tx:
                     StandRepository(tx).update(movement_type, flight_id, stand)
                     FlightMatchResultRepository(tx).delete_one(graph_id, movement_type, flight_id)
-                    RouteLibraryRepository(tx).remove_flight_matches(
-                        graph_id,
-                        [(movement_type, flight_id)],
-                    )
             except self.flight_database.database_error as error:
                 raise RuntimeError("机位更新事务失败") from error
             self._item_cache[key] = replace(
@@ -371,15 +352,62 @@ class FlightWorkbench:
             )
             self.match_tasks.clear_ephemeral(key)
         try:
-            stats = self.flight_database.catalogue.dataset_stats(
-                display_timezone=self.display_timezone
-            )
+            stand_options = self.flight_database.catalogue.distinct_stands()
         except self.flight_database.database_error as error:
             logger.warning("机位已更新，刷新航班筛选选项失败", exc_info=error)
             return
         with self.lock:
-            self._stand_options = list(stats["stand_options"])
-            self._runway_options = list(stats.get("runway_options", ()))
+            self._stand_options = list(stand_options)
+
+    def update_stands_batch(
+        self, flight_keys: Sequence[str], stand: str | None
+    ) -> dict[str, int]:
+        deduped = list(dict.fromkeys(flight_keys))
+        if not deduped:
+            raise ValueError("flight_keys 不能为空")
+        if self.flight_database.read_only:
+            raise ValueError("当前数据库为只读模式，无法修改机位")
+        normalized = (stand.strip() or None) if stand is not None else None
+        resolved = self._resolve_items_batch(deduped)
+        missing = [key for key in deduped if key not in resolved]
+        if missing:
+            raise KeyError(f"未知 flight_key: {missing[0]}")
+        for key in deduped:
+            if not resolved[key].can_edit_stand:
+                raise ValueError("所选航班包含不可编辑机位的记录")
+        pairs = [(resolved[key].movement_type, resolved[key].flight_id) for key in deduped]
+        graph_id = self.routes_service.graph_id
+        with self.lock:
+            for key in deduped:
+                if self.match_tasks.is_active(key):
+                    raise ActiveMatchConflict(
+                        "所选航班包含正在匹配中的记录，请等待匹配完成后再修改机位"
+                    )
+            try:
+                with self.flight_database.postgres.transaction() as tx:
+                    updated = StandRepository(tx).update_batch(pairs, normalized)
+                    FlightMatchResultRepository(tx).delete_many(graph_id, pairs)
+            except self.flight_database.database_error as error:
+                raise RuntimeError("机位批量更新事务失败") from error
+            for key in deduped:
+                current = self._item_cache.get(key, resolved[key])
+                _, column = STAND_COLUMNS[current.movement_type]
+                self._item_cache[key] = replace(
+                    current,
+                    stand_position=normalized,
+                    inconsistent_fields=tuple(
+                        name for name in current.inconsistent_fields if name != column
+                    ),
+                )
+                self.match_tasks.clear_ephemeral(key)
+        try:
+            stand_options = self.flight_database.catalogue.distinct_stands()
+        except self.flight_database.database_error as error:
+            logger.warning("机位批量更新成功，刷新航班筛选选项失败", exc_info=error)
+            return {"updated": updated}
+        with self.lock:
+            self._stand_options = list(stand_options)
+        return {"updated": updated}
 
     def _status_key_constraints(
         self,
@@ -412,6 +440,55 @@ class FlightWorkbench:
             overridden_keys=tuple(statuses),
         )
 
+    def _match_status_filter(
+        self, filters: FlightFilter
+    ) -> tuple[FlightMatchStatusFilter | None, bool]:
+        """Build a SQL-pushed match status filter; second element True means guaranteed empty."""
+        status = filters.status
+        failure_type = filters.failure_type
+        if filters.rejected_routes_only:
+            if failure_type or status not in (None, "success"):
+                return None, True
+            effective_status: str | None = "success"
+            effective_failure: str | None = None
+        elif failure_type:
+            if status and status != "failed":
+                return None, True
+            effective_status = "failed"
+            effective_failure = failure_type
+        elif status:
+            effective_status = status
+            effective_failure = None
+        else:
+            return None, False
+
+        memory_snapshot = self.match_tasks.memory_results_snapshot()
+        overridden_keys = tuple(memory_snapshot)
+        if effective_failure is not None:
+            matched_memory_keys = tuple(
+                key
+                for key, item in memory_snapshot.items()
+                if item.status == "failed" and item.failure_type == effective_failure
+            )
+        else:
+            matched_memory_keys = tuple(
+                key
+                for key, item in memory_snapshot.items()
+                if item.status == effective_status
+            )
+        if effective_status in {"queued", "matching"} and not matched_memory_keys:
+            return None, True
+        return (
+            FlightMatchStatusFilter(
+                graph_id=self.match_tasks.graph_id,
+                status=effective_status,
+                failure_type=effective_failure,
+                matched_memory_keys=matched_memory_keys,
+                overridden_keys=overridden_keys,
+            ),
+            False,
+        )
+
     def catalogue(
         self,
         filters: FlightFilter = FlightFilter(),
@@ -424,19 +501,17 @@ class FlightWorkbench:
         if page < 1 or page_size < 1 or page_size > 100:
             raise ValueError("page must be >= 1 and page_size must be between 1 and 100")
         filters = filters.validate(self.dataset_max_points)
-        include_keys, exclude_keys = self._status_key_constraints(
-            filters.status,
-            filters.failure_type,
-            rejected_routes_only=filters.rejected_routes_only,
-        )
+        status_filter, empty_result = self._match_status_filter(filters)
         start = (page - 1) * page_size
-        page_pairs, total = self.flight_database.catalogue.query_page(
+        page_rows, total, issue_count = self.flight_database.catalogue.query_catalogue_page(
+            result_graph_id=self.match_tasks.graph_id,
             movement=filters.movement_type,
             query=filters.query,
             route_id=filters.route_id,
             min_points=filters.min_points,
             max_points=filters.max_points,
             stands=filters.stands,
+            valid_stands=self._graph_stand_options if filters.invalid_stand_only else None,
             runways=filters.runways,
             start_date=filters.start_date,
             end_date=filters.end_date,
@@ -444,9 +519,8 @@ class FlightWorkbench:
             rejected_route_graph_id=(
                 self.routes_service.graph_id if filters.rejected_routes_only else None
             ),
-            match_success=self._match_success_filter(filters),
-            include_keys=include_keys,
-            exclude_keys=exclude_keys,
+            match_status_filter=status_filter,
+            include_keys=[] if empty_result else None,
             display_timezone=self.display_timezone,
             sort_by=sort_by,
             sort_dir=sort_dir,
@@ -459,19 +533,27 @@ class FlightWorkbench:
         if not total_pages and page != 1:
             raise CataloguePageOutOfRange(page, 0)
 
-        issue_map = self._issue_map()
-        match_map = self.match_tasks.results_public_batch([key for key, _ in page_pairs])
+        memory_matches = self.match_tasks.in_memory_public_batch(
+            [entry.flight_key for entry in page_rows]
+        )
         rows = []
         with self.lock:
-            for key, summary in page_pairs:
+            for entry in page_rows:
+                key = entry.flight_key
+                summary = entry.summary
                 item = self._summary_to_item(key, summary)
                 self._item_cache[key] = item
                 row = asdict(item)
                 row["start_time"] = summary.start_time.astimezone(self._display_tz).isoformat()
                 row["end_time"] = summary.end_time.astimezone(self._display_tz).isoformat()
-                row["is_issue"] = key in issue_map
-                row["issue_reason"] = issue_map.get(key)
-                rows.append({**row, "match": match_map[key]})
+                row["is_issue"] = entry.is_issue
+                row["issue_reason"] = entry.issue_reason
+                match_public = (
+                    memory_matches.get(key)
+                    or entry.match_public
+                    or MatchResultItem(key).public()
+                )
+                rows.append({**row, "match": match_public})
             stand_options = list(self._stand_options)
             runway_options = list(self._runway_options)
 
@@ -479,8 +561,9 @@ class FlightWorkbench:
         return {
             "items": rows,
             "stand_options": stand_options,
+            "graph_stand_options": list(self._graph_stand_options),
             "runway_options": runway_options,
-            "issue_count": len(issue_map),
+            "issue_count": issue_count,
             "can_edit_issues": not self.flight_database.read_only,
             "total": total,
             "total_pages": total_pages,
@@ -504,11 +587,9 @@ class FlightWorkbench:
     ) -> dict[str, Any]:
         """Return the fixed key set matching the currently committed filters."""
         filters = filters.validate(self.dataset_max_points)
-        include_keys, exclude_keys = self._status_key_constraints(
-            filters.status,
-            filters.failure_type,
-            rejected_routes_only=filters.rejected_routes_only,
-        )
+        status_filter, empty_result = self._match_status_filter(filters)
+        if empty_result:
+            return {"flight_keys": [], "count": 0}
         keys = self.flight_database.catalogue.query_flight_keys(
             movement=filters.movement_type,
             query=filters.query,
@@ -516,6 +597,7 @@ class FlightWorkbench:
             min_points=filters.min_points,
             max_points=filters.max_points,
             stands=filters.stands,
+            valid_stands=self._graph_stand_options if filters.invalid_stand_only else None,
             runways=filters.runways,
             start_date=filters.start_date,
             end_date=filters.end_date,
@@ -523,9 +605,7 @@ class FlightWorkbench:
             rejected_route_graph_id=(
                 self.routes_service.graph_id if filters.rejected_routes_only else None
             ),
-            match_success=self._match_success_filter(filters),
-            include_keys=include_keys,
-            exclude_keys=exclude_keys,
+            match_status_filter=status_filter,
             display_timezone=self.display_timezone,
         )
         return {"flight_keys": keys, "count": len(keys)}
@@ -629,7 +709,7 @@ class FlightWorkbench:
                 trajectories_by_pair[(movement, fid)] = coords
 
         resolved_keys = [key for key in deduped if key in resolved]
-        results_by_key = self.match_tasks.get_results_batch(resolved_keys)
+        compact_results = self.match_tasks.compact_results_batch(resolved_keys)
 
         items: list[dict[str, Any]] = []
         missing_keys: list[str] = []
@@ -639,21 +719,12 @@ class FlightWorkbench:
                 missing_keys.append(key)
                 continue
             coords = trajectories_by_pair.get((item.movement_type, item.flight_id), [])
-            result = results_by_key.get(key)
-            valid = (
-                result is not None
-                and result.status == "success"
-                and result.graph_id == self.match_tasks.graph_id
-                and result.path is not None
-            )
-            path_edges = (
-                [(edge.from_, edge.to_, edge.key_) for edge in result.path]
-                if valid and result is not None and result.path is not None
-                else None
-            )
-            match_public = (
-                result.public() if result is not None else MatchResultItem(key).public()
-            )
+            match_entry = compact_results.get(key)
+            if match_entry is not None:
+                match_public, path_edges = match_entry
+            else:
+                match_public = MatchResultItem(key).public()
+                path_edges = None
             items.append(
                 {
                     "flight_key": key,

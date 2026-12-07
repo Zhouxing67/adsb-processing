@@ -241,7 +241,7 @@ WITH per_flight AS (
             FILTER (WHERE org_runway IS NOT NULL) AS org_runways,
         ARRAY_AGG(DISTINCT dst_runway ORDER BY dst_runway)
             FILTER (WHERE dst_runway IS NOT NULL) AS dst_runways,
-        CASE WHEN COUNT(DISTINCT stand_raw) = 1 THEN MIN(stand_raw) END AS raw_stand_position,
+        CASE WHEN COUNT(DISTINCT stand_raw) = 1 THEN MIN(stand_raw) END AS stand,
         COUNT(DISTINCT stand_raw)::INTEGER AS stand_count,
         ARRAY_AGG(DISTINCT stand_raw ORDER BY stand_raw)
             FILTER (WHERE stand_raw IS NOT NULL) AS stands,
@@ -259,14 +259,14 @@ WITH per_flight AS (
 INSERT INTO public.flights (
     movement, flight_id, number, number_count, a_num, r_type,
     org_name, dst_name, org_runway, dst_runway,
-    raw_stand_position, stand_count, conflict_fields,
+    stand, stand_count, conflict_fields,
     sche_dep, sche_arr, actual_dep, actual_arr,
     start_time, end_time, point_count, effective_point_count, source_month
 )
 SELECT
     movement, flight_id, number, number_count, a_num, r_type,
     org_name, dst_name, org_runway, dst_runway,
-    raw_stand_position, stand_count,
+    stand, stand_count,
     jsonb_strip_nulls(jsonb_build_object(
         'number',
         CASE WHEN cardinality(numbers) > 1 THEN to_jsonb(numbers) END,
@@ -290,7 +290,7 @@ ON CONFLICT (movement, flight_id) DO UPDATE SET
     dst_name = COALESCE(EXCLUDED.dst_name, public.flights.dst_name),
     org_runway = COALESCE(EXCLUDED.org_runway, public.flights.org_runway),
     dst_runway = COALESCE(EXCLUDED.dst_runway, public.flights.dst_runway),
-    raw_stand_position = COALESCE(EXCLUDED.raw_stand_position, public.flights.raw_stand_position),
+    stand = COALESCE(EXCLUDED.stand, public.flights.stand),
     stand_count = CASE
         WHEN EXCLUDED.stand_count > 0 THEN EXCLUDED.stand_count
         ELSE public.flights.stand_count

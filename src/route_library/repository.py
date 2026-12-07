@@ -20,8 +20,8 @@ from .models import (
 )
 
 ROUTE_LIBRARY_TABLE = "public.route_library"
-ROUTE_FLIGHT_MATCHES_TABLE = "public.route_flight_matches"
-ROUTE_LIBRARY_COLUMNS = (
+FLIGHT_MATCH_RESULTS_TABLE = "public.flight_match_results"
+ROUTE_LIBRARY_INSERT_COLUMNS = (
     "route_id",
     "graph_id",
     "movement",
@@ -31,36 +31,39 @@ ROUTE_LIBRARY_COLUMNS = (
     "edges_json",
     "edge_count",
     "total_length_m",
-    "flight_count",
     "status",
     "source",
     "note",
     "created_at",
     "updated_at",
 )
-ROUTE_LIBRARY_SUMMARY_COLUMNS = (
-    "route_id",
-    "graph_id",
-    "movement",
-    "stand_ref",
-    "runway_ref",
-    "runway_interface_node",
-    "edge_count",
-    "total_length_m",
-    "flight_count",
-    "status",
-    "source",
-    "note",
-    "created_at",
-    "updated_at",
+_ROUTE_SELECT_COLUMNS = (
+    "r.route_id, r.graph_id, r.movement, r.stand_ref, r.runway_ref, "
+    "r.runway_interface_node, r.edges_json, r.edge_count, r.total_length_m, "
+    "COALESCE(fc.flight_count, 0) AS flight_count, "
+    "r.status, r.source, r.note, r.created_at, r.updated_at"
+)
+_ROUTE_SUMMARY_SELECT_COLUMNS = (
+    "r.route_id, r.graph_id, r.movement, r.stand_ref, r.runway_ref, "
+    "r.runway_interface_node, r.edge_count, r.total_length_m, "
+    "COALESCE(fc.flight_count, 0) AS flight_count, "
+    "r.status, r.source, r.note, r.created_at, r.updated_at"
+)
+_ROUTE_COUNT_JOIN = (
+    "LEFT JOIN ("
+    f"SELECT route_id, COUNT(*)::INTEGER AS flight_count "
+    f"FROM {FLIGHT_MATCH_RESULTS_TABLE} "
+    "WHERE route_id IS NOT NULL "
+    "GROUP BY route_id"
+    ") AS fc ON fc.route_id = r.route_id"
 )
 BATCH_INSERT_SIZE = 1000
 ROUTE_SORT_COLUMNS: dict[str, str] = {
-    "flight_count": "flight_count",
-    "total_length_m": "total_length_m",
-    "edge_count": "edge_count",
+    "flight_count": "COALESCE(fc.flight_count, 0)",
+    "total_length_m": "r.total_length_m",
+    "edge_count": "r.edge_count",
 }
-DEFAULT_ROUTE_ORDER_BY = "movement, stand_ref, runway_ref, total_length_m, route_id"
+DEFAULT_ROUTE_ORDER_BY = "r.movement, r.stand_ref, r.runway_ref, r.total_length_m, r.route_id"
 
 
 def _route_order_by(sort_by: str | None, sort_dir: str | None) -> str:
@@ -112,7 +115,7 @@ class RouteLibraryRepository:
         now = datetime.now(timezone.utc)
         inserted = 0
         existing = 0
-        columns = ", ".join(ROUTE_LIBRARY_COLUMNS)
+        columns = ", ".join(ROUTE_LIBRARY_INSERT_COLUMNS)
         for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
             chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
             rows = connection.execute(
@@ -128,7 +131,6 @@ class RouteLibraryRepository:
                     CAST(:edges_jsons AS TEXT[]),
                     CAST(:edge_counts AS INTEGER[]),
                     CAST(:total_lengths AS DOUBLE PRECISION[]),
-                    CAST(:flight_counts AS INTEGER[]),
                     CAST(:statuses AS TEXT[]),
                     CAST(:sources AS TEXT[]),
                     CAST(:notes AS TEXT[]),
@@ -148,7 +150,6 @@ class RouteLibraryRepository:
                     "edges_jsons": [e.edges_json for e in chunk],
                     "edge_counts": [e.edge_count for e in chunk],
                     "total_lengths": [e.total_length_m for e in chunk],
-                    "flight_counts": [e.flight_count for e in chunk],
                     "statuses": [e.status.value for e in chunk],
                     "sources": [e.source.value for e in chunk],
                     "notes": [e.note for e in chunk],
@@ -161,7 +162,7 @@ class RouteLibraryRepository:
             existing += len(chunk) - chunk_inserted
         return inserted, existing
 
-    def _insert_flight_matches(
+    def _bind_flight_matches(
         self,
         connection: Any,
         flight_matches: Sequence[RouteFlightMatch],
@@ -170,53 +171,26 @@ class RouteLibraryRepository:
             return
         deduped = list(
             {
-                (item.route_id, item.movement, item.flight_id): item
+                (item.movement, item.flight_id): item
                 for item in flight_matches
             }.values()
         )
-        incoming_route_ids = list(dict.fromkeys(item.route_id for item in deduped))
-        incoming_pairs = list(dict.fromkeys((item.movement, item.flight_id) for item in deduped))
-        removed_route_ids: list[str] = []
-        for offset in range(0, len(incoming_pairs), BATCH_INSERT_SIZE):
-            pair_chunk = incoming_pairs[offset : offset + BATCH_INSERT_SIZE]
-            rows = connection.execute(
-                f"""
-                WITH incoming_graphs AS (
-                    SELECT DISTINCT graph_id
-                    FROM {ROUTE_LIBRARY_TABLE}
-                    WHERE route_id = ANY(CAST(:incoming_route_ids AS TEXT[]))
-                )
-                DELETE FROM {ROUTE_FLIGHT_MATCHES_TABLE} AS rfm
-                USING {ROUTE_LIBRARY_TABLE} AS rl,
-                      incoming_graphs AS ig,
-                      UNNEST(
-                          CAST(:movements AS TEXT[]),
-                          CAST(:flight_ids AS TEXT[])
-                      ) AS target(movement, flight_id)
-                WHERE rfm.route_id = rl.route_id
-                  AND rl.graph_id = ig.graph_id
-                  AND rfm.movement = target.movement
-                  AND rfm.flight_id = target.flight_id
-                RETURNING rfm.route_id
-                """,
-                {
-                    "incoming_route_ids": incoming_route_ids,
-                    "movements": [movement for movement, _ in pair_chunk],
-                    "flight_ids": [flight_id for _, flight_id in pair_chunk],
-                },
-            ).fetchall()
-            removed_route_ids.extend(str(row[0]) for row in rows)
         for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
             chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
             connection.execute(
                 f"""
-                INSERT INTO {ROUTE_FLIGHT_MATCHES_TABLE} (route_id, movement, flight_id)
-                SELECT * FROM UNNEST(
-                    CAST(:route_ids AS TEXT[]),
-                    CAST(:movements AS TEXT[]),
-                    CAST(:flight_ids AS TEXT[])
-                )
-                ON CONFLICT (route_id, movement, flight_id) DO NOTHING
+                UPDATE {FLIGHT_MATCH_RESULTS_TABLE} AS fmr
+                SET route_id = target.route_id
+                FROM {ROUTE_LIBRARY_TABLE} AS rl,
+                     UNNEST(
+                         CAST(:route_ids AS TEXT[]),
+                         CAST(:movements AS TEXT[]),
+                         CAST(:flight_ids AS TEXT[])
+                     ) AS target(route_id, movement, flight_id)
+                WHERE rl.route_id = target.route_id
+                  AND fmr.graph_id = rl.graph_id
+                  AND fmr.movement = target.movement
+                  AND fmr.flight_id = target.flight_id
                 """,
                 {
                     "route_ids": [item.route_id for item in chunk],
@@ -224,73 +198,6 @@ class RouteLibraryRepository:
                     "flight_ids": [item.flight_id for item in chunk],
                 },
             )
-        affected_route_ids = list(dict.fromkeys([*removed_route_ids, *incoming_route_ids]))
-        self._sync_flight_counts(connection, affected_route_ids)
-
-    def _sync_flight_counts(
-        self,
-        connection: Any,
-        route_ids: Sequence[str],
-    ) -> None:
-        deduped = list(dict.fromkeys(route_ids))
-        for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
-            chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
-            connection.execute(
-                f"""
-                UPDATE {ROUTE_LIBRARY_TABLE} AS r
-                SET flight_count = COALESCE(counts.cnt, 0)
-                FROM UNNEST(CAST(:route_ids AS TEXT[])) AS target(route_id)
-                LEFT JOIN (
-                    SELECT route_id, COUNT(*)::INTEGER AS cnt
-                    FROM {ROUTE_FLIGHT_MATCHES_TABLE}
-                    WHERE route_id = ANY(CAST(:route_ids AS TEXT[]))
-                    GROUP BY route_id
-                ) AS counts
-                  ON counts.route_id = target.route_id
-                WHERE r.route_id = target.route_id
-                """,
-                {"route_ids": chunk},
-            )
-
-    def remove_flight_matches(
-        self,
-        graph_id: str,
-        pairs: Sequence[tuple[str, str]],
-    ) -> int:
-        """Delete flight-route bindings for ``pairs`` in ``graph_id`` and resync flight_count."""
-        deduped = list(dict.fromkeys(pairs))
-        if not deduped:
-            return 0
-        deleted = 0
-        affected_route_ids: list[str] = []
-        with self._database.connection(write=True) as conn:
-            for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
-                chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
-                rows = conn.execute(
-                    f"""
-                    DELETE FROM {ROUTE_FLIGHT_MATCHES_TABLE} AS rfm
-                    USING {ROUTE_LIBRARY_TABLE} AS rl,
-                          UNNEST(
-                              CAST(:movements AS TEXT[]),
-                              CAST(:flight_ids AS TEXT[])
-                          ) AS target(movement, flight_id)
-                    WHERE rfm.route_id = rl.route_id
-                      AND rl.graph_id = :graph_id
-                      AND rfm.movement = target.movement
-                      AND rfm.flight_id = target.flight_id
-                    RETURNING rfm.route_id
-                    """,
-                    {
-                        "graph_id": graph_id,
-                        "movements": [movement for movement, _ in chunk],
-                        "flight_ids": [flight_id for _, flight_id in chunk],
-                    },
-                ).fetchall()
-                deleted += len(rows)
-                affected_route_ids.extend(str(row[0]) for row in rows)
-            if affected_route_ids:
-                self._sync_flight_counts(conn, affected_route_ids)
-        return deleted
 
     def upsert_routes(
         self,
@@ -306,7 +213,7 @@ class RouteLibraryRepository:
             return 0, 0
         with self._database.connection(write=True) as connection:
             inserted, existing = self._insert_entries(connection, entries)
-            self._insert_flight_matches(connection, flight_matches)
+            self._bind_flight_matches(connection, flight_matches)
             return inserted, existing
 
     def replace_candidates(
@@ -329,14 +236,21 @@ class RouteLibraryRepository:
                 {"graph_id": graph_id, "status": RouteStatus.CANDIDATE.value},
             ).fetchall()
             inserted, existing = self._insert_entries(connection, entries)
-            self._insert_flight_matches(connection, flight_matches)
+            self._bind_flight_matches(connection, flight_matches)
             return len(deleted_rows), inserted, existing
 
     def get(self, route_id: str) -> RouteEntry | None:
-        columns = ", ".join(ROUTE_LIBRARY_COLUMNS)
         with self._database.connection() as conn:
             row = conn.execute(
-                f"SELECT {columns} FROM {ROUTE_LIBRARY_TABLE} WHERE route_id = :route_id",
+                f"SELECT {_ROUTE_SELECT_COLUMNS} "
+                f"FROM {ROUTE_LIBRARY_TABLE} AS r "
+                f"LEFT JOIN ("
+                f"SELECT route_id, COUNT(*)::INTEGER AS flight_count "
+                f"FROM {FLIGHT_MATCH_RESULTS_TABLE} "
+                f"WHERE route_id = :route_id "
+                f"GROUP BY route_id"
+                f") AS fc ON fc.route_id = r.route_id "
+                "WHERE r.route_id = :route_id",
                 {"route_id": route_id},
             ).mappings().fetchone()
             return _row_to_entry(row) if row is not None else None
@@ -351,16 +265,23 @@ class RouteLibraryRepository:
         deduped = list(dict.fromkeys(route_ids))
         if not deduped:
             return []
-        columns = ", ".join(ROUTE_LIBRARY_COLUMNS)
-        clauses = ["route_id = ANY(CAST(:route_ids AS TEXT[]))"]
+        clauses = ["r.route_id = ANY(CAST(:route_ids AS TEXT[]))"]
         params: dict[str, Any] = {"route_ids": deduped}
         if graph_id is not None:
-            clauses.append("graph_id = :graph_id")
+            clauses.append("r.graph_id = :graph_id")
             params["graph_id"] = graph_id
         where = " AND ".join(clauses)
         with self._database.connection() as conn:
             rows = conn.execute(
-                f"SELECT {columns} FROM {ROUTE_LIBRARY_TABLE} WHERE {where}",
+                f"SELECT {_ROUTE_SELECT_COLUMNS} "
+                f"FROM {ROUTE_LIBRARY_TABLE} AS r "
+                f"LEFT JOIN ("
+                f"SELECT route_id, COUNT(*)::INTEGER AS flight_count "
+                f"FROM {FLIGHT_MATCH_RESULTS_TABLE} "
+                f"WHERE route_id = ANY(CAST(:route_ids AS TEXT[])) "
+                f"GROUP BY route_id"
+                f") AS fc ON fc.route_id = r.route_id "
+                f"WHERE {where}",
                 params,
             ).mappings()
             by_id = {str(row["route_id"]): _row_to_entry(row) for row in rows}
@@ -370,7 +291,7 @@ class RouteLibraryRepository:
         """Return all deduplicated ``(movement, flight_id)`` pairs matching ``route_id``."""
         with self._database.connection() as connection:
             rows = connection.execute(
-                f"SELECT movement, flight_id FROM {ROUTE_FLIGHT_MATCHES_TABLE} "
+                f"SELECT movement, flight_id FROM {FLIGHT_MATCH_RESULTS_TABLE} "
                 "WHERE route_id = :route_id ORDER BY movement, flight_id",
                 {"route_id": route_id},
             ).fetchall()
@@ -406,19 +327,19 @@ class RouteLibraryRepository:
         clauses: list[str] = []
         params: dict[str, Any] = {}
         if graph_id is not None:
-            clauses.append("graph_id = :graph_id")
+            clauses.append("r.graph_id = :graph_id")
             params["graph_id"] = graph_id
         if movement is not None:
-            clauses.append("movement = :movement")
+            clauses.append("r.movement = :movement")
             params["movement"] = normalize_movement(movement)
         if stand_refs is not None:
             normalized_stands = list(dict.fromkeys(normalize_stand_ref(ref) for ref in stand_refs))
             if not normalized_stands:
                 return []
-            clauses.append("stand_ref = ANY(CAST(:stand_refs AS TEXT[]))")
+            clauses.append("r.stand_ref = ANY(CAST(:stand_refs AS TEXT[]))")
             params["stand_refs"] = normalized_stands
         elif stand_ref is not None:
-            clauses.append("stand_ref = :stand_ref")
+            clauses.append("r.stand_ref = :stand_ref")
             params["stand_ref"] = normalize_stand_ref(stand_ref)
         if runway_refs is not None:
             normalized_runways = list(
@@ -428,37 +349,37 @@ class RouteLibraryRepository:
             )
             if not normalized_runways:
                 return []
-            clauses.append("runway_ref = ANY(CAST(:runway_refs AS TEXT[]))")
+            clauses.append("r.runway_ref = ANY(CAST(:runway_refs AS TEXT[]))")
             params["runway_refs"] = normalized_runways
         elif runway_ref is not None:
-            clauses.append("runway_ref = :runway_ref")
+            clauses.append("r.runway_ref = :runway_ref")
             params["runway_ref"] = normalize_runway_ref(runway_ref)
         if status is not None:
-            clauses.append("status = :status")
+            clauses.append("r.status = :status")
             params["status"] = RouteStatus(status).value
         elif exclude_rejected:
-            clauses.append("status <> :rejected_status")
+            clauses.append("r.status <> :rejected_status")
             params["rejected_status"] = RouteStatus.REJECTED.value
         search = query.strip().casefold()
         if search:
             clauses.append(
                 "("
-                "strpos(lower(route_id), :search) > 0 "
-                "OR strpos(lower(stand_ref), :search) > 0 "
-                "OR strpos(lower(COALESCE(runway_ref, '')), :search) > 0 "
-                "OR strpos(lower(runway_interface_node), :search) > 0 "
-                "OR strpos(lower(COALESCE(note, '')), :search) > 0"
+                "strpos(lower(r.route_id), :search) > 0 "
+                "OR strpos(lower(r.stand_ref), :search) > 0 "
+                "OR strpos(lower(COALESCE(r.runway_ref, '')), :search) > 0 "
+                "OR strpos(lower(r.runway_interface_node), :search) > 0 "
+                "OR strpos(lower(COALESCE(r.note, '')), :search) > 0"
                 ")"
             )
             params["search"] = search
 
-        columns = ", ".join(ROUTE_LIBRARY_COLUMNS)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._database.connection() as connection:
             rows = connection.execute(
-                f"SELECT {columns} FROM {ROUTE_LIBRARY_TABLE}{where} "
-                "ORDER BY movement, runway_ref, "
-                "flight_count DESC, total_length_m, route_id",
+                f"SELECT {_ROUTE_SELECT_COLUMNS} "
+                f"FROM {ROUTE_LIBRARY_TABLE} AS r {_ROUTE_COUNT_JOIN}{where} "
+                "ORDER BY r.movement, r.runway_ref, "
+                "COALESCE(fc.flight_count, 0) DESC, r.total_length_m, r.route_id",
                 params,
             ).mappings()
             return [_row_to_entry(row) for row in rows]
@@ -505,101 +426,135 @@ class RouteLibraryRepository:
         scope_clauses: list[str] = []
         scope_params: dict[str, Any] = {}
         if graph_id is not None:
-            scope_clauses.append("graph_id = :graph_id")
+            scope_clauses.append("r.graph_id = :graph_id")
             scope_params["graph_id"] = graph_id
         scope_where = f" WHERE {' AND '.join(scope_clauses)}" if scope_clauses else ""
 
         filter_clauses = list(scope_clauses)
         filter_params = dict(scope_params)
         if movement is not None:
-            filter_clauses.append("movement = :movement")
+            filter_clauses.append("r.movement = :movement")
             filter_params["movement"] = normalize_movement(movement)
         if stand_ref is not None:
-            filter_clauses.append("stand_ref = :stand_ref")
+            filter_clauses.append("r.stand_ref = :stand_ref")
             filter_params["stand_ref"] = normalize_stand_ref(stand_ref)
         if stand_refs is not None:
             normalized_stands = [normalize_stand_ref(item) for item in stand_refs]
-            filter_clauses.append("stand_ref = ANY(CAST(:stand_refs AS TEXT[]))")
+            filter_clauses.append("r.stand_ref = ANY(CAST(:stand_refs AS TEXT[]))")
             filter_params["stand_refs"] = normalized_stands
         if runway_ref is not None:
-            filter_clauses.append("runway_ref = :runway_ref")
+            filter_clauses.append("r.runway_ref = :runway_ref")
             filter_params["runway_ref"] = normalize_runway_ref(runway_ref)
         if runway_refs is not None:
             normalized_runways = [normalize_runway_ref(item) for item in runway_refs]
-            filter_clauses.append("runway_ref = ANY(CAST(:runway_refs AS TEXT[]))")
+            filter_clauses.append("r.runway_ref = ANY(CAST(:runway_refs AS TEXT[]))")
             filter_params["runway_refs"] = normalized_runways
         if runway_interface_node is not None:
-            filter_clauses.append("runway_interface_node = :runway_interface_node")
+            filter_clauses.append("r.runway_interface_node = :runway_interface_node")
             filter_params["runway_interface_node"] = runway_interface_node
         if runway_interface_nodes:
             filter_clauses.append(
-                "runway_interface_node = ANY(CAST(:runway_interface_nodes AS TEXT[]))"
+                "r.runway_interface_node = ANY(CAST(:runway_interface_nodes AS TEXT[]))"
             )
             filter_params["runway_interface_nodes"] = list(runway_interface_nodes)
         if status is not None:
-            filter_clauses.append("status = :status")
+            filter_clauses.append("r.status = :status")
             filter_params["status"] = RouteStatus(status).value
         search = query.strip().casefold()
         if search:
             filter_clauses.append(
                 "("
-                "strpos(lower(route_id), :search) > 0 "
-                "OR strpos(lower(stand_ref), :search) > 0 "
-                "OR strpos(lower(runway_ref), :search) > 0 "
-                "OR strpos(lower(runway_interface_node), :search) > 0 "
-                "OR strpos(lower(COALESCE(note, '')), :search) > 0"
+                "strpos(lower(r.route_id), :search) > 0 "
+                "OR strpos(lower(r.stand_ref), :search) > 0 "
+                "OR strpos(lower(r.runway_ref), :search) > 0 "
+                "OR strpos(lower(r.runway_interface_node), :search) > 0 "
+                "OR strpos(lower(COALESCE(r.note, '')), :search) > 0"
                 ")"
             )
             filter_params["search"] = search
 
         filter_where = f" WHERE {' AND '.join(filter_clauses)}" if filter_clauses else ""
-        columns = ", ".join(ROUTE_LIBRARY_SUMMARY_COLUMNS)
         with self._database.connection() as connection:
-            stand_options = [
-                str(r[0])
-                for r in connection.execute(
-                    f"SELECT DISTINCT stand_ref FROM {ROUTE_LIBRARY_TABLE}{scope_where} "
-                    "ORDER BY stand_ref",
-                    scope_params,
-                ).fetchall()
-            ]
-            runway_options = [
-                str(r[0])
-                for r in connection.execute(
-                    f"SELECT DISTINCT runway_ref FROM {ROUTE_LIBRARY_TABLE}{scope_where} "
-                    "ORDER BY runway_ref",
-                    scope_params,
-                ).fetchall()
-            ]
-            runway_interface_options = [
-                str(row[0])
-                for row in connection.execute(
-                    f"SELECT DISTINCT runway_interface_node "
-                    f"FROM {ROUTE_LIBRARY_TABLE}{scope_where} ORDER BY runway_interface_node",
-                    scope_params,
-                ).fetchall()
-                if row[0]
-            ]
+            opt_row = connection.execute(
+                f"SELECT "
+                "ARRAY_AGG(DISTINCT r.stand_ref ORDER BY r.stand_ref), "
+                "ARRAY_AGG(DISTINCT r.runway_ref ORDER BY r.runway_ref), "
+                "ARRAY_AGG(DISTINCT r.runway_interface_node ORDER BY r.runway_interface_node) "
+                "FILTER ("
+                "WHERE r.runway_interface_node IS NOT NULL AND r.runway_interface_node <> ''"
+                ") "
+                f"FROM {ROUTE_LIBRARY_TABLE} AS r{scope_where}",
+                scope_params,
+            ).fetchone()
+            stand_options = [str(v) for v in (opt_row[0] or ())] if opt_row is not None else []
+            runway_options = [str(v) for v in (opt_row[1] or ())] if opt_row is not None else []
+            runway_interface_options = (
+                [str(v) for v in (opt_row[2] or ())] if opt_row is not None else []
+            )
             status_counts = {member.value: 0 for member in RouteStatus}
             for st_val, cnt in connection.execute(
-                f"SELECT status, COUNT(*) FROM {ROUTE_LIBRARY_TABLE}{scope_where} GROUP BY status",
+                f"SELECT r.status, COUNT(*) FROM {ROUTE_LIBRARY_TABLE} AS r{scope_where} "
+                "GROUP BY r.status",
                 scope_params,
             ).fetchall():
                 status_counts[str(st_val)] = int(cnt)
 
             total_row = connection.execute(
-                f"SELECT COUNT(*) FROM {ROUTE_LIBRARY_TABLE}{filter_where}",
+                f"SELECT COUNT(*) FROM {ROUTE_LIBRARY_TABLE} AS r{filter_where}",
                 filter_params,
             ).fetchone()
             total = int(total_row[0]) if total_row is not None else 0
 
-            page_rows = connection.execute(
-                f"SELECT {columns} FROM {ROUTE_LIBRARY_TABLE}{filter_where} "
-                f"ORDER BY {order_by} "
-                "LIMIT :limit OFFSET :offset",
-                {**filter_params, "limit": limit, "offset": offset},
-            ).mappings()
-            items = [self._summary_row_to_dict(row) for row in page_rows]
+            if total == 0 or offset >= total:
+                items: list[dict[str, Any]] = []
+            elif sort_by == "flight_count":
+                count_filter = (
+                    "WHERE route_id IS NOT NULL AND graph_id = :graph_id"
+                    if graph_id is not None
+                    else "WHERE route_id IS NOT NULL"
+                )
+                page_rows = connection.execute(
+                    f"SELECT {_ROUTE_SUMMARY_SELECT_COLUMNS} "
+                    f"FROM {ROUTE_LIBRARY_TABLE} AS r "
+                    f"LEFT JOIN ("
+                    f"SELECT route_id, COUNT(*)::INTEGER AS flight_count "
+                    f"FROM {FLIGHT_MATCH_RESULTS_TABLE} "
+                    f"{count_filter} "
+                    "GROUP BY route_id"
+                    ") AS fc ON fc.route_id = r.route_id"
+                    f"{filter_where} "
+                    f"ORDER BY {order_by} "
+                    "LIMIT :limit OFFSET :offset",
+                    {**filter_params, "limit": limit, "offset": offset},
+                ).mappings()
+                items = [self._summary_row_to_dict(row) for row in page_rows]
+            else:
+                page_rows = connection.execute(
+                    f"WITH page AS ("
+                    f"SELECT r.route_id, r.graph_id, r.movement, r.stand_ref, r.runway_ref, "
+                    f"r.runway_interface_node, r.edge_count, r.total_length_m, "
+                    f"r.status, r.source, r.note, r.created_at, r.updated_at "
+                    f"FROM {ROUTE_LIBRARY_TABLE} AS r{filter_where} "
+                    f"ORDER BY {order_by} "
+                    f"LIMIT :limit OFFSET :offset"
+                    f"), "
+                    f"numbered AS (SELECT *, ROW_NUMBER() OVER () AS _ord FROM page), "
+                    f"fc AS ("
+                    f"SELECT route_id, COUNT(*)::INTEGER AS flight_count "
+                    f"FROM {FLIGHT_MATCH_RESULTS_TABLE} "
+                    f"WHERE route_id IN (SELECT route_id FROM page) "
+                    f"GROUP BY route_id"
+                    f") "
+                    f"SELECT r.route_id, r.graph_id, r.movement, r.stand_ref, r.runway_ref, "
+                    f"r.runway_interface_node, r.edge_count, r.total_length_m, "
+                    f"COALESCE(fc.flight_count, 0) AS flight_count, "
+                    f"r.status, r.source, r.note, r.created_at, r.updated_at "
+                    f"FROM numbered AS r "
+                    f"LEFT JOIN fc ON fc.route_id = r.route_id "
+                    f"ORDER BY r._ord",
+                    {**filter_params, "limit": limit, "offset": offset},
+                ).mappings()
+                items = [self._summary_row_to_dict(row) for row in page_rows]
 
         return {
             "items": items,
@@ -673,7 +628,7 @@ class RouteLibraryRepository:
         filter_where = f" WHERE {' AND '.join(filter_clauses)}" if filter_clauses else ""
         with self._database.connection() as connection:
             rows = connection.execute(
-                f"SELECT route_id FROM {ROUTE_LIBRARY_TABLE}{filter_where} "
+                f"SELECT r.route_id FROM {ROUTE_LIBRARY_TABLE} AS r{filter_where} "
                 f"ORDER BY {DEFAULT_ROUTE_ORDER_BY}",
                 filter_params,
             ).fetchall()
@@ -690,15 +645,18 @@ class RouteLibraryRepository:
         """Update review status and note for an existing route."""
         normalized_status = RouteStatus(status).value
         now = datetime.now(timezone.utc)
-        columns = ", ".join(ROUTE_LIBRARY_COLUMNS)
         with self._database.connection(write=True) as conn:
             row = conn.execute(
-                f"UPDATE {ROUTE_LIBRARY_TABLE} "
+                f"UPDATE {ROUTE_LIBRARY_TABLE} AS r "
                 "SET status = :status, "
-                "note = CASE WHEN :clear_note THEN NULL ELSE COALESCE(:note, note) END, "
+                "note = CASE WHEN :clear_note THEN NULL ELSE COALESCE(:note, r.note) END, "
                 "updated_at = :updated_at "
-                "WHERE route_id = :route_id "
-                f"RETURNING {columns}",
+                "WHERE r.route_id = :route_id "
+                "RETURNING r.route_id, r.graph_id, r.movement, r.stand_ref, r.runway_ref, "
+                "r.runway_interface_node, r.edges_json, r.edge_count, r.total_length_m, "
+                f"(SELECT COUNT(*)::INTEGER FROM {FLIGHT_MATCH_RESULTS_TABLE} "
+                "WHERE route_id = r.route_id) AS flight_count, "
+                "r.status, r.source, r.note, r.created_at, r.updated_at",
                 {
                     "status": normalized_status,
                     "note": note,

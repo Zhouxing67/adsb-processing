@@ -507,9 +507,9 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
 
         with psycopg.connect(pg_dsn) as db:
             assert db.execute(
-                "SELECT stand_override, stand_is_overridden FROM public.flights "
+                "SELECT stand, stand_count FROM public.flights "
                 "WHERE movement = 'arrival' AND flight_id = 'same'"
-            ).fetchall() == [("009", True)]
+            ).fetchall() == [("009", 1)]
         restarted = FlightWorkbench(SmallGraph(), flight_database=store)
         assert restarted.detail(arrival)["fields"]["arr_stand_position"] == "009"
 
@@ -604,7 +604,7 @@ def test_flight_match_tasks_tracks_progress_and_preload_fallback(
         lock=threading.RLock(),
         config=MatchConfig(),
         validate_keys=lambda keys: set(keys) & {"good", "bad", "broken"},
-        load_flights_batch=lambda _keys: (_ for _ in ()).throw(RuntimeError("batch fail")),
+        load_flights_batch=lambda _keys: {"good": flights["good"]},
         workers=1,
     )
     submitted = tasks.submit(["good", "bad", "broken"])
@@ -617,6 +617,32 @@ def test_flight_match_tasks_tracks_progress_and_preload_fallback(
     assert progress["running"] == 0
     assert progress["success"] == 1
     assert progress["failed"] == 2
+
+    # Whole-batch loader failure must surface the original exception without per-flight retries.
+    load_one_calls = 0
+
+    def fail_if_called(_key: str) -> Flight:
+        nonlocal load_one_calls
+        load_one_calls += 1
+        raise AssertionError("should not fall back to per-flight loads on batch failure")
+
+    failing_tasks = FlightMatchTasks(
+        fail_if_called,
+        airport_graph=SmallGraph(),
+        lock=threading.RLock(),
+        config=MatchConfig(),
+        validate_keys=lambda keys: set(keys) & {"good", "bad"},
+        load_flights_batch=lambda _keys: (_ for _ in ()).throw(RuntimeError("batch fail")),
+        workers=1,
+    )
+    failed_sub = failing_tasks.submit(["good", "bad"])
+    failing_tasks.executor.shutdown(wait=True)
+    failed_status = failing_tasks.task_status([failed_sub["task_id"]])
+    assert load_one_calls == 0
+    assert failed_status["progress"]["failed"] == 2
+    good_res = failing_tasks.get_result("good")
+    assert good_res is not None
+    assert "batch fail" in (good_res.error or "")
     assert progress["complete"] is True
     assert progress["summary"]["total_flights"] == 3
     assert progress["summary"]["failure_counts"] == {"no_legal_path": 1, "system": 1}
@@ -654,5 +680,228 @@ def test_catalogue_and_selection_filter_by_multiple_runways_and_empty_runway() -
 
         selected = workbench.filtered_keys(FlightFilter(runways=("01", "")))
         assert selected["count"] == 2
+    finally:
+        workbench.close()
+
+
+def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> None:
+    graph = SmallGraph().graph
+    graph.add_node("2", pos=(116.001, 40.001))
+    graph.add_node("3", pos=(116.002, 40.002))
+    graph.add_edge(
+        "1", "2", aeroway="parking_position", ref="201A",
+        geometry=LineString([(116.0, 40.0), (116.001, 40.001)]),
+    )
+    graph.add_edge(
+        "2", "3", aeroway="parking_position", ref="202B",
+        geometry=LineString([(116.001, 40.001), (116.002, 40.002)]),
+    )
+    airport_graph = AirportGraph(graph, Proj("EPSG:32650"))
+
+    valid_dep = flight_with_points("valid-dep", 3)
+    for obs in valid_dep.observations:
+        obs.metadata["dep_stand_position"] = "201A"
+    old_dep = flight_with_points("old-dep", 3)
+    for obs in old_dep.observations:
+        obs.metadata["dep_stand_position"] = "OLD99"
+    empty_arr = flight_with_points("empty-arr", 3)
+
+    workbench = FlightWorkbench(
+        airport_graph,
+        [valid_dep, old_dep, empty_arr],
+        movement_types=["departure", "departure", "arrival"],
+    )
+    try:
+        full = workbench.catalogue()
+        assert full["graph_stand_options"] == ["201A", "202B"]
+        assert set(full["stand_options"]) == {"201A", "OLD99"}
+
+        invalid = workbench.catalogue(FlightFilter(invalid_stand_only=True))
+        assert {item["flight_id"] for item in invalid["items"]} == {"old-dep"}
+        assert workbench.filtered_keys(FlightFilter(invalid_stand_only=True))["count"] == 1
+
+        old_key = database_flight_key("departure", "old-dep")
+        empty_key = database_flight_key("arrival", "empty-arr")
+
+        editor = EditorSession(airport_graph)
+        with TestClient(create_app(editor, flight_database=workbench.flight_database)) as client:
+            invalid_resp = client.get("/api/flights", params={"invalid_stand_only": "true"})
+            assert invalid_resp.status_code == 200
+            assert invalid_resp.json()["graph_stand_options"] == ["201A", "202B"]
+            assert invalid_resp.json()["total"] == 1
+
+            missing_resp = client.patch(
+                "/api/flights/stands/batch",
+                json={"flight_keys": [old_key, "missing-key"], "stand_position": "202B"},
+            )
+            assert missing_resp.status_code == 404
+
+            ok_resp = client.patch(
+                "/api/flights/stands/batch",
+                json={"flight_keys": [old_key, empty_key], "stand_position": "202B"},
+            )
+            assert ok_resp.status_code == 200
+            assert ok_resp.json() == {"updated": 2}
+
+            after_invalid = client.get("/api/flights", params={"invalid_stand_only": "true"})
+            assert after_invalid.status_code == 200
+            assert after_invalid.json()["total"] == 0
+            old_fields = client.get(f"/api/flights/{old_key}").json()["fields"]
+            empty_fields = client.get(f"/api/flights/{empty_key}").json()["fields"]
+            assert old_fields["dep_stand_position"] == "202B"
+            assert empty_fields["arr_stand_position"] == "202B"
+
+        from airport_workbench.shared.errors import ActiveMatchConflict
+
+        monkeypatch.setattr(workbench.match_tasks, "is_active", lambda key: key == old_key)
+        with pytest.raises(ActiveMatchConflict):
+            workbench.update_stands_batch([old_key, empty_key], "201A")
+    finally:
+        workbench.close()
+
+
+def test_core_schema_upgrades_legacy_flights_table_and_creates_indexes() -> None:
+    import psycopg
+    from flight_database_fixture import _psycopg_dsn, test_database_dsn
+
+    from db import apply_core_schema
+
+    dsn = test_database_dsn()
+    with psycopg.connect(_psycopg_dsn(dsn), autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS public.flight_match_results CASCADE")
+        conn.execute("DROP TABLE IF EXISTS public.route_library CASCADE")
+        conn.execute("DROP TABLE IF EXISTS public.match_issues CASCADE")
+        conn.execute("DROP TABLE IF EXISTS public.adsb_observations CASCADE")
+        conn.execute("DROP TABLE IF EXISTS public.ingest_batches CASCADE")
+        conn.execute("DROP TABLE IF EXISTS public.airports_od CASCADE")
+        conn.execute("DROP TABLE IF EXISTS public.flights CASCADE")
+        conn.execute(
+            """
+            CREATE TABLE public.flights (
+                flight_pk BIGSERIAL PRIMARY KEY,
+                movement TEXT NOT NULL CHECK (movement IN ('arrival', 'departure')),
+                flight_id TEXT NOT NULL,
+                number TEXT,
+                a_num TEXT,
+                r_type TEXT,
+                org_name TEXT,
+                dst_name TEXT,
+                org_runway TEXT,
+                dst_runway TEXT,
+                raw_stand_position TEXT,
+                stand_override TEXT,
+                stand_is_overridden BOOLEAN NOT NULL DEFAULT FALSE,
+                sche_dep TIMESTAMPTZ,
+                sche_arr TIMESTAMPTZ,
+                actual_dep TIMESTAMPTZ,
+                actual_arr TIMESTAMPTZ,
+                start_time TIMESTAMPTZ,
+                end_time TIMESTAMPTZ,
+                point_count INTEGER NOT NULL DEFAULT 0,
+                number_count INTEGER NOT NULL DEFAULT 0,
+                stand_count INTEGER NOT NULL DEFAULT 0,
+                conflict_fields JSONB NOT NULL DEFAULT '{}'::jsonb,
+                source_month TEXT,
+                stand_updated_at TIMESTAMPTZ,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                UNIQUE (movement, flight_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO public.flights (
+                movement, flight_id, raw_stand_position, stand_override,
+                stand_is_overridden, start_time, end_time, point_count, stand_count
+            ) VALUES
+                ('arrival', 'LEG1', 'A01', NULL, FALSE, now(), now(), 5, 1),
+                ('departure', 'LEG2', 'A01', 'B02', TRUE, now(), now(), 6, 1)
+            """
+        )
+
+    with psycopg.connect(_psycopg_dsn(dsn)) as conn:
+        apply_core_schema(conn)
+
+    with psycopg.connect(_psycopg_dsn(dsn)) as conn:
+        migrated = dict(
+            conn.execute(
+                "SELECT flight_id, stand FROM public.flights ORDER BY flight_id"
+            ).fetchall()
+        )
+        assert migrated == {"LEG1": "A01", "LEG2": "B02"}
+        indexes = {
+            row[0]
+            for row in conn.execute(
+                "SELECT indexname FROM pg_indexes "
+                "WHERE schemaname = 'public' AND tablename = 'flights'"
+            ).fetchall()
+        }
+        assert "idx_flights_stand" in indexes
+        assert "idx_flights_effective_point_count" in indexes
+
+
+def test_persist_failure_surfaces_error_and_reuses_path_on_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+
+    from path_map import Path as MatchedPath
+
+    graph = SmallGraph()
+    match_calls = 0
+
+    class FakeMatcher:
+        def __init__(self, _graph: SmallGraph, _config: object) -> None:
+            pass
+
+        def map_flight(self, _item: Flight) -> MatchedPath:
+            nonlocal match_calls
+            match_calls += 1
+            return MatchedPath(edges=[], airport_graph=graph)
+
+    monkeypatch.setattr("airport_workbench.flights.match_tasks.Matcher", FakeMatcher)
+    workbench = FlightWorkbench(
+        graph,
+        [flight_with_points("PF1", 3)],
+        movement_types=["arrival"],
+    )
+    try:
+        key = workbench.catalogue()["items"][0]["flight_key"]
+
+        def poll_done(task_id: str) -> dict[str, object]:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                status = workbench.task_status([task_id])
+                if status["tasks"][0]["complete"]:
+                    return status
+                time.sleep(0.02)
+            raise AssertionError(f"Task {task_id} did not finish")
+
+        real_flush = workbench.match_tasks._pipeline.writer.flush
+        monkeypatch.setattr(
+            workbench.match_tasks._pipeline.writer,
+            "flush",
+            lambda *, suppress_errors=False: False,
+        )
+
+        first = workbench.submit([key])
+        poll_done(first["task_id"])
+        item_first = workbench.match_tasks.get_result(key)
+        assert item_first is not None
+        assert item_first.status == "failed"
+        assert item_first.failure_type == "persist_failed"
+        assert "保存失败" in (item_first.error or "")
+        assert match_calls == 1
+
+        # Simulate DB recovery and retry without force: should NOT skip and should reuse path.
+        monkeypatch.setattr(workbench.match_tasks._pipeline.writer, "flush", real_flush)
+        retry = workbench.submit([key])
+        assert retry["queued_count"] == 1
+        assert retry["skipped_count"] == 0
+        poll_done(retry["task_id"])
+        item_retry = workbench.match_tasks.get_result(key)
+        assert item_retry is not None
+        assert item_retry.status == "success"
+        assert match_calls == 1
     finally:
         workbench.close()

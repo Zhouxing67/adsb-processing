@@ -10,9 +10,10 @@ from typing import Any
 
 from db import ConnectionProvider
 
+from .keys import split_flight_keys
+
 FLIGHT_MATCH_RESULTS_TABLE = "public.flight_match_results"
 BATCH_UPSERT_SIZE = 500
-_FLIGHT_KEY_SQL = "public.flight_key_for(movement, flight_id)"
 
 _SELECT_COLUMNS = """
     graph_id,
@@ -200,6 +201,7 @@ class FlightMatchResultRepository:
                         match_source = EXCLUDED.match_source,
                         coverage_ratio = EXCLUDED.coverage_ratio,
                         max_gap_m = EXCLUDED.max_gap_m,
+                        route_id = NULL,
                         updated_at = EXCLUDED.updated_at
                     """,
                     {
@@ -256,21 +258,63 @@ class FlightMatchResultRepository:
     def get_by_keys(
         self, graph_id: str, flight_keys: Sequence[str]
     ) -> dict[str, FlightMatchResultRecord]:
-        """Resolve stored match results for deterministic flight_keys on ``graph_id``."""
-        unique_keys = list(dict.fromkeys(flight_keys))
-        if not unique_keys:
+        """Resolve stored match results for flight_keys on ``graph_id`` via primary key."""
+        movements, flight_ids = split_flight_keys(flight_keys)
+        if not movements:
             return {}
         with self._database.connection() as connection:
             rows = connection.execute(
                 f"""
-                SELECT {_FLIGHT_KEY_SQL} AS flight_key, {_SELECT_COLUMNS}
-                FROM {FLIGHT_MATCH_RESULTS_TABLE}
-                WHERE graph_id = :graph_id
-                  AND {_FLIGHT_KEY_SQL} = ANY(:flight_keys)
+                SELECT {_SELECT_COLUMNS}
+                FROM {FLIGHT_MATCH_RESULTS_TABLE} AS m
+                JOIN UNNEST(
+                    CAST(:movements AS TEXT[]),
+                    CAST(:flight_ids AS TEXT[])
+                ) AS target(_m, _fid)
+                  ON m.movement = target._m AND m.flight_id = target._fid
+                WHERE m.graph_id = :graph_id
                 """,
-                {"graph_id": graph_id, "flight_keys": unique_keys},
+                {"graph_id": graph_id, "movements": movements, "flight_ids": flight_ids},
             ).fetchall()
-        return {str(row[0]): _row_to_record(tuple(row[1:])) for row in rows}
+        output: dict[str, FlightMatchResultRecord] = {}
+        for row in rows:
+            record = _row_to_record(tuple(row))
+            output[f"{record.movement}:{record.flight_id}"] = record
+        return output
+
+    def current_success_keys(
+        self,
+        graph_id: str,
+        flight_keys: Sequence[str],
+        config: Mapping[str, Any],
+    ) -> set[str]:
+        """Return flight_keys already persisted as status='success' with matching config_json."""
+        movements, flight_ids = split_flight_keys(flight_keys)
+        if not movements:
+            return set()
+        config_json = json.dumps(dict(config), ensure_ascii=False, separators=(",", ":"))
+        with self._database.connection() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT m.movement, m.flight_id
+                FROM {FLIGHT_MATCH_RESULTS_TABLE} AS m
+                JOIN UNNEST(
+                    CAST(:movements AS TEXT[]),
+                    CAST(:flight_ids AS TEXT[])
+                ) AS target(_m, _fid)
+                  ON m.movement = target._m AND m.flight_id = target._fid
+                WHERE m.graph_id = :graph_id
+                  AND m.status = 'success'
+                  AND m.config_json = CAST(:config_json AS JSONB)
+                """,
+                {
+                    "graph_id": graph_id,
+                    "config_json": config_json,
+                    "movements": movements,
+                    "flight_ids": flight_ids,
+                },
+            ).fetchall()
+        return {f"{row[0]}:{row[1]}" for row in rows}
 
     def existing_flight_ids(self, graph_id: str, movement: str) -> set[str]:
         """Return flight_ids that already have a persisted result for ``(graph_id, movement)``."""
@@ -300,14 +344,14 @@ class FlightMatchResultRepository:
         with self._database.connection() as connection:
             rows = connection.execute(
                 f"""
-                SELECT {_FLIGHT_KEY_SQL} AS flight_key
+                SELECT movement, flight_id
                 FROM {FLIGHT_MATCH_RESULTS_TABLE}
                 WHERE {' AND '.join(clauses)}
                 ORDER BY movement, flight_id
                 """,
                 params,
             ).fetchall()
-        return [str(row[0]) for row in rows]
+        return [f"{row[0]}:{row[1]}" for row in rows]
 
     def delete_one(self, graph_id: str, movement: str, flight_id: str) -> int:
         with self._database.connection(write=True) as connection:
@@ -316,5 +360,30 @@ class FlightMatchResultRepository:
                 "WHERE graph_id = :graph_id AND movement = :movement AND flight_id = :flight_id "
                 "RETURNING flight_id",
                 {"graph_id": graph_id, "movement": movement, "flight_id": flight_id},
+            ).fetchall()
+        return len(rows)
+
+    def delete_many(self, graph_id: str, pairs: Sequence[tuple[str, str]]) -> int:
+        deduped = list(dict.fromkeys(pairs))
+        if not deduped:
+            return 0
+        movements = [movement for movement, _ in deduped]
+        flight_ids = [flight_id for _, flight_id in deduped]
+        with self._database.connection(write=True) as connection:
+            rows = connection.execute(
+                f"DELETE FROM {FLIGHT_MATCH_RESULTS_TABLE} AS m "
+                "USING unnest("
+                "CAST(:movements AS TEXT[]), "
+                "CAST(:flight_ids AS TEXT[])"
+                ") AS target(movement, flight_id) "
+                "WHERE m.graph_id = :graph_id "
+                "AND m.movement = target.movement "
+                "AND m.flight_id = target.flight_id "
+                "RETURNING m.flight_id",
+                {
+                    "graph_id": graph_id,
+                    "movements": movements,
+                    "flight_ids": flight_ids,
+                },
             ).fetchall()
         return len(rows)

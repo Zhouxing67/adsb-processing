@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 
 import networkx as nx
@@ -596,6 +597,17 @@ def test_route_and_flight_sorting_and_route_flights_traceability():
         stand_ref="009",
         runway_ref="01",
     )
+    store.match_results.upsert_many(
+        [
+            FlightMatchResultRecord(
+                graph_id=short_route.graph_id,
+                movement="departure",
+                flight_id=flight_id,
+                status="success",
+            )
+            for flight_id in ("F1", "F2", "F3")
+        ]
+    )
     routes.upsert_routes(
         [short_route, long_route],
         flight_matches=[
@@ -793,17 +805,6 @@ def test_rejected_route_filter_and_manual_issue_independence():
         stand_ref="009",
         runway_ref="01",
     )
-    # F1 belongs only to route_a; F2 is shared by route_a and route_b; F3 belongs only to route_b.
-    routes.upsert_routes(
-        [route_a, route_b],
-        flight_matches=[
-            RouteFlightMatch(route_id=route_a.route_id, movement="departure", flight_id="F1"),
-            RouteFlightMatch(route_id=route_a.route_id, movement="departure", flight_id="F2"),
-            RouteFlightMatch(route_id=route_b.route_id, movement="departure", flight_id="F2"),
-            RouteFlightMatch(route_id=route_b.route_id, movement="departure", flight_id="F3"),
-        ],
-    )
-
     store.match_results.upsert_many(
         [
             FlightMatchResultRecord(
@@ -819,6 +820,15 @@ def test_rejected_route_filter_and_manual_issue_independence():
                 ("F4", "success"),
             ]
         ]
+    )
+    # F1 belongs to route_a; F2 and F3 belong to route_b (one route per flight per graph).
+    routes.upsert_routes(
+        [route_a, route_b],
+        flight_matches=[
+            RouteFlightMatch(route_id=route_a.route_id, movement="departure", flight_id="F1"),
+            RouteFlightMatch(route_id=route_b.route_id, movement="departure", flight_id="F2"),
+            RouteFlightMatch(route_id=route_b.route_id, movement="departure", flight_id="F3"),
+        ],
     )
     store.issues.add([("departure", "F1", "人工归档", route_a.graph_id)])
     original_issues = store.issues.list_all()
@@ -841,7 +851,7 @@ def test_rejected_route_filter_and_manual_issue_independence():
         assert client.patch(
             f"/api/routes/{route_a.route_id}", json={"status": "rejected", "note": "审校"}
         ).status_code == 200
-        assert_filtered(client, ["F1", "F2"])
+        assert_filtered(client, ["F1"])
 
         assert client.post(
             "/api/routes/batch-review",
@@ -883,6 +893,16 @@ def test_rejected_route_filter_and_manual_issue_independence():
         graph_identity="legacy-graph-v0",
         status=RouteStatus.REJECTED,
     )
+    store.match_results.upsert_many(
+        [
+            FlightMatchResultRecord(
+                graph_id="legacy-graph-v0",
+                movement="departure",
+                flight_id="F1",
+                status="success",
+            )
+        ]
+    )
     routes.upsert_routes(
         [old_graph_route],
         flight_matches=[
@@ -907,10 +927,10 @@ def test_rejected_route_filter_and_manual_issue_independence():
         reloaded_a = routes.get(route_a.route_id)
         reloaded_b = routes.get(route_b.route_id)
         reloaded_old = routes.get(old_graph_route.route_id)
-        assert reloaded_a is not None and reloaded_a.flight_count == 1
+        assert reloaded_a is not None and reloaded_a.flight_count == 0
         assert [
             flight_id for _, flight_id in routes.list_flight_matches(route_a.route_id)
-        ] == ["F2"]
+        ] == []
         assert reloaded_b is not None and reloaded_b.flight_count == 3
         assert [
             flight_id for _, flight_id in routes.list_flight_matches(route_b.route_id)
@@ -935,6 +955,30 @@ def test_rejected_route_filter_and_manual_issue_independence():
             flight_id for _, flight_id in routes.list_flight_matches(route_b.route_id)
         ] == ["F1", "F3"]
 
+        # Re-matching F1 unbinds its stale current-graph route_flight_matches entry so it
+        # does not remain falsely flagged under rejected_routes_only.
+        assert client.patch(
+            f"/api/routes/{route_b.route_id}", json={"status": "rejected"}
+        ).status_code == 200
+        assert_filtered(client, ["F1"])
+        f1_key = next(item["flight_key"] for item in catalogue if item["flight_id"] == "F1")
+        submit_res = client.post(
+            "/api/matches", json={"flight_keys": [f1_key], "force": True}
+        )
+        assert submit_res.status_code == 200
+        for _ in range(100):
+            status_res = client.get("/api/matches", params={"include_items": False}).json()
+            if status_res["progress"]["complete"]:
+                break
+            time.sleep(0.02)
+        assert status_res["progress"]["complete"] is True
+        reloaded_b = routes.get(route_b.route_id)
+        assert reloaded_b is not None and reloaded_b.flight_count == 1
+        assert [
+            flight_id for _, flight_id in routes.list_flight_matches(route_b.route_id)
+        ] == ["F3"]
+        assert_filtered(client, [])
+
 
 def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(monkeypatch):
     airport_graph = _mini_graph()
@@ -946,12 +990,6 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
         movement="departure",
         stand_ref="009",
         runway_ref="01",
-    )
-    routes.upsert_routes(
-        [route],
-        flight_matches=[
-            RouteFlightMatch(route_id=route.route_id, movement="departure", flight_id="F1")
-        ],
     )
     store.match_results.upsert_many(
         [
@@ -970,6 +1008,12 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
             )
         ]
     )
+    routes.upsert_routes(
+        [route],
+        flight_matches=[
+            RouteFlightMatch(route_id=route.route_id, movement="departure", flight_id="F1")
+        ],
+    )
 
     workbench = FlightWorkbench(airport_graph, flight_database=store)
     try:
@@ -977,22 +1021,24 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
         flight_key = items[0]["flight_key"]
         assert workbench._item_cache[flight_key].stand_position == "009"
 
-        original_remove = RouteLibraryRepository.remove_flight_matches
-        injected_error = store.database_error("simulated route_flight_matches failure")
+        from flight.match_result_repository import FlightMatchResultRepository
 
-        def _failing_remove(self, *args, **kwargs):
-            assert original_remove(self, *args, **kwargs) == 1
+        original_delete = FlightMatchResultRepository.delete_one
+        injected_error = store.database_error("simulated match_results delete failure")
+
+        def _failing_delete(self, *args, **kwargs):
+            assert original_delete(self, *args, **kwargs) == 1
             raise injected_error
 
-        monkeypatch.setattr(RouteLibraryRepository, "remove_flight_matches", _failing_remove)
+        monkeypatch.setattr(FlightMatchResultRepository, "delete_one", _failing_delete)
         try:
             workbench.update_stand(flight_key, "010")
         except RuntimeError as error:
             assert error.__cause__ is injected_error
         else:
-            raise AssertionError("Expected RuntimeError when step 3 fails")
+            raise AssertionError("Expected RuntimeError when match result delete fails")
 
-        # All three tables must roll back cleanly, and in-memory cache must stay committed ("009").
+        # Both tables must roll back cleanly, and in-memory cache must stay committed ("009").
         assert workbench._item_cache[flight_key].stand_position == "009"
         fresh_summary = store.catalogue.get_by_keys([flight_key])[flight_key]
         assert fresh_summary.stand_position == "009"
@@ -1012,13 +1058,13 @@ def test_update_stand_returns_204_when_refreshing_filter_options_fails(monkeypat
     store = _single_flight_db()
     app = create_app(EditorSession(airport_graph), flight_database=store)
 
-    def fail_dataset_stats(*, display_timezone):
+    def fail_distinct_stands():
         raise store.database_error("simulated filter options refresh failure")
 
     with TestClient(app) as client:
         catalogue = client.get("/api/flights").json()
         flight_key = catalogue["items"][0]["flight_key"]
-        monkeypatch.setattr(store.catalogue, "dataset_stats", fail_dataset_stats)
+        monkeypatch.setattr(store.catalogue, "distinct_stands", fail_distinct_stands)
 
         response = client.patch(
             f"/api/flights/{flight_key}/stand",
@@ -1042,6 +1088,16 @@ def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
         movement="departure",
         stand_ref="009",
         runway_ref="01",
+    )
+    store.match_results.upsert_many(
+        [
+            FlightMatchResultRecord(
+                graph_id=route.graph_id,
+                movement="departure",
+                flight_id="F1",
+                status="success",
+            )
+        ]
     )
     routes.upsert_routes(
         [route],

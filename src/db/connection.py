@@ -103,9 +103,10 @@ class PostgresConnection:
         self._engine = create_engine(
             self.dsn,
             poolclass=QueuePool,
-            pool_size=4,
-            max_overflow=4,
-            pool_pre_ping=True,
+            pool_size=8,
+            max_overflow=8,
+            pool_pre_ping=False,
+            pool_recycle=300,
             connect_args=connect_args,
         )
 

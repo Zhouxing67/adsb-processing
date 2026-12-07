@@ -23,24 +23,32 @@ class StandGeometryIndex:
                 lines.append(graph.project_shape(graph.graph.edges[edge]["geometry"]))
         self.tree = STRtree(lines)
 
-    def candidates(self, flight: Flight, event: datetime) -> list[SpatialStandCandidate]:
+    def candidates(
+        self,
+        flight: Flight,
+        event: datetime | None = None,
+    ) -> list[SpatialStandCandidate]:
+        del event
+        if not flight.observations:
+            return []
         departure = flight.movement == "departure"
-        points = flight.observations if departure else reversed(flight.observations)
+        points = flight.observations if departure else list(reversed(flight.observations))
+        anchor = points[0].timestamp
         previous = None
         streak = 0
         nearest = inf
         first = True
         best: dict[str, SpatialStandCandidate] = {}
         for obs in points:
-            elapsed = obs.timestamp - event if departure else event - obs.timestamp
+            elapsed = obs.timestamp - anchor if departure else anchor - obs.timestamp
             if elapsed < timedelta(0):
                 continue
-            if elapsed > timedelta(minutes=3):
+            if elapsed > timedelta(minutes=5):
                 break
             point = Point(*self.project.transform(obs.longitude, obs.latitude))
             distances: dict[str, float] = {}
-            # 25 m includes every competitor that could invalidate either margin.
-            for i in self.tree.query(point, predicate="dwithin", distance=25):
+            # 35 m covers any competitor that can invalidate distance <= 25 m and margin >= 5 m.
+            for i in self.tree.query(point, predicate="dwithin", distance=35):
                 stand = self.refs[i]
                 distance = point.distance(self.tree.geometries[i])
                 distances[stand] = min(distance, distances.get(stand, inf))
@@ -49,11 +57,11 @@ class StandGeometryIndex:
                 stand = ranked[0]
                 distance = distances[stand]
                 margin = distances[ranked[1]] - distance if len(ranked) > 1 else inf
-                if distance <= 15 and margin >= 8:
+                if distance <= 25 and margin >= 5:
                     streak = streak + 1 if stand == previous else 1
                     nearest = min(nearest, distance) if stand == previous else distance
                     previous = stand
-                    if streak >= 2 or (first and distance <= 5 and margin >= 10):
+                    if streak >= 2 or (first and distance <= 8 and margin >= 8):
                         prior = best.get(stand)
                         if not prior or (streak, -nearest) > (
                             prior.consecutive_points, -prior.nearest_m

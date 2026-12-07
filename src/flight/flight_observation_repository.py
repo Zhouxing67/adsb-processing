@@ -36,9 +36,7 @@ FLIGHT_SELECT_SQL = """
         dst_name,
         org_runway,
         dst_runway,
-        CASE WHEN stand_is_overridden THEN stand_override ELSE raw_stand_position END
-            AS effective_stand,
-        stand_is_overridden,
+        stand AS effective_stand,
         conflict_fields,
         sche_dep,
         sche_arr,
@@ -48,9 +46,7 @@ FLIGHT_SELECT_SQL = """
         end_time,
         point_count,
         number_count,
-        CASE WHEN stand_is_overridden THEN
-            CASE WHEN stand_override IS NULL THEN 0 ELSE 1 END
-        ELSE stand_count END AS effective_stand_count,
+        stand_count AS effective_stand_count,
         source_month
     FROM public.flights
 """
@@ -80,22 +76,15 @@ def _flight_base_fields(row: Mapping[str, Any]) -> dict[str, Any]:
 def _active_conflicts(row: Mapping[str, Any]) -> dict[str, list[Any]]:
     movement = str(row["movement"])
     stand_col = "dep_stand_position" if movement == "departure" else "arr_stand_position"
-    stand_overridden = bool(row.get("stand_is_overridden"))
     raw_conflicts = row.get("conflict_fields")
     result: dict[str, list[Any]] = {}
     if isinstance(raw_conflicts, Mapping):
         for field_name, values in raw_conflicts.items():
-            if stand_overridden and field_name == stand_col:
-                continue
             if isinstance(values, list) and len(values) > 1:
                 result[str(field_name)] = list(values)
     if int(row.get("number_count") or 0) > 1 and "number" not in result:
         result["number"] = []
-    if (
-        not stand_overridden
-        and int(row.get("effective_stand_count") or 0) > 1
-        and stand_col not in result
-    ):
+    if int(row.get("effective_stand_count") or 0) > 1 and stand_col not in result:
         result[stand_col] = []
     return result
 

@@ -2,28 +2,30 @@
 
 from __future__ import annotations
 
-import hashlib
-from datetime import datetime, timezone
+from collections.abc import Sequence
 from typing import Protocol
 
 from db import ConnectionProvider, PostgresConnection
 
 from .flight_catalogue_repository import FlightCatalogueRepository
 from .flight_observation_repository import FlightObservationRepository
+from .keys import database_flight_key, parse_flight_key, split_flight_keys
 from .match_issue_repository import MatchIssueRepository
 from .match_result_repository import FlightMatchResultRepository
 
-TURNAROUND_WINDOW_DAYS = 7
+__all__ = [
+    "DatabaseConfig",
+    "FlightDatabase",
+    "StandRepository",
+    "database_flight_key",
+    "flight_source_name",
+    "parse_flight_key",
+    "split_flight_keys",
+]
 
 
 class DatabaseConfig(Protocol):
     dsn: str
-
-
-def database_flight_key(movement: str, flight_id: str) -> str:
-    # Retain historical 'duckdb' seed prefix to preserve deterministic flight_key stability.
-    seed = f"duckdb\0{movement}\0{flight_id}".encode()
-    return f"f-{hashlib.sha256(seed).hexdigest()[:16]}"
 
 
 def flight_source_name(movement: str) -> str:
@@ -34,172 +36,77 @@ class StandRepository:
     def __init__(self, database: ConnectionProvider) -> None:
         self._database = database
 
-    def historical_candidates(
-        self, movement: str, flight_id: str, number: str, event: datetime, aircraft: str | None
-    ) -> list[tuple[str, int, int]]:
-        """Count prior flights and exclude stands with a known overlapping turnaround."""
-        event_utc = (
-            event.astimezone(timezone.utc)
-            if event.tzinfo
-            else event.replace(tzinfo=timezone.utc)
-        )
-        time_col = "actual_dep" if movement == "departure" else "actual_arr"
-        with self._database.connection() as connection:
-            history = connection.execute(
-                f"""
-                SELECT stand, COUNT(*) AS uses, MAX(instant) AS latest
-                FROM (
-                    SELECT
-                        CASE WHEN stand_is_overridden
-                             THEN stand_override
-                             ELSE raw_stand_position
-                        END AS stand,
-                        {time_col} AS instant
-                    FROM public.flights
-                    WHERE movement = :movement
-                      AND number = :number
-                      AND flight_id <> :flight_id
-                      AND {time_col} >= :event - INTERVAL '90 days'
-                      AND {time_col} < :event
-                ) events
-                WHERE stand IS NOT NULL
-                GROUP BY stand
-                ORDER BY uses DESC, latest DESC, stand
-                """,
-                {
-                    "movement": movement,
-                    "flight_id": flight_id,
-                    "number": number,
-                    "event": event_utc,
-                },
-            ).fetchall()
-            if not history:
-                return []
-
-            # Restrict turnaround occupancy scan to +-TURNAROUND_WINDOW_DAYS using
-            # actual_dep / actual_arr indexes rather than full-table scanning public.flights.
-            before_rows = connection.execute(
-                f"""
-                WITH windowed AS (
-                    SELECT
-                        upper(trim(a_num)) AS aircraft,
-                        'departure' AS movement,
-                        CASE WHEN stand_is_overridden
-                             THEN stand_override
-                             ELSE raw_stand_position
-                        END AS stand,
-                        actual_dep AS instant
-                    FROM public.flights
-                    WHERE movement = 'departure'
-                      AND a_num IS NOT NULL AND trim(a_num) <> ''
-                      AND actual_dep >= :event - INTERVAL '{TURNAROUND_WINDOW_DAYS} days'
-                      AND actual_dep <= :event
-                    UNION ALL
-                    SELECT
-                        upper(trim(a_num)) AS aircraft,
-                        'arrival' AS movement,
-                        CASE WHEN stand_is_overridden
-                             THEN stand_override
-                             ELSE raw_stand_position
-                        END AS stand,
-                        actual_arr AS instant
-                    FROM public.flights
-                    WHERE movement = 'arrival'
-                      AND a_num IS NOT NULL AND trim(a_num) <> ''
-                      AND actual_arr >= :event - INTERVAL '{TURNAROUND_WINDOW_DAYS} days'
-                      AND actual_arr <= :event
-                )
-                SELECT DISTINCT ON (aircraft) aircraft, movement, stand
-                FROM windowed
-                ORDER BY aircraft, instant DESC
-                """,
-                {"event": event_utc},
-            ).fetchall()
-
-            after_rows = connection.execute(
-                f"""
-                WITH windowed AS (
-                    SELECT
-                        upper(trim(a_num)) AS aircraft,
-                        'departure' AS movement,
-                        CASE WHEN stand_is_overridden
-                             THEN stand_override
-                             ELSE raw_stand_position
-                        END AS stand,
-                        actual_dep AS instant
-                    FROM public.flights
-                    WHERE movement = 'departure'
-                      AND a_num IS NOT NULL AND trim(a_num) <> ''
-                      AND actual_dep > :event
-                      AND actual_dep <= :event + INTERVAL '{TURNAROUND_WINDOW_DAYS} days'
-                    UNION ALL
-                    SELECT
-                        upper(trim(a_num)) AS aircraft,
-                        'arrival' AS movement,
-                        CASE WHEN stand_is_overridden
-                             THEN stand_override
-                             ELSE raw_stand_position
-                        END AS stand,
-                        actual_arr AS instant
-                    FROM public.flights
-                    WHERE movement = 'arrival'
-                      AND a_num IS NOT NULL AND trim(a_num) <> ''
-                      AND actual_arr > :event
-                      AND actual_arr <= :event + INTERVAL '{TURNAROUND_WINDOW_DAYS} days'
-                )
-                SELECT DISTINCT ON (aircraft) aircraft, movement, stand
-                FROM windowed
-                ORDER BY aircraft, instant ASC
-                """,
-                {"event": event_utc},
-            ).fetchall()
-
-            target_aircraft = aircraft.upper() if aircraft else None
-            before = {
-                tail: (direction, stand)
-                for tail, direction, stand in before_rows
-                if not target_aircraft or tail != target_aircraft
-            }
-            after = {
-                tail: (direction, stand)
-                for tail, direction, stand in after_rows
-                if not target_aircraft or tail != target_aircraft
-            }
-
-            occupied = {
-                stand
-                for tail, (direction, stand) in before.items()
-                if direction == "arrival"
-                and stand is not None
-                and tail in after
-                and after[tail] == ("departure", stand)
-            }
-            total = sum(int(uses) for _, uses, _ in history)
-            return [
-                (str(stand), int(uses), total)
-                for stand, uses, _ in history
-                if stand not in occupied
-            ]
-
     def update(self, movement: str, flight_id: str, stand: str | None) -> None:
+        stand_col = "dep_stand_position" if movement == "departure" else "arr_stand_position"
+        stand_count = 0 if stand is None else 1
         try:
             with self._database.connection(write=True) as connection:
                 row = connection.execute(
                     """
                     UPDATE public.flights
-                    SET stand_override = :stand,
-                        stand_is_overridden = TRUE,
+                    SET stand = :stand,
+                        stand_count = :stand_count,
+                        conflict_fields = conflict_fields - CAST(:stand_col AS TEXT),
                         stand_updated_at = now(),
                         updated_at = now()
                     WHERE movement = :movement AND flight_id = :flight_id
                     RETURNING flight_pk
                     """,
-                    {"stand": stand, "movement": movement, "flight_id": flight_id},
+                    {
+                        "stand": stand,
+                        "stand_count": stand_count,
+                        "stand_col": stand_col,
+                        "movement": movement,
+                        "flight_id": flight_id,
+                    },
                 ).fetchone()
                 if row is None:
                     raise ValueError("数据库中没有该航班的观测记录")
         except self._database.database_error as error:
             raise RuntimeError("机位更新事务失败") from error
+
+    def update_batch(
+        self, pairs: Sequence[tuple[str, str]], stand: str | None
+    ) -> int:
+        deduped = list(dict.fromkeys(pairs))
+        if not deduped:
+            return 0
+        stand_count = 0 if stand is None else 1
+        movements = [movement for movement, _ in deduped]
+        flight_ids = [flight_id for _, flight_id in deduped]
+        try:
+            with self._database.connection(write=True) as connection:
+                rows = connection.execute(
+                    """
+                    UPDATE public.flights AS f
+                    SET stand = :stand,
+                        stand_count = :stand_count,
+                        conflict_fields = f.conflict_fields - CASE
+                            WHEN f.movement = 'departure' THEN 'dep_stand_position'
+                            ELSE 'arr_stand_position'
+                        END,
+                        stand_updated_at = now(),
+                        updated_at = now()
+                    FROM unnest(
+                        CAST(:movements AS TEXT[]),
+                        CAST(:flight_ids AS TEXT[])
+                    ) AS target(movement, flight_id)
+                    WHERE f.movement = target.movement
+                      AND f.flight_id = target.flight_id
+                    RETURNING f.flight_pk
+                    """,
+                    {
+                        "stand": stand,
+                        "stand_count": stand_count,
+                        "movements": movements,
+                        "flight_ids": flight_ids,
+                    },
+                ).fetchall()
+                if len(rows) != len(deduped):
+                    raise ValueError("部分航班在数据库中没有观测记录")
+                return len(rows)
+        except self._database.database_error as error:
+            raise RuntimeError("机位批量更新事务失败") from error
 
 
 class FlightDatabase:

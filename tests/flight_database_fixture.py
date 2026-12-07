@@ -139,7 +139,7 @@ def create_flight_database(
                     INSERT INTO public.flights (
                         movement, flight_id, number, number_count, a_num, r_type,
                         org_name, dst_name, org_runway, dst_runway,
-                        raw_stand_position, stand_count, conflict_fields,
+                        stand, stand_count, conflict_fields,
                         sche_dep, sche_arr, actual_dep, actual_arr,
                         start_time, end_time, point_count, effective_point_count, source_month
                     ) VALUES (

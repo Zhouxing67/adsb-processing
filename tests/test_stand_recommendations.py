@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
 import networkx as nx
-import psycopg
 import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
@@ -9,8 +8,6 @@ from shapely.geometry import LineString
 from airport_surface import AirportGraph
 from airport_workbench.flights.stand_recommendations import StandGeometryIndex
 from flight import Flight
-from flight.flight_repository import FlightDatabase
-from tests.flight_database_fixture import reset_test_database
 
 
 @pytest.mark.parametrize("movement", ["arrival", "departure"])
@@ -33,45 +30,19 @@ def test_stand_geometry_uses_event_side_and_distinct_neighbour(movement):
             rows.append(dict(flight_id="T", longitude=lon, latitude=lat,
                              timestamp=event + timedelta(seconds=seconds if movement == "departure"
                                                          else -seconds)))
-        return index.candidates(Flight(rows, movement=movement), event)
+        if movement == "arrival":
+            rows.reverse()
+        return index.candidates(Flight(rows, movement=movement))
 
+    # First point close enough (<= 8m) with >= 8m margin succeeds immediately.
     assert [c.stand for c in candidates([(0, 1)])] == ["A"]
+    # Point equidistant between A (y=1) and B (y=24) has margin 1m < 5m and is rejected.
     assert candidates([(0, 12), (1, 12)]) == []
-    assert candidates([(-1, 1), (181, 1)]) == []
+    # Points beyond the 5-minute window from the trajectory anchor are ignored.
+    assert candidates([(0, 100), (301, 1), (302, 1)]) == []
+    # Single non-first point requires 2 consecutive matching points.
     assert candidates([(0, 100), (10, 1)]) == []
-    assert candidates([(0, 100), (10, 6), (20, 6)])[0].consecutive_points == 2
-
-
-def test_historical_stands_count_flights_and_exclude_only_known_occupancy():
-    dsn = reset_test_database()
-    pg_dsn = dsn.replace("postgresql+psycopg://", "postgresql://")
-    event = datetime(2024, 6, 1, 4, tzinfo=timezone.utc)  # noon in Beijing
-    with psycopg.connect(pg_dsn) as conn:
-        with conn.cursor() as cur:
-            cur.execute("""
-                INSERT INTO public.flights (
-                    movement, flight_id, number, a_num, raw_stand_position, actual_dep
-                ) VALUES
-                ('departure','1','CA1','T1','A', TIMESTAMPTZ '2024-05-01 00:00:00+08'),
-                ('departure','2','CA1','T2','A', TIMESTAMPTZ '2024-05-03 00:00:00+08'),
-                ('departure','3','CA1','T3','B', TIMESTAMPTZ '2024-05-04 00:00:00+08'),
-                ('departure','4','CA1','T4','C', TIMESTAMPTZ '2024-05-05 00:00:00+08'),
-                ('departure','5','CA1','T5','D', TIMESTAMPTZ '2024-01-01 00:00:00+08'),
-                ('departure','6','CA1','T6','E', TIMESTAMPTZ '2024-06-02 00:00:00+08'),
-                ('departure','7','CA2','T7','F', TIMESTAMPTZ '2024-05-01 00:00:00+08'),
-                ('departure','8','CA2','OCC','B', TIMESTAMPTZ '2024-06-01 12:15:00+08'),
-                ('departure','9','CA2','OTHER','C', TIMESTAMPTZ '2024-06-01 13:00:00+08');
-                INSERT INTO public.flights (
-                    movement, flight_id, number, a_num, raw_stand_position, actual_arr
-                ) VALUES
-                ('arrival','10','CA2','OCC','B', TIMESTAMPTZ '2024-06-01 11:45:00+08'),
-                ('arrival','11','CA2','DIFFERENT','C', TIMESTAMPTZ '2024-06-01 11:00:00+08');
-            """)
-        conn.commit()
-    database = FlightDatabase(dsn)
-    try:
-        assert database.stands.historical_candidates("departure", "target", "CA1", event, None) == [
-            ("A", 2, 4), ("C", 1, 4)
-        ]
-    finally:
-        database.close()
+    # Two consecutive points within 25m and >= 5m margin (dA=9, dB=14, margin=5) succeed.
+    result = candidates([(0, 100), (10, 10), (20, 10)])
+    assert result[0].stand == "A"
+    assert result[0].consecutive_points == 2

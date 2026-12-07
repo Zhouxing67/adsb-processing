@@ -28,7 +28,6 @@ from .models import (
     serialize_edges,
 )
 from .repository import (
-    ROUTE_FLIGHT_MATCHES_TABLE,
     ROUTE_LIBRARY_TABLE,
     RouteLibraryRepository,
 )
@@ -42,7 +41,6 @@ __all__ = [
     "DEFAULT_MAX_PUSHBACK_REVERSAL_DISTANCE_M",
     "MatchedImportResult",
     "MatchedRouteItem",
-    "ROUTE_FLIGHT_MATCHES_TABLE",
     "ROUTE_LIBRARY_TABLE",
     "RouteAnomalyReason",
     "RouteAnomalyReport",

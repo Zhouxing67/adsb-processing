@@ -29,6 +29,7 @@ class FlightFilterRequest(ApiModel):
     end_date: date | None = None
     issues_only: bool = False
     rejected_routes_only: bool = False
+    invalid_stand_only: bool = False
 
 
 FlightSortBy = Literal["point_count", "effective_point_count", "start_time"]
@@ -84,6 +85,7 @@ class TimeDisplayResponse(ApiModel):
 class FlightCatalogueResponse(ApiModel):
     items: list[FlightCatalogueItemResponse]
     stand_options: list[str]
+    graph_stand_options: list[str] = Field(default_factory=list)
     runway_options: list[str] = Field(default_factory=list)
     issue_count: int = 0
     can_edit_issues: bool = True
@@ -111,15 +113,17 @@ class SpatialStandCandidate(ApiModel):
     nearest_m: float
 
 
-class HistoricalStandCandidate(ApiModel):
-    stand: str
-    uses: int
-    total: int
-
-
 class StandRecommendations(ApiModel):
     high: list[SpatialStandCandidate]
-    medium: list[HistoricalStandCandidate]
+
+
+class BatchUpdateStandRequest(ApiModel):
+    flight_keys: list[str] = Field(min_length=1, max_length=5000)
+    stand_position: str | None = None
+
+
+class BatchUpdateStandResponse(ApiModel):
+    updated: int
 
 class RouteFlightsResponse(ApiModel):
     route: RouteItemResponse
