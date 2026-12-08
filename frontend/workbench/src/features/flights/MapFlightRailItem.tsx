@@ -9,8 +9,9 @@ import { copyToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { standAssignActions } from '@/state/flights/useStandAssignStore';
 import { mapActions } from '@/state/map/mapActions';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { Crosshair, Eye, FileText, Flag, CircleNotch as LoaderCircle, Path as Route, X } from '@phosphor-icons/react';
+import { Eye, FileText, Flag, CircleNotch as LoaderCircle, Path as Route, X } from '@phosphor-icons/react';
 import { memo } from 'react';
 import { RailFlightStandPopover } from './RailFlightStandPopover';
 
@@ -23,7 +24,7 @@ interface MapFlightRailItemProps {
   togglingIssue: boolean;
   submitting: boolean;
   loadingDetail: boolean;
-  splitView: boolean;
+  denseMode: boolean;
   standAssignActive: boolean;
   queuedForStand: boolean;
   standOptions: string[];
@@ -43,7 +44,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
   togglingIssue,
   submitting,
   loadingDetail,
-  splitView,
+  denseMode,
   standAssignActive,
   queuedForStand,
   standOptions,
@@ -67,23 +68,26 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
       ? rawSuffix.slice(-6)
       : rawSuffix;
 
+  const useNeutralBadge = denseMode && !isolated && !highlighted;
+
   return (
     <div
       ref={element => setItemRef(flightKey, element)}
       data-highlighted={highlighted ? 'true' : undefined}
       className={cn(
-        'selected-chip group relative flex flex-col gap-1 rounded-md py-1.5 pl-3 pr-1.5 transition-all hover:bg-background',
-        isolated && 'bg-background shadow-2xs',
-        highlighted && 'bg-accent/80 ring-2 ring-primary/45',
+        'selected-chip group relative flex flex-col gap-1.5 rounded-md px-2 py-2 transition-colors hover:bg-background',
+        isolated && 'bg-background ring-1 ring-inset ring-primary/30 shadow-2xs',
+        highlighted && 'bg-primary/5 ring-2 ring-inset ring-primary/45',
       )}
+      onMouseEnter={() => useMapLayerStore.getState().setHoveredTarget({ kind: 'flight', key: flightKey })}
+      onMouseLeave={() => {
+        const current = useMapLayerStore.getState().hoveredTarget;
+        if (current?.kind === 'flight' && current.key === flightKey) {
+          useMapLayerStore.getState().setHoveredTarget(null);
+        }
+      }}
     >
-      <span
-        aria-hidden="true"
-        className="absolute bottom-1.5 left-1 top-1.5 w-[3px] rounded-full"
-        style={{ backgroundColor: slotColor }}
-      />
-
-      <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex min-w-0 items-center gap-2">
         {standAssignActive && (
           <Checkbox
             aria-label={`标记 ${entry.label} 待改机位`}
@@ -91,7 +95,20 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             onCheckedChange={() => standAssignActions.toggleQueued(flightKey)}
           />
         )}
-        <span className="w-4 shrink-0 text-[11px] font-medium text-muted-foreground tabular-nums">
+        <span
+          aria-hidden="true"
+          className={cn(
+            'grid h-5 w-5 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold leading-none tabular-nums transition-colors',
+            useNeutralBadge
+              ? 'border border-border bg-background text-muted-foreground group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground'
+              : 'text-white shadow-2xs',
+          )}
+          style={
+            useNeutralBadge
+              ? undefined
+              : { backgroundColor: isolated || highlighted ? 'var(--primary)' : slotColor }
+          }
+        >
           {entry.slot + 1}
         </span>
         <Tooltip>
@@ -185,7 +202,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-1 pl-5">
+      <div className="flex items-center justify-between gap-1 pl-7">
         <div className="flex items-center gap-1">
           <Toggle
             size="xs"
@@ -194,8 +211,16 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             aria-checked={entry.trajectoryVisible}
             aria-label={`${entry.label} 轨迹`}
             title="显示/隐藏原始轨迹"
+            className="h-5 gap-1 rounded-full px-2 text-[11px]"
             onClick={() => onUpdateEntry(flightKey, { trajectoryVisible: !entry.trajectoryVisible })}
           >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'h-1.5 w-1.5 rounded-full',
+                entry.trajectoryVisible ? 'bg-primary' : 'bg-muted-foreground/35',
+              )}
+            />
             轨迹
           </Toggle>
           <Toggle
@@ -206,8 +231,16 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             aria-label={`${entry.label} 路径`}
             title={hasPath ? '显示/隐藏匹配路径' : '尚无匹配路径'}
             disabled={!hasPath}
+            className="h-5 gap-1 rounded-full px-2 text-[11px]"
             onClick={() => hasPath && onUpdateEntry(flightKey, { pathVisible: !entry.pathVisible })}
           >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'h-1.5 w-1.5 rounded-full',
+                hasPath && entry.pathVisible ? 'bg-accent-teal' : 'bg-muted-foreground/35',
+              )}
+            />
             路径
           </Toggle>
         </div>
@@ -218,16 +251,6 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             label={entry.label}
             standOptions={standOptions}
           />
-          <IconActionButton
-            size="icon-xs"
-            reveal="rail"
-            className="h-5 w-5 [&_svg]:size-3"
-            label="定位"
-            tooltip="在地图中定位"
-            onClick={() => mapActions.focusFlight({ key: flightKey, preserveView: splitView })}
-          >
-            <Crosshair />
-          </IconActionButton>
           <IconActionButton
             size="icon-xs"
             reveal="rail"

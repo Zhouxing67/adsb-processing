@@ -185,28 +185,53 @@ export function RouteFilterBar({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-md border border-border/80 bg-background/70 p-0.5">
           <Toggle
-            variant="outline"
             size="sm"
             pressed={filters.status === ''}
+            className={cn(
+              'h-6 gap-1.5 rounded-sm px-2 text-xs font-normal',
+              filters.status === ''
+                ? 'bg-primary font-medium text-primary-foreground shadow-2xs hover:bg-primary hover:text-primary-foreground'
+                : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground',
+            )}
             onClick={() => onImmediatePatch({ status: '' })}
           >
-            全部
-            <span className="tabular-nums opacity-75">{totalAllStatuses}</span>
+            <span>全部</span>
+            <span className="font-mono text-[11px] tabular-nums opacity-80">{totalAllStatuses}</span>
           </Toggle>
-          {STATUS_ORDER.map(status => (
-            <Toggle
-              key={status}
-              variant="outline"
-              size="sm"
-              pressed={filters.status === status}
-              onClick={() => onImmediatePatch({ status })}
-            >
-              {statusLabels[status]}
-              <span className="tabular-nums opacity-75">{data?.status_counts[status] ?? 0}</span>
-            </Toggle>
-          ))}
+          {STATUS_ORDER.map(status => {
+            const active = filters.status === status;
+            const dotClass =
+              status === 'verified' || status === 'manual'
+                ? 'bg-status-success'
+                : status === 'rejected'
+                  ? 'bg-status-danger'
+                  : 'bg-muted-foreground/50';
+            return (
+              <Toggle
+                key={status}
+                size="sm"
+                pressed={active}
+                className={cn(
+                  'h-6 gap-1.5 rounded-sm px-2 text-xs font-normal',
+                  active
+                    ? 'bg-primary font-medium text-primary-foreground shadow-2xs hover:bg-primary hover:text-primary-foreground'
+                    : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+                onClick={() => onImmediatePatch({ status })}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn('h-1.5 w-1.5 rounded-full', active ? 'bg-primary-foreground' : dotClass)}
+                />
+                <span>{statusLabels[status]}</span>
+                <span className="font-mono text-[11px] tabular-nums opacity-80">
+                  {data?.status_counts[status] ?? 0}
+                </span>
+              </Toggle>
+            );
+          })}
         </div>
 
         <Label className="flex cursor-pointer items-center gap-1.5 font-normal text-muted-foreground hover:text-foreground">

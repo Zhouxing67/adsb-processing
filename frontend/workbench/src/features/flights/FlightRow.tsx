@@ -81,8 +81,9 @@ export const FlightRow = memo(function FlightRow({
           </Tooltip>
           {isIssue && (
             <Badge
+              dot
               variant="destructive"
-              className="h-4 px-1.5 text-[11px]"
+              className="h-5 px-1.5 text-[11px]"
               title={item.issue_reason || '已归档到 match_issues'}
             >
               异常
@@ -90,7 +91,7 @@ export const FlightRow = memo(function FlightRow({
           )}
         </div>
       </TableCell>
-      <TableCell className="text-foreground">{movementLabels[item.movement_type] ?? '未知'}</TableCell>
+      <TableCell className="text-xs text-muted-foreground">{movementLabels[item.movement_type] ?? '未知'}</TableCell>
       <TableCell>
         <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
       </TableCell>
@@ -124,6 +125,7 @@ export const FlightRow = memo(function FlightRow({
           <IconActionButton
             variant={onMap ? 'secondary' : 'ghost'}
             reveal={!onMap ? 'table' : undefined}
+            className={onMap ? 'text-primary hover:text-primary' : undefined}
             label={onMap ? '移出地图' : '加入地图'}
             onClick={() => onToggleMap(item)}
           >

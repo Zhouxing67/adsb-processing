@@ -141,7 +141,7 @@ export function TablePagination({
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-xs text-muted-foreground tabular-nums">
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">
           共 {totalItems} {itemLabel}
           {safeTotalPages > 0 ? ` · 第 ${page} / ${safeTotalPages} 页` : ''}
         </span>
@@ -267,10 +267,10 @@ export const InlineEditTrigger = React.forwardRef<HTMLButtonElement, ButtonProps
 InlineEditTrigger.displayName = 'InlineEditTrigger';
 
 export const TABLE_ACTION_REVEAL =
-  'text-muted-foreground/60 opacity-50 transition-opacity hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100';
+  'text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100';
 
 export const RAIL_ACTION_REVEAL =
-  'text-muted-foreground opacity-25 transition-opacity hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100';
+  'text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100';
 
 export interface IconActionButtonProps extends Omit<ButtonProps, 'aria-label'> {
   label: string;

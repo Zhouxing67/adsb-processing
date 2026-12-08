@@ -16,6 +16,7 @@ import { IconActionButton } from '@/components/ui/workbench-shell';
 import { isParkingEdgeFeature } from '@/domain/features';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import { Inspector } from '@/features/graph-editor/Inspector';
+import { FLOW_CORRIDOR_THRESHOLD } from '@/features/map/pathOverlay';
 import { useRailInspection } from '@/features/map/useRailInspection';
 import { cn } from '@/lib/utils';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
@@ -307,7 +308,7 @@ export function MapSelectionRail({
                   togglingIssue={togglingIssue.has(key)}
                   submitting={submitting.has(key)}
                   loadingDetail={loadingDetailKey === key}
-                  splitView={splitView}
+                  denseMode={displayedFlights.length >= FLOW_CORRIDOR_THRESHOLD}
                   standAssignActive={standAssign.active}
                   queuedForStand={standAssign.queuedKeys.has(key)}
                   standOptions={graphStandOptions}

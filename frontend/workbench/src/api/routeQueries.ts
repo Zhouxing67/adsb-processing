@@ -8,12 +8,18 @@ export const routeQueryKeys = {
   libraryLists: () => [...routeQueryKeys.libraries(), 'list'] as const,
   library: (params: RouteListQuery) => [...routeQueryKeys.libraryLists(), params] as const,
   filteredSelection: (params: RouteSelectionQuery) => [...routeQueryKeys.libraries(), 'filtered-selection', params] as const,
-  geometry: (id: string) => [...routeQueryKeys.all, 'geometry', id] as const,
+  geometries: () => [...routeQueryKeys.all, 'geometry'] as const,
+  geometry: (id: string) => [...routeQueryKeys.geometries(), id] as const,
   coverage: () => [...routeQueryKeys.all, 'coverage'] as const,
   flightsAll: () => [...routeQueryKeys.all, 'flights'] as const,
   flights: (routeId: string) => [...routeQueryKeys.flightsAll(), routeId] as const,
 };
 
 export function routeGeometryOptions(id: string) {
-  return queryOptions({ queryKey: routeQueryKeys.geometry(id), queryFn: ({ signal }) => api.routeGeometry(id, signal), staleTime: 5 * 60_000 });
+  return queryOptions({
+    queryKey: routeQueryKeys.geometry(id),
+    queryFn: ({ signal }) => api.routeGeometry(id, signal),
+    staleTime: 5 * 60_000,
+    gcTime: Infinity,
+  });
 }

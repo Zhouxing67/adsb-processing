@@ -30,8 +30,8 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
   const { loadRoute, loadRoutesBatch, ensureRoute } = useMapEntries();
   const [focusingId, setFocusingId] = useState<string | null>(null);
   const rejectMutation = useBatchUpdateRouteReview({
-    onSuccess: summary => showStatus(`已批量驳回 ${summary.updated_count} 条异常路径`),
-    errorMessage: '批量驳回失败',
+    onSuccess: summary => showStatus(`已批量拒绝 ${summary.updated_count} 条异常路径`),
+    errorMessage: '批量拒绝失败',
   });
   const rejecting = rejectMutation.isPending;
 
@@ -88,7 +88,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
     rejectMutation.mutate({
       routeIds: rejectableIds,
       status: 'rejected',
-      note: '异常检测驳回',
+      note: '异常检测拒绝',
     });
   };
 
@@ -123,15 +123,15 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
             <span>异常加入地图</span>
           </Button>
           <Button
-            variant="destructive"
+            variant="outline"
             size="xs"
-            className="h-7 gap-1 px-2 text-xs"
+            className="h-7 gap-1 border-status-danger-border bg-status-danger-soft px-2 text-xs text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
             disabled={rejecting || rejectableIds.length === 0}
             onClick={() => void rejectAll()}
           >
             <Ban className="h-3.5 w-3.5" />
             <span>
-              {rejectableIds.length === 0 ? '均已驳回' : `全部驳回（${rejectableIds.length}）`}
+              {rejectableIds.length === 0 ? '均已拒绝' : `全部拒绝（${rejectableIds.length}）`}
             </span>
           </Button>
         </div>
@@ -170,14 +170,14 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
                   </span>
                   <div className="flex flex-wrap items-center gap-1">
                     {item.status === 'rejected' && (
-                      <Badge variant="secondary" className="h-4 px-1 text-[11px] font-normal">
+                      <Badge variant="secondary" className="h-5 px-1.5 text-[11px] font-normal">
                         {statusLabels.rejected}
                       </Badge>
                     )}
                     {item.reasons.map(reason => (
                       <Tooltip key={reason.code}>
                         <TooltipTrigger asChild>
-                          <Badge variant="warning" className="h-4 cursor-default px-1.5 text-[11px] font-normal">
+                          <Badge dot variant="warning" className="h-5 cursor-default px-1.5 text-[11px] font-normal">
                             {ROUTE_ANOMALY_LABELS[reason.code] ?? reason.code}
                           </Badge>
                         </TooltipTrigger>

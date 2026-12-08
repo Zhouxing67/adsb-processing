@@ -1,6 +1,7 @@
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import { Deck, MapView as DeckMapView } from '@deck.gl/core';
 import type { MapRouteEntry } from '@/api/types';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -356,13 +357,14 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     });
   }, [flights, routes]);
 
+  const railHoveredTarget = useMapLayerStore(store => store.hoveredTarget);
   const traffic = useDeckTrafficLayers({
     flights,
     routes,
     comparisonTrajectories,
     spreadRoutes,
     deckZoom,
-    hoveredTarget: hoveredTraffic,
+    hoveredTarget: hoveredTraffic ?? railHoveredTarget,
     clickedTarget: clickedTraffic,
   });
 

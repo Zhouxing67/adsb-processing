@@ -274,12 +274,12 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                           <span>{item.runway_interface_node}</span>
                         </Button>
                         {ctrl.anomalousIdSet.has(item.route_id) && (
-                          <Badge variant="warning" className="h-5 px-1.5 text-[11px]">
+                          <Badge dot variant="warning" className="h-5 px-1.5 text-[11px]">
                             异常
                           </Badge>
                         )}
                         {!item.matches_current_graph && (
-                          <Badge variant="warning" className="h-5 px-1.5 text-[11px]">
+                          <Badge dot variant="warning" className="h-5 px-1.5 text-[11px]">
                             旧图
                           </Badge>
                         )}
@@ -325,6 +325,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         <IconActionButton
                           variant={onMap ? 'secondary' : 'ghost'}
                           reveal={!onMap ? 'table' : undefined}
+                          className={onMap ? 'text-primary hover:text-primary' : undefined}
                           disabled={busy || !item.matches_current_graph}
                           label={onMap ? '移出地图' : '加入地图'}
                           tooltip={

@@ -40,7 +40,14 @@ export interface BadgeProps
 export function Badge({ className, variant, dot = false, children, ...props }: BadgeProps) {
   const tone = variant ?? 'secondary';
   return (
-    <span className={cn(badgeVariants({ variant }), className)} {...props}>
+    <span
+      className={cn(
+        badgeVariants({ variant: dot ? 'outline' : variant }),
+        dot && 'bg-background text-foreground',
+        className,
+      )}
+      {...props}
+    >
       {dot && <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', DOT_TONES[tone])} />}
       {children}
     </span>

@@ -103,7 +103,7 @@ export function RouteBulkBar({
         )}
         <span
           className={cn(
-            'text-[11px] tabular-nums',
+            'font-mono text-[11px] tabular-nums',
             selectedCount > 0 ? 'font-medium text-primary' : 'text-muted-foreground/75',
           )}
         >

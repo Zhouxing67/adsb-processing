@@ -5,9 +5,8 @@ import type { WorkbenchState } from '@/api/types';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty } from '@/components/ui/empty';
 import { Label } from '@/components/ui/label';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Separator } from '@/components/ui/separator';
+import { Toggle } from '@/components/ui/toggle';
 import { partitionAirportGraph } from '@/features/map/graphLayers';
 import { StandClusterPanel } from './StandClusterPanel';
 
@@ -34,6 +33,12 @@ interface InspectorProps {
   embedded?: boolean;
 }
 
+const BASE_LAYER_OPTIONS: ReadonlyArray<{ value: LayerSettings['base']; label: string }> = [
+  { value: 'osm', label: 'OSM' },
+  { value: 'satellite', label: '卫星' },
+  { value: 'none', label: '无底图' },
+];
+
 export function Inspector({
   state,
   layers,
@@ -50,11 +55,9 @@ export function Inspector({
   const standClusters = state.stand_clusters ?? [];
 
   const primaryMetrics = [
-    { label: '节点', value: state.node_count.toLocaleString(), tone: 'text-accent-teal' },
-    { label: '边', value: state.edge_count.toLocaleString(), tone: 'text-accent-amber' },
-    ...(state.flight_mode
-      ? [{ label: '航班', value: state.flight_count.toLocaleString(), tone: 'text-primary' }]
-      : []),
+    { label: '节点', value: state.node_count.toLocaleString() },
+    { label: '边', value: state.edge_count.toLocaleString() },
+    ...(state.flight_mode ? [{ label: '航班', value: state.flight_count.toLocaleString() }] : []),
   ];
 
   const topologyMetrics = topology
@@ -62,11 +65,11 @@ export function Inspector({
         {
           label: '连通分量',
           value: topology.component_count.toLocaleString(),
-          tone: topology.component_count > 1 ? 'text-accent-amber' : 'text-accent-teal',
+          warn: topology.component_count > 1,
         },
-        { label: '最大分量', value: topology.largest_component.toLocaleString(), tone: 'text-accent-teal' },
-        { label: '度为 1', value: topology.dangling_count.toLocaleString(), tone: 'text-accent-amber' },
-        { label: '机位聚类', value: standClusters.length.toLocaleString(), tone: 'text-primary' },
+        { label: '最大分量', value: topology.largest_component.toLocaleString(), warn: false },
+        { label: '度为 1', value: topology.dangling_count.toLocaleString(), warn: false },
+        { label: '机位类', value: standClusters.length.toLocaleString(), warn: false },
       ]
     : [];
 
@@ -78,8 +81,8 @@ export function Inspector({
         </div>
       )}
       <ScrollArea className="min-h-0 flex-1">
-        <div className={embedded ? 'space-y-4 p-4' : 'space-y-5 p-5'}>
-          <div className="overflow-hidden rounded-lg border border-border/80 bg-background tabular-nums">
+        <div className={embedded ? 'space-y-4 p-3.5' : 'space-y-4 p-4'}>
+          <div className="overflow-hidden rounded-md border border-border/80 bg-background tabular-nums">
             <div
               className={
                 primaryMetrics.length === 3
@@ -88,170 +91,200 @@ export function Inspector({
               }
             >
               {primaryMetrics.map(metric => (
-                <div key={metric.label} className="px-3 py-2.5">
+                <div key={metric.label} className="px-3 py-2">
                   <span className="block text-[11px] text-muted-foreground">{metric.label}</span>
-                  <strong className={`mt-0.5 block truncate text-base leading-tight font-semibold ${metric.tone}`}>
+                  <strong className="mt-0.5 block truncate font-mono text-sm leading-tight font-semibold text-foreground">
                     {metric.value}
                   </strong>
                 </div>
               ))}
             </div>
             {topologyMetrics.length > 0 && (
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border/70 bg-muted/40 px-3 py-2 text-xs">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-t border-border/70 bg-muted/40 px-3 py-2 text-xs">
                 {topologyMetrics.map(metric => (
                   <div key={metric.label} className="flex items-baseline justify-between gap-2">
                     <span className="text-[11px] text-muted-foreground">{metric.label}</span>
-                    <span className={`font-semibold ${metric.tone}`}>{metric.value}</span>
+                    <span
+                      className={
+                        metric.warn
+                          ? 'font-mono text-xs font-semibold text-accent-amber'
+                          : 'font-mono text-xs font-medium text-foreground'
+                      }
+                    >
+                      {metric.value}
+                    </span>
                   </div>
                 ))}
               </div>
             )}
           </div>
 
-        <section className="space-y-3 border-b border-border pb-5">
-          <h3 className="m-0 text-xs font-semibold text-foreground">图层与底图</h3>
-          <div className="grid gap-2 text-xs text-muted-foreground">
-            <RadioGroup
-              value={layers.base}
-              onValueChange={value => onLayers({ ...layers, base: value as LayerSettings['base'] })}
-              className="gap-2"
+          <section className="space-y-2.5 border-b border-border pb-4">
+            <h3 className="m-0 text-xs font-semibold text-foreground">图层与底图</h3>
+            <div
+              role="radiogroup"
+              aria-label="底图"
+              className="grid grid-cols-3 gap-1 rounded-md border border-border/80 bg-muted/50 p-0.5"
             >
-              <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
-                <RadioGroupItem value="osm" aria-label="OpenStreetMap" />
-                <span>OpenStreetMap</span>
-              </Label>
-              <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
-                <RadioGroupItem value="satellite" aria-label="ESRI 卫星" />
-                <span>ESRI 卫星</span>
-              </Label>
-              <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
-                <RadioGroupItem value="none" aria-label="无底图" />
-                <span>无底图</span>
-              </Label>
-            </RadioGroup>
-            <Separator className="my-1" />
-            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
-              <Checkbox
-                checked={layers.taxiways}
-                onCheckedChange={checked => onLayers({ ...layers, taxiways: checked === true })}
-              />
-              <span>滑行道（{partition.taxiwayEdges.length}）</span>
-            </Label>
-            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
-              <Checkbox
-                checked={layers.runways}
-                onCheckedChange={checked => onLayers({ ...layers, runways: checked === true })}
-              />
-              <span>跑道（{partition.runwayEdges.length}）</span>
-            </Label>
-            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
-              <Checkbox
-                checked={layers.runwayInterfaces}
-                onCheckedChange={checked => onLayers({ ...layers, runwayInterfaces: checked === true })}
-              />
-              <span>跑道接口（{partition.runwayInterfaceNodes.length}）</span>
-            </Label>
-            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
-              <Checkbox
-                checked={layers.parking}
-                onCheckedChange={checked => onLayers({ ...layers, parking: checked === true })}
-              />
-              <span>停机位（{parking}）</span>
-            </Label>
-            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
-              <Checkbox
-                checked={layers.standLabels}
-                onCheckedChange={checked => onLayers({ ...layers, standLabels: checked === true })}
-              />
-              <span>机位编号</span>
-            </Label>
-            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
-              <Checkbox
-                checked={layers.colorByCluster}
-                onCheckedChange={checked => onLayers({ ...layers, colorByCluster: checked === true })}
-              />
-              <span>按机位类别着色</span>
-            </Label>
-            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
-              <Checkbox
-                checked={layers.intermediateNodes}
-                onCheckedChange={checked => onLayers({ ...layers, intermediateNodes: checked === true })}
-              />
-              <span>中间节点（{partition.intermediateNodes.length}）</span>
-            </Label>
-            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground tabular-nums">
-              <Checkbox
-                checked={layers.sourceEdges}
-                onCheckedChange={checked => onLayers({ ...layers, sourceEdges: checked === true })}
-              />
-              <span>
-                原始来源线{sourceEdgeCount !== undefined ? `（${sourceEdgeCount}）` : ''}
-              </span>
-            </Label>
-          </div>
-        </section>
+              {BASE_LAYER_OPTIONS.map(option => {
+                const selected = layers.base === option.value;
+                return (
+                  <Toggle
+                    key={option.value}
+                    size="xs"
+                    role="radio"
+                    aria-checked={selected}
+                    pressed={selected}
+                    className={
+                      selected
+                        ? 'h-6 w-full rounded-sm bg-background text-[11px] font-medium text-foreground shadow-2xs hover:bg-background'
+                        : 'h-6 w-full rounded-sm bg-transparent text-[11px] font-normal text-muted-foreground hover:text-foreground'
+                    }
+                    onClick={() => onLayers({ ...layers, base: option.value })}
+                  >
+                    {option.label}
+                  </Toggle>
+                );
+              })}
+            </div>
 
-        <section className="space-y-3 border-b border-border pb-5">
-          <h3 className="m-0 text-xs font-semibold text-foreground">地图图例</h3>
-          <div className="grid gap-2 text-[11px] text-muted-foreground">
-            <span className="flex items-center gap-2.5">
-              <i className="h-[3px] w-4 rounded-full" style={{ backgroundColor: AEROWAY_EDGE_COLORS.taxiway }} />
-              滑行道
-            </span>
-            <span className="flex items-center gap-2.5">
-              <i className="h-[3px] w-4 rounded-full" style={{ backgroundColor: AEROWAY_EDGE_COLORS.runway }} />
-              跑道
-            </span>
-            <span className="flex items-center gap-2.5">
-              <i className="grid h-4 w-4 place-items-center rounded-[3px] bg-accent-amber text-xs font-bold not-italic text-primary-foreground">
-                R
-              </i>
-              跑道接口
-            </span>
-            <span className="flex items-center gap-2.5">
-              <i className="h-[3px] w-4 rounded-full" style={{ backgroundColor: AEROWAY_EDGE_COLORS.parking_position }} />
-              停机位
-            </span>
-            <span className="flex items-center gap-2.5">
-              <i className="h-2 w-2 rounded-full" style={{ backgroundColor: INTERMEDIATE_NODE_COLOR }} />
-              中间节点
-            </span>
-            <span className="flex items-center gap-2.5">
-              <i className="h-0 w-4 border-t-[3px] border-dashed border-accent-teal" />
-              原始来源线
-            </span>
+            <div className="grid gap-1 text-xs">
+              <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">
+                <span className="flex items-center gap-2">
+                  <Checkbox
+                    checked={layers.taxiways}
+                    onCheckedChange={checked => onLayers({ ...layers, taxiways: checked === true })}
+                  />
+                  <i className="h-[3px] w-3.5 shrink-0 rounded-full" style={{ backgroundColor: AEROWAY_EDGE_COLORS.taxiway }} />
+                  <span>滑行道</span>
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {partition.taxiwayEdges.length}
+                </span>
+              </Label>
+
+              <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">
+                <span className="flex items-center gap-2">
+                  <Checkbox
+                    checked={layers.runways}
+                    onCheckedChange={checked => onLayers({ ...layers, runways: checked === true })}
+                  />
+                  <i className="h-[3px] w-3.5 shrink-0 rounded-full" style={{ backgroundColor: AEROWAY_EDGE_COLORS.runway }} />
+                  <span>跑道</span>
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {partition.runwayEdges.length}
+                </span>
+              </Label>
+
+              <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">
+                <span className="flex items-center gap-2">
+                  <Checkbox
+                    checked={layers.runwayInterfaces}
+                    onCheckedChange={checked => onLayers({ ...layers, runwayInterfaces: checked === true })}
+                  />
+                  <i className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[3px] bg-accent-amber font-mono text-[11px] leading-none font-bold not-italic text-primary-foreground">
+                    R
+                  </i>
+                  <span>跑道接口</span>
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {partition.runwayInterfaceNodes.length}
+                </span>
+              </Label>
+
+              <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">
+                <span className="flex items-center gap-2">
+                  <Checkbox
+                    checked={layers.parking}
+                    onCheckedChange={checked => onLayers({ ...layers, parking: checked === true })}
+                  />
+                  <i className="h-[3px] w-3.5 shrink-0 rounded-full" style={{ backgroundColor: AEROWAY_EDGE_COLORS.parking_position }} />
+                  <span>停机位</span>
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{parking}</span>
+              </Label>
+
+              <Label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 pl-7 font-normal text-muted-foreground hover:bg-background hover:text-foreground">
+                <Checkbox
+                  checked={layers.standLabels}
+                  onCheckedChange={checked => onLayers({ ...layers, standLabels: checked === true })}
+                />
+                <span>机位编号</span>
+              </Label>
+
+              <Label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 pl-7 font-normal text-muted-foreground hover:bg-background hover:text-foreground">
+                <Checkbox
+                  checked={layers.colorByCluster}
+                  onCheckedChange={checked => onLayers({ ...layers, colorByCluster: checked === true })}
+                />
+                <span>按类别着色</span>
+              </Label>
+
+              <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">
+                <span className="flex items-center gap-2">
+                  <Checkbox
+                    checked={layers.intermediateNodes}
+                    onCheckedChange={checked => onLayers({ ...layers, intermediateNodes: checked === true })}
+                  />
+                  <span className="grid w-3.5 shrink-0 place-items-center">
+                    <i className="h-2 w-2 rounded-full" style={{ backgroundColor: INTERMEDIATE_NODE_COLOR }} />
+                  </span>
+                  <span>中间节点</span>
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {partition.intermediateNodes.length}
+                </span>
+              </Label>
+
+              <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">
+                <span className="flex items-center gap-2">
+                  <Checkbox
+                    checked={layers.sourceEdges}
+                    onCheckedChange={checked => onLayers({ ...layers, sourceEdges: checked === true })}
+                  />
+                  <i className="h-0 w-3.5 shrink-0 border-t-2 border-dashed border-accent-teal" />
+                  <span>来源线</span>
+                </span>
+                {sourceEdgeCount !== undefined && (
+                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {sourceEdgeCount}
+                  </span>
+                )}
+              </Label>
+            </div>
+
             {state.flight_mode && (
-              <>
-                <span className="flex items-center gap-2.5">
-                  <i className="h-0 w-4 border-t-[3px] border-dashed" style={{ borderColor: FLIGHT_COLORS[0] }} />
+              <div className="flex items-center gap-4 pt-1 text-[11px] text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <i className="h-0 w-3.5 border-t-2 border-dashed" style={{ borderColor: FLIGHT_COLORS[0] }} />
                   原始轨迹
                 </span>
-                <span className="flex items-center gap-2.5">
-                  <i className="h-[3px] w-4 rounded-full" style={{ backgroundColor: FLIGHT_COLORS[0] }} />
+                <span className="flex items-center gap-1.5">
+                  <i className="h-[2.5px] w-3.5 rounded-full" style={{ backgroundColor: FLIGHT_COLORS[0] }} />
                   匹配路径
                 </span>
-              </>
+              </div>
             )}
-          </div>
-        </section>
+          </section>
 
-        {(state.capabilities.can_edit_graph || (state.stand_clusters?.length ?? 0) > 0) && (
-          <StandClusterPanel
-            clusters={state.stand_clusters ?? []}
-            totalParkingEdges={parking}
-            clusteredParkingEdges={clusteredParking}
-            canEdit={state.capabilities.can_edit_graph}
-            activeClusterId={activeClusterId}
-            onFocusCluster={onFocusCluster}
-          />
-        )}
+          {(state.capabilities.can_edit_graph || (state.stand_clusters?.length ?? 0) > 0) && (
+            <StandClusterPanel
+              clusters={state.stand_clusters ?? []}
+              totalParkingEdges={parking}
+              clusteredParkingEdges={clusteredParking}
+              canEdit={state.capabilities.can_edit_graph}
+              activeClusterId={activeClusterId}
+              onFocusCluster={onFocusCluster}
+            />
+          )}
 
-        {!embedded && (
-          <Empty className="gap-2 py-8">
-            <Crosshair className="h-5 w-5 opacity-50" />
-            <h3 className="m-0 text-xs font-normal text-muted-foreground">选择一个图要素</h3>
-          </Empty>
-        )}
+          {!embedded && (
+            <Empty className="gap-2 py-8">
+              <Crosshair className="h-5 w-5 opacity-50" />
+              <h3 className="m-0 text-xs font-normal text-muted-foreground">选择图要素</h3>
+            </Empty>
+          )}
         </div>
       </ScrollArea>
     </aside>

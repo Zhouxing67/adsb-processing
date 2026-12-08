@@ -59,15 +59,29 @@ export type MapLayerAction =
   | { type: 'fit-map-routes'; preserveView?: boolean }
   | { type: 'toggle-map-routes-group' };
 
+export interface MapHoverTarget {
+  kind: 'flight' | 'route';
+  key: string;
+}
+
 interface MapLayerState {
   flightsLayer: MapLayerCollection<MapFlightMeta>;
   routesLayer: MapLayerCollection<MapRouteMeta>;
+  hoveredTarget: MapHoverTarget | null;
+  setHoveredTarget(target: MapHoverTarget | null): void;
   dispatchMapLayer(action: MapLayerAction): void;
 }
 
 export const useMapLayerStore = create<MapLayerState>(set => ({
   flightsLayer: createMapLayerCollection<MapFlightMeta>(),
   routesLayer: createMapLayerCollection<MapRouteMeta>(),
+  hoveredTarget: null,
+  setHoveredTarget: target =>
+    set(state =>
+      state.hoveredTarget?.kind === target?.kind && state.hoveredTarget?.key === target?.key
+        ? state
+        : { hoveredTarget: target },
+    ),
   dispatchMapLayer: action => set(state => {
     switch (action.type) {
       case 'map-flight':

@@ -77,13 +77,13 @@ export function StandClusterPanel({
     <section className="space-y-3 border-b border-border pb-5">
       <div className="flex items-center justify-between gap-2">
         <h3 className="m-0 text-xs font-semibold text-foreground">机位类别</h3>
-        <Badge variant="secondary" className="h-5 px-1.5 text-[11px] tabular-nums">
+        <Badge variant="secondary" className="h-5 px-1.5 font-mono text-[11px] tabular-nums">
           {clusteredParkingEdges} / {totalParkingEdges}
         </Badge>
       </div>
       {clusters.length === 0 ? (
         <p className="m-0 text-[11px] text-muted-foreground">
-          暂无机位类别{canEdit ? '，可在左侧「机位聚类」工具中多选机位创建' : ''}
+          暂无机位类别
         </p>
       ) : (
         <ScrollArea className="h-60 rounded-md border border-border/70 bg-muted/20 p-1.5">

@@ -12,19 +12,19 @@ import type { ComponentType } from 'react';
 
 const tools: Array<{ key: EditorTool; shortcut: string; label: string; icon: ComponentType<{ className?: string }> }> = [
   { key: 'inspect', shortcut: '1', label: '查看', icon: Crosshair },
-  { key: 'split', shortcut: '2', label: '补充分割点', icon: Scissors },
-  { key: 'draw', shortcut: '3', label: '直接绘制连接', icon: PenLine },
-  { key: 'derive', shortcut: '4', label: '从来源构造', icon: Route },
+  { key: 'split', shortcut: '2', label: '分割点', icon: Scissors },
+  { key: 'draw', shortcut: '3', label: '绘制连接', icon: PenLine },
+  { key: 'derive', shortcut: '4', label: '来源构造', icon: Route },
   { key: 'collapse', shortcut: '5', label: '简化拓扑', icon: Minimize2 },
   { key: 'cluster', shortcut: '6', label: '机位聚类', icon: Layers },
-  { key: 'delete', shortcut: '7', label: '删除 / 简化', icon: Trash2 },
+  { key: 'delete', shortcut: '7', label: '删除', icon: Trash2 },
 ];
 
 const toolMessages: Record<EditorTool, string> = {
   inspect: '查看',
-  split: '补充分割点',
-  draw: '直接绘制连接',
-  derive: '从来源构造',
+  split: '分割点',
+  draw: '绘制连接',
+  derive: '来源构造',
   collapse: '简化拓扑',
   cluster: '机位聚类',
   delete: '删除',
@@ -94,7 +94,7 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
   if (!canEdit) return null;
 
   return (
-    <Card className="absolute left-3.5 top-[62px] z-[800] w-[168px] bg-background/95 p-1.5 shadow-sm backdrop-blur-xs">
+    <Card className="absolute left-3.5 top-[62px] z-[800] w-[148px] bg-background/95 p-1.5 shadow-sm backdrop-blur-xs">
       <nav className="flex flex-col gap-0.5" aria-label="编辑工具">
         {tools.map(tool => {
           const Icon = tool.icon;

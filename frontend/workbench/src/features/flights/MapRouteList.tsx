@@ -5,7 +5,7 @@ import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
-import { Prohibit as Ban, Check, Crosshair, Eye, Airplane as Plane, X } from '@phosphor-icons/react';
+import { Prohibit as Ban, Check, Eye, Airplane as Plane, X } from '@phosphor-icons/react';
 import { useRef } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +17,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton, RAIL_ACTION_REVEAL } from '@/components/ui/workbench-shell';
 import { ROUTE_COLORS as routeColors, ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
+import { FLOW_CORRIDOR_THRESHOLD } from '@/features/map/pathOverlay';
 import { useRailInspection } from '@/features/map/useRailInspection';
 import { useRouteComparisonOverlay } from '@/features/routes/useRouteComparisonOverlay';
 import { useUpdateRouteReview } from '@/features/routes/useRouteReviewMutations';
@@ -131,7 +132,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
       },
       {
         key: 'r',
-        label: '审校驳回并跳下一条',
+        label: '审校拒绝并跳下一条',
         category: '路径巡检',
         onTrigger: () => handleShortcutReview('rejected'),
       },
@@ -182,29 +183,57 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
             const slotColor = routeColors[entry.slot % routeColors.length];
             const route = entry.geometry.route;
             const activeComparisonCount = comparisonRouteId === routeId ? comparisonCount : 0;
+            const denseMode = sortedRoutes.length >= FLOW_CORRIDOR_THRESHOLD;
+            const useNeutralBadge = denseMode && !isolated && !highlighted;
+            const statusDotClass =
+              route.status === 'verified' || route.status === 'manual'
+                ? 'bg-status-success'
+                : route.status === 'rejected'
+                  ? 'bg-status-danger'
+                  : 'bg-muted-foreground/45';
             return (
               <div
                 key={routeId}
                 ref={element => inspection.setItemRef(routeId, element)}
                 data-highlighted={highlighted ? 'true' : undefined}
                 className={cn(
-                  'group relative flex flex-col gap-1 rounded-md py-1.5 pl-3 pr-1.5 transition-all hover:bg-background',
-                  isolated && 'bg-background shadow-2xs',
-                  highlighted && 'bg-accent/80 ring-2 ring-primary/45',
+                  'group relative flex flex-col gap-1.5 rounded-md px-2 py-2 transition-colors hover:bg-background',
+                  isolated && 'bg-background ring-1 ring-inset ring-primary/30 shadow-2xs',
+                  highlighted && 'bg-primary/5 ring-2 ring-inset ring-primary/45',
                 )}
+                onMouseEnter={() => useMapLayerStore.getState().setHoveredTarget({ kind: 'route', key: routeId })}
+                onMouseLeave={() => {
+                  const current = useMapLayerStore.getState().hoveredTarget;
+                  if (current?.kind === 'route' && current.key === routeId) {
+                    useMapLayerStore.getState().setHoveredTarget(null);
+                  }
+                }}
               >
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-1.5 left-1 top-1.5 w-[3px] rounded-full"
-                  style={{ backgroundColor: slotColor }}
-                />
-                <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'grid h-5 w-5 shrink-0 place-items-center rounded-sm border font-mono text-[11px] font-semibold leading-none tabular-nums transition-colors',
+                      useNeutralBadge
+                        ? 'border-border bg-background text-muted-foreground group-hover:border-primary group-hover:text-primary'
+                        : isolated || highlighted
+                          ? 'border-primary bg-primary/10 text-primary'
+                          : 'bg-background',
+                    )}
+                    style={
+                      useNeutralBadge || isolated || highlighted
+                        ? undefined
+                        : { borderColor: slotColor, color: slotColor }
+                    }
+                  >
+                    {entry.slot + 1}
+                  </span>
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
                         variant="ghost"
                         size="xs"
-                        className="h-auto min-w-0 flex-1 justify-start px-0 py-0 text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
+                        className="h-auto min-w-0 flex-1 justify-start px-0 py-0 font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
                         onClick={() => {
                           void copyToClipboard(routeId).then(
                             () => showStatus(`已复制路径 ID：${routeId}`),
@@ -257,16 +286,15 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                     </IconActionButton>
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
-                  <span className="truncate tabular-nums">
-                    {Math.round(route.total_length_m)} m · {route.flight_count ?? 0} 架次 ·{' '}
-                    <span
-                      className={cn(
-                        (route.status === 'verified' || route.status === 'manual') && 'text-accent-teal',
-                        route.status === 'rejected' && 'text-destructive',
-                      )}
-                    >
+                <div className="flex items-center justify-between gap-1 pl-7 text-[11px] text-muted-foreground">
+                  <span className="flex min-w-0 items-center gap-1.5 truncate font-mono tabular-nums">
+                    <span className="inline-flex shrink-0 items-center gap-1 font-sans text-foreground/85">
+                      <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', statusDotClass)} />
                       {routeStatusLabels[route.status] ?? route.status}
+                    </span>
+                    <span className="text-muted-foreground/50">·</span>
+                    <span className="truncate">
+                      {Math.round(route.total_length_m)}m · {route.flight_count ?? 0}架次
                     </span>
                   </span>
                   <div className="flex shrink-0 items-center gap-0.5">
@@ -298,8 +326,8 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                           ? 'text-destructive'
                           : 'hover:text-destructive',
                       )}
-                      label={`驳回路径 ${entry.label}`}
-                      tooltip="驳回 (R)"
+                      label={`拒绝路径 ${entry.label}`}
+                      tooltip="拒绝 (R)"
                       onClick={() => void reviewRoute(routeId, 'rejected', false)}
                     >
                       <Ban />
@@ -317,16 +345,6 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                         <Plane />
                       </IconActionButton>
                     )}
-                    <IconActionButton
-                      size="icon-xs"
-                      reveal="rail"
-                      className="h-5 w-5 [&_svg]:size-3"
-                      label="定位"
-                      tooltip="在地图中定位"
-                      onClick={() => mapActions.focusRoute({ routeId, preserveView: splitView })}
-                    >
-                      <Crosshair />
-                    </IconActionButton>
                   </div>
                 </div>
               </div>

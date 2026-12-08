@@ -1,5 +1,6 @@
 import { memo } from 'react';
 
+import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
   DataTableContainer,
@@ -107,7 +108,18 @@ export const FlightPanel = memo(function FlightPanel({
         <Table className="min-w-[800px]">
           <TableHeader>
             <TableRow className="bg-muted hover:bg-muted">
-              <TableHead>选择</TableHead>
+              <TableHead className="w-9">
+                <Checkbox
+                  aria-label="全选本页航班"
+                  disabled={!catalogue?.items.length}
+                  checked={Boolean(catalogue?.items.length) && allPageSelected}
+                  onCheckedChange={() => {
+                    const keys = (catalogue?.items ?? []).map(item => item.flight_key);
+                    if (!keys.length) return;
+                    (allPageSelected ? matchSelectionActions.removeSelection : matchSelectionActions.mergeSelection)(keys);
+                  }}
+                />
+              </TableHead>
               <TableHead>航班</TableHead>
               <TableHead>进出港</TableHead>
               <TableHead>机位</TableHead>

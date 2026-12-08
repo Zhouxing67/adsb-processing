@@ -47,6 +47,14 @@ export function useMapFocus({
       entry => entry.geometry.path,
     );
     if (!bounds) return;
+    if (zoomLockedRef.current) {
+      updateCamera(current => ({
+        ...current,
+        longitude: (bounds.minLng + bounds.maxLng) / 2,
+        latitude: (bounds.minLat + bounds.maxLat) / 2,
+      }));
+      return;
+    }
     const { width, height } = getViewportSize();
     if (width <= 0 || height <= 0) return;
     const next = fitBoundsToCamera(bounds, width, height, {
@@ -54,7 +62,7 @@ export function useMapFocus({
       maxZoom: focusRouteRequest?.key ? 19 : 18,
     });
     updateCamera(() => next);
-  }, [routesRef, getViewportSize, updateCamera, focusRouteRequest, fitRoutesVersion]);
+  }, [routesRef, zoomLockedRef, getViewportSize, updateCamera, focusRouteRequest, fitRoutesVersion]);
 
   useEffect(() => {
     if (!focusFlightRequest && fitMapVersion === 0) return;
@@ -64,6 +72,14 @@ export function useMapFocus({
       entry => entry.geometry.flight,
     );
     if (!bounds) return;
+    if (zoomLockedRef.current) {
+      updateCamera(current => ({
+        ...current,
+        longitude: (bounds.minLng + bounds.maxLng) / 2,
+        latitude: (bounds.minLat + bounds.maxLat) / 2,
+      }));
+      return;
+    }
     const { width, height } = getViewportSize();
     if (width <= 0 || height <= 0) return;
     const next = fitBoundsToCamera(bounds, width, height, {
@@ -71,7 +87,7 @@ export function useMapFocus({
       maxZoom: focusFlightRequest?.key ? 20 : 19,
     });
     updateCamera(() => next);
-  }, [flightsRef, getViewportSize, updateCamera, focusFlightRequest, fitMapVersion]);
+  }, [flightsRef, zoomLockedRef, getViewportSize, updateCamera, focusFlightRequest, fitMapVersion]);
 
   useEffect(() => {
     if (!focusFeatureRequest) return;
@@ -113,7 +129,7 @@ export function useMapFocus({
       ...current,
       longitude: lng,
       latitude: lat,
-      zoom: clampDeckZoom(Math.max(current.zoom, 17)),
+      zoom: zoomLockedRef.current ? current.zoom : clampDeckZoom(Math.max(current.zoom, 17)),
     }));
-  }, [observationLocation, updateCamera]);
+  }, [observationLocation, zoomLockedRef, updateCamera]);
 }

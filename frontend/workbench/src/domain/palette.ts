@@ -1,27 +1,25 @@
 /** Shared visual palettes and domain labels across workbench views. */
 
 export const FLIGHT_COLORS = [
-  '#0072B2',
-  '#D55E00',
-  '#009E73',
-  '#CC79A7',
-  '#B77900',
-  '#56B4E9',
-  '#E69F00',
-  '#6A3D9A',
-  '#1B9E77',
-  '#E7298A',
+  '#1d5fa7',
+  '#147a6e',
+  '#b86429',
+  '#4c5f8f',
+  '#2d7a53',
+  '#a64949',
+  '#2c7896',
+  '#806538',
 ] as const;
 
 export const ROUTE_COLORS = [
-  '#7C3AED',
-  '#0D9488',
-  '#DB2777',
-  '#2563EB',
-  '#EA580C',
-  '#16A34A',
-  '#9333EA',
-  '#0284C7',
+  '#1d5fa7',
+  '#147a6e',
+  '#4c5f8f',
+  '#b86429',
+  '#2d7a53',
+  '#2c7896',
+  '#a64949',
+  '#63568a',
 ] as const;
 
 export const MOVEMENT_LABELS: Record<string, string> = {
@@ -51,7 +49,7 @@ export const MATCH_FAILURE_TYPE_LABELS: Record<string, string> = {
 export const ROUTE_STATUS_LABELS: Record<string, string> = {
   candidate: '待审校',
   verified: '已通过',
-  rejected: '已驳回',
+  rejected: '异常',
   manual: '手动',
 };
 

@@ -91,7 +91,7 @@ export function EditorToolOverlay({
   };
 
   return (
-    <div className="pointer-events-none absolute left-[224px] top-3.5 z-[700] flex max-w-[calc(100%-240px)] flex-wrap items-start gap-2">
+    <div className="pointer-events-none absolute left-[170px] top-[62px] z-[700] flex max-w-[calc(100%-186px)] flex-wrap items-start gap-2">
       {editorTool === 'collapse' && (
         <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
           <Toggle
@@ -106,8 +106,8 @@ export function EditorToolOverlay({
             <SquareDashedMousePointer className="h-3.5 w-3.5" />
             <span>框选节点</span>
           </Toggle>
-          <Badge variant="secondary" className="h-7 px-2 text-xs tabular-nums">
-            已选 {collapseNodeIds.length} 个节点
+          <Badge variant="secondary" className="h-7 px-2 font-mono text-xs tabular-nums">
+            已选 {collapseNodeIds.length}
           </Badge>
           <Button
             variant="default"
@@ -115,10 +115,10 @@ export function EditorToolOverlay({
             disabled={collapseNodeIds.length < 2}
             onClick={() => void onPreviewCollapse(collapseNodeIds)}
           >
-            预览简化（{collapseNodeIds.length}）
+            预览（{collapseNodeIds.length}）
           </Button>
           <Button variant="ghost" size="sm" onClick={onReset}>
-            清空选择
+            清空
           </Button>
         </Card>
       )}
@@ -136,13 +136,13 @@ export function EditorToolOverlay({
             <SquareDashedMousePointer className="h-3.5 w-3.5" />
             <span>框选区域</span>
           </Toggle>
-          <Badge variant="secondary" className="h-7 px-2 text-xs tabular-nums">
-            已选 {clusterEdges.length} 条机位
+          <Badge variant="secondary" className="h-7 px-2 font-mono text-xs tabular-nums">
+            已选 {clusterEdges.length}
           </Badge>
           <Input
             aria-label="新类别名称"
-            placeholder="新类别名称（可选）"
-            className="h-7 w-36 text-xs"
+            placeholder="类别名称"
+            className="h-7 w-32 text-xs"
             value={newClusterName}
             onChange={event => setNewClusterName(event.target.value)}
           />
@@ -152,13 +152,13 @@ export function EditorToolOverlay({
             disabled={graphBusy || clusterEdges.length === 0}
             onClick={() => void handleCreateCluster()}
           >
-            加入新类别
+            新建类别
           </Button>
           {standClusters.length > 0 && (
             <>
               <Select value={effectiveTargetClusterId} onValueChange={setTargetClusterId}>
-                <SelectTrigger aria-label="选择已有类别" className="h-7 w-[150px] text-xs">
-                  <SelectValue placeholder="选择已有类别" />
+                <SelectTrigger aria-label="选择已有类别" className="h-7 w-[140px] text-xs">
+                  <SelectValue placeholder="已有类别" />
                 </SelectTrigger>
                 <SelectContent>
                   {standClusters.map(cluster => (
@@ -174,7 +174,7 @@ export function EditorToolOverlay({
                 disabled={graphBusy || clusterEdges.length === 0 || !effectiveTargetClusterId}
                 onClick={() => void handleAssignCluster()}
               >
-                加入已有类别
+                加入
               </Button>
             </>
           )}
@@ -233,12 +233,12 @@ export function EditorToolOverlay({
               disabled={graphBusy}
               onClick={() => void onFinishStubConnection()}
             >
-              完成为断尾边
+              完成断尾
             </Button>
           )}
           {selectionCount > 0 && (
             <Button variant="outline" size="sm" disabled={drawPointCount === 0} onClick={onUndoDrawPoint}>
-              撤销形状点
+              撤销点
             </Button>
           )}
           {selectionCount > 0 && (

@@ -174,8 +174,8 @@ export const FlightFilterBar = memo(function FlightFilterBar({
         <Input
           aria-label="路径 ID 精确搜索"
           value={draft.routeId}
-          placeholder="路径 ID（精确）"
-          className="w-[152px] shrink-0 tabular-nums"
+          placeholder="路径 ID"
+          className="w-[140px] shrink-0 font-mono tabular-nums"
           onChange={event => setDraft(current => ({ ...current, routeId: event.target.value }))}
           onKeyDown={event => {
             if (event.key === 'Enter') handleValidateAndApply();
@@ -186,11 +186,11 @@ export const FlightFilterBar = memo(function FlightFilterBar({
           value={draft.movement || ALL_VALUE}
           onValueChange={value => setDraft(current => ({ ...current, movement: value === ALL_VALUE ? '' : value }))}
         >
-          <SelectTrigger aria-label="进出港" className="w-[118px] shrink-0">
-            <SelectValue placeholder="进出港" />
+          <SelectTrigger aria-label="进出港" className="w-[104px] shrink-0">
+            <SelectValue placeholder="方向" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL_VALUE}>全部进出港</SelectItem>
+            <SelectItem value={ALL_VALUE}>全部方向</SelectItem>
             <SelectItem value="arrival">进港</SelectItem>
             <SelectItem value="departure">离港</SelectItem>
             <SelectItem value="unknown">未知</SelectItem>
@@ -286,7 +286,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
               <Filter className="h-3.5 w-3.5 text-muted-foreground" />
               更多筛选
               {advancedActiveCount > 0 && (
-                <Badge variant="default" className="ml-0.5 rounded-full px-1.5 py-0 text-[11px]">
+                <Badge variant="default" className="ml-0.5 rounded-full px-1.5 py-0 font-mono text-[11px]">
                   {advancedActiveCount}
                 </Badge>
               )}

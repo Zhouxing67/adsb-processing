@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { IconContext } from '@phosphor-icons/react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { flightQueryKeys } from './api/flightQueries';
+import { routeQueryKeys } from './api/routeQueries';
 import './styles/index.css';
 import { App } from './app/App';
 
@@ -17,6 +19,9 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+queryClient.setQueryDefaults(flightQueryKeys.geometries(), { gcTime: Infinity });
+queryClient.setQueryDefaults(routeQueryKeys.geometries(), { gcTime: Infinity });
 
 createRoot(root).render(
   <StrictMode>
