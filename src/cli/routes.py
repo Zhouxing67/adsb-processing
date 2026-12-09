@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import faulthandler
 from pathlib import Path
 from typing import Annotated
 
@@ -37,11 +38,14 @@ def import_routes(
     ] = False,
 ) -> None:
     """Import deduplicated routes from persisted flight_match_results into route_library."""
+    faulthandler.enable()
     try:
         settings = load_settings()
         target_graph = graph if graph is not None else settings.graph_path
+        typer.echo(f"Loading graph: {target_graph}", err=True)
         airport_graph = load_graph(target_graph)
         identity = graph_id(airport_graph)
+        typer.echo(f"Importing persisted match results for graph {identity}...", err=True)
         database = open_flight_database(settings.database)
         try:
             repository = RouteLibraryRepository(database.postgres)
@@ -60,6 +64,7 @@ def import_routes(
                 f"Imported route library for graph {summary.graph_id}: "
                 f"rows={summary.total_match_rows} matched={summary.matched_rows} "
                 f"skipped_missing_od={summary.skipped_missing_od} "
+                f"skipped_invalid_path={summary.skipped_invalid_path} "
                 f"unique={summary.unique_routes} "
                 f"deleted_candidates={summary.deleted_candidates} "
                 f"inserted={summary.inserted_routes} existing={summary.existing_routes}"

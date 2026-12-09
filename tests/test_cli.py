@@ -220,6 +220,7 @@ def test_routes_import_dispatches_append_flag(tmp_path: Path, monkeypatch):
             total_match_rows=10,
             matched_rows=8,
             skipped_missing_od=1,
+            skipped_invalid_path=0,
             unique_routes=4,
             deleted_candidates=0,
             inserted_routes=4,
@@ -227,6 +228,9 @@ def test_routes_import_dispatches_append_flag(tmp_path: Path, monkeypatch):
         )
 
     monkeypatch.setattr(routes_cli, "import_routes_from_match_results", fake_import)
+    monkeypatch.setattr(
+        routes_cli.faulthandler, "enable", lambda: recorded.update(faulthandler=True)
+    )
 
     result = runner.invoke(app, ["routes", "import", "--graph", str(graph_file), "--append"])
     assert result.exit_code == 0
@@ -235,6 +239,10 @@ def test_routes_import_dispatches_append_flag(tmp_path: Path, monkeypatch):
     assert recorded["graph_identity"] == "sha256:abc"
     assert recorded["replace_candidates"] is False
     assert recorded["closed"] is True
+    assert recorded["faulthandler"] is True
+    assert "Loading graph:" in result.output
+    assert "Importing persisted match results for graph sha256:abc" in result.output
+    assert "skipped_invalid_path=0" in result.output
     assert "Imported route library for graph sha256:abc" in result.output
 
 
@@ -270,6 +278,7 @@ def test_routes_import_exits_without_wiping_candidates_when_no_match_results(
     monkeypatch.setattr(routes_cli, "graph_id", lambda _graph: "sha256:empty")
     monkeypatch.setattr(routes_cli, "open_flight_database", lambda _db: FakeDatabase())
     monkeypatch.setattr(routes_cli, "RouteLibraryRepository", lambda _conn: FakeRouteRepo())
+    monkeypatch.setattr(routes_cli.faulthandler, "enable", lambda: None)
 
     result = runner.invoke(app, ["routes", "import", "--graph", str(graph_file)])
     assert result.exit_code == 2
