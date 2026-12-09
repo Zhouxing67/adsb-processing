@@ -32,7 +32,7 @@ export function useTopologySession(topologyOpen: boolean) {
     setAngleMeasureActive(active => {
       const next = !active;
       if (!next) setAngleEdges([]);
-      else showStatus('转角测量 · 请在地图上依次点击两条相连的边');
+      else showStatus('依次点击地图上两条相连的边以测量转角');
       return next;
     });
   }, []);
@@ -56,7 +56,7 @@ export function useTopologySession(topologyOpen: boolean) {
         return current.length === 1 ? [current[0], feature] : [feature];
       });
     } else {
-      showStatus('转角测量 · 请点击两条相连的边');
+      showStatus('点击两条相连的边以测量转角');
     }
     return true;
   }, [topologyOpen, angleMeasureActive]);

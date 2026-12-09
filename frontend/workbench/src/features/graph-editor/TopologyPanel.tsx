@@ -301,7 +301,7 @@ export function TopologyPanel({
                           <div className="flex items-center justify-between px-1 text-[11px] text-muted-foreground">
                             <span>
                               {cursor + 1} / {count}
-                              {count > pageSize ? ` · 第 ${windowStart + 1}–${windowEnd} 项` : ''}
+                              {count > pageSize ? `，第 ${windowStart + 1}–${windowEnd} 项` : ''}
                             </span>
                             <div className="flex items-center gap-0.5">
                               <IconActionButton

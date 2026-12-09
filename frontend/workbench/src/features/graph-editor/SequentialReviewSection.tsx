@@ -33,7 +33,7 @@ export function SequentialReviewSection({
         {reviewing && (
           <span className="truncate text-[11px] text-primary tabular-nums">
             {currentIndex + 1} / {total}
-            {currentLabel ? ` · ${currentLabel}` : ''}
+            {currentLabel ? `，${currentLabel}` : ''}
           </span>
         )}
       </div>

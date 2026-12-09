@@ -108,7 +108,7 @@ export function TopologyDiagnosticsSection({
     if (node) {
       editorActions.selectFeature({ value: node, focus: true });
     }
-    showStatus(`受阻转角 ${index + 1} / ${list.length} · 节点 ${issue.node_id} · 转角 ${issue.turn_angle_deg.toFixed(1)}°`);
+    showStatus(`受阻转角 ${index + 1} / ${list.length}，节点 ${issue.node_id}，转角 ${issue.turn_angle_deg.toFixed(1)}°`);
   };
 
   const focusComplexJunction = (index: number, list: ComplexJunctionCluster[] = complexJunctions) => {
@@ -130,7 +130,7 @@ export function TopologyDiagnosticsSection({
     if (firstNode) {
       editorActions.selectFeature({ value: firstNode, focus: true });
     }
-    showStatus(`复杂路口 ${index + 1} / ${list.length} · ${cluster.node_ids.length} 节点 · ${cluster.cycle_count} 环 · 直径 ${cluster.diameter_m}m`);
+    showStatus(`复杂路口 ${index + 1} / ${list.length}，含 ${cluster.node_ids.length} 个节点、${cluster.cycle_count} 个环，直径 ${cluster.diameter_m}m`);
   };
 
   const closeDiagnostics = () => {
@@ -393,7 +393,7 @@ export function TopologyDiagnosticsSection({
                         onClick={() => focusComplexJunction(idx)}
                       >
                         <span className="truncate text-[11px]">
-                          {cluster.node_ids.length} 点 · {cluster.cycle_count} 环
+                          {cluster.node_ids.length} 个节点，{cluster.cycle_count} 个环
                         </span>
                         <span className="shrink-0 text-[11px] text-muted-foreground">
                           {cluster.diameter_m}m

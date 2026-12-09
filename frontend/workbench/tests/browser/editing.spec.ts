@@ -4,13 +4,13 @@ test('graph editor is a single React application and edits properties', async ({
   const requests: string[] = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
   await page.goto('/');
-  await expect(page.getByText('2 节点 · 1 边')).toBeVisible();
+  await expect(page.getByText('2 个节点，1 条边')).toBeVisible();
   await page.getByRole('button', { name: '编辑图', exact: true }).click();
   await expect(page.getByRole('navigation', { name: '编辑工具' })).toBeVisible();
   await expect(page.getByRole('button', { name: /删除 \/ 简化/ })).toBeVisible();
   expect(requests).not.toContain('/api/flights');
   await page.getByRole('button', { name: /搜索/ }).click();
-  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1—2 · 0');
+  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1—2[0]');
   await page.getByRole('button', { name: '选中', exact: true }).click();
   await expect(page.locator('.details')).toBeVisible();
   await page.locator('.property-form label').filter({ hasText: 'name' }).locator('input').fill('Updated Stand');
@@ -43,7 +43,7 @@ test('editing auto-opens collapsed right rail on selection and guards empty sear
   await page.getByRole('button', { name: '选中', exact: true }).click();
   await expect(page.locator('.status')).toContainText('请输入节点 ID 或边 ID');
   await expect(page.locator('.details')).toHaveCount(0);
-  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1—2 · 0');
+  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1—2[0]');
   await page.getByRole('button', { name: '选中', exact: true }).click();
   await expect(page.locator('.details')).toBeVisible();
   await expect(page.locator('.property-form').getByRole('combobox')).toBeVisible();
@@ -61,5 +61,5 @@ test('direct map click selects both edges and top-pane nodes without pointer int
   await expect(page.locator('.details')).toBeVisible();
   await page.getByRole('button', { name: '关闭要素详情' }).click();
   await page.mouse.click(mapBox!.x + mapBox!.width / 2, mapBox!.y + mapBox!.height / 2);
-  await expect(page.locator('.details')).toContainText('1—2 · 0');
+  await expect(page.locator('.details')).toContainText('1—2[0]');
 });

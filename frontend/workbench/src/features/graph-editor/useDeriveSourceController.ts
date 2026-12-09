@@ -101,7 +101,7 @@ export function useDeriveSourceController() {
       const result = await requestPreview(nextSourceId, null, null);
       if (result) {
         setPickMode('start');
-        showStatus(`已选中来源线 ${nextSourceId}（整线预览）· 可直接确认，或在地图点击设置起点/终点`);
+        showStatus(`已选中来源线 ${nextSourceId}。可确认整线，或在地图上设置起点和终点`);
       }
     },
     [requestPreview],
@@ -115,14 +115,14 @@ export function useDeriveSourceController() {
         const result = await requestPreview(sourceId, nextStart, endSpec);
         if (result) {
           setPickMode('end');
-          showStatus('已设置起点 · 请点击来源线设置终点，或直接确认');
+          showStatus('已设置起点。请点击来源线设置终点，或直接确认');
         }
       } else if (pickMode === 'end') {
         const nextEnd: DeriveEndpointSpec = { longitude, latitude, create_new_node: false };
         const result = await requestPreview(sourceId, startSpec, nextEnd);
         if (result) {
           setPickMode('start');
-          showStatus('已设置终点 · 请在右侧面板检查并确认构造');
+          showStatus('已设置终点。请在右侧面板检查并确认构造');
         }
       }
     },

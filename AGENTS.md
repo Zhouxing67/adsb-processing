@@ -42,6 +42,7 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
   - **UI Copywriting Discipline (Restrained, Minimalist Style)**:
     - Keep all frontend UI text concise, restrained, and austere; let layout, icons, and visual hierarchy communicate functionality rather than explaining it in prose.
     - Never add parenthetical over-explanations (e.g. `无底图（精细编辑）` → `无底图`), redundant legend prefixes (`虚线＝原始轨迹` → `原始轨迹`), marketing/hype phrasing (`一键驳回` → `全部驳回`), or multi-line instructional subtitles inside menus, popovers, and tooltips.
+    - Avoid centered-dot-separated UI copy such as `010 · 路径推断`. Show independent values in separate fields or badges, and express related facts or instructions in natural language.
     - Keep tooltips to a crisp action label plus optional shortcut (e.g. `通过 (V)`), and keep empty states and status messages short and factual.
     - Preserve hard factual data (counts, physical thresholds/units, keyboard shortcuts) and brief factual consequence statements in destructive confirmation dialogs.
   - Keep individual `.tsx` components at ≤ 500 non-blank source lines; temporary exceptions live in `OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST` and must be removed as each component is split.

@@ -246,7 +246,7 @@ export function buildRouteTrafficData(
             ? 3.4
             : 4.2;
     const haloWidth = width + (isBulkRoutes ? 2.6 : 3.2);
-    const tooltip = `<strong>${escapeHtml(entry.label)}</strong> · ${Math.round(route.total_length_m)} m · ${route.edge_count} 边 · ${route.flight_count ?? 0} 架次 · ${escapeHtml(routeStatusLabels[route.status] ?? route.status)}`;
+    const tooltip = `<strong>${escapeHtml(entry.label)}</strong><br>${Math.round(route.total_length_m)} m，${route.edge_count} 条边<br>${route.flight_count ?? 0} 架次<br>${escapeHtml(routeStatusLabels[route.status] ?? route.status)}`;
 
     if (useCorridor) {
       corridorInputs.push({ id: routeId, path: entry.geometry.path });

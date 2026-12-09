@@ -143,7 +143,7 @@ export function TablePagination({
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-mono text-xs text-muted-foreground tabular-nums">
           共 {totalItems} {itemLabel}
-          {safeTotalPages > 0 ? ` · 第 ${page} / ${safeTotalPages} 页` : ''}
+          {safeTotalPages > 0 ? `，第 ${page} / ${safeTotalPages} 页` : ''}
         </span>
         {pageSize !== undefined && onPageSizeChange && (
           <Select

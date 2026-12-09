@@ -16,7 +16,7 @@ export function WorkbenchLifecycle({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!query.data || initialized.current) return;
     initialized.current = true;
-    useStatusStore.getState().setStatus(query.data.flight_mode ? '航班工作台' : '查看模式 · 点击图层要素查看详情');
+    useStatusStore.getState().setStatus(query.data.flight_mode ? '航班工作台' : '点击图层要素查看详情');
   }, [query.data]);
   useEffect(() => {
     if (!unsaved) return;

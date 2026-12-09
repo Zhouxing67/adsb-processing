@@ -83,13 +83,15 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
       select(nodeMatch, query.trim());
       return;
     }
+    // Accept edge identifiers copied before keys were displayed in brackets.
+    const edgeQuery = needle.replace(/\s+·\s+(\d+)$/, '[$1]');
     const exactEdgeMatches = workbenchState.edges.features.filter(
-      item => formatEdgeId(item.properties.id).toLocaleLowerCase() === needle,
+      item => formatEdgeId(item.properties.id).toLocaleLowerCase() === edgeQuery,
     );
     const edgeMatches = exactEdgeMatches.length
       ? exactEdgeMatches
       : workbenchState.edges.features.filter(
-          item => formatEdgeId(item.properties.id).toLocaleLowerCase().includes(needle),
+          item => formatEdgeId(item.properties.id).toLocaleLowerCase().includes(edgeQuery),
         );
     if (edgeMatches.length > 1) {
       // If all matched edges share the same endpoint pair, show them as a parallel-edge group
@@ -227,7 +229,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
               const edgeId = formatEdgeId(edge.properties.id);
               const active = Boolean(selectedEdge && isSameEdge(selectedEdge.properties, edge.properties));
               const lengthM = Math.round(edge.properties.geometry_length_m);
-              const meta = [edge.properties.aeroway, edge.properties.ref].filter(Boolean).join(' · ');
+              const meta = [edge.properties.aeroway, edge.properties.ref].filter(Boolean).join(' ');
               return (
                 <Button
                   key={edgeId}

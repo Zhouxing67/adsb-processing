@@ -20,7 +20,7 @@ export function sourceEdgeTooltip(feature: SourceEdgeFeature): string {
     p.ref,
     p.osm_way_id ? `way ${p.osm_way_id}` : null,
   ].filter(Boolean);
-  const suffix = details.length ? ` · ${details.map(escapeHtml).join(' / ')}` : '';
+  const suffix = details.length ? `<br>${details.map(escapeHtml).join('<br>')}` : '';
   return `<strong>来源线 ${escapeHtml(p.source_id)}</strong>${suffix}`;
 }
 

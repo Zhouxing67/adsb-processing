@@ -172,7 +172,7 @@ function EndpointCard({
               >
                 <RadioGroupItem value={candidate.id} className="mt-0.5" />
                 <span className="text-xs tabular-nums text-foreground">
-                  吸附到 OSM {candidate.id} · {candidate.source_station_m.toFixed(1)} m（偏移{' '}
+                  吸附到 OSM {candidate.id}，沿线 {candidate.source_station_m.toFixed(1)} m（偏移{' '}
                   {candidate.offset_m.toFixed(1)} m）
                 </span>
               </Label>
@@ -196,7 +196,7 @@ function EndpointCard({
               >
                 <RadioGroupItem value={`node:${node.node_id}`} className="mt-0.5" />
                 <span className="text-xs tabular-nums text-foreground">
-                  复用既有节点 {node.node_id} · 距离 {node.distance_m.toFixed(2)} m · 度 {node.degree}
+                  复用既有节点 {node.node_id}，距离 {node.distance_m.toFixed(2)} m，节点度数 {node.degree}
                 </span>
               </Label>
             ))}
@@ -208,7 +208,7 @@ function EndpointCard({
                 <RadioGroupItem value={edgeValueKey(item.edge)} className="mt-0.5" />
                 <span className="text-xs tabular-nums text-foreground">
                   接入并切分边 {formatEdgeId(item.edge)}
-                  {item.ref ? ` (${item.ref})` : ''} · 距离 {item.distance_m.toFixed(2)} m
+                  {item.ref ? ` (${item.ref})` : ''}，距离 {item.distance_m.toFixed(2)} m
                 </span>
               </Label>
             ))}
@@ -281,7 +281,7 @@ export function DeriveSourcePanel({
 
             <div className="flex items-center justify-between gap-2 text-xs tabular-nums text-muted-foreground">
               <span>
-                区间 [{preview.source_start_m.toFixed(1)}, {preview.source_end_m.toFixed(1)}] m ·
+                区间 [{preview.source_start_m.toFixed(1)}, {preview.source_end_m.toFixed(1)}] m，
                 长 {preview.length_m.toFixed(1)} m{preview.reversed ? '（反向）' : ''}
               </span>
               <Button variant="ghost" size="xs" className="gap-1" onClick={onUseWholeLine}>
@@ -291,7 +291,7 @@ export function DeriveSourcePanel({
             </div>
             {source.osm_way_id && (
               <p className="m-0 font-mono text-xs text-muted-foreground">
-                OSM way {source.osm_way_id} · 总长 {source.length_m.toFixed(1)} m
+                OSM way {source.osm_way_id}，总长 {source.length_m.toFixed(1)} m
               </p>
             )}
           </div>

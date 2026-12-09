@@ -485,8 +485,8 @@ def build_graph_router(
         output = result.value
         return GraphCommandResponse(
             message=(
-                f"已保存 {output} · {session.graph.number_of_nodes()} 节点 · "
-                f"{session.graph.number_of_edges()} 边"
+                f"已保存 {output}，共 {session.graph.number_of_nodes()} 个节点、"
+                f"{session.graph.number_of_edges()} 条边"
             ),
             revision=result.revision,
         )

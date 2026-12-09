@@ -73,7 +73,7 @@ export function Header({ editing, leftOpen, rightOpen, showRightToggle = true, o
             ? '载入中…'
             : state.flight_mode
               ? '航班工作台'
-              : `${state.node_count} 节点 · ${state.edge_count} 边`}
+              : `${state.node_count} 个节点，${state.edge_count} 条边`}
         </span>
         {hasUnsavedChanges && (
           <Badge dot variant="warning" title="有未保存的图修改">

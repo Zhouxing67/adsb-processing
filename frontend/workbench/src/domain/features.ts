@@ -23,11 +23,11 @@ export function isParkingEdgeFeature<T extends PointFeature | LineFeature>(
 }
 
 export function formatEdgeId(id: Pick<EdgeIdentity, 'u' | 'v' | 'key'>): string {
-  return `${id.u}—${id.v} · ${id.key}`;
+  return `${id.u}—${id.v}[${id.key}]`;
 }
 
 export function formatClusterLabel(cluster: Pick<StandCluster, 'c_id' | 'name'>): string {
-  return cluster.name ? `#${cluster.c_id} · ${cluster.name}` : `#${cluster.c_id}`;
+  return cluster.name ? `${cluster.name} (#${cluster.c_id})` : `#${cluster.c_id}`;
 }
 
 export function formatRouteOd(route: {

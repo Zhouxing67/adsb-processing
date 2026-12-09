@@ -380,7 +380,7 @@ function StandardGraphDialog({
                 >
                   <RadioGroupItem value="-1" className="mt-0.5" />
                   <span className="leading-normal tabular-nums">
-                    精确投影位置 · 沿线 {dialog.preview.manual_station_m.toFixed(1)} m（新建人工节点）
+                    投影位置在沿线 {dialog.preview.manual_station_m.toFixed(1)} m（新建人工节点）
                   </span>
                 </Label>
                 {dialog.preview.candidates.map((candidate, index) => (
@@ -392,7 +392,7 @@ function StandardGraphDialog({
                   >
                     <RadioGroupItem value={String(index)} className="mt-0.5" />
                     <span className="leading-normal tabular-nums">
-                      吸附到 OSM {candidate.id} · 沿线 {candidate.source_station_m.toFixed(1)} m（偏移{' '}
+                      吸附到 OSM {candidate.id}，沿线 {candidate.source_station_m.toFixed(1)} m（偏移{' '}
                       {candidate.offset_m.toFixed(1)} m）
                     </span>
                   </Label>

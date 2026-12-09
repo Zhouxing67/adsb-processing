@@ -18,7 +18,7 @@ export function formatGraphFeatureTooltip(feature: GeoJSON.Feature): string {
     properties.name,
     properties.cluster_id != null ? `类别 #${properties.cluster_id}` : null,
   ].filter(value => value !== null && value !== undefined && value !== '');
-  const suffix = details.length ? ` · ${details.map(escapeHtml).join(' / ')}` : '';
+  const suffix = details.length ? `<br>${details.map(escapeHtml).join('<br>')}` : '';
   return `<strong>${node ? '节点' : '边'} ${escapeHtml(identity)}</strong>${suffix}`;
 }
 

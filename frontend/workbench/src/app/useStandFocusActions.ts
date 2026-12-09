@@ -152,7 +152,7 @@ export function useStandFocusActions({
     if (matched.length > 0) {
       editorActions.focusFeature(matched[0]);
     }
-    showStatus(`机位聚类检查 ${index + 1} / ${clusters.length} · ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`);
+    showStatus(`机位聚类检查 ${index + 1} / ${clusters.length}，当前为 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`);
   };
 
   return {
