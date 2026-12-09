@@ -443,3 +443,29 @@ test('clicking a flight on map highlights sidebar item, switches left rail tabs,
   await page.locator('.map-selection .selected-chip').first().getByRole('button', { name: '详情', exact: true }).click();
   await expect(page.locator('.observations-view')).toBeVisible();
 });
+
+test('OD bulk adoption confirms field-specific evidence before submitting', async ({ page }) => {
+  let reviewed: unknown = null;
+  await page.route('**/api/od-review/preview', route => {
+    const key = route.request().postDataJSON().flight_keys[0];
+    return route.fulfill({ json: { [key]: [{
+      field: 'runway', value: '09', state: 'ready', token: 'snapshot', reason: null, can_accept: true,
+    }] } });
+  });
+  await page.route('**/api/od-review', route => {
+    reviewed = route.request().postDataJSON();
+    return route.fulfill({ json: { updated: 1, skipped: 0 } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  await page.getByRole('checkbox', { name: '选择航班 F00', exact: true }).click();
+  await page.getByRole('button', { name: '采纳跑道', exact: true }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('1 班符合条件');
+  expect(reviewed).toBeNull();
+  await page.getByRole('button', { name: '确认采纳' }).click();
+  await expect(page.getByText('已采纳 1 班，跳过 0 班')).toBeVisible();
+  expect(reviewed).toEqual({
+    action: 'accepted', bulk: true,
+    targets: [{ flight_key: 'arrival:F00', field: 'runway', token: 'snapshot' }],
+  });
+});

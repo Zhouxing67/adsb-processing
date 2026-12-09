@@ -73,7 +73,8 @@ def test_route_library_endpoints_list_geometry_review_and_import():
 
     with TestClient(app) as client:
         empty = client.get("/api/routes").json()
-        assert empty["has_route_library"] is True
+        assert "has_route_library" not in empty
+        assert "can_edit" not in empty
         assert empty["items"] == []
 
         entry = RouteEntry.from_path(
@@ -87,7 +88,7 @@ def test_route_library_endpoints_list_geometry_review_and_import():
 
         listed = client.get(
             "/api/routes",
-            params={"movement": "departure", "stand_ref": "009"},
+            params={"movement": "departure", "stand_refs": ["009"]},
         ).json()
         assert listed["total"] == 1
         assert listed["status_counts"]["candidate"] == 1
@@ -119,11 +120,6 @@ def test_route_library_endpoints_list_geometry_review_and_import():
         routes.upsert_routes([unrelated_candidate])
 
         flight_key = client.get("/api/flights").json()["items"][0]["flight_key"]
-        restored = client.post(
-            "/api/flight-selection", json={"flight_keys": [flight_key, "missing", flight_key]}
-        )
-        assert restored.status_code == 200
-        assert restored.json() == {"flight_keys": [flight_key], "count": 1}
         store.match_results.upsert_many(
             [
                 FlightMatchResultRecord(
@@ -406,7 +402,7 @@ def test_route_anomaly_detection_flags_obvious_anomalies_without_false_positives
         # Filter-scoped full detection (without explicit route_ids) checks all matching routes.
         full_scan = client.post(
             "/api/routes/detect-anomalies",
-            json={"movement": "departure", "stand_ref": "009"},
+            json={"movement": "departure"},
         )
         assert full_scan.status_code == 200
         assert full_scan.json()["checked_count"] == 3
@@ -426,7 +422,7 @@ def test_route_anomaly_detection_flags_obvious_anomalies_without_false_positives
         assert routes.get(loop_anomaly.route_id).status == RouteStatus.REJECTED
 
 
-def test_match_issues_archive_filter_remove_and_slim_polling():
+def test_match_issues_archive_filter_remove_and_aggregate_polling():
     airport_graph = _mini_graph()
     store = _single_flight_db()
     store.issues.add([("departure", "missing-flight", "旧记录", None)])
@@ -459,14 +455,9 @@ def test_match_issues_archive_filter_remove_and_slim_polling():
         assert client.get("/api/flights").json()["total"] == 1
 
         client.post("/api/matches", json={"flight_keys": [flight_key]})
-        slim_empty = client.get("/api/matches", params={"include_items": False}).json()
-        assert slim_empty["progress"]["total"] == 1
-        assert slim_empty["tasks"][0]["items"] == []
-        slim_tracked = client.get(
-            "/api/matches",
-            params={"include_items": False, "flight_key": [flight_key]},
-        ).json()
-        assert [item["flight_key"] for item in slim_tracked["tasks"][0]["items"]] == [flight_key]
+        status = client.get("/api/matches").json()
+        assert status["progress"]["total"] == 1
+        assert "tasks" not in status
 
 
 def test_import_matched_routes_reuses_graph_id_and_catalogue_avoids_rescan(monkeypatch):
@@ -721,7 +712,7 @@ def test_route_and_flight_sorting_and_route_flights_traceability():
         ).json()
         assert selected_by_runways["count"] == 2
 
-        interface_filters = {"stand_refs": ["009"], "runway_interface_node": "3"}
+        interface_filters = {"stand_refs": ["009"], "runway_interface_nodes": ["3"]}
         by_interface = client.get("/api/routes", params=interface_filters).json()
         assert by_interface["total"] == 1
         assert [item["route_id"] for item in by_interface["items"]] == [short_route.route_id]
@@ -880,20 +871,16 @@ def test_rejected_route_filter_and_manual_issue_independence():
             json={"route_ids": [route_b.route_id], "status": "rejected"},
         ).status_code == 200
         assert_filtered(client, ["F1", "F2"])
-        all_flights = client.get("/api/flights").json()["items"]
-        keys = {row["flight_id"]: row["flight_key"] for row in all_flights}
         rows, total, _ = store.catalogue.query_catalogue_page(
             result_graph_id=route_a.graph_id,
             rejected_route_graph_id=route_a.graph_id,
             match_status_filter=FlightMatchStatusFilter(
                 graph_id=route_a.graph_id,
                 status="success",
-                matched_memory_keys=(keys["F3"],),
-                overridden_keys=(keys["F1"], keys["F3"]),
             ),
         )
         assert total == 2
-        assert {row.summary.flight_id for row in rows} == {"F2", "F3"}
+        assert {row.summary.flight_id for row in rows} == {"F1", "F2"}
         assert client.get(
             "/api/flights", params={"rejected_routes_only": True, "match_status": "failed"}
         ).json()["total"] == 0
@@ -991,7 +978,7 @@ def test_rejected_route_filter_and_manual_issue_independence():
         )
         assert submit_res.status_code == 200
         for _ in range(100):
-            status_res = client.get("/api/matches", params={"include_items": False}).json()
+            status_res = client.get("/api/matches").json()
             if status_res["progress"]["complete"]:
                 break
             time.sleep(0.02)
@@ -1076,27 +1063,32 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
         workbench.close()
 
 
-def test_update_stand_returns_204_when_refreshing_filter_options_fails(monkeypatch):
+def test_catalogue_options_read_current_database_values_without_refresh_cache():
+    from sqlalchemy import text
+
     airport_graph = _mini_graph()
     store = _single_flight_db()
     app = create_app(EditorSession(airport_graph), flight_database=store)
-
-    def fail_distinct_stands():
-        raise store.database_error("simulated filter options refresh failure")
-
     with TestClient(app) as client:
-        catalogue = client.get("/api/flights").json()
-        flight_key = catalogue["items"][0]["flight_key"]
-        monkeypatch.setattr(store.catalogue, "distinct_stands", fail_distinct_stands)
-
+        initial = client.get("/api/flights").json()
+        flight_key = initial["items"][0]["flight_key"]
+        assert "can_edit_issues" not in initial
+        assert "can_edit_stand" not in initial["items"][0]
+        # External DML bypasses Workbench and therefore cannot refresh a Python cache.
+        with store.postgres.session(write=True) as session:
+            session.execute(text(
+                "UPDATE flights SET stand = 'EXTERNAL', org_runway = '99'"
+            ))
+        updated = client.get("/api/flights").json()
+        assert "EXTERNAL" in updated["stand_options"]
+        assert "99" in updated["runway_options"]
         response = client.patch(
-            f"/api/flights/{flight_key}/stand",
-            json={"stand_position": "010"},
+            f"/api/flights/{flight_key}/stand", json={"stand_position": "010"},
         )
-
         assert response.status_code == 204
-        assert store.catalogue.get_by_keys([flight_key])[flight_key].stand_position == "010"
-        assert client.get("/api/flights").json()["stand_options"] == catalogue["stand_options"]
+        options = client.get("/api/flights").json()
+        assert "010" in options["stand_options"]
+        assert "EXTERNAL" not in options["stand_options"]
 
 
 def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
@@ -1141,7 +1133,7 @@ def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
             release.wait(timeout=5)
             return Path(self.graph, [("1", "2", 0), ("2", "3", 0)])
 
-    monkeypatch.setattr("airport_workbench.flights.match_tasks.Matcher", BlockingMatcher)
+    monkeypatch.setattr("match_pipeline.runner.Matcher", BlockingMatcher)
 
     app = create_app(EditorSession(airport_graph), flight_database=store)
     with TestClient(app) as client:

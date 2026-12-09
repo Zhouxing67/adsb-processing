@@ -11,7 +11,6 @@ from ..shared.schemas import (
     GeoJsonFeatureCollection,
     SortDir,
     normalize_code_list,
-    normalize_optional_code,
     normalize_optional_enum,
     normalize_optional_text,
 )
@@ -21,11 +20,8 @@ RouteSortBy = Literal["flight_count", "total_length_m", "edge_count"]
 class RouteSelectionRequest(ApiModel):
     q: str = ""
     movement: str | None = None
-    stand_ref: str | None = None
     stand_refs: list[str] = Field(default_factory=list)
-    runway_ref: str | None = None
     runway_refs: list[str] = Field(default_factory=list)
-    runway_interface_node: str | None = None
     runway_interface_nodes: list[str] = Field(default_factory=list)
     status: str | None = None
     all_graphs: bool = False
@@ -40,20 +36,10 @@ class RouteSelectionRequest(ApiModel):
     def _clean_enums(cls, value: str | None) -> str | None:
         return normalize_optional_enum(value)
 
-    @field_validator("stand_ref", "runway_ref")
-    @classmethod
-    def _clean_codes(cls, value: str | None) -> str | None:
-        return normalize_optional_code(value)
-
     @field_validator("stand_refs", "runway_refs")
     @classmethod
     def _clean_code_lists(cls, values: list[str]) -> list[str]:
         return normalize_code_list(values)
-
-    @field_validator("runway_interface_node")
-    @classmethod
-    def _clean_interface_node(cls, value: str | None) -> str | None:
-        return normalize_optional_text(value)
 
     @field_validator("runway_interface_nodes")
     @classmethod
@@ -93,9 +79,7 @@ class RouteItemResponse(ApiModel):
 
 class RouteListResponse(ApiModel):
     items: list[RouteItemResponse]
-    has_route_library: bool
     current_graph_id: str
-    can_edit: bool
     stand_options: list[str]
     runway_options: list[str]
     runway_interface_options: list[str]
@@ -190,8 +174,6 @@ class DetectRouteAnomaliesRequest(ApiModel):
     route_ids: list[str] | None = None
     q: str = ""
     movement: str | None = None
-    stand_ref: str | None = None
-    runway_ref: str | None = None
     status: str | None = None
     all_graphs: bool = False
 
@@ -204,11 +186,6 @@ class DetectRouteAnomaliesRequest(ApiModel):
     @classmethod
     def _clean_enums(cls, value: str | None) -> str | None:
         return normalize_optional_enum(value)
-
-    @field_validator("stand_ref", "runway_ref")
-    @classmethod
-    def _clean_codes(cls, value: str | None) -> str | None:
-        return normalize_optional_code(value)
 
 
 class RouteAnomalyReasonResponse(ApiModel):

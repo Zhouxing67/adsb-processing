@@ -23,7 +23,6 @@ from sqlalchemy import (
     not_,
     or_,
     select,
-    true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import aliased
@@ -32,6 +31,7 @@ from db import PostgresConnection
 
 from .keys import split_flight_keys
 from .models import FlightSummary
+from .od_review import candidates as od_candidates
 from .tables import (
     FlightMatchResultRow,
     FlightRow,
@@ -125,13 +125,12 @@ def _row_to_summary(row: FlightRow) -> FlightSummary:
 
 @dataclass(frozen=True, slots=True)
 class FlightMatchStatusFilter:
-    """SQL-pushed match status / failure_type filter with in-memory overrides."""
+    """SQL-pushed persisted match status / failure_type filter."""
 
     graph_id: str
     status: str | None = None
     failure_type: str | None = None
-    matched_memory_keys: tuple[str, ...] = ()
-    overridden_keys: tuple[str, ...] = ()
+    conflict_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,45 +143,27 @@ class CataloguePageRow:
 
 
 def _build_match_status_clause(flt: FlightMatchStatusFilter) -> ColumnElement[bool]:
-    if flt.status in {"queued", "matching"}:
-        return _key_membership_clause(flt.matched_memory_keys)
-
-    if flt.failure_type is not None:
-        persisted: ColumnElement[bool] = exists(
-            select(literal(1)).where(
-                FlightMatchResultRow.graph_id == flt.graph_id,
-                FlightMatchResultRow.status == "failed",
-                FlightMatchResultRow.failure_type == flt.failure_type,
-                FlightMatchResultRow.movement == FlightRow.movement,
-                FlightMatchResultRow.flight_id == FlightRow.flight_id,
-            )
-        )
-    elif flt.status == "unmatched":
-        persisted = ~exists(
-            select(literal(1)).where(
-                FlightMatchResultRow.graph_id == flt.graph_id,
-                FlightMatchResultRow.movement == FlightRow.movement,
-                FlightMatchResultRow.flight_id == FlightRow.flight_id,
-            )
-        )
-    elif flt.status in {"success", "failed"}:
-        persisted = exists(
-            select(literal(1)).where(
-                FlightMatchResultRow.graph_id == flt.graph_id,
-                FlightMatchResultRow.status == flt.status,
-                FlightMatchResultRow.movement == FlightRow.movement,
-                FlightMatchResultRow.flight_id == FlightRow.flight_id,
-            )
-        )
+    query = select(literal(1)).where(
+        FlightMatchResultRow.graph_id == flt.graph_id,
+        FlightMatchResultRow.movement == FlightRow.movement,
+        FlightMatchResultRow.flight_id == FlightRow.flight_id,
+    )
+    if flt.status == "unmatched":
+        persisted = ~exists(query)
     else:
-        return true()
+        if flt.status:
+            query = query.where(FlightMatchResultRow.status == flt.status)
+        if flt.failure_type:
+            query = query.where(FlightMatchResultRow.failure_type == flt.failure_type)
+        if flt.conflict_type:
+            diagnostics = FlightMatchResultRow.diagnostics
+            query = query.where(diagnostics.contains({"phase1_result": "label_conflict"}))
+            if flt.conflict_type != "any":
+                fields = ["stand", "runway"] if flt.conflict_type == "both" else [flt.conflict_type]
+                query = query.where(diagnostics.contains({"conflicts": fields}))
+        persisted = exists(query)
 
-    expr = persisted
-    if flt.overridden_keys:
-        expr = and_(expr, not_(_key_membership_clause(flt.overridden_keys)))
-    if flt.matched_memory_keys:
-        expr = or_(expr, _key_membership_clause(flt.matched_memory_keys))
-    return expr
+    return persisted
 
 
 def _build_filter_clauses(
@@ -198,6 +179,9 @@ def _build_filter_clauses(
     start_date: date | None = None,
     end_date: date | None = None,
     issues_only: bool = False,
+    od_graph: str | None = None,
+    od_field: str | None = None,
+    od_state: str | None = None,
     rejected_route_graph_id: str | None = None,
     match_status_filter: FlightMatchStatusFilter | None = None,
     include_keys: Sequence[str] | None = None,
@@ -226,19 +210,30 @@ def _build_filter_clauses(
             )
         )
 
-    if stands:
-        non_empty = [item for item in stands if item != ""]
-        include_empty = any(item == "" for item in stands)
-        if include_empty and non_empty:
-            stand_match: ColumnElement[bool] = or_(
-                FlightRow.stand.is_(None),
-                FlightRow.stand == any_(cast(non_empty, ARRAY(Text))),
+    def effective_value(field: str, original: ColumnElement) -> ColumnElement:
+        if not od_graph:
+            return original
+        c = od_candidates.c
+        accepted = (
+            select(c.value)
+            .where(
+                c.flight_pk == FlightRow.flight_pk,
+                c.graph_id == od_graph,
+                c.field == field,
+                c.state == "accepted",
             )
-        elif include_empty:
-            stand_match = FlightRow.stand.is_(None)
-        else:
-            stand_match = FlightRow.stand == any_(cast(non_empty, ARRAY(Text)))
-        clauses.append(and_(FlightRow.stand_count <= 1, stand_match))
+            .scalar_subquery()
+        )
+        return func.coalesce(original, accepted)
+
+    if stands:
+        stand = effective_value("stand", FlightRow.stand.expression)
+        clauses.append(
+            and_(
+                FlightRow.stand_count <= 1,
+                func.coalesce(stand, "") == any_(cast(list(stands), ARRAY(Text))),
+            )
+        )
 
     if valid_stands is not None:
         if valid_stands:
@@ -256,7 +251,8 @@ def _build_filter_clauses(
 
     if runways:
         clauses.append(
-            func.coalesce(_effective_runway_expr(), "") == any_(cast(list(runways), ARRAY(Text)))
+            func.coalesce(effective_value("runway", _effective_runway_expr()), "")
+            == any_(cast(list(runways), ARRAY(Text)))
         )
 
     if start_date is not None:
@@ -278,6 +274,29 @@ def _build_filter_clauses(
                 )
             )
         )
+
+    if od_field or od_state:
+        c = od_candidates.c
+        candidate = select(literal(1)).select_from(od_candidates).where(
+            c.graph_id == od_graph, c.flight_pk == FlightRow.flight_pk,
+        )
+        runway = case((FlightRow.movement == "departure", FlightRow.org_runway),
+                      else_=FlightRow.dst_runway)
+        missing_stand = func.nullif(func.trim(FlightRow.stand), "").is_(None)
+        missing_runway = func.nullif(func.trim(runway), "").is_(None)
+        if od_field:
+            candidate = candidate.where(c.field == od_field)
+            clauses.append(missing_stand if od_field == "stand" else missing_runway)
+        if od_state == "unavailable":
+            if od_field:
+                clauses.append(~exists(candidate))
+            else:
+                clauses.append(or_(
+                    and_(missing_stand, ~exists(candidate.where(c.field == "stand"))),
+                    and_(missing_runway, ~exists(candidate.where(c.field == "runway"))),
+                ))
+        elif od_state:
+            clauses.append(exists(candidate.where(c.state == od_state)))
 
     if issues_only:
         clauses.append(
@@ -367,6 +386,7 @@ def _mapping_to_match_public(flight_key: str, row: Any) -> dict[str, Any] | None
         "graph_id": str(row["mr_graph_id"]) if row["mr_graph_id"] is not None else None,
         "config": dict(raw_config) if isinstance(raw_config, dict) else {},
         "status": str(mr_status),
+        "diagnostics": row["mr_diagnostics"],
         "error": str(row["mr_reason"]) if row["mr_reason"] is not None else None,
         "error_kind": str(row["mr_error_kind"]) if row["mr_error_kind"] is not None else None,
         "failure_type": (
@@ -384,9 +404,8 @@ class FlightCatalogueRepository:
         self._database = database
 
     def dataset_stats(self, *, display_timezone: str = BEIJING) -> dict[str, Any]:
-        """Compute lightweight dataset bounds and distinct stand options in PostgreSQL."""
+        """Compute dataset bounds in PostgreSQL."""
         local_date = cast(func.timezone(display_timezone, FlightRow.start_time), Date)
-        runway_expr = _effective_runway_expr().label("runway")
         valid_time = (FlightRow.start_time.is_not(None), FlightRow.end_time.is_not(None))
         with self._database.session() as session:
             stats_row = session.execute(
@@ -399,22 +418,6 @@ class FlightCatalogueRepository:
                 .select_from(FlightRow)
                 .where(*valid_time)
             ).one()
-            stands = list(
-                session.scalars(
-                    select(FlightRow.stand)
-                    .distinct()
-                    .where(*valid_time, FlightRow.stand_count <= 1, FlightRow.stand.is_not(None))
-                    .order_by(FlightRow.stand)
-                ).all()
-            )
-            runways = list(
-                session.scalars(
-                    select(runway_expr)
-                    .distinct()
-                    .where(*valid_time, _effective_runway_expr().is_not(None))
-                    .order_by(runway_expr)
-                ).all()
-            )
 
         return {
             "total_flights": int(stats_row.total_flights or 0),
@@ -425,25 +428,27 @@ class FlightCatalogueRepository:
             "dataset_max_date": (
                 stats_row.max_date.isoformat() if stats_row.max_date is not None else None
             ),
-            "stand_options": [str(value) for value in stands if value is not None],
-            "runway_options": [str(value) for value in runways if value is not None],
         }
 
-    def distinct_stands(self) -> list[str]:
-        """Return sorted distinct non-null stand values using idx_flights_stand."""
+    def filter_options(self) -> dict[str, list[str]]:
+        """Read current stand and runway options directly from PostgreSQL."""
+        valid_time = (FlightRow.start_time.is_not(None), FlightRow.end_time.is_not(None))
+        runway = _effective_runway_expr().label("runway")
         with self._database.session() as session:
-            rows = session.scalars(
-                select(FlightRow.stand)
-                .distinct()
-                .where(
-                    FlightRow.start_time.is_not(None),
-                    FlightRow.end_time.is_not(None),
-                    FlightRow.stand_count <= 1,
-                    FlightRow.stand.is_not(None),
-                )
+            stands = session.scalars(
+                select(FlightRow.stand).distinct()
+                .where(*valid_time, FlightRow.stand_count <= 1, FlightRow.stand.is_not(None))
                 .order_by(FlightRow.stand)
             ).all()
-        return [str(value) for value in rows if value is not None]
+            runways = session.scalars(
+                select(runway).distinct()
+                .where(*valid_time, _effective_runway_expr().is_not(None))
+                .order_by(runway)
+            ).all()
+        return {
+            "stand_options": [str(value) for value in stands],
+            "runway_options": [str(value) for value in runways],
+        }
 
     def get_by_keys(self, flight_keys: Sequence[str]) -> dict[str, FlightSummary]:
         """Resolve flight summaries by flight_key via UNIQUE (movement, flight_id)."""
@@ -484,6 +489,9 @@ class FlightCatalogueRepository:
         start_date: date | None = None,
         end_date: date | None = None,
         issues_only: bool = False,
+        od_graph: str | None = None,
+        od_field: str | None = None,
+        od_state: str | None = None,
         rejected_route_graph_id: str | None = None,
         match_status_filter: FlightMatchStatusFilter | None = None,
         include_keys: Sequence[str] | None = None,
@@ -512,6 +520,7 @@ class FlightCatalogueRepository:
                 start_date=start_date,
                 end_date=end_date,
                 issues_only=issues_only,
+                od_graph=od_graph, od_field=od_field, od_state=od_state,
                 rejected_route_graph_id=rejected_route_graph_id,
                 match_status_filter=match_status_filter,
                 include_keys=include_keys,
@@ -574,6 +583,7 @@ class FlightCatalogueRepository:
                         MatchIssueRow.reason.label("issue_reason"),
                         FlightMatchResultRow.graph_id.label("mr_graph_id"),
                         FlightMatchResultRow.status.label("mr_status"),
+                        FlightMatchResultRow.diagnostics.label("mr_diagnostics"),
                         FlightMatchResultRow.failure_type.label("mr_failure_type"),
                         FlightMatchResultRow.error_kind.label("mr_error_kind"),
                         FlightMatchResultRow.reason.label("mr_reason"),
@@ -638,6 +648,9 @@ class FlightCatalogueRepository:
         start_date: date | None = None,
         end_date: date | None = None,
         issues_only: bool = False,
+        od_graph: str | None = None,
+        od_field: str | None = None,
+        od_state: str | None = None,
         rejected_route_graph_id: str | None = None,
         match_status_filter: FlightMatchStatusFilter | None = None,
         include_keys: Sequence[str] | None = None,
@@ -658,6 +671,7 @@ class FlightCatalogueRepository:
             start_date=start_date,
             end_date=end_date,
             issues_only=issues_only,
+            od_graph=od_graph, od_field=od_field, od_state=od_state,
             rejected_route_graph_id=rejected_route_graph_id,
             match_status_filter=match_status_filter,
             include_keys=include_keys,

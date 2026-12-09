@@ -4,12 +4,11 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { cn } from '@/lib/utils';
-import { useMatchProgressStore } from '@/state/flights/useMatchProgressStore';
+import type { MatchStatus } from '@/api/types';
 import { BatchStandPopover } from './BatchStandPopover';
 import { RouteImportPopover } from './RouteImportPopover';
 
-function MatchProgressStrip() {
-  const progress = useMatchProgressStore(store => store.progress);
+function MatchProgressStrip({ progress }: { progress: MatchStatus['progress'] | null }) {
   const hasProgressActivity = Boolean(
     progress && progress.waiting + progress.running + progress.success + progress.failed > 0,
   );
@@ -41,11 +40,11 @@ function MatchProgressStrip() {
 }
 
 interface FlightBulkBarProps {
+  progress: MatchStatus['progress'] | null;
   selectedCount: number;
   pageCount: number;
   allPageSelected: boolean;
   allResultsChecked: boolean;
-  canEditIssues: boolean;
   mutatingIssues: boolean;
   standOptions: string[];
   addingProgress: { done: number; total: number } | null;
@@ -63,11 +62,11 @@ interface FlightBulkBarProps {
 }
 
 export function FlightBulkBar({
+  progress,
   selectedCount,
   pageCount,
   allPageSelected,
   allResultsChecked,
-  canEditIssues,
   mutatingIssues,
   standOptions,
   addingProgress,
@@ -129,33 +128,29 @@ export function FlightBulkBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {canEditIssues && (
-            <>
-              <BatchStandPopover
-                selectedCount={selectedCount}
-                disabled={tracking}
-                standOptions={standOptions}
-                onBatchSaveStand={onBatchSaveStand}
-              />
-              <IconActionButton
-                variant="outline"
-                disabled={!selectedCount || mutatingIssues}
-                label="加入异常"
-                tooltip="加入异常归档"
-                onClick={onArchiveIssues}
-              >
-                <Flag className="h-3.5 w-3.5" />
-              </IconActionButton>
-              <IconActionButton
-                disabled={!selectedCount || mutatingIssues}
-                label="移出异常"
-                tooltip="移出异常归档"
-                onClick={onRemoveIssues}
-              >
-                <FlagOff className="h-3.5 w-3.5" />
-              </IconActionButton>
-            </>
-          )}
+          <BatchStandPopover
+            selectedCount={selectedCount}
+            disabled={tracking}
+            standOptions={standOptions}
+            onBatchSaveStand={onBatchSaveStand}
+          />
+          <IconActionButton
+            variant="outline"
+            disabled={!selectedCount || mutatingIssues}
+            label="加入异常"
+            tooltip="加入异常归档"
+            onClick={onArchiveIssues}
+          >
+            <Flag className="h-3.5 w-3.5" />
+          </IconActionButton>
+          <IconActionButton
+            disabled={!selectedCount || mutatingIssues}
+            label="移出异常"
+            tooltip="移出异常归档"
+            onClick={onRemoveIssues}
+          >
+            <FlagOff className="h-3.5 w-3.5" />
+          </IconActionButton>
           <Button
             variant="outline"
             size="sm"
@@ -197,7 +192,7 @@ export function FlightBulkBar({
         </div>
       </div>
 
-      <MatchProgressStrip />
+      {tracking && <MatchProgressStrip progress={progress} />}
     </>
   );
 }

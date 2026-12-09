@@ -24,6 +24,10 @@ from .schemas import (
     FlightSelectionResponse,
     MatchStatusResponse,
     MatchSubmissionResponse,
+    ODCandidate,
+    ODExportRow,
+    ODReviewRequest,
+    ODReviewResult,
     RouteFlightsResponse,
     StandRecommendations,
 )
@@ -51,6 +55,9 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
         movement_type=item.movement_type,
         status=item.match_status,
         failure_type=item.failure_type,
+        conflict_type=item.conflict_type,
+        od_state=item.od_state,
+        od_field=item.od_field,
         min_points=item.min_points,
         max_points=item.max_points,
         stands=tuple(item.stands),
@@ -65,6 +72,37 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
 
 def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
     router = APIRouter()
+
+    @router.post("/api/od-review/export")
+    def export_od(body: FlightKeysRequest) -> list[ODExportRow]:
+        if len(body.flight_keys) > 1000:
+            raise HTTPException(422, "每次最多导出 1000 班")
+        return [
+            ODExportRow.model_validate(row) for row in flight_workbench.od_export(body.flight_keys)
+        ]
+
+    @router.post("/api/od-review/preview")
+    def review_preview(body: FlightKeysRequest) -> dict[str, list[ODCandidate]]:
+        if len(body.flight_keys) > 1000:
+            raise HTTPException(422, "每次最多查询 1000 班")
+        rows = flight_workbench.review_candidates(body.flight_keys)
+        return {
+            key: [ODCandidate.model_validate(row) for row in items] for key, items in rows.items()
+        }
+
+    @router.post("/api/od-review")
+    def review_endpoints(body: ODReviewRequest) -> ODReviewResult:
+        if len({item.flight_key for item in body.targets}) != len(body.targets):
+            raise HTTPException(422, "每班每次只能审核一个字段")
+        updated = flight_workbench.review_od(
+            [
+                {"flight_key": t.flight_key, "field": t.field, "token": t.token}
+                for t in body.targets
+            ],
+            body.action,
+            bulk=body.bulk or len(body.targets) > 1,
+        )
+        return ODReviewResult(updated=updated, skipped=len(body.targets) - updated)
 
     @router.get("/api/flights")
     def flights_catalogue(
@@ -170,12 +208,6 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 
-    @router.post("/api/flight-selection")
-    def existing_flight_keys(item: FlightKeysRequest) -> FlightSelectionResponse:
-        return FlightSelectionResponse.model_validate(
-            flight_workbench.existing_flight_keys(item.flight_keys)
-        )
-
     @router.get("/api/flights/{flight_key}/geometry")
     def flight_geometry(flight_key: str) -> FlightGeometryResponse:
         try:
@@ -201,18 +233,8 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
             raise HTTPException(400, str(error)) from error
 
     @router.get("/api/matches")
-    def match_status(
-        task_id: Annotated[list[str] | None, Query()] = None,
-        include_items: bool = True,
-        flight_key: Annotated[list[str] | None, Query()] = None,
-    ) -> MatchStatusResponse:
-        return MatchStatusResponse.model_validate(
-            flight_workbench.task_status(
-                task_id,
-                include_items=include_items,
-                flight_keys=flight_key,
-            )
-        )
+    def match_status() -> MatchStatusResponse:
+        return MatchStatusResponse.model_validate(flight_workbench.task_status())
 
     @router.get("/api/routes/{route_id}/flights")
     def route_flights(

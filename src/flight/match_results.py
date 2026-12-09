@@ -44,6 +44,7 @@ class FlightMatchResultRecord:
     coverage_ratio: float | None = None
     max_gap_m: float | None = None
     updated_at: datetime | None = None
+    diagnostics: dict[str, Any] | None = None
 
 
 def _row_to_record(row: FlightMatchResultRow) -> FlightMatchResultRecord:
@@ -68,6 +69,7 @@ def _row_to_record(row: FlightMatchResultRow) -> FlightMatchResultRecord:
         coverage_ratio=row.coverage_ratio,
         max_gap_m=row.max_gap_m,
         updated_at=row.updated_at,
+        diagnostics=row.diagnostics,
     )
 
 
@@ -105,12 +107,13 @@ class FlightMatchResultRepository:
             "match_source",
             "coverage_ratio",
             "max_gap_m",
+            "diagnostics",
             "updated_at",
         ]
         with self._database.session(write=True) as session:
             for offset in range(0, len(deduped), BATCH_UPSERT_SIZE):
                 chunk = deduped[offset : offset + BATCH_UPSERT_SIZE]
-                # Fixed 20-array UNNEST shape keeps SQL compilation O(1) regardless of batch size.
+                # Fixed UNNEST shape keeps SQL compilation O(1) regardless of batch size.
                 unnest = (
                     func.unnest(
                         cast([item.graph_id for item in chunk], ARRAY(Text)),
@@ -140,6 +143,11 @@ class FlightMatchResultRepository:
                         cast([item.match_source for item in chunk], ARRAY(Text)),
                         cast([item.coverage_ratio for item in chunk], ARRAY(Double)),
                         cast([item.max_gap_m for item in chunk], ARRAY(Double)),
+                        cast(
+                            [json.dumps(item.diagnostics) if item.diagnostics else None
+                             for item in chunk],
+                            ARRAY(Text),
+                        ),
                         cast([item.updated_at or now for item in chunk], ARRAY(DateTime(True))),
                     )
                     .table_valued(*upsert_columns)
@@ -166,6 +174,7 @@ class FlightMatchResultRepository:
                     u.match_source,
                     u.coverage_ratio,
                     u.max_gap_m,
+                    cast(u.diagnostics, JSONB),
                     u.updated_at,
                 )
                 insert_stmt = pg_insert(FlightMatchResultRow).from_select(
@@ -191,6 +200,7 @@ class FlightMatchResultRepository:
                         "match_source": excluded.match_source,
                         "coverage_ratio": excluded.coverage_ratio,
                         "max_gap_m": excluded.max_gap_m,
+                        "diagnostics": excluded.diagnostics,
                         "route_id": None,
                         "updated_at": excluded.updated_at,
                     },

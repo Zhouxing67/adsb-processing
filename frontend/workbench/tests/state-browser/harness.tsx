@@ -6,10 +6,9 @@ import { WorkbenchLifecycle } from '@/state/workbench/WorkbenchLifecycle';
 import { useMapLayerStore, useResolvedMapFlights } from '@/state/map/useMapLayerStore';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { useFlightSession } from '@/features/flights/useFlightSession';
-import { useMatchProgressStore } from '@/state/flights/useMatchProgressStore';
 import { ObservationView } from '@/features/flights/ObservationView';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { flightQueryKeys } from '@/api/flightQueries';
+import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
 import type { FlightCatalogue, FlightGeometry } from '@/api/types';
 import '@/styles/index.css';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
@@ -32,7 +31,7 @@ const RouteProbe = memo(function RouteProbe() {
 });
 function Harness() {
   const session = useFlightSession(true);
-  const progress = useMatchProgressStore(store => store.progress);
+  const progress = session.progress;
   const currentView = useNavigationStore(store => store.view);
   const resolvedFlights = useResolvedMapFlights();
   const geometryStatus = resolvedFlights.get('A')?.geometry.match.status;
@@ -47,6 +46,7 @@ function Harness() {
     <button onClick={() => void session.openFlightDetail('A')}>open A</button>
     <button onClick={() => void session.openFlightDetail('B')}>open B</button>
     <button onClick={() => {
+      client.setQueryDefaults(flightQueryKeys.geometry('A'), flightGeometryOptions('A'));
       client.setQueryData(flightQueryKeys.geometry('A'), {
         flight_key: 'A', flight_id: 'A', flight: { type: 'FeatureCollection', features: [] },
         path: null, match: { status: 'unmatched', task_id: null },

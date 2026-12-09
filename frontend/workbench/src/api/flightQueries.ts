@@ -1,4 +1,4 @@
-import type { FlightCatalogueQuery, FlightSelectionQuery, MatchStatusQuery } from '@/api/client';
+import type { FlightCatalogueQuery, FlightSelectionQuery } from '@/api/client';
 import { api } from '@/api/client';
 import type { FlightGeometry } from '@/api/types';
 import type { QueryClient } from '@tanstack/react-query';
@@ -14,8 +14,8 @@ export const flightQueryKeys = {
   filteredSelection: (params: FlightSelectionQuery) => [...flightQueryKeys.catalogues(), 'filtered-selection', params] as const,
   geometries: () => [...flightQueryKeys.all, 'geometry'] as const,
   geometry: (key: string) => [...flightQueryKeys.geometries(), key] as const,
-  matchStatus: (matchRun: string, params: MatchStatusQuery) =>
-    [...flightQueryKeys.all, 'match-status', matchRun, params] as const,
+  matchStatus: (matchRun: string) =>
+    [...flightQueryKeys.all, 'match-status', matchRun] as const,
 };
 
 export function flightDetailOptions(key: string, page = 1, allFields = false) {
@@ -35,16 +35,16 @@ export function flightGeometryOptions(key: string) {
   });
 }
 
-export const BATCH_STAND_UPDATE_LIMIT = 5000;
+const BATCH_STAND_UPDATE_LIMIT = 5000;
 
-export interface BatchStandUpdateResult {
+interface BatchStandUpdateResult {
   updated: number;
   completedKeys: string[];
   failedError: unknown | null;
 }
 
 /** Clear stale matched paths in the single TanStack Query geometry cache while preserving raw trajectories. */
-export function invalidateCachedFlightMatches(queryClient: QueryClient, flightKeys: string[]) {
+function invalidateCachedFlightMatches(queryClient: QueryClient, flightKeys: string[]) {
   for (const key of flightKeys) {
     queryClient.setQueryData<FlightGeometry>(flightQueryKeys.geometry(key), existing => {
       if (!existing) return existing;
@@ -58,6 +58,7 @@ export function invalidateCachedFlightMatches(queryClient: QueryClient, flightKe
           error: null,
           error_kind: null,
           failure_type: null,
+          diagnostics: null,
           has_path: false,
           task_id: null,
         },

@@ -18,7 +18,6 @@ interface RouteBulkBarProps {
   allResultsChecked: boolean;
   addingProgress: { done: number; total: number } | null;
   detectingAnomalies?: boolean;
-  canEdit?: boolean;
   batchSavingReview?: boolean;
   onTogglePage(): void;
   onToggleAllResults(checked: boolean): void;
@@ -40,7 +39,6 @@ export function RouteBulkBar({
   allResultsChecked,
   addingProgress,
   detectingAnomalies = false,
-  canEdit = false,
   batchSavingReview = false,
   onTogglePage,
   onToggleAllResults,
@@ -142,73 +140,71 @@ export function RouteBulkBar({
             取消
           </Button>
         )}
-        {canEdit && (
-          <Popover
-            open={reviewOpen}
-            onOpenChange={next => {
-              if (next) {
-                setDraftStatus('verified');
-                setDraftNote('');
-                setClearNote(false);
-              }
-              setReviewOpen(next);
-            }}
-          >
-            <PopoverTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!selectedCount || Boolean(addingProgress) || batchSavingReview}
-                title="批量设定已选路径的审校状态"
-              >
-                <CheckCheck className="h-3.5 w-3.5" />
-                <span>{batchSavingReview ? '审校中…' : '批量设状态'}</span>
-              </Button>
-            </PopoverTrigger>
-            {reviewOpen && (
-              <PopoverContent align="end" className="w-60 space-y-2.5 p-3">
-                <div>
-                  <div className="text-xs font-semibold text-foreground">批量设定状态</div>
-                  <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                    将对已选 {selectedCount} 条路径生效
-                  </div>
+        <Popover
+          open={reviewOpen}
+          onOpenChange={next => {
+            if (next) {
+              setDraftStatus('verified');
+              setDraftNote('');
+              setClearNote(false);
+            }
+            setReviewOpen(next);
+          }}
+        >
+          <PopoverTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!selectedCount || Boolean(addingProgress) || batchSavingReview}
+              title="批量设定已选路径的审校状态"
+            >
+              <CheckCheck className="h-3.5 w-3.5" />
+              <span>{batchSavingReview ? '审校中…' : '批量设状态'}</span>
+            </Button>
+          </PopoverTrigger>
+          {reviewOpen && (
+            <PopoverContent align="end" className="w-60 space-y-2.5 p-3">
+              <div>
+                <div className="text-xs font-semibold text-foreground">批量设定状态</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                  将对已选 {selectedCount} 条路径生效
                 </div>
-                <RouteStatusRadioGroup value={draftStatus} onValueChange={setDraftStatus} />
-                <Input
-                  aria-label="备注"
-                  placeholder="新备注"
-                  disabled={clearNote || batchSavingReview}
-                  value={draftNote}
-                  onChange={event => setDraftNote(event.target.value)}
-                  onKeyDown={event => {
-                    if (event.key === 'Enter') void handleCommitBatchReview();
-                  }}
+              </div>
+              <RouteStatusRadioGroup value={draftStatus} onValueChange={setDraftStatus} />
+              <Input
+                aria-label="备注"
+                placeholder="新备注"
+                disabled={clearNote || batchSavingReview}
+                value={draftNote}
+                onChange={event => setDraftNote(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter') void handleCommitBatchReview();
+                }}
+              />
+              <Label className="flex items-center gap-2 font-normal">
+                <Checkbox
+                  checked={clearNote}
+                  disabled={batchSavingReview}
+                  onCheckedChange={checked => setClearNote(checked === true)}
                 />
-                <Label className="flex items-center gap-2 font-normal">
-                  <Checkbox
-                    checked={clearNote}
-                    disabled={batchSavingReview}
-                    onCheckedChange={checked => setClearNote(checked === true)}
-                  />
-                  清空备注
-                </Label>
-                <PopoverFooter>
-                  <Button variant="ghost" size="sm" onClick={() => setReviewOpen(false)}>
-                    取消
-                  </Button>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    disabled={batchSavingReview || !selectedCount}
-                    onClick={() => void handleCommitBatchReview()}
-                  >
-                    应用
-                  </Button>
-                </PopoverFooter>
-              </PopoverContent>
-            )}
-          </Popover>
-        )}
+                清空备注
+              </Label>
+              <PopoverFooter>
+                <Button variant="ghost" size="sm" onClick={() => setReviewOpen(false)}>
+                  取消
+                </Button>
+                <Button
+                  variant="default"
+                  size="sm"
+                  disabled={batchSavingReview || !selectedCount}
+                  onClick={() => void handleCommitBatchReview()}
+                >
+                  应用
+                </Button>
+              </PopoverFooter>
+            </PopoverContent>
+          )}
+        </Popover>
         <Button
           variant="outline"
           size="sm"

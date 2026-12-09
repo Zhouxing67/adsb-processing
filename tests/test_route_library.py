@@ -667,7 +667,7 @@ def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp
             time.sleep(0.02)
 
         # Completed flight is persisted to PostgreSQL and evicted from in-flight memory.
-        assert dep_key not in wb1.match_tasks._active
+        assert not wb1.match_tasks.is_active(dep_key)
         stored = {
             row.flight_id: row for row in database.match_results.list_for_graph(expected_graph_id)
         }
@@ -701,21 +701,18 @@ def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp
         }
         assert remaining == {"ARR1"}
 
-        # In-flight matching override must exclude the flight from DB success filter.
+        # Running tasks keep the last persisted result visible in catalogue filters.
         arr_key = next(
             item["flight_key"] for item in success_page["items"] if item["flight_id"] == "ARR1"
         )
         with wb2.lock:
-            item = wb2.match_tasks._store.enqueue_locked(
-                arr_key, "t-live", {}, "2026-01-01T00:00:00Z"
-            )
-            item.status = "matching"
-        assert wb2.catalogue(FlightFilter(status="success"))["items"] == []
-        matching_ids = [
-            item["flight_id"]
-            for item in wb2.catalogue(FlightFilter(status="matching"))["items"]
+            wb2.match_tasks.active_keys = frozenset({arr_key})
+        success_ids = [
+            item["flight_id"] for item in wb2.catalogue(FlightFilter(status="success"))["items"]
         ]
-        assert matching_ids == ["ARR1"]
+        assert success_ids == ["ARR1"]
+        with pytest.raises(ValueError, match="unknown match status"):
+            wb2.catalogue(FlightFilter(status="matching"))
     finally:
         wb2.close()
 

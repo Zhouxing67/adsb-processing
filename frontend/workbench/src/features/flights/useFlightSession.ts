@@ -1,6 +1,6 @@
 import { api } from '@/api/client';
 import { flightDetailOptions, flightQueryKeys } from '@/api/flightQueries';
-import { matchProgressActions } from '@/state/flights/useMatchProgressStore';
+import type { MatchStatus } from '@/api/types';
 import { showError } from '@/state/notifications/useStatusStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
 import { useQueryClient } from '@tanstack/react-query';
@@ -14,13 +14,13 @@ export function useFlightSession(enabled: boolean) {
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const detailRequestRef = useRef(0);
   useEffect(() => () => { detailRequestRef.current += 1; }, []);
-  const submittedMatch = useRef(false);
+  const [progress, setProgress] = useState<MatchStatus['progress'] | null>(null);
   const [matchRun, setMatchRun] = useState('');
 
   const submitMatches = useCallback(async (keys: string[], force: boolean) => {
     const result = await api.submitMatches(keys, force);
-    submittedMatch.current = true;
-    setMatchRun(result.task_id);
+    setProgress(null);
+    if (result.queued_count > 0) setMatchRun(result.task_id);
   }, []);
 
   const openFlightDetail = useCallback(
@@ -41,36 +41,11 @@ export function useFlightSession(enabled: boolean) {
     [queryClient],
   );
 
-  const matchStatusRestored = useRef(false);
-  useEffect(() => {
-    if (!enabled || matchStatusRestored.current || submittedMatch.current) return;
-    const controller = new AbortController();
-    void (async () => {
-      const restoreStatusParams = { include_items: false };
-      const status = await queryClient.fetchQuery({
-        queryKey: flightQueryKeys.matchStatus('restore', restoreStatusParams),
-        queryFn: ({ signal }) => api.matchStatus(restoreStatusParams, signal),
-        staleTime: 0,
-      });
-      if (controller.signal.aborted || submittedMatch.current) return;
-      matchStatusRestored.current = true;
-      matchProgressActions.setProgress(status.progress);
-      if (!status.progress.complete) {
-        setMatchRun(status.tasks.at(-1)?.task_id || 'restored');
-      }
-    })().catch(failure => {
-      if (!controller.signal.aborted && !submittedMatch.current) {
-        showError(failure instanceof Error ? failure.message : '匹配状态恢复失败');
-      }
-    });
-    return () => controller.abort();
-  }, [enabled, queryClient]);
-
   const handleComplete = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
-      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }),
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries(), refetchType: 'all' }),
     ]);
   }, [queryClient]);
 
@@ -84,7 +59,7 @@ export function useFlightSession(enabled: boolean) {
 
   useMatchPolling({
     matchRun: enabled ? matchRun : '',
-    onProgress: matchProgressActions.setProgress,
+    onProgress: setProgress,
     onComplete: handleComplete,
     onStop: handleStop,
     onError: handleError,
@@ -92,6 +67,7 @@ export function useFlightSession(enabled: boolean) {
 
   return {
     detailKey,
+    progress: matchRun ? progress : null,
     openFlightDetail,
     matchRun,
     tracking: Boolean(matchRun),

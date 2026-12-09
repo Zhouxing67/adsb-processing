@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import Field, JsonValue, field_validator
 
+from path_map import MatchDiagnostics
+
 from ..routes.schemas import RouteItemResponse
 from ..shared.schemas import (
     ApiModel,
@@ -23,11 +25,48 @@ class FlightKeysRequest(ApiModel):
     flight_keys: list[str]
 
 
+class ODCandidate(ApiModel):
+    can_accept: bool
+    field: Literal["stand", "runway"]
+    value: str
+    reason: str | None
+    state: Literal["ready", "pending", "recheck", "accepted", "rejected"]
+    token: str
+
+
+class ODReviewTarget(ApiModel):
+    flight_key: str
+    field: Literal["stand", "runway"]
+    token: str
+
+
+class ODReviewRequest(ApiModel):
+    targets: list[ODReviewTarget] = Field(min_length=1, max_length=1000)
+    action: Literal["accepted", "rejected", "undo"]
+    bulk: bool = False
+
+
+class ODExportRow(ApiModel):
+    flight_key: str
+    effective_stand: str | None
+    effective_runway: str | None
+
+
+class ODReviewResult(ApiModel):
+    updated: int
+    skipped: int
+
+
 class FlightFilterRequest(ApiModel):
     q: str = ""
     route_id: str | None = None
     movement_type: str | None = None
     match_status: str | None = None
+    od_field: Literal["stand", "runway"] | None = None
+    od_state: (
+        Literal["ready", "pending", "recheck", "accepted", "rejected", "unavailable"] | None
+    ) = None
+    conflict_type: Literal["any", "stand", "runway", "both"] | None = None
     failure_type: str | None = None
     min_points: int = Field(default=0, ge=0)
     max_points: int | None = Field(default=None, ge=0)
@@ -70,6 +109,7 @@ class FlightCatalogueRequest(FlightFilterRequest):
 
 
 class MatchResultResponse(ApiModel):
+    diagnostics: MatchDiagnostics | None = None
     flight_key: str
     graph_id: str | None
     config: dict[str, JsonValue]
@@ -84,6 +124,9 @@ class MatchResultResponse(ApiModel):
 
 
 class FlightSummaryResponse(ApiModel):
+    od_candidates: list[ODCandidate] = Field(default_factory=list)
+    effective_stand: str | None = None
+    effective_runway: str | None = None
     flight_key: str
     source: str
     flight_id: str
@@ -96,7 +139,6 @@ class FlightSummaryResponse(ApiModel):
     inconsistent_fields: list[str]
     stand_position: str | None
     runway: str | None = None
-    can_edit_stand: bool
     is_issue: bool = False
     issue_reason: str | None = None
 
@@ -116,7 +158,6 @@ class FlightCatalogueResponse(ApiModel):
     graph_stand_options: list[str] = Field(default_factory=list)
     runway_options: list[str] = Field(default_factory=list)
     issue_count: int = 0
-    can_edit_issues: bool = True
     total: int
     total_pages: int
     page: int
@@ -216,15 +257,6 @@ class MatchSubmissionResponse(ApiModel):
     skipped_count: int
 
 
-class MatchSummaryResponse(ApiModel):
-    total_flights: int
-    matched_flights: int
-    failed_flights: int
-    success_rate: float | None
-    failure_counts: dict[str, int]
-    matching_seconds: float
-
-
 class MatchProgressResponse(ApiModel):
     total: int
     waiting: int
@@ -232,16 +264,9 @@ class MatchProgressResponse(ApiModel):
     success: int
     failed: int
     complete: bool
-    summary: MatchSummaryResponse
-
-
-class MatchTaskResponse(MatchProgressResponse):
-    task_id: str
-    flight_keys: list[str]
-    items: list[MatchResultResponse]
+    error: str | None
 
 
 class MatchStatusResponse(ApiModel):
     graph_id: str
-    tasks: list[MatchTaskResponse]
     progress: MatchProgressResponse

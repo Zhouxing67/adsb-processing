@@ -364,16 +364,16 @@ def test_raw_match_input_roundtrip_preserves_matching_fields():
     assert rebuilt_none.runway_ref is None
 
 
-def test_prefetch_flights_streams_and_propagates_errors():
-    from match_pipeline import prefetch_flights as _prefetch_flights
+def test_prefetch_iter_streams_and_propagates_errors():
+    from match_pipeline import prefetch_iter as _prefetch_iter
 
     flights = list(flights_with_two_flights())
-    assert [f.flight_id for f in _prefetch_flights(iter(flights), maxsize=1)] == [
+    assert [f.flight_id for f in _prefetch_iter(iter(flights), maxsize=1)] == [
         f.flight_id for f in flights
     ]
 
     # Early exit must stop producer cleanly without deadlocking.
-    gen = _prefetch_flights(iter(flights), maxsize=1)
+    gen = _prefetch_iter(iter(flights), maxsize=1)
     first = next(gen)
     gen.close()
     assert first.flight_id == flights[0].flight_id
@@ -384,7 +384,7 @@ def test_prefetch_flights_streams_and_propagates_errors():
 
     collected: list[str] = []
     with pytest.raises(RuntimeError, match="db disconnected"):
-        for item in _prefetch_flights(failing_source(), maxsize=1):
+        for item in _prefetch_iter(failing_source(), maxsize=1):
             collected.append(item.flight_id)
     assert collected == [flights[0].flight_id]
 
@@ -497,3 +497,87 @@ def test_async_match_result_writer_batches_and_propagates_errors():
                     reason="none",
                 ),
             )
+
+
+@pytest.mark.parametrize("workers", [1, 3])
+def test_match_iter_rejects_invalid_per_run_chunk_size(workers):
+    graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
+    with ParallelBatchMatcher(graph, workers=workers) as matcher:
+        with pytest.raises(ValueError, match="chunk_size"):
+            list(matcher.match_iter([], chunk_size=0))
+
+
+def test_parallel_chunk_override_is_per_run(monkeypatch):
+    from concurrent.futures import Future
+
+    from path_map.batch import _RawMatchOutcome
+
+    submitted_sizes = []
+
+    class RecordingPool:
+        def submit(self, _function, chunk, _capture):
+            submitted_sizes.append(len(chunk))
+            future = Future()
+            future.set_result([
+                _RawMatchOutcome(
+                    key=item.key, observation_count=2, elapsed_seconds=0,
+                    failure_type="no_candidates",
+                ) for item in chunk
+            ])
+            return future
+
+    graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
+    pool = RecordingPool()
+    monkeypatch.setattr(ParallelBatchMatcher, "_ensure_pool", lambda _self: pool)
+    flights = [(str(i), flights_with_two_flights()[0]) for i in range(7)]
+    matcher = ParallelBatchMatcher(graph, workers=2, chunk_size=4)
+    assert len(list(matcher.match_iter(flights, chunk_size=1))) == 7
+    assert submitted_sizes == [1] * 7
+    submitted_sizes.clear()
+    assert len(list(matcher.match_iter(flights))) == 7
+    assert sorted(submitted_sizes) == [3, 4]
+    assert matcher.chunk_size == 4
+
+
+def test_pipeline_strategy_chunking_and_cancellation(monkeypatch):
+    from match_pipeline import MatchPipelineSession
+
+    class Repository:
+        def upsert_many(self, _records):
+            pass
+
+    from shapely.geometry import LineString
+
+    raw = nx.MultiGraph()
+    raw.add_node("1", pos=(116.0, 40.0))
+    raw.add_node("2", pos=(116.001, 40.001))
+    raw.add_edge("1", "2", geometry=LineString([(116.0, 40.0), (116.001, 40.001)]))
+    graph = AirportGraph(raw, Proj("EPSG:32650"))
+    chunk_sizes = []
+
+    def parallel(_self, items, *, chunk_size, **_kwargs):
+        chunk_sizes.append(chunk_size)
+        for key, _flight in items:
+            yield MatchOutcome.from_system_error(key, RuntimeError("bad input"))
+
+    monkeypatch.setattr(ParallelBatchMatcher, "match_iter", parallel)
+    monkeypatch.setattr(
+        Matcher, "match_with_diagnostics", lambda _self, _flight: (Path(graph, []), None),
+    )
+    session = MatchPipelineSession(graph, Repository(), workers=4)
+    flights = list(flights_with_two_flights())
+    def inputs():
+        return iter((item.flight_id, item) for item in flights)
+
+    def identity(key):
+        return "departure", key
+    with session:
+        assert session.run(inputs(), resolve_identity=identity, total_hint=2).counts["success"] == 2
+        assert chunk_sizes == []  # Cold, tiny work avoids starting a process pool.
+        session.run(inputs(), resolve_identity=identity, total_hint=64)
+        session.run(inputs(), resolve_identity=identity, total_hint=16)
+        session.run(inputs(), resolve_identity=identity, total_hint=10000)
+        assert chunk_sizes == [4, 1, 32]
+        stats = session.run(inputs(), resolve_identity=identity, should_stop=lambda: True)
+        assert stats.counts.total() == 0
+        assert chunk_sizes == [4, 1, 32]

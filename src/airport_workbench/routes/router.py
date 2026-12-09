@@ -40,11 +40,8 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
             value = routes_service.list_routes(
                 query=filters.q,
                 movement=filters.movement,
-                stand_ref=filters.stand_ref,
                 stand_refs=filters.stand_refs or None,
-                runway_ref=filters.runway_ref,
                 runway_refs=filters.runway_refs or None,
-                runway_interface_node=filters.runway_interface_node,
                 runway_interface_nodes=filters.runway_interface_nodes,
                 status=filters.status,
                 all_graphs=filters.all_graphs,
@@ -74,11 +71,8 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
             value = routes_service.filtered_route_ids(
                 query=filters.q,
                 movement=filters.movement,
-                stand_ref=filters.stand_ref,
                 stand_refs=filters.stand_refs or None,
-                runway_ref=filters.runway_ref,
                 runway_refs=filters.runway_refs or None,
-                runway_interface_node=filters.runway_interface_node,
                 runway_interface_nodes=filters.runway_interface_nodes,
                 status=filters.status,
             )
@@ -133,8 +127,6 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
                     item.route_ids,
                     query=item.q,
                     movement=item.movement,
-                    stand_ref=item.stand_ref,
-                    runway_ref=item.runway_ref,
                     status=item.status,
                     all_graphs=item.all_graphs,
                 )

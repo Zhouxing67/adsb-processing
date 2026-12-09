@@ -43,6 +43,7 @@ class FlightRow(Base):
     stand_count: Mapped[int] = mapped_column(Integer, nullable=False)
     conflict_fields: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     source_month: Mapped[str | None] = mapped_column(Text)
+    od_review: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     stand_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -84,6 +85,7 @@ class FlightMatchResultRow(Base):
     movement: Mapped[str] = mapped_column(Text, primary_key=True)
     flight_id: Mapped[str] = mapped_column(Text, primary_key=True)
     status: Mapped[str] = mapped_column(Text, nullable=False)
+    diagnostics: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     failure_type: Mapped[str | None] = mapped_column(Text)
     error_kind: Mapped[str | None] = mapped_column(Text)
     reason: Mapped[str | None] = mapped_column(Text)

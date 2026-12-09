@@ -57,7 +57,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
   const slotColor = colors[entry.slot % colors.length];
   const hasPath = Boolean(entry.geometry.path);
   const match = entry.geometry.match;
-  const matching = submitting || match.status === 'queued' || match.status === 'matching';
+  const matching = submitting;
   const matchLabel = matching ? '匹配中' : hasPath ? '重新匹配路径' : '匹配路径';
   const labelParts = entry.label.split('_');
   const primaryLabel = labelParts[0] || entry.label;

@@ -157,6 +157,7 @@ function Workspace() {
   const renderFlightPanel = (active: boolean, split: boolean) => (
     <FlightPanel
       tracking={session.tracking}
+      progress={session.progress}
       submitMatches={session.submitMatches}
       active={active}
       splitView={split}

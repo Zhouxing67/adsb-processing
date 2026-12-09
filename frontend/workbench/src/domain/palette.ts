@@ -30,11 +30,36 @@ export const MOVEMENT_LABELS: Record<string, string> = {
 
 export const MATCH_STATUS_LABELS: Record<string, string> = {
   unmatched: '未匹配',
-  queued: '排队中',
-  matching: '匹配中',
   success: '成功',
   failed: '失败',
 };
+
+export const OD_FIELD_LABELS = { stand: '机位', runway: '跑道' } as const;
+export const OD_STATE_LABELS = {
+  ready: '可批量采纳', pending: '待核验', recheck: '待复核',
+  accepted: '已采纳', rejected: '已驳回', unavailable: '无候选',
+} as const;
+export const OD_REASON_LABELS: Record<string, string> = {
+  archived: '航班已归档为异常', rejected_route: '路径已驳回', source_conflict: '原始标签冲突',
+  cleared: '机位曾被清空', missing_evidence: '缺少匹配证据', label_conflict: '轨迹与标签不符',
+  previous_label: '匹配使用了旧标签', ambiguous_runway: '跑道方向未确定',
+  coverage: '路径覆盖不足或未知', bounded: '路径依赖 OD 约束', unverified: '路径尚未通过审核',
+};
+
+export const MATCH_CONFLICT_LABELS = {
+  any: '任一冲突',
+  stand: '机位冲突',
+  runway: '跑道冲突',
+  both: '机位和跑道冲突',
+} as const;
+
+export const MATCH_FALLBACK_LABELS = {
+  no_path: '轨迹无可行路径',
+  incomplete_od: '轨迹端点不完整',
+  direction_mismatch: '轨迹进离港方向不符',
+} as const;
+
+export const MATCH_STAGE_LABELS = { trajectory: '轨迹直配', od_bounded: 'OD 约束匹配' } as const;
 
 export const MATCH_FAILURE_TYPE_LABELS: Record<string, string> = {
   unknown_od: '未知 OD',

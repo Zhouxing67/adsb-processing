@@ -6,10 +6,14 @@ import { ArrowLeft, Crosshair, X } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { MATCH_CONFLICT_LABELS, MATCH_FALLBACK_LABELS, MATCH_STAGE_LABELS } from '@/domain/palette';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, ViewHeader } from '@/components/ui/workbench-shell';
+
+import { ODDetail } from './ODReview';
 
 interface ObservationViewProps {
   flightKey: string | null;
@@ -83,6 +87,7 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
     </section>
   );
 
+  const diagnostics = current.match.diagnostics;
   const load = (nextPage: number, expanded = current.all_fields) => {
     if (nextPage === page && expanded === allFields) {
       void detailQuery.refetch();
@@ -127,6 +132,25 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
           清除定位点
         </Button>
       </ViewHeader>
+
+      <ODDetail key={current.summary.flight_key} flightKey={current.summary.flight_key}
+        movement={current.summary.movement_type} candidates={current.summary.od_candidates ?? []} splitView={splitView} />
+      {diagnostics && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
+          {diagnostics.stage && <Badge variant="secondary">{MATCH_STAGE_LABELS[diagnostics.stage]}</Badge>}
+          {diagnostics.phase1_result !== 'accepted' && diagnostics.phase1_result !== 'label_conflict' && (
+            <span>{MATCH_FALLBACK_LABELS[diagnostics.phase1_result]}</span>
+          )}
+          {diagnostics.conflicts.map(field => (
+            <span key={field} className="inline-flex items-center gap-2">
+              <Badge variant="warning">{MATCH_CONFLICT_LABELS[field]}</Badge>
+              <span>轨迹 {field === 'stand' ? diagnostics.stand : diagnostics.runways.join('/') || '—'}
+              </span>
+              <span>上报 {field === 'stand' ? diagnostics.reported_stand : diagnostics.reported_runway}</span>
+            </span>
+          ))}
+        </div>
+      )}
 
       <FilterBar className="py-2">
         <div className="flex items-center justify-between gap-2">
@@ -189,7 +213,7 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
 
       <PaginationFooter>
         <span className="text-xs text-muted-foreground tabular-nums">
-          共 {current.observation_total} 条 · 第 {current.observation_page || 0} / {current.observation_pages} 页
+          共 {current.observation_total} 条，第 {current.observation_page || 0} / {current.observation_pages} 页
         </span>
         <div className="flex items-center gap-1.5">
           <Button

@@ -87,11 +87,8 @@ class RouteLibraryService:
         *,
         query: str = "",
         movement: str | None = None,
-        stand_ref: str | None = None,
         stand_refs: Sequence[str] | None = None,
-        runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
-        runway_interface_node: str | None = None,
         runway_interface_nodes: Sequence[str] = (),
         status: str | None = None,
         all_graphs: bool = False,
@@ -113,11 +110,8 @@ class RouteLibraryService:
         result = self.repository.query_metadata_page(
             graph_id=None if all_graphs else self.graph_id,
             movement=normalized_movement,
-            stand_ref=stand_ref,
             stand_refs=normalized_stands,
-            runway_ref=runway_ref,
             runway_refs=normalized_runways,
-            runway_interface_node=runway_interface_node,
             runway_interface_nodes=[node for node in runway_interface_nodes if node],
             status=normalized_status,
             query=query,
@@ -135,9 +129,7 @@ class RouteLibraryService:
         page_items = [self._serialize_metadata(entry) for entry in result["items"]]
         return {
             "items": page_items,
-            "has_route_library": True,
             "current_graph_id": self.graph_id,
-            "can_edit": True,
             "stand_options": result["stand_options"],
             "runway_options": result["runway_options"],
             "runway_interface_options": result["runway_interface_options"],
@@ -153,11 +145,8 @@ class RouteLibraryService:
         *,
         query: str = "",
         movement: str | None = None,
-        stand_ref: str | None = None,
         stand_refs: Sequence[str] | None = None,
-        runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
-        runway_interface_node: str | None = None,
         runway_interface_nodes: Sequence[str] = (),
         status: str | None = None,
     ) -> dict[str, Any]:
@@ -171,11 +160,8 @@ class RouteLibraryService:
         route_ids = self.repository.query_route_ids(
             graph_id=self.graph_id,
             movement=normalized_movement,
-            stand_ref=stand_ref,
             stand_refs=normalized_stands,
-            runway_ref=runway_ref,
             runway_refs=normalized_runways,
-            runway_interface_node=runway_interface_node,
             runway_interface_nodes=[node for node in runway_interface_nodes if node],
             status=normalized_status,
             query=query,
@@ -380,10 +366,6 @@ class RouteLibraryService:
         *,
         query: str = "",
         movement: str | None = None,
-        stand_ref: str | None = None,
-        stand_refs: Sequence[str] | None = None,
-        runway_ref: str | None = None,
-        runway_refs: Sequence[str] | None = None,
         status: str | None = None,
         all_graphs: bool = False,
     ) -> dict[str, Any]:
@@ -391,20 +373,10 @@ class RouteLibraryService:
             entries = self.repository.get_many(route_ids)
         else:
             normalized_movement = normalize_movement(movement) if movement else None
-            normalized_stands = (
-                None if stand_refs is None else [item for item in stand_refs if item]
-            )
-            normalized_runways = (
-                None if runway_refs is None else [item for item in runway_refs if item]
-            )
             normalized_status = RouteStatus(status).value if status else None
             entries = self.repository.find_by_od(
                 graph_id=None if all_graphs else self.graph_id,
                 movement=normalized_movement,
-                stand_ref=stand_ref,
-                stand_refs=normalized_stands,
-                runway_ref=runway_ref,
-                runway_refs=normalized_runways,
                 status=normalized_status,
                 query=query,
             )

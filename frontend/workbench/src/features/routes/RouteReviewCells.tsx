@@ -10,7 +10,7 @@ import { InlineEditTrigger, PopoverFooter } from '@/components/ui/workbench-shel
 import { ROUTE_STATUS_LABELS as statusLabels } from '@/domain/palette';
 import { STATUS_ORDER } from './RouteFilterBar';
 
-export function routeStatusBadgeVariant(status: string) {
+function routeStatusBadgeVariant(status: string) {
   if (status === 'verified' || status === 'manual') return 'success' as const;
   if (status === 'rejected') return 'destructive' as const;
   return 'outline' as const;
@@ -40,22 +40,13 @@ export function RouteStatusRadioGroup({
 
 interface RouteReviewCellProps {
   item: RouteItem;
-  canEdit: boolean;
   saving: boolean;
   onSave(routeId: string, status: string, note?: string | null): Promise<boolean>;
 }
 
-export function RouteStatusCell({ item, canEdit, saving, onSave }: RouteReviewCellProps) {
+export function RouteStatusCell({ item, saving, onSave }: RouteReviewCellProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(item.status);
-
-  if (!canEdit) {
-    return (
-      <Badge dot variant={routeStatusBadgeVariant(item.status)}>
-        {statusLabels[item.status] ?? item.status}
-      </Badge>
-    );
-  }
 
   return (
     <Popover
@@ -97,17 +88,9 @@ export function RouteStatusCell({ item, canEdit, saving, onSave }: RouteReviewCe
   );
 }
 
-export function RouteNoteCell({ item, canEdit, saving, onSave }: RouteReviewCellProps) {
+export function RouteNoteCell({ item, saving, onSave }: RouteReviewCellProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(item.note ?? '');
-
-  if (!canEdit) {
-    return (
-      <span className="block truncate text-muted-foreground" title={item.note ?? ''}>
-        {item.note || '—'}
-      </span>
-    );
-  }
 
   const commit = async () => {
     if (await onSave(item.route_id, item.status, draft.trim() || null)) setOpen(false);

@@ -18,11 +18,13 @@ import { FlightConfirmDialog } from './FlightConfirmDialog';
 import { FlightFilterBar } from './FlightFilterBar';
 
 import type { FlightPanelProps } from './flightPanelTypes';
+import { ODBulk } from './ODReview';
 import { FlightRow } from './FlightRow';
 import { useFlightPanelController } from './useFlightPanelController';
 
 export const FlightPanel = memo(function FlightPanel({
   tracking,
+  progress,
   submitMatches,
   onOpenDetail,
   active = true,
@@ -76,11 +78,11 @@ export const FlightPanel = memo(function FlightPanel({
         pageCount={catalogue?.items.length ?? 0}
         allPageSelected={allPageSelected}
         allResultsChecked={allResultsChecked}
-        canEditIssues={Boolean(catalogue?.can_edit_issues)}
         mutatingIssues={mutatingIssues}
         standOptions={editableStandOptions}
         addingProgress={mapLoader.addingProgress}
         tracking={tracking}
+        progress={progress}
         onTogglePage={() => {
           const keys = (catalogue?.items ?? []).map(item => item.flight_key);
           if (!keys.length) return;
@@ -104,6 +106,7 @@ export const FlightPanel = memo(function FlightPanel({
         onRequestSubmit={() => requestSubmit()}
       />
 
+      <ODBulk selection={matchSelection} />
       <DataTableContainer loading={loading}>
         <Table className="min-w-[800px]">
           <TableHeader>

@@ -121,10 +121,15 @@ class BatchMatchingRunner:
                     if skip_ids:
                         print(f"[{dataset.name}] resume: skipping {len(skip_ids)} matched flights")
 
-                batch_stats = pipeline.run_stream(
-                    dataset.movement_type.value,
-                    dataset.iterate(limit=self.limit, exclude_flight_ids=skip_ids),
+                batch_stats = pipeline.run(
+                    (
+                        (flight.flight_id, flight)
+                        for flight in dataset.iterate(limit=self.limit, exclude_flight_ids=skip_ids)
+                    ),
+                    resolve_identity=lambda key: (dataset.movement_type.value, key),
+                    total_hint=self.limit,
                     progress_interval=self.progress_interval,
+                    flush_on_progress=True,
                     on_progress=_log_progress,
                     seen_paths=seen_paths,
                 )

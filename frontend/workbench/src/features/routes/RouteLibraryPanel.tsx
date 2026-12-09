@@ -4,7 +4,7 @@ import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Empty, EmptyDescription, EmptyTitle } from '@/components/ui/empty';
+import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -105,7 +105,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
     >
       <ViewHeader>
         <h2 className="m-0 text-[15px] font-semibold text-foreground">路径库</h2>
-        {data?.has_route_library && (
+        {data && (
           <div className="flex items-center gap-1.5">
             {anomalyCount > 0 && (
               <Button
@@ -151,7 +151,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
         }}
       />
 
-      {data?.has_route_library && (
+      {data && (
         <RouteBulkBar
           selectedCount={batch.selectedRouteIds.size}
           selectedOnMapCount={batch.selectedOnMapCount}
@@ -161,7 +161,6 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
           allResultsChecked={ctrl.allResultsChecked}
           addingProgress={batch.addingProgress}
           detectingAnomalies={ctrl.detectingAnomalies}
-          canEdit={Boolean(data.can_edit)}
           batchSavingReview={ctrl.batchSavingReview}
           onTogglePage={batch.toggleSelectPage}
           onToggleAllResults={checked => void ctrl.toggleAllResults(checked)}
@@ -176,15 +175,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
       )}
 
       <DataTableContainer loading={loading}>
-        {!loading && data && !data.has_route_library ? (
-          <Empty className="py-16">
-            <EmptyTitle>当前数据库尚未初始化路径库</EmptyTitle>
-            <EmptyDescription>可从工作台入库或通过 CLI 导入：</EmptyDescription>
-            <code className="rounded bg-muted px-2.5 py-1 font-mono text-[11px] text-foreground">
-              adsb routes import outputs/path_map/&lt;run_id&gt;
-            </code>
-          </Empty>
-        ) : !loading && data && data.items.length === 0 ? (
+        {!loading && data && data.items.length === 0 ? (
           <Empty className="py-16">
             <EmptyDescription>当前筛选条件下暂无路径记录</EmptyDescription>
           </Empty>
@@ -307,7 +298,6 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                     <TableCell>
                       <RouteStatusCell
                         item={item}
-                        canEdit={Boolean(data?.can_edit)}
                         saving={ctrl.savingReview}
                         onSave={ctrl.applyReview}
                       />
@@ -315,7 +305,6 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                     <TableCell className="max-w-[220px]">
                       <RouteNoteCell
                         item={item}
-                        canEdit={Boolean(data?.can_edit)}
                         saving={ctrl.savingReview}
                         onSave={ctrl.applyReview}
                       />

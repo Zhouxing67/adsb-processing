@@ -8,14 +8,13 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton } from '@/components/ui/workbench-shell';
-import { MOVEMENT_LABELS as movementLabels, MATCH_STATUS_LABELS as statusLabels } from '@/domain/palette';
+import { OD_STATE_LABELS, MATCH_CONFLICT_LABELS, MOVEMENT_LABELS as movementLabels, MATCH_STATUS_LABELS as statusLabels } from '@/domain/palette';
 import { cn } from '@/lib/utils';
 import { StandEditorCell } from './StandEditorCell';
 
 function statusBadgeVariant(status: string) {
   if (status === 'success') return 'success' as const;
   if (status === 'failed') return 'destructive' as const;
-  if (status === 'matching' || status === 'queued') return 'warning' as const;
   return 'secondary' as const;
 }
 
@@ -50,6 +49,12 @@ export const FlightRow = memo(function FlightRow({
   onRetryMatch,
   onCopyFlightId,
 }: FlightRowProps) {
+  const candidateLabel = (field: 'stand' | 'runway') => {
+    const candidate = item.od_candidates?.find(c => c.field === field);
+    return candidate && <span className="block text-xs text-muted-foreground">
+      {candidate.value} <Badge variant="secondary">{OD_STATE_LABELS[candidate.state]}</Badge>
+    </span>;
+  };
   return (
     <TableRow
       data-state={onMap ? 'selected' : undefined}
@@ -93,15 +98,19 @@ export const FlightRow = memo(function FlightRow({
       </TableCell>
       <TableCell className="text-xs text-muted-foreground">{movementLabels[item.movement_type] ?? '未知'}</TableCell>
       <TableCell>
+        {candidateLabel('stand')}
         <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
       </TableCell>
       <TableCell className="font-mono text-xs tabular-nums text-foreground">
-        {item.runway || <span className="text-muted-foreground">—</span>}
+        {candidateLabel('runway') || item.runway || <span className="text-muted-foreground">—</span>}
       </TableCell>
       <TableCell>
         <Badge dot variant={statusBadgeVariant(item.match.status)}>
           {statusLabels[item.match.status] || item.match.status}
         </Badge>
+        {item.match.diagnostics?.conflicts.map(field => (
+          <Badge key={field} variant="warning">{MATCH_CONFLICT_LABELS[field]}</Badge>
+        ))}
         {item.match.error && (
           <small className="ml-1.5 text-[11px] text-destructive" title={item.match.error}>
             {item.match.failure_type}

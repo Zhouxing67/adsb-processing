@@ -22,7 +22,6 @@ export type FlightSelectionQuery = NonNullable<FlightOperations['flight_selectio
 export type FlightCatalogueQuery = NonNullable<FlightOperations['flights_catalogue_api_flights_get']['parameters']['query']>;
 export type RouteSelectionQuery = NonNullable<FlightOperations['route_selection_api_route_selection_get']['parameters']['query']>;
 export type RouteListQuery = NonNullable<FlightOperations['routes_list_api_routes_get']['parameters']['query']>;
-export type MatchStatusQuery = NonNullable<FlightOperations['match_status_api_matches_get']['parameters']['query']>;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -52,7 +51,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 function json(method: string, body: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
-function queryString(params: FlightCatalogueQuery | FlightSelectionQuery | RouteListQuery | RouteSelectionQuery | MatchStatusQuery): string {
+function queryString(params: FlightCatalogueQuery | FlightSelectionQuery | RouteListQuery | RouteSelectionQuery): string {
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === '') continue;
@@ -65,8 +64,6 @@ export const api = {
   state: (signal?: AbortSignal) => request<WorkbenchState>('/api/state', { signal }),
   catalogue: (params: FlightCatalogueQuery, signal?: AbortSignal) => request<FlightCatalogue>(`/api/flights?${queryString(params)}`, { signal }),
   filteredFlights: (params: FlightSelectionQuery, signal?: AbortSignal) => request<FlightApi['schemas']['FlightSelectionResponse']>(`/api/flight-selection?${queryString(params)}`, { signal }),
-  existingFlightKeys: (flight_keys: string[], signal?: AbortSignal) =>
-    request<FlightApi['schemas']['FlightSelectionResponse']>('/api/flight-selection', { ...json('POST', { flight_keys }), signal }),
   geometry: (key: string, signal?: AbortSignal) => request<FlightGeometry>(`/api/flights/${encodeURIComponent(key)}/geometry`, { signal }),
   flightGeometriesBatch: (flight_keys: string[], signal?: AbortSignal) =>
     request<FlightGeometryBatchResponse>('/api/flights/geometry-batch', { ...json('POST', { flight_keys }), signal }),
@@ -75,13 +72,17 @@ export const api = {
   updateStand: (key: string, stand_position: string | null) => request<void>(`/api/flights/${encodeURIComponent(key)}/stand`, json('PATCH', { stand_position })),
   updateStandsBatch: (flight_keys: string[], stand_position: string | null) =>
     request<FlightApi['schemas']['BatchUpdateStandResponse']>('/api/flights/stands/batch', json('PATCH', { flight_keys, stand_position })),
+  exportOD: (flight_keys: string[]) =>
+    request<FlightApi['schemas']['ODExportRow'][]>('/api/od-review/export', json('POST', { flight_keys })),
+  previewOD: (flight_keys: string[]) =>
+    request<Record<string, FlightApi['schemas']['ODCandidate'][]>>('/api/od-review/preview', json('POST', { flight_keys })),
+  reviewOD: (body: FlightApi['schemas']['ODReviewRequest']) =>
+    request<FlightApi['schemas']['ODReviewResult']>('/api/od-review', json('POST', body)),
   recommendStands: (key: string, signal: AbortSignal) =>
     request<FlightApi['schemas']['StandRecommendations']>(`/api/flights/${encodeURIComponent(key)}/stand-recommendations`, { signal }),
   submitMatches: (flight_keys: string[], force = false) => request<FlightApi['schemas']['MatchSubmissionResponse']>('/api/matches', json('POST', { flight_keys, force })),
-  matchStatus: (params?: MatchStatusQuery, signal?: AbortSignal) => {
-    const qs = params ? queryString(params) : '';
-    return request<MatchStatus>(qs ? `/api/matches?${qs}` : '/api/matches', { signal });
-  },
+  matchStatus: (signal?: AbortSignal) => request<MatchStatus>('/api/matches', { signal }),
+
   routes: (params: RouteListQuery, signal?: AbortSignal) => request<RouteList>(`/api/routes?${queryString(params)}`, { signal }),
   filteredRoutes: (params: RouteSelectionQuery, signal?: AbortSignal) =>
     request<FlightApi['schemas']['RouteSelectionResponse']>(`/api/route-selection?${queryString(params)}`, { signal }),
@@ -92,8 +93,8 @@ export const api = {
   routeFlights: (routeId: string, limit = 50, signal?: AbortSignal) =>
     request<RouteFlights>(`/api/routes/${encodeURIComponent(routeId)}/flights?limit=${limit}`, { signal }),
   updateRouteReview: (routeId: string, body: RouteReviewUpdate) => request<RouteItem>(`/api/routes/${encodeURIComponent(routeId)}`, json('PATCH', body)),
-  detectRouteAnomalies: (body: DetectRouteAnomaliesRequest) =>
-    request<RouteAnomalyResult>('/api/routes/detect-anomalies', json('POST', body)),
+  detectRouteAnomalies: (body: DetectRouteAnomaliesRequest, signal?: AbortSignal) =>
+    request<RouteAnomalyResult>('/api/routes/detect-anomalies', { ...json('POST', body), signal }),
   batchUpdateRouteReview: (route_ids: string[], status: string, note?: string | null, clear_note = false) =>
     request<BatchRouteReviewResponse>('/api/routes/batch-review', json('POST', { route_ids, status, note, clear_note })),
   importMatchedRoutes: (body: ImportRoutesRequest = {}) =>

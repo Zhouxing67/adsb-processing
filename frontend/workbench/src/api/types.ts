@@ -6,6 +6,8 @@ export type LineGeometry = GraphApi['schemas']['LineStringGeometry'];
 export type GeoJsonFeatureCollection = FlightApi['schemas']['GeoJsonFeatureCollection'];
 export interface GeoFeature<G, P = Record<string, unknown>> { type: 'Feature'; geometry: G; properties: P }
 
+export type ODCandidate = FlightApi['schemas']['ODCandidate'];
+export type ODReviewRequest = FlightApi['schemas']['ODReviewRequest'];
 export type NodeId = GraphApi['schemas']['NodeIdField'];
 export type EdgeIdentity = GraphApi['schemas']['EdgeIdentity'];
 export type NodeProperties = GraphApi['schemas']['NodeProperties'];

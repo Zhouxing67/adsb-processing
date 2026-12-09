@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import queue
 import threading
 from collections.abc import Mapping
@@ -18,8 +17,6 @@ from flight.match_results import (
 from path_map import MatchOutcome, Path, path_total_length
 from route_library import serialize_edges
 
-logger = logging.getLogger(__name__)
-
 
 class MatchResultWriter:
     """Serialize and batch-upsert match outcomes into ``public.flight_match_results``."""
@@ -28,7 +25,7 @@ class MatchResultWriter:
         self,
         airport_graph: AirportGraph,
         graph_identity: str,
-        repository: FlightMatchResultRepository | None,
+        repository: FlightMatchResultRepository,
         *,
         config: Mapping[str, Any],
         source: str,
@@ -43,14 +40,6 @@ class MatchResultWriter:
         self.source = source
         self.batch_size = batch_size
         self._edge_lengths: dict[EdgeId, float] = {}
-        self._buffer: list[FlightMatchResultRecord] = []
-
-    @property
-    def can_persist(self) -> bool:
-        return self.repository is not None
-
-    def __len__(self) -> int:
-        return len(self._buffer)
 
     def build_record(
         self,
@@ -58,8 +47,9 @@ class MatchResultWriter:
         flight_id: str,
         *,
         status: str,
-        path: Any | None = None,
+        path: Path | None = None,
         failure_type: str | None = None,
+        diagnostics: dict[str, Any] | None = None,
         error_kind: str | None = None,
         reason: str | None = None,
         stand_ref: str | None = None,
@@ -69,18 +59,15 @@ class MatchResultWriter:
         coverage_ratio: float | None = None,
         max_gap_m: float | None = None,
         config: Mapping[str, Any] | None = None,
-    ) -> FlightMatchResultRecord | None:
-        """Build a persistable record; returns ``None`` for non-Path test doubles."""
-        if not self.can_persist:
-            return None
-        if isinstance(path, Path) and status == "success":
+    ) -> FlightMatchResultRecord:
+        """Build a PostgreSQL match record."""
+        if status == "success":
+            assert path is not None
             edges_json: str | None = serialize_edges(path.edges)
             edge_count: int | None = len(path.edges)
             total_length_m: float | None = path_total_length(
                 self.airport_graph, path.edges, self._edge_lengths
             )
-        elif path is not None and status == "success":
-            return None
         else:
             edges_json = None
             edge_count = None
@@ -92,6 +79,7 @@ class MatchResultWriter:
             flight_id=flight_id,
             status=status,
             failure_type=failure_type,
+            diagnostics=diagnostics,
             error_kind=error_kind,
             reason=reason,
             stand_ref=stand_ref,
@@ -115,13 +103,14 @@ class MatchResultWriter:
         outcome: MatchOutcome,
         *,
         config: Mapping[str, Any] | None = None,
-    ) -> FlightMatchResultRecord | None:
+    ) -> FlightMatchResultRecord:
         return self.build_record(
             movement,
             flight_id,
             status=outcome.status,
             path=outcome.path,
             failure_type=outcome.failure_type,
+            diagnostics=outcome.diagnostics_record(),
             error_kind=outcome.error_kind,
             reason=outcome.reason,
             stand_ref=outcome.stand_ref,
@@ -132,50 +121,6 @@ class MatchResultWriter:
             max_gap_m=outcome.max_gap_m,
             config=config,
         )
-
-    def queue_record(self, record: FlightMatchResultRecord | None) -> bool:
-        """Append ``record`` to the pending batch without auto-flushing."""
-        if record is None:
-            return False
-        self._buffer.append(record)
-        return True
-
-    def add_record(self, record: FlightMatchResultRecord | None) -> bool:
-        """Append ``record`` and auto-flush when ``batch_size`` is reached."""
-        if record is None:
-            return False
-        self._buffer.append(record)
-        if len(self._buffer) >= self.batch_size:
-            self.flush()
-            return True
-        return False
-
-    def add_outcome(self, movement: str, flight_id: str, outcome: MatchOutcome) -> bool:
-        """Build a record from ``outcome``, buffer it, and auto-flush if full."""
-        return self.add_record(self.build_from_outcome(movement, flight_id, outcome))
-
-    def flush(self, *, suppress_errors: bool = False) -> bool:
-        """Upsert all buffered records in one PostgreSQL batch."""
-        if not self._buffer:
-            return True
-        batch = list(self._buffer)
-        self._buffer.clear()
-        if not self.can_persist or self.repository is None:
-            return False
-        try:
-            self.repository.upsert_many(batch)
-            return True
-        except Exception:
-            if not suppress_errors:
-                raise
-            logger.exception("Failed to persist batch of %d match results", len(batch))
-            return False
-
-    def __enter__(self) -> MatchResultWriter:
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        self.flush()
 
 
 _WRITER_STOP = object()
@@ -205,7 +150,7 @@ class AsyncMatchResultWriter:
             if item is _WRITER_STOP:
                 return
             assert isinstance(item, list)
-            if self._error is not None or not self._writer.can_persist or repository is None:
+            if self._error is not None:
                 continue
             try:
                 repository.upsert_many(item)
@@ -220,14 +165,12 @@ class AsyncMatchResultWriter:
         """Build a record and enqueue a batch asynchronously once ``batch_size`` is reached."""
         self._check_error()
         record = self._writer.build_from_outcome(movement, flight_id, outcome)
-        if record is None:
-            return
         self._pending.append(record)
         if len(self._pending) >= self._writer.batch_size:
             self.enqueue_pending()
 
     def enqueue_pending(self) -> None:
-        """Hand off currently buffered records to the background writer thread without blocking."""
+        """Enqueue buffered records with bounded backpressure."""
         self._check_error()
         if not self._pending:
             return

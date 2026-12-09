@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type MatchSelectionAction =
+type MatchSelectionAction =
   | { type: 'toggle-match'; key: string; checked: boolean }
   | { type: 'set-match-selection'; keys: string[] }
   | { type: 'merge-match-selection'; keys: string[] }

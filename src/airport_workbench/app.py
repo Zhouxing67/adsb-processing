@@ -17,10 +17,10 @@ from flight.database import FlightDatabase
 
 from .flights.router import build_flights_router
 from .flights.workbench import FlightWorkbench
+from .graph import state as graph_state
 from .graph.editor import EditorSession, GraphObjectNotFound, RevisionConflict
 from .graph.router import build_graph_router
 from .graph.schemas import WorkbenchStateResponse
-from .graph.state import VALIDATION_EDGE_COLORS, BrowserState, _edge_colors
 from .routes.issues_router import build_match_issues_router
 from .routes.router import build_route_library_router
 from .shared.errors import (
@@ -31,12 +31,7 @@ from .shared.errors import (
     normalize_error_detail,
 )
 
-__all__ = [
-    "BrowserState",
-    "VALIDATION_EDGE_COLORS",
-    "_edge_colors",
-    "create_app",
-]
+__all__ = ["create_app"]
 
 
 def create_app(
@@ -50,7 +45,7 @@ def create_app(
     flight_database: FlightDatabase | None = None,
     match_workers: int | None = None,
 ) -> FastAPI:
-    browser = BrowserState(session)
+    browser = graph_state.BrowserState(session)
     flight_mode = flight_database is not None
     flight_workbench = None
     if flight_database is not None:

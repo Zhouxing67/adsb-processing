@@ -5,8 +5,11 @@ from __future__ import annotations
 import logging
 import queue
 import threading
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
+from math import ceil
+from typing import cast
 
 from airport_surface import AirportGraph, EdgeId, graph_id
 from flight import Flight
@@ -18,11 +21,11 @@ from path_map import (
     BatchStats,
     MatchConfig,
     Matcher,
-    MatchOutcome,
     ParallelBatchMatcher,
     default_match_workers,
     match_batch,
 )
+from path_map.batch import DEFAULT_CHUNK_SIZE
 
 from .writer import AsyncMatchResultWriter, MatchResultWriter
 
@@ -31,14 +34,12 @@ _END_OF_STREAM = object()
 logger = logging.getLogger(__name__)
 
 
-def prefetch_flights(
-    source: Iterator[Flight], *, maxsize: int = PREFETCH_QUEUE_SIZE
-) -> Iterator[Flight]:
-    """Read flights on a background thread so PostgreSQL I/O overlaps with matching."""
-    buffer: queue.Queue[Flight | BaseException | object] = queue.Queue(maxsize=maxsize)
+def prefetch_iter[T](source: Iterator[T], *, maxsize: int = PREFETCH_QUEUE_SIZE) -> Iterator[T]:
+    """Prefetch a read-only source and join its producer on exhaustion or early close."""
+    buffer: queue.Queue[object] = queue.Queue(maxsize=maxsize)
     stop_event = threading.Event()
 
-    def _put(item: Flight | BaseException | object) -> bool:
+    def _put(item: object) -> bool:
         while not stop_event.is_set():
             try:
                 buffer.put(item, timeout=0.1)
@@ -55,7 +56,14 @@ def prefetch_flights(
         except BaseException as error:
             _put(error)
         finally:
-            _put(_END_OF_STREAM)
+            try:
+                close = getattr(source, "close", None)
+                if close is not None:
+                    close()
+            except BaseException as error:
+                _put(error)
+            finally:
+                _put(_END_OF_STREAM)
 
     worker = threading.Thread(target=_producer, name="match-pipeline-prefetch", daemon=True)
     worker.start()
@@ -66,11 +74,20 @@ def prefetch_flights(
                 return
             if isinstance(item, BaseException):
                 raise item
-            assert isinstance(item, Flight)
-            yield item
+            yield cast(T, item)
     finally:
         stop_event.set()
-        worker.join(timeout=2.0)
+        worker.join()
+
+
+@contextmanager
+def _managed_iter[T](source: Iterator[T]) -> Generator[Iterator[T]]:
+    try:
+        yield source
+    finally:
+        close = getattr(source, "close", None)
+        if close is not None:
+            close()
 
 
 class MatchPipelineSession:
@@ -79,13 +96,12 @@ class MatchPipelineSession:
     def __init__(
         self,
         airport_graph: AirportGraph,
-        repository: FlightMatchResultRepository | None,
+        repository: FlightMatchResultRepository,
         *,
         match_config: MatchConfig | None = None,
         source: str = "batch",
         workers: int | None = None,
         batch_size: int = BATCH_UPSERT_SIZE,
-        matcher: Matcher | None = None,
     ) -> None:
         self.airport_graph = airport_graph
         self.match_config = match_config or MatchConfig()
@@ -93,7 +109,7 @@ class MatchPipelineSession:
         self.workers = default_match_workers() if workers is None else workers
         if self.workers < 1:
             raise ValueError("workers must be >= 1")
-        self._matcher: Matcher | None = matcher
+        self._matcher: Matcher | None = None
         self._parallel_matcher: ParallelBatchMatcher | None = None
         self.writer = MatchResultWriter(
             airport_graph,
@@ -103,14 +119,6 @@ class MatchPipelineSession:
             source=source,
             batch_size=batch_size,
         )
-
-    @property
-    def parallel_matcher(self) -> ParallelBatchMatcher | None:
-        return self._parallel_matcher
-
-    @parallel_matcher.setter
-    def parallel_matcher(self, value: ParallelBatchMatcher | None) -> None:
-        self._parallel_matcher = value
 
     @property
     def matcher(self) -> Matcher:
@@ -142,59 +150,62 @@ class MatchPipelineSession:
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def run_stream(
+    def run(
         self,
-        movement: str,
-        flights: Iterator[Flight],
+        inputs: Iterator[tuple[str, Flight]],
         *,
+        resolve_identity: Callable[[str], tuple[str, str]],
+        total_hint: int | None = None,
         prefetch: bool = True,
-        progress_interval: int = 0,
+        should_stop: Callable[[], bool] | None = None,
+        capture_system_errors: bool = False,
+        progress_interval: int = 1,
+        flush_on_progress: bool = False,
         on_progress: Callable[[int, BatchStats], None] | None = None,
         seen_paths: set[tuple[EdgeId, ...]] | None = None,
     ) -> BatchStats:
-        """Run the 3-stage pipeline: DB prefetch thread -> loky worker pool -> async DB writer."""
+        """Prefetch read-only inputs, match, and drain all writes before returning.
+
+        Progress describes matching; callers settle task completion only after this
+        method returns or raises, including the writer and prefetch thread joins.
+        """
         stats = BatchStats()
-        runner = self.ensure_parallel_matcher()
-        stream = prefetch_flights(flights) if prefetch else flights
-        inputs = ((flight.flight_id, flight) for flight in stream)
-        with AsyncMatchResultWriter(self.writer) as async_writer:
-            for number, outcome in enumerate(runner.match_iter(inputs), start=1):
-                stats.add(outcome.status, outcome.failure_type, outcome.elapsed_seconds)
-                if seen_paths is not None and outcome.path is not None:
-                    seen_paths.add(outcome.path.edge_ids)
-                async_writer.add_outcome(movement, outcome.key, outcome)
-                if progress_interval > 0 and number % progress_interval == 0:
-                    async_writer.enqueue_pending()
-                    if on_progress is not None:
-                        on_progress(number, stats)
+        stream = prefetch_iter(inputs) if prefetch else inputs
+        warm = self._parallel_matcher is not None
+        parallel = self.workers > 1 and (total_hint is None or total_hint >= (16 if warm else 64))
+        chunk_size = (
+            DEFAULT_CHUNK_SIZE
+            if total_hint is None
+            else max(1, min(DEFAULT_CHUNK_SIZE, ceil(total_hint / (self.workers * 4))))
+        )
+        with _managed_iter(stream):
+            if should_stop is not None and should_stop():
+                return stats
+            outcomes = (
+                self.ensure_parallel_matcher().match_iter(
+                    stream,
+                    capture_system_errors=capture_system_errors,
+                    should_stop=should_stop,
+                    chunk_size=chunk_size,
+                )
+                if parallel
+                else match_batch(
+                    self.matcher,
+                    stream,
+                    capture_system_errors=capture_system_errors,
+                    should_stop=should_stop,
+                )
+            )
+            with _managed_iter(outcomes), AsyncMatchResultWriter(self.writer) as async_writer:
+                for number, outcome in enumerate(outcomes, start=1):
+                    movement, flight_id = resolve_identity(outcome.key)
+                    async_writer.add_outcome(movement, flight_id, outcome)
+                    stats.add(outcome.status, outcome.failure_type, outcome.elapsed_seconds)
+                    if seen_paths is not None and outcome.path is not None:
+                        seen_paths.add(outcome.path.edge_ids)
+                    if progress_interval > 0 and number % progress_interval == 0:
+                        if flush_on_progress:
+                            async_writer.enqueue_pending()
+                        if on_progress is not None:
+                            on_progress(number, stats)
         return stats
-
-    def iter_serial(
-        self,
-        inputs: Iterable[tuple[str, Flight | Callable[[], Flight]]],
-        *,
-        capture_system_errors: bool = True,
-        should_stop: Callable[[], bool] | None = None,
-    ) -> Iterator[MatchOutcome]:
-        """Yield match outcomes serially via ``match_batch``."""
-        yield from match_batch(
-            self.matcher,
-            inputs,
-            capture_system_errors=capture_system_errors,
-            should_stop=should_stop,
-        )
-
-    def iter_parallel_stream(
-        self,
-        items: Iterable[tuple[str, Flight]],
-        *,
-        capture_system_errors: bool = True,
-        should_stop: Callable[[], bool] | None = None,
-    ) -> Iterator[MatchOutcome]:
-        """Yield match outcomes for a continuous stream via the warm ``ParallelBatchMatcher``."""
-        runner = self.ensure_parallel_matcher()
-        yield from runner.match_iter(
-            items,
-            capture_system_errors=capture_system_errors,
-            should_stop=should_stop,
-        )

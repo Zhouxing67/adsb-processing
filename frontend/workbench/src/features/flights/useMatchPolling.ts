@@ -1,9 +1,7 @@
 import { api } from '@/api/client';
 import type { MatchStatus } from '@/api/types';
-import { useMatchedFlightGeometry } from '@/features/flights/useMatchedFlightGeometry';
-import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { flightQueryKeys } from '@/api/flightQueries';
 
 interface UseMatchPollingOptions {
@@ -15,23 +13,14 @@ interface UseMatchPollingOptions {
 }
 
 export function useMatchPolling({ matchRun, onProgress, onComplete, onStop, onError }: UseMatchPollingOptions) {
-  const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
   const callbacksRef = useRef({ onProgress, onComplete, onStop, onError });
   callbacksRef.current = { onProgress, onComplete, onStop, onError };
   const processedAtRef = useRef(0);
   const errorAtRef = useRef(0);
   const consecutiveErrorsRef = useRef(0);
-  const [latestStatus, setLatestStatus] = useState<MatchStatus | undefined>();
-  useMatchedFlightGeometry(latestStatus, onError);
-  const trackedKeys = useMemo(() => [...mapFlights.keys()].sort(), [mapFlights]);
-  const statusParams = useMemo(
-    () => ({ include_items: false, flight_key: trackedKeys.length ? trackedKeys : undefined }),
-    [trackedKeys],
-  );
-
   const statusQuery = useQuery({
-    queryKey: flightQueryKeys.matchStatus(matchRun, statusParams),
-    queryFn: ({ signal }) => api.matchStatus(statusParams, signal),
+    queryKey: flightQueryKeys.matchStatus(matchRun),
+    queryFn: ({ signal }) => api.matchStatus(signal),
     enabled: Boolean(matchRun),
     staleTime: 0,
     retry: false,
@@ -64,10 +53,9 @@ export function useMatchPolling({ matchRun, onProgress, onComplete, onStop, onEr
     if (!matchRun || !status || statusQuery.dataUpdatedAt === processedAtRef.current) return;
     processedAtRef.current = statusQuery.dataUpdatedAt;
     consecutiveErrorsRef.current = 0;
-    setLatestStatus(status);
     callbacksRef.current.onProgress(status.progress);
     if (status.progress.complete) {
-      // Completion must not wait for map geometry requests.
+      if (status.progress.error) callbacksRef.current.onError(status.progress.error);
       callbacksRef.current.onStop();
       void callbacksRef.current.onComplete().catch(failure => {
         callbacksRef.current.onError(failure instanceof Error ? failure.message : '航班目录刷新失败');

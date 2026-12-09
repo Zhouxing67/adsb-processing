@@ -14,8 +14,7 @@ export interface paths {
         /** Flight Selection */
         get: operations["flight_selection_api_flight_selection_get"];
         put?: never;
-        /** Existing Flight Keys */
-        post: operations["existing_flight_keys_api_flight_selection_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -188,6 +187,57 @@ export interface paths {
         put?: never;
         /** Match Flights */
         post: operations["match_flights_api_matches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/od-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Endpoints */
+        post: operations["review_endpoints_api_od_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/od-review/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Od */
+        post: operations["export_od_api_od_review_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/od-review/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Preview */
+        post: operations["review_preview_api_od_review_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -467,6 +517,8 @@ export interface components {
             ][];
             route: components["schemas"]["RouteItemResponse"];
         };
+        /** @enum {string} */
+        ConflictField: "stand" | "runway";
         /** DetectRouteAnomaliesRequest */
         DetectRouteAnomaliesRequest: {
             /**
@@ -483,10 +535,6 @@ export interface components {
             q: string;
             /** Route Ids */
             route_ids?: string[] | null;
-            /** Runway Ref */
-            runway_ref?: string | null;
-            /** Stand Ref */
-            stand_ref?: string | null;
             /** Status */
             status?: string | null;
         };
@@ -557,6 +605,8 @@ export interface components {
             /** Validation Color */
             validation_color: string;
         };
+        /** @enum {string} */
+        EndpointAssessment: "accepted" | "no_path" | "incomplete_od" | "direction_mismatch" | "label_conflict";
         /** ErrorDetail */
         ErrorDetail: {
             /** Code */
@@ -574,13 +624,15 @@ export interface components {
         };
         /** FlightCatalogueItemResponse */
         FlightCatalogueItemResponse: {
-            /** Can Edit Stand */
-            can_edit_stand: boolean;
             /**
              * Effective Point Count
              * @default 0
              */
             effective_point_count: number;
+            /** Effective Runway */
+            effective_runway?: string | null;
+            /** Effective Stand */
+            effective_stand?: string | null;
             /** End Time */
             end_time: string;
             /** Flight Id */
@@ -601,6 +653,8 @@ export interface components {
             match: components["schemas"]["MatchResultResponse"];
             /** Movement Type */
             movement_type: string;
+            /** Od Candidates */
+            od_candidates?: components["schemas"]["ODCandidate"][];
             /** Point Count */
             point_count: number;
             /** Runway */
@@ -614,11 +668,6 @@ export interface components {
         };
         /** FlightCatalogueResponse */
         FlightCatalogueResponse: {
-            /**
-             * Can Edit Issues
-             * @default true
-             */
-            can_edit_issues: boolean;
             /** Dataset Max Date */
             dataset_max_date?: string | null;
             /** Dataset Max Points */
@@ -719,13 +768,15 @@ export interface components {
         };
         /** FlightSummaryResponse */
         FlightSummaryResponse: {
-            /** Can Edit Stand */
-            can_edit_stand: boolean;
             /**
              * Effective Point Count
              * @default 0
              */
             effective_point_count: number;
+            /** Effective Runway */
+            effective_runway?: string | null;
+            /** Effective Stand */
+            effective_stand?: string | null;
             /** End Time */
             end_time: string;
             /** Flight Id */
@@ -745,6 +796,8 @@ export interface components {
             issue_reason?: string | null;
             /** Movement Type */
             movement_type: string;
+            /** Od Candidates */
+            od_candidates?: components["schemas"]["ODCandidate"][];
             /** Point Count */
             point_count: number;
             /** Runway */
@@ -819,6 +872,33 @@ export interface components {
              */
             type: "LineString";
         };
+        /**
+         * MatchDiagnostics
+         * @description First-pass endpoint evidence and the stage that produced the final path.
+         */
+        MatchDiagnostics: {
+            /**
+             * Conflicts
+             * @default []
+             */
+            conflicts: components["schemas"]["ConflictField"][];
+            /** Movement */
+            movement?: string | null;
+            phase1_result: components["schemas"]["EndpointAssessment"];
+            /** Reported Runway */
+            reported_runway?: string | null;
+            /** Reported Stand */
+            reported_stand?: string | null;
+            /**
+             * Runways
+             * @default []
+             */
+            runways: string[];
+            /** Stage */
+            stage?: ("trajectory" | "od_bounded") | null;
+            /** Stand */
+            stand?: string | null;
+        };
         /** MatchFlightsRequest */
         MatchFlightsRequest: {
             /** Flight Keys */
@@ -867,13 +947,14 @@ export interface components {
         MatchProgressResponse: {
             /** Complete */
             complete: boolean;
+            /** Error */
+            error: string | null;
             /** Failed */
             failed: number;
             /** Running */
             running: number;
             /** Success */
             success: number;
-            summary: components["schemas"]["MatchSummaryResponse"];
             /** Total */
             total: number;
             /** Waiting */
@@ -885,6 +966,7 @@ export interface components {
             config: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+            diagnostics?: components["schemas"]["MatchDiagnostics"] | null;
             /** Elapsed Seconds */
             elapsed_seconds: number;
             /** Error */
@@ -918,8 +1000,6 @@ export interface components {
             /** Graph Id */
             graph_id: string;
             progress: components["schemas"]["MatchProgressResponse"];
-            /** Tasks */
-            tasks: components["schemas"]["MatchTaskResponse"][];
         };
         /** MatchSubmissionResponse */
         MatchSubmissionResponse: {
@@ -935,45 +1015,6 @@ export interface components {
             skipped_count: number;
             /** Task Id */
             task_id: string;
-        };
-        /** MatchSummaryResponse */
-        MatchSummaryResponse: {
-            /** Failed Flights */
-            failed_flights: number;
-            /** Failure Counts */
-            failure_counts: {
-                [key: string]: number;
-            };
-            /** Matched Flights */
-            matched_flights: number;
-            /** Matching Seconds */
-            matching_seconds: number;
-            /** Success Rate */
-            success_rate: number | null;
-            /** Total Flights */
-            total_flights: number;
-        };
-        /** MatchTaskResponse */
-        MatchTaskResponse: {
-            /** Complete */
-            complete: boolean;
-            /** Failed */
-            failed: number;
-            /** Flight Keys */
-            flight_keys: string[];
-            /** Items */
-            items: components["schemas"]["MatchResultResponse"][];
-            /** Running */
-            running: number;
-            /** Success */
-            success: number;
-            summary: components["schemas"]["MatchSummaryResponse"];
-            /** Task Id */
-            task_id: string;
-            /** Total */
-            total: number;
-            /** Waiting */
-            waiting: number;
         };
         /** MovementCoverageSummary */
         MovementCoverageSummary: {
@@ -1043,6 +1084,70 @@ export interface components {
              * @enum {string}
              */
             topology_role: "isolated" | "dangling" | "connected";
+        };
+        /** ODCandidate */
+        ODCandidate: {
+            /** Can Accept */
+            can_accept: boolean;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "stand" | "runway";
+            /** Reason */
+            reason: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "pending" | "recheck" | "accepted" | "rejected";
+            /** Token */
+            token: string;
+            /** Value */
+            value: string;
+        };
+        /** ODExportRow */
+        ODExportRow: {
+            /** Effective Runway */
+            effective_runway: string | null;
+            /** Effective Stand */
+            effective_stand: string | null;
+            /** Flight Key */
+            flight_key: string;
+        };
+        /** ODReviewRequest */
+        ODReviewRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "accepted" | "rejected" | "undo";
+            /**
+             * Bulk
+             * @default false
+             */
+            bulk: boolean;
+            /** Targets */
+            targets: components["schemas"]["ODReviewTarget"][];
+        };
+        /** ODReviewResult */
+        ODReviewResult: {
+            /** Skipped */
+            skipped: number;
+            /** Updated */
+            updated: number;
+        };
+        /** ODReviewTarget */
+        ODReviewTarget: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "stand" | "runway";
+            /** Flight Key */
+            flight_key: string;
+            /** Token */
+            token: string;
         };
         /** ParallelEdgeGroup */
         ParallelEdgeGroup: {
@@ -1183,12 +1288,8 @@ export interface components {
         };
         /** RouteListResponse */
         RouteListResponse: {
-            /** Can Edit */
-            can_edit: boolean;
             /** Current Graph Id */
             current_graph_id: string;
-            /** Has Route Library */
-            has_route_library: boolean;
             /** Items */
             items: components["schemas"]["RouteItemResponse"][];
             /** Page */
@@ -1358,6 +1459,9 @@ export interface operations {
                 route_id?: string | null;
                 movement_type?: string | null;
                 match_status?: string | null;
+                od_field?: ("stand" | "runway") | null;
+                od_state?: ("ready" | "pending" | "recheck" | "accepted" | "rejected" | "unavailable") | null;
+                conflict_type?: ("any" | "stand" | "runway" | "both") | null;
                 failure_type?: string | null;
                 min_points?: number;
                 max_points?: number | null;
@@ -1404,48 +1508,6 @@ export interface operations {
             };
         };
     };
-    existing_flight_keys_api_flight_selection_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FlightKeysRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FlightSelectionResponse"];
-                };
-            };
-            /** @description Request validation error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error response */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     flights_catalogue_api_flights_get: {
         parameters: {
             query?: {
@@ -1453,6 +1515,9 @@ export interface operations {
                 route_id?: string | null;
                 movement_type?: string | null;
                 match_status?: string | null;
+                od_field?: ("stand" | "runway") | null;
+                od_state?: ("ready" | "pending" | "recheck" | "accepted" | "rejected" | "unavailable") | null;
+                conflict_type?: ("any" | "stand" | "runway" | "both") | null;
                 failure_type?: string | null;
                 min_points?: number;
                 max_points?: number | null;
@@ -1895,11 +1960,7 @@ export interface operations {
     };
     match_status_api_matches_get: {
         parameters: {
-            query?: {
-                task_id?: string[] | null;
-                include_items?: boolean;
-                flight_key?: string[] | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -1977,16 +2038,141 @@ export interface operations {
             };
         };
     };
+    review_endpoints_api_od_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ODReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ODReviewResult"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    export_od_api_od_review_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlightKeysRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ODExportRow"][];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    review_preview_api_od_review_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlightKeysRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["ODCandidate"][];
+                    };
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     route_selection_api_route_selection_get: {
         parameters: {
             query?: {
                 q?: string;
                 movement?: string | null;
-                stand_ref?: string | null;
                 stand_refs?: string[];
-                runway_ref?: string | null;
                 runway_refs?: string[];
-                runway_interface_node?: string | null;
                 runway_interface_nodes?: string[];
                 status?: string | null;
                 all_graphs?: boolean;
@@ -2031,11 +2217,8 @@ export interface operations {
             query?: {
                 q?: string;
                 movement?: string | null;
-                stand_ref?: string | null;
                 stand_refs?: string[];
-                runway_ref?: string | null;
                 runway_refs?: string[];
-                runway_interface_node?: string | null;
                 runway_interface_nodes?: string[];
                 status?: string | null;
                 all_graphs?: boolean;

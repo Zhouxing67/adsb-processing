@@ -57,10 +57,6 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
     return candidates.filter(stand => (stand || '空机位').toLowerCase().includes(query));
   }, [search, standOptions]);
 
-  if (!item.can_edit_stand) {
-    return <span className="font-mono text-xs text-muted-foreground">{item.stand_position || '—'}</span>;
-  }
-
   const handleSave = async () => {
     setSaving(true);
     try {

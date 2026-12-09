@@ -12,7 +12,6 @@ const {
   invalidateAfterStandUpdate,
   updateStandsInBatches,
 } = await import('../src/api/flightQueries.ts');
-const { createConcurrencyLimiter } = await import('../src/lib/async.ts');
 
 const deferred = () => {
   let resolve;
@@ -97,30 +96,7 @@ test('detail cache isolates flights, pages and expanded fields while sharing ide
   assert.deepEqual(client.getQueryData(flightDetailOptions('B').queryKey), b);
 });
 
-test('geometry request pool keeps its limit and releases slots after errors and cancellation', async () => {
-  const run = createConcurrencyLimiter(2);
-  const gate = deferred();
-  let active = 0;
-  let peak = 0;
-  const work = async () => {
-    peak = Math.max(peak, ++active);
-    await gate.promise;
-    active -= 1;
-    throw new Error('network');
-  };
-  const controller = new AbortController();
-  const first = run(work);
-  const second = run(work);
-  const cancelled = run(() => assert.fail('cancelled request started'), controller.signal);
-  const last = run(async () => 'recovered');
-  controller.abort();
-  const results = Promise.allSettled([first, second, cancelled, last]);
-  gate.resolve();
-  const settled = await results;
-  assert.equal(peak, 2);
-  assert.equal(settled[2].reason.name, 'AbortError');
-  assert.equal(settled[3].value, 'recovered');
-});
+
 
 test('invalidateAfterStandUpdate clears stale matched path from cached geometry', async t => {
   const { client } = setup(t);

@@ -14,6 +14,7 @@ from .keys import database_flight_key, parse_flight_key, split_flight_keys
 from .match_issues import MatchIssueRepository
 from .match_results import FlightMatchResultRepository
 from .observations import FlightObservationRepository
+from .od_review import ODReviewRepository
 from .tables import FlightRow
 
 __all__ = [
@@ -102,6 +103,7 @@ class FlightDatabase:
         self._database = PostgresConnection(dsn)
         self.catalogue = FlightCatalogueRepository(self._database)
         self.observations = FlightObservationRepository(self._database)
+        self.od_review = ODReviewRepository(self._database)
         self.stands = StandRepository(self._database)
         self.issues = MatchIssueRepository(self._database)
         self.match_results = FlightMatchResultRepository(self._database)

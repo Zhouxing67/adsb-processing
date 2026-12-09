@@ -651,14 +651,13 @@ def test_duckdb_and_api_normalization_agree_on_whitespace_and_case(tmp_path: Pat
     assert row == ("CA999", "CA999_20240615100500", "A320", "B-1234", "01L", "36R", "B05")
 
     req = RouteSelectionRequest(
-        stand_ref="\u3000\u00a0b05\t",
-        runway_ref=" 36r\t",
-        stand_refs=[" \t "],
+        stand_refs=["\u3000\u00a0b05\t", " \t "],
+        runway_refs=[" 36r\t"],
     )
-    assert req.stand_ref == "B05" == normalize_stand_ref("\u3000\u00a0b05\t")
-    assert req.runway_ref == "36R"
+    assert req.stand_refs[0] == "B05" == normalize_stand_ref("\u3000\u00a0b05\t")
+    assert req.runway_refs == ["36R"]
     # Explicit blank list stays non-empty [''] so router's `stand_refs or None` does not widen.
-    assert req.stand_refs == [""]
+    assert RouteSelectionRequest(stand_refs=[" \t "]).stand_refs == [""]
 
     edge_update = UpdatedEdgeAttributes(
         expected_revision=0,
