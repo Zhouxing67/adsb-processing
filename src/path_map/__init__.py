@@ -13,6 +13,7 @@ from .models import (
     MapMatchingError,
     MapMatchingFailure,
     MatchConfig,
+    MatchDiagnostics,
 )
 from .path import (
     DirectedEdge,
@@ -42,6 +43,7 @@ __all__ = [
     "MapMatchingFailure",
     "Matcher",
     "MatchConfig",
+    "MatchDiagnostics",
     "Path",
     "PathCoverage",
     "PathGraphMismatch",

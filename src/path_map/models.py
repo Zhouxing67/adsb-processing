@@ -23,6 +23,26 @@ class MapMatchingFailure(StrEnum):
     NO_MOVEMENT = "no_movement"
 
 
+type EndpointAssessment = Literal[
+    "accepted", "no_path", "incomplete_od", "direction_mismatch", "label_conflict"
+]
+type ConflictField = Literal["stand", "runway"]
+
+
+@dataclass(frozen=True, slots=True)
+class MatchDiagnostics:
+    """First-pass endpoint evidence and the stage that produced the final path."""
+
+    phase1_result: EndpointAssessment
+    stage: Literal["trajectory", "od_bounded"] | None = None
+    movement: str | None = None
+    stand: str | None = None
+    runways: tuple[str, ...] = ()
+    reported_stand: str | None = None
+    reported_runway: str | None = None
+    conflicts: tuple[ConflictField, ...] = ()
+
+
 class MapMatchingError(ValueError):
     """An expected matching failure with a stable code and diagnostic context."""
 
@@ -34,6 +54,7 @@ class MapMatchingError(ValueError):
         context: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
+        self.diagnostics: MatchDiagnostics | None = None
         self.code = code
         self.context = dict(context or {})
 
@@ -47,6 +68,7 @@ class MatchConfig:
     max_transition_turn_angle_deg: float = 130.0
     turn_tangent_sample_m: float = 2.0
     max_pushback_radius_m: float = 250.0
+    runway_inference_radius_m: float = 300.0
 
     def __post_init__(self) -> None:
         distances = (
@@ -55,6 +77,7 @@ class MatchConfig:
             self.length_scale_m,
             self.turn_tangent_sample_m,
             self.max_pushback_radius_m,
+            self.runway_inference_radius_m,
         )
         if any(not math.isfinite(value) or value <= 0 for value in distances):
             raise ValueError("Distance parameters must be finite and positive")

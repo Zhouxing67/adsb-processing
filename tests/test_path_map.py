@@ -20,6 +20,7 @@ from path_map import (
     PathRecord,
     get_od,
 )
+from path_map.engine.candidates import CandidateIndex
 from tests.flight_database_fixture import create_flight_database
 
 
@@ -290,6 +291,24 @@ def test_observations_without_candidates_are_skipped(missing_points):
     path = robust_matcher(airport_graph).map_flight(flight)
 
     assert path.edge_ids == (("1", "2", 0), ("2", "3", 1))
+
+
+def test_candidate_progress_follows_multisegment_polyline():
+    airport, transform = straight_airport_graph()
+    edge = ("1", "2", 0)
+    # Store geometry in reverse order; progress must still start at node 1.
+    offsets = [(10, 0), (10, 8), (0, 8), (0, 0)]
+    airport.graph.edges[edge]["geometry"] = LineString(
+        [transform.transform(450_000 + x, 4_428_000 + y) for x, y in offsets]
+    )
+    index = CandidateIndex(airport)
+    points = [Point(450_000 + x, 4_428_000 + y) for x, y in [(-1, 3), (6, 9), (11, 4)]]
+    batches = index.candidates_batch(points, radius=2, maximum=2)
+    for i, (point, batch, progress) in enumerate(zip(points, batches, [3, 14, 22])):
+        assert index.candidates(i, point, radius=2, maximum=2) == batch
+        candidate = next(c for c in batch if c.edge_id == edge)
+        assert candidate.along_edge_m == pytest.approx(progress)
+        assert candidate.distance == pytest.approx(1)
 
 
 def test_candidate_radius_finds_candidates_across_the_complete_range():
@@ -614,12 +633,42 @@ def test_missing_runway_ref_requires_runway_end_observation():
         ),
         org_runway=None,
     )
-    matcher = Matcher(airport_graph, MatchConfig(candidate_radius=20))
+    matcher = Matcher(airport_graph, MatchConfig(candidate_radius=20, runway_inference_radius_m=20))
 
     with pytest.raises(MapMatchingError, match="Missing flight OD") as exc_info:
         matcher.map_flight(flight)
 
     assert exc_info.value.code is MapMatchingFailure.MISSING_OD
+
+
+def test_missing_runway_ref_infers_nearby_runway_within_inference_radius():
+    from dataclasses import replace
+
+    airport_graph, to_wgs84 = pushback_airport_graph(with_detour_loop=False)
+    x0, y0 = 450_000.0, 4_428_000.0
+    # Endpoint (x0, y0 + 40) is ~126.5m from runway (4->5): outside candidate_radius=20,
+    # but within default runway_inference_radius_m=300.
+    flight = replace(
+        make_flight(
+            to_wgs84,
+            [(x0, y0 - 20), (x0, y0 + 40)],
+            movement="departure",
+        ),
+        org_runway=None,
+    )
+    matcher = Matcher(
+        airport_graph,
+        MatchConfig(candidate_radius=20, runway_inference_radius_m=300),
+    )
+
+    od = matcher.get_od(flight)
+    path = matcher.map_flight(flight)
+
+    assert od.runway_source == "inferred"
+    assert od.runway_ref == "01"
+    assert path.od is not None
+    assert path.od.stand_ref == "009"
+    assert path.od.runway_refs == frozenset({"01", "19"})
 
 
 @pytest.mark.parametrize("movement", ["departure", "arrival"])
@@ -674,7 +723,17 @@ def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stan
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=2.0))
 
     # Label is trusted: Phase 1 (stand "010") is rejected and Phase 2 enforces stand "009".
-    path = matcher.map_flight(flight)
+    path, diagnostics = matcher.match_with_diagnostics(flight)
+    assert diagnostics.stage == "od_bounded"
+    assert diagnostics.conflicts == ("stand",)
+    assert (diagnostics.stand, diagnostics.reported_stand) == ("010", "009")
+
+    flight.org_runway = "99"
+    with pytest.raises(MapMatchingError) as rejected:
+        matcher.map_flight(flight)
+    assert rejected.value.diagnostics is not None
+    assert rejected.value.diagnostics.stage is None
+    assert rejected.value.diagnostics.conflicts == ("stand", "runway")
 
     assert path.edge_ids[0] == ("1", "2", 0)
     assert path.edge_ids[-1] == ("2", "3", 1)

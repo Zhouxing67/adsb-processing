@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 
 import networkx as nx
+from shapely.geometry import LineString, Point
 
 from airport_surface import AirportGraph
 from flight import Flight, MovementType
@@ -16,10 +17,19 @@ from .engine.edge_dtw import decode_arrival_route, decode_departure_route
 from .engine.recovery import PointLike, ProjectedPoint, project_observations
 from .engine.router import DirectedNetworkRouter
 from .engine.runway_direction import infer_single_runway_ref
-from .models import FlightOD, MapMatchingError, MapMatchingFailure, MatchConfig
-from .path import DirectedEdge, DirectedEdgeId, Path, parse_runway_refs
+from .models import (
+    ConflictField,
+    EndpointAssessment,
+    FlightOD,
+    MapMatchingError,
+    MapMatchingFailure,
+    MatchConfig,
+    MatchDiagnostics,
+)
+from .path import DirectedEdge, DirectedEdgeId, EdgeId, Path, parse_runway_refs
 
 logger = logging.getLogger(__name__)
+_MIN_RUNWAY_SEPARATION_M = 100.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +70,16 @@ class Matcher:
             tangent_sample_m=self.config.turn_tangent_sample_m,
         )
 
+    @cached_property
+    def _projected_runway_edges(self) -> tuple[tuple[EdgeId, tuple[str, ...], LineString], ...]:
+        all_roll = self._runway_boundary(None, True).roll_edges
+        result: list[tuple[EdgeId, tuple[str, ...], LineString]] = []
+        for edge_id, line in self.index.iter_edges():
+            if edge_id in all_roll:
+                refs = tuple(self.airport_graph.runway_edge_refs(edge_id))
+                result.append((edge_id, refs, line))
+        return tuple(result)
+
     # ------------------------------------------------------------------
     # Public entry points
     # ------------------------------------------------------------------
@@ -85,6 +105,7 @@ class Matcher:
 
         # Short-circuit spatial lookup when runway_ref is already reported.
         candidates: list[Candidate] = []
+        end_point: ProjectedPoint | None = None
         if not flight.runway_ref:
             observations = project_observations(self.airport_graph, flight)
             indices = range(len(observations))
@@ -93,25 +114,36 @@ class Matcher:
             for index in indices:
                 candidates = self._candidates(index, observations[index])
                 if candidates:
+                    end_point = observations[index]
                     break
             if not candidates:
                 raise MapMatchingError(
                     MapMatchingFailure.NO_CANDIDATES, "No observation has edge candidates"
                 )
-        return self._flight_runway_spec(flight, candidates, is_departure).od
+        return self._flight_runway_spec(
+            flight, candidates, is_departure, end_point=end_point
+        ).od
 
     def map_flight(self, flight: Flight) -> Path:
         """Match a flight: pure turn-constrained trajectory first, OD prior fallback second."""
+        path, _ = self.match_with_diagnostics(flight)
+        return path
+
+    def match_with_diagnostics(self, flight: Flight) -> tuple[Path, MatchDiagnostics]:
         is_departure = self._validate_flight_direction(flight)
         layers, matched_observations = self._prepare_observation_layers(flight)
 
-        # Phase 1: Try pure trajectory decoding without virtual OD boundary layers.
-        pure_path = self._try_phase1_pure_match(flight, layers, matched_observations, is_departure)
-        if pure_path is not None:
-            return pure_path
+        pure_path = self._decode_pure_path(layers, matched_observations, is_departure)
+        assessment = self._assess_endpoints(flight, pure_path)
+        if pure_path is not None and assessment.phase1_result == "accepted":
+            return pure_path, replace(assessment, stage="trajectory")
 
-        # Phase 2: Fall back to OD-bounded decoding with zero-emission start/end layers.
-        return self._match_phase2_od_bounded(flight, layers, matched_observations, is_departure)
+        try:
+            path = self._match_phase2_od_bounded(flight, layers, matched_observations, is_departure)
+        except MapMatchingError as exc:
+            exc.diagnostics = assessment
+            raise
+        return path, replace(assessment, stage="od_bounded")
 
     # ------------------------------------------------------------------
     # Two-phase matching pipeline
@@ -148,24 +180,20 @@ class Matcher:
         )
         return layers, matched_observations
 
-    def _try_phase1_pure_match(
+    def _decode_pure_path(
         self,
-        flight: Flight,
         layers: list[list[Candidate]],
         matched_observations: list[ProjectedPoint],
         is_departure: bool,
     ) -> Path | None:
-        """Decode without OD constraints; accept iff trimmed endpoints match stand/runway rules."""
+        """Decode and trim the trajectory before comparing its endpoints with reported labels."""
         try:
             phase1_edges = self._decode(layers, matched_observations, is_departure=is_departure)
         except nx.NetworkXNoPath:
             return None
-        candidate_path = Path(self.airport_graph, phase1_edges, validate=False).trim_runway_edges(
+        return Path(self.airport_graph, phase1_edges, validate=False).trim_runway_edges(
             is_departure=is_departure
         )
-        if candidate_path and self._is_valid_pure_path(flight, candidate_path, is_departure):
-            return candidate_path
-        return None
 
     def _match_phase2_od_bounded(
         self,
@@ -177,7 +205,10 @@ class Matcher:
         """Decode with zero-emission stand/runway boundary layers anchored to flight OD."""
         stand_edges = self._flight_stand_edges(flight)
         runway = self._flight_runway_spec(
-            flight, layers[-1] if is_departure else layers[0], is_departure
+            flight,
+            layers[-1] if is_departure else layers[0],
+            is_departure,
+            end_point=matched_observations[-1] if is_departure else matched_observations[0],
         )
         start_edges, end_edges = (
             (stand_edges, runway.boundary_edges)
@@ -212,7 +243,7 @@ class Matcher:
                 "Retained candidates have no along-network movement; "
                 "a directed path cannot be determined",
             )
-        if not self._is_valid_phase2_path(flight, trimmed, runway, is_departure):
+        if not self._is_valid_phase2_path(flight, trimmed, runway):
             raise MapMatchingError(
                 MapMatchingFailure.NO_LEGAL_PATH,
                 "Decoded path does not terminate at a valid target runway interface",
@@ -270,27 +301,42 @@ class Matcher:
             )
         return flight.movement == "departure"
 
-    def _is_valid_pure_path(self, flight: Flight, path: Path, is_departure: bool) -> bool:
-        """Accept a Phase 1 path iff its topology OD matches direction and reported labels."""
-        od = path.od
-        expected_movement = "departure" if is_departure else "arrival"
-        if od is None or od.movement != expected_movement:
-            return False
-        if flight.stand_ref and od.stand_ref != flight.stand_ref:
-            return False
-        if flight.runway_ref and flight.runway_ref not in od.runway_refs:
-            return False
-        return True
+    @staticmethod
+    def _assess_endpoints(flight: Flight, path: Path | None) -> MatchDiagnostics:
+        if path is None:
+            return MatchDiagnostics("no_path")
+        od = path.od if path else None
+        if od is None:
+            return MatchDiagnostics("incomplete_od")
+
+        conflicts: list[ConflictField] = []
+        result: EndpointAssessment
+        if od.movement != flight.movement:
+            result = "direction_mismatch"
+        else:
+            if flight.stand_ref and flight.stand_ref != od.stand_ref:
+                conflicts.append("stand")
+            if flight.runway_ref and flight.runway_ref not in od.runway_refs:
+                conflicts.append("runway")
+            result = "label_conflict" if conflicts else "accepted"
+        return MatchDiagnostics(
+            result,
+            movement=od.movement,
+            stand=od.stand_ref,
+            runways=tuple(sorted(od.runway_refs)),
+            reported_stand=flight.stand_ref,
+            reported_runway=flight.runway_ref,
+            conflicts=tuple(conflicts),
+        )
 
     def _is_valid_phase2_path(
         self,
         flight: Flight,
         path: Path,
         runway: _RunwaySpec,
-        is_departure: bool,
     ) -> bool:
         """Accept a Phase 2 path iff its trimmed endpoints form a legal OD for the target runway."""
-        if not self._is_valid_pure_path(flight, path, is_departure):
+        if self._assess_endpoints(flight, path).phase1_result != "accepted":
             return False
         if not flight.runway_ref and runway.od.runway_ref:
             od = path.od
@@ -327,6 +373,8 @@ class Matcher:
         flight: Flight,
         end_candidates: list[Candidate],
         is_departure: bool,
+        *,
+        end_point: PointLike | None = None,
     ) -> _RunwaySpec:
         movement = MovementType(flight.movement)
         stand = flight.stand_ref
@@ -345,6 +393,8 @@ class Matcher:
 
         all_roll_edges = self._runway_boundary(None, is_departure).roll_edges
         hit = next((c.edge_id for c in end_candidates if c.edge_id in all_roll_edges), None)
+        if hit is None and end_point is not None:
+            hit = self._infer_nearby_runway_edge(end_point)
         if hit is None:
             raise MapMatchingError(
                 MapMatchingFailure.MISSING_OD,
@@ -361,6 +411,25 @@ class Matcher:
         od = FlightOD(movement, stand, inferred_ref, "inferred", hit)
         boundary = self._runway_boundary(refs[0] if refs else None, is_departure)
         return _RunwaySpec(od, boundary.boundary_edges, boundary.roll_edges)
+
+    def _infer_nearby_runway_edge(self, point: PointLike) -> EdgeId | None:
+        """Infer an unambiguous physical runway edge within ``runway_inference_radius_m``."""
+        radius = self.config.runway_inference_radius_m
+        query_point = Point(point.x, point.y)
+        best_by_runway: dict[tuple[str, ...], tuple[float, EdgeId]] = {}
+        for edge_id, refs, line in self._projected_runway_edges:
+            dist = float(query_point.distance(line))
+            if dist > radius:
+                continue
+            prev = best_by_runway.get(refs)
+            if prev is None or dist < prev[0]:
+                best_by_runway[refs] = (dist, edge_id)
+        if not best_by_runway:
+            return None
+        ranked = sorted(best_by_runway.values(), key=lambda item: item[0])
+        if len(ranked) > 1 and ranked[1][0] - ranked[0][0] < _MIN_RUNWAY_SEPARATION_M:
+            return None
+        return ranked[0][1]
 
     def _build_runway_boundary(self, runway_ref: str | None, is_departure: bool) -> _RunwayBoundary:
         graph = self.airport_graph

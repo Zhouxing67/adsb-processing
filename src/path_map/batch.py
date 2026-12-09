@@ -10,7 +10,7 @@ from collections import Counter, deque
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, wait
 from concurrent.futures.process import BrokenProcessPool as StdlibBrokenProcessPool
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from time import perf_counter
 from typing import Any
@@ -24,7 +24,7 @@ from flight import Flight, FlightObservation
 
 from .engine.runway_direction import infer_single_runway_ref
 from .matcher import Matcher
-from .models import MapMatchingError, MatchConfig
+from .models import MapMatchingError, MatchConfig, MatchDiagnostics
 from .path import EdgeId, Path
 from .quality import evaluate_path_coverage
 
@@ -69,6 +69,10 @@ class MatchOutcome:
     runway_ref: str | None = None
     coverage_ratio: float | None = None
     max_gap_m: float | None = None
+    diagnostics: MatchDiagnostics | None = None
+
+    def diagnostics_record(self) -> dict[str, Any] | None:
+        return asdict(self.diagnostics) if self.diagnostics else None
 
     @property
     def status(self) -> str:
@@ -86,6 +90,7 @@ class MatchOutcome:
         runway_ref: str | None = None,
         coverage_ratio: float | None = None,
         max_gap_m: float | None = None,
+        diagnostics: MatchDiagnostics | None = None,
     ) -> MatchOutcome:
         return cls(
             key=key,
@@ -96,6 +101,7 @@ class MatchOutcome:
             runway_ref=runway_ref,
             coverage_ratio=coverage_ratio,
             max_gap_m=max_gap_m,
+            diagnostics=diagnostics,
         )
 
     @classmethod
@@ -114,6 +120,7 @@ class MatchOutcome:
             observation_count=observation_count,
             elapsed_seconds=elapsed_seconds,
             reason=str(error),
+            diagnostics=error.diagnostics,
             failure_type=error.code.value,
             error_kind="matching",
             stand_ref=stand_ref,
@@ -201,7 +208,11 @@ def _match_one(
         runway_ref = flight.runway_ref
         # Reset timer after lazy loading so elapsed_seconds reflects matching time only.
         started = perf_counter()
-        path = matcher.map_flight(flight)
+        diagnostics = None
+        if isinstance(matcher, Matcher):
+            path, diagnostics = matcher.match_with_diagnostics(flight)
+        else:
+            path = matcher.map_flight(flight)
         if isinstance(path, Path) and (od := path.od) is not None:
             if not stand_ref:
                 stand_ref = od.stand_ref
@@ -256,6 +267,7 @@ def _match_one(
         runway_ref=runway_ref,
         coverage_ratio=coverage_ratio,
         max_gap_m=max_gap_m,
+        diagnostics=diagnostics,
     )
 
 
@@ -298,6 +310,7 @@ class _RawMatchOutcome:
     runway_ref: str | None = None
     coverage_ratio: float | None = None
     max_gap_m: float | None = None
+    diagnostics: MatchDiagnostics | None = None
 
     @classmethod
     def from_outcome(cls, outcome: MatchOutcome) -> _RawMatchOutcome:
@@ -313,6 +326,7 @@ class _RawMatchOutcome:
             runway_ref=outcome.runway_ref,
             coverage_ratio=outcome.coverage_ratio,
             max_gap_m=outcome.max_gap_m,
+            diagnostics=outcome.diagnostics,
         )
 
     def materialize(self, airport_graph: AirportGraph) -> MatchOutcome:
@@ -333,6 +347,7 @@ class _RawMatchOutcome:
             runway_ref=self.runway_ref,
             coverage_ratio=self.coverage_ratio,
             max_gap_m=self.max_gap_m,
+            diagnostics=self.diagnostics,
         )
 
 
@@ -453,8 +468,12 @@ class ParallelBatchMatcher:
         *,
         capture_system_errors: bool = False,
         should_stop: StopCheck | None = None,
+        chunk_size: int | None = None,
     ) -> Iterator[MatchOutcome]:
         """Stream flights through serial (workers=1, ordered) or worker pool (unordered)."""
+        resolved_chunk_size = self.chunk_size if chunk_size is None else chunk_size
+        if resolved_chunk_size < 1:
+            raise ValueError("chunk_size must be >= 1")
         if self.workers == 1:
             yield from self._match_iter_serial(
                 flights,
@@ -464,6 +483,7 @@ class ParallelBatchMatcher:
             return
         yield from self._match_iter_parallel(
             flights,
+            chunk_size=resolved_chunk_size,
             capture_system_errors=capture_system_errors,
             should_stop=should_stop,
         )
@@ -511,6 +531,7 @@ class ParallelBatchMatcher:
         self,
         flights: Iterable[tuple[str, Flight]],
         *,
+        chunk_size: int,
         capture_system_errors: bool,
         should_stop: StopCheck | None,
     ) -> Iterator[MatchOutcome]:
@@ -597,7 +618,7 @@ class ParallelBatchMatcher:
                     )
                     return
                 chunk.append(_RawMatchInput.from_flight(key, flight))
-                if len(chunk) >= self.chunk_size:
+                if len(chunk) >= chunk_size:
                     _submit(chunk)
                     chunk = []
                     while not serial_fallback and (len(in_flight) >= max_in_flight or retry_queue):
