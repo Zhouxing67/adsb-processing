@@ -1,3 +1,4 @@
+import { InspectionHarness } from './inspection';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
 import { memo, StrictMode, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -69,6 +70,7 @@ function Harness() {
 }
 createRoot(document.getElementById('root')!).render(<StrictMode>
   <QueryClientProvider client={client}><TooltipProvider><WorkbenchLifecycle>
-    {new URLSearchParams(location.search).has('operations') ? <OperationsHarness /> : <Harness />}
+    {new URLSearchParams(location.search).has('inspection') ? <InspectionHarness />
+      : new URLSearchParams(location.search).has('operations') ? <OperationsHarness /> : <Harness />}
   </WorkbenchLifecycle></TooltipProvider></QueryClientProvider>
 </StrictMode>);

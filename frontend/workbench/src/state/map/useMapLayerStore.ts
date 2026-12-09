@@ -28,7 +28,7 @@ export interface MapFlightMeta {
   pathVisible: boolean;
 }
 
-export interface MapRouteMeta {
+interface MapRouteMeta {
   label: string;
   slot: number;
   visible: boolean;
@@ -49,7 +49,7 @@ export type MapLayerAction =
   | { type: 'fit-map-flights'; preserveView?: boolean }
   | { type: 'toggle-map-flights-group' }
   | { type: 'map-route'; routeId: string; value: MapRouteInput | null }
-  | { type: 'map-routes-batch'; entries: Array<{ routeId: string; value: MapRouteInput }>; preserveVisibility?: boolean }
+  | { type: 'map-routes-batch'; entries: Array<{ routeId: string; value: MapRouteInput }> }
   | { type: 'replace-map-routes-batch'; entries: Array<{ routeId: string; value: MapRouteInput }>; isolateFirst?: boolean; preserveView?: boolean }
   | { type: 'remove-map-routes-batch'; routeIds: string[] }
   | { type: 'clear-map-routes' }
@@ -112,7 +112,6 @@ export const useMapLayerStore = create<MapLayerState>(set => ({
           routesLayer: addLayerBatch(
             state.routesLayer,
             action.entries.map(({ routeId, value }) => ({ key: routeId, value })),
-            { preserveVisibility: action.preserveVisibility },
           ),
         };
       case 'replace-map-routes-batch':
@@ -174,7 +173,7 @@ export function resolveMapFlights(
   return resolved;
 }
 
-export function resolveMapRoutes(
+function resolveMapRoutes(
   queryClient: QueryClient,
   entries: Map<string, MapRouteMeta>,
 ): Map<string, MapRouteEntry> {

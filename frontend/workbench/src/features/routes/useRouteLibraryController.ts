@@ -7,9 +7,9 @@ import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
 import { usePageRecovery } from '@/features/shared/usePageRecovery';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { routeInspectionActions } from '@/state/routes/useRouteInspectionStore';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo, useState } from 'react';
 
 import type { TableSortState } from '@/components/ui/workbench-shell';
 import { cycleTableSort } from '@/components/ui/workbench-shell';
@@ -20,14 +20,16 @@ import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import type { RouteFilters } from './RouteFilterBar';
 import { defaultRouteFilters } from './RouteFilterBar';
 import type { RouteSortColumn } from './routeQueries';
-import { routeQueryKeys } from '@/api/routeQueries';
+import { routeAnomalyOptions, routeQueryKeys } from '@/api/routeQueries';
+import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import { routeListParams, routeSelectionParams } from './routeQueries';
 import { useRouteBatchSelection } from './useRouteBatchSelection';
 import { invalidateRouteCaches, useBatchUpdateRouteReview, useUpdateRouteReview } from './useRouteReviewMutations';
 
 export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const clusters = useStandClusters();
-  const routeAnomalyResult = useRouteInspectionStore(store => store.routeAnomalyResult);
+  const anomaliesQuery = useRouteAnomalies();
+  const routeAnomalyResult = anomaliesQuery.data;
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const queryClient = useQueryClient();
   const { loadRoute } = useMapEntries();
@@ -37,9 +39,6 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [sort, setSort] = useState<TableSortState<RouteSortColumn>>({ sortBy: null, sortDir: 'desc' });
-  const [busyRouteId, setBusyRouteId] = useState<string | null>(null);
-  const [detectingAnomalies, setDetectingAnomalies] = useState(false);
-  const mountedRef = useRef(true);
   const queryParams = useMemo(
     () => routeListParams(filters, standClusters, page, pageSize, sort),
     [filters, standClusters, page, pageSize, sort],
@@ -83,13 +82,6 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     },
   });
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
   const reviewMutation = useUpdateRouteReview({
     onSuccess: updated => {
       batch.clearSelection();
@@ -117,30 +109,30 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     merge: batch.mergeSelectedIds, remove: batch.removeSelectedIds, onError: showError,
   });
 
-  const detectSelectedAnomalies = useCallback(async () => {
-    const routeIds = [...batch.selectedRouteIds];
-    if (!routeIds.length) return;
-    setDetectingAnomalies(true);
-    try {
-      const result = await api.detectRouteAnomalies({ route_ids: routeIds });
-      if (!mountedRef.current) return;
-      if (result.anomalous_count > 0) {
-        routeInspectionActions.setAnomalies({ result, open: true });
-        showStatus(`异常检测完成：${result.checked_count} 条中发现 ${result.anomalous_count} 条明显异常`);
-      } else {
-        routeInspectionActions.setAnomalies({ result: null });
-        showStatus(`异常检测完成：${result.checked_count} 条路径未发现明显异常`);
-      }
-    } catch (failure) {
-      if (mountedRef.current) {
-        showError(failure instanceof Error ? failure.message : '异常检测失败');
-      }
-    } finally {
-      if (mountedRef.current) setDetectingAnomalies(false);
-    }
-  }, [batch.selectedRouteIds]);
+  const detection = useMutation({
+    mutationFn: async (routeIds: string[]) => {
+      const options = routeAnomalyOptions(routeIds);
+      await queryClient.invalidateQueries({ queryKey: options.queryKey, refetchType: 'none' });
+      return queryClient.fetchQuery(options);
+    },
+    onSuccess: (result, routeIds) => {
+      routeInspectionActions.selectAnomalies(routeIds);
+      routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: result.anomalous_count > 0 });
+      showStatus(`异常检测完成：${result.checked_count} 条中发现 ${result.anomalous_count} 条明显异常`);
+    },
+    onError: failure => showError(failure instanceof Error ? failure.message : '异常检测失败'),
+  });
+  const detectSelectedAnomalies = () => {
+    const ids = [...batch.selectedRouteIds].sort();
+    if (ids.length) detection.mutate(ids);
+  };
 
-  const toggleOnMap = useCallback(async (item: RouteItem, focus = false) => {
+  const mapMutation = useMutation({
+    mutationFn: (item: RouteItem) => loadRoute({
+      route_id: item.route_id, label: formatRouteOd(item), matches_current_graph: item.matches_current_graph,
+    }),
+  });
+  const toggleOnMap = async (item: RouteItem, focus = false) => {
     if (useMapLayerStore.getState().routesLayer.entries.has(item.route_id)) {
       if (focus) mapActions.focusRoute({ routeId: item.route_id, preserveView: splitView });
       else mapActions.setRoute({ routeId: item.route_id, value: null });
@@ -150,21 +142,15 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
       showError('该路径属于历史机场图版本，无法在当前地图上渲染');
       return;
     }
-    setBusyRouteId(item.route_id);
     try {
-      const entry = await loadRoute({ route_id: item.route_id, label: formatRouteOd(item), matches_current_graph: item.matches_current_graph });
-      if (!mountedRef.current) return;
+      const entry = await mapMutation.mutateAsync(item);
       mapActions.setRoute({ routeId: item.route_id, value: entry });
       if (focus) mapActions.focusRoute({ routeId: item.route_id, preserveView: splitView });
       else showStatus(`已将路径 ${entry.label} 加入地图`);
     } catch (failure) {
-      if (mountedRef.current && !isAborted(failure)) {
-        showError(failure instanceof Error ? failure.message : '路径几何加载失败');
-      }
-    } finally {
-      if (mountedRef.current) setBusyRouteId(current => (current === item.route_id ? null : current));
+      if (!isAborted(failure)) showError(failure instanceof Error ? failure.message : '路径几何加载失败');
     }
-  }, [splitView, loadRoute]);
+  };
 
   const filterSameOd = useCallback((item: RouteItem, granularity: 'runway' | 'runway_interface') => {
     const patch: Partial<RouteFilters> = {
@@ -249,9 +235,10 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
 
   return {
     mapRoutes, standClusters, draft, setDraft, filters, page, setPage, pageSize, setPageSize,
-    sort, toggleSort, busyRouteId, data, loading, error, batch,
+    sort, toggleSort, busyRouteId: mapMutation.isPending ? mapMutation.variables?.route_id : null, data, loading, error, batch,
     allResultsChecked: filteredSelection.checked, toggleAllResults: filteredSelection.toggle,
-    detectingAnomalies, detectSelectedAnomalies, anomalousIdSet,
+    detectingAnomalies: detection.isPending || anomaliesQuery.isFetching,
+    detectSelectedAnomalies, anomalousIdSet,
     savingReview: reviewMutation.isPending, batchSavingReview: batchReviewMutation.isPending,
     totalAllStatuses,
     invalidateRoutes, toggleOnMap, filterSameOd, applyReview, applyBatchReview,

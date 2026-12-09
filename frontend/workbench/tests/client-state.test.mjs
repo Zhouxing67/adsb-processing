@@ -37,14 +37,15 @@ test('navigation and route inspection do not update editor state; selection keep
 test('coverage, anomalies and route-flight inspection remain mutually exclusive', t => {
   reset(t);
   routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true });
-  routeInspectionActions.setAnomalies({ result: { items: [] }, open: true });
+  routeInspectionActions.selectAnomalies(["R"]);
+  routeInspectionActions.setPanel({ panel: "anomaliesOpen", value: true });
   assert.equal(useRouteInspectionStore.getState().coverageOpen, false);
   assert.equal(useRouteInspectionStore.getState().anomaliesOpen, true);
   routeInspectionActions.inspectFlights('route-1');
   assert.equal(useRouteInspectionStore.getState().anomaliesOpen, false);
   routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true });
   assert.equal(useRouteInspectionStore.getState().inspectedRouteId, null);
-  routeInspectionActions.setAnomalies({ result: null });
+  routeInspectionActions.setPanel({ panel: "anomaliesOpen", value: false });
   assert.equal(useRouteInspectionStore.getState().anomaliesOpen, false);
 });
 
@@ -81,36 +82,36 @@ test('route comparison trajectories stay isolated from flightsLayer and clear on
   mapActions.setRoute({ routeId: 'R2', value: { label: 'R2', visible: true } });
   mapActions.isolateRoute({ routeId: 'R1' });
 
-  const epoch = routeInspectionActions.beginComparisonBatch();
-  routeInspectionActions.commitComparisonBatch({
-    epoch,
-    routeId: 'R1',
-    entries: [
-      { flightKey: 'cmp-1', label: 'HU7679', geometry: {} },
-      { flightKey: 'cmp-2', label: 'HU7185', geometry: {} },
-    ],
-  });
+  routeInspectionActions.selectComparison('R1', ['cmp-1', 'cmp-2']);
 
   // Comparison trajectories never pollute flightsLayer
   assert.deepEqual([...useMapLayerStore.getState().flightsLayer.entries.keys()], ['user-flight']);
   assert.equal(useRouteInspectionStore.getState().comparisonRouteId, 'R1');
-  assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 2);
+  assert.equal(useRouteInspectionStore.getState().comparisonFlightKeys.length, 2);
 
   // Switching to another route automatically clears R1 comparison trajectories while keeping user flights intact
   mapActions.isolateRoute({ routeId: 'R2' });
   assert.equal(useRouteInspectionStore.getState().comparisonRouteId, null);
-  assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 0);
+  assert.equal(useRouteInspectionStore.getState().comparisonFlightKeys.length, 0);
   assert.deepEqual([...useMapLayerStore.getState().flightsLayer.entries.keys()], ['user-flight']);
 
   // Removing or clearing routes also clears comparison trajectories
-  const req = routeInspectionActions.requestSingleComparison({ routeId: 'R2', flightKey: 'cmp-3' });
-  assert.equal(req.action, 'load');
-  routeInspectionActions.commitSingleComparison({
-    epoch: req.epoch,
-    routeId: 'R2',
-    entry: { flightKey: 'cmp-3', label: 'CA1813', geometry: {} },
-  });
-  assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 1);
+  routeInspectionActions.toggleComparisonFlight('R2', 'cmp-3', []);
+  assert.equal(useRouteInspectionStore.getState().comparisonFlightKeys.length, 1);
   mapActions.setRoute({ routeId: 'R2', value: null });
-  assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 0);
+  assert.equal(useRouteInspectionStore.getState().comparisonFlightKeys.length, 0);
+});
+
+
+test('comparison store keeps only selected keys and toggles do not depend on response order', t => {
+  reset(t);
+  routeInspectionActions.toggleComparisonFlight('R', 'A', []);
+  routeInspectionActions.toggleComparisonFlight('R', 'B', []);
+  assert.deepEqual(useRouteInspectionStore.getState().comparisonFlightKeys, ['A', 'B']);
+  routeInspectionActions.toggleComparisonFlight('R', 'A', []);
+  assert.deepEqual(useRouteInspectionStore.getState().comparisonFlightKeys, ['B']);
+  routeInspectionActions.toggleComparisonFlight('R', 'B', []);
+  assert.equal(useRouteInspectionStore.getState().comparisonRouteId, null);
+  assert.equal('comparisonTrajectories' in useRouteInspectionStore.getState(), false);
+  assert.equal('routeAnomalyResult' in useRouteInspectionStore.getState(), false);
 });

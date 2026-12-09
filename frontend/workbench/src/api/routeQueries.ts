@@ -10,6 +10,8 @@ export const routeQueryKeys = {
   filteredSelection: (params: RouteSelectionQuery) => [...routeQueryKeys.libraries(), 'filtered-selection', params] as const,
   geometries: () => [...routeQueryKeys.all, 'geometry'] as const,
   geometry: (id: string) => [...routeQueryKeys.geometries(), id] as const,
+  anomalies: () => [...routeQueryKeys.all, 'anomalies'] as const,
+  anomalyResult: (routeIds: readonly string[]) => [...routeQueryKeys.anomalies(), [...routeIds].sort()] as const,
   coverage: () => [...routeQueryKeys.all, 'coverage'] as const,
   flightsAll: () => [...routeQueryKeys.all, 'flights'] as const,
   flights: (routeId: string) => [...routeQueryKeys.flightsAll(), routeId] as const,
@@ -21,5 +23,21 @@ export function routeGeometryOptions(id: string) {
     queryFn: ({ signal }) => api.routeGeometry(id, signal),
     staleTime: 5 * 60_000,
     gcTime: Infinity,
+  });
+}
+
+export function routeFlightsOptions(routeId: string) {
+  return queryOptions({
+    queryKey: routeQueryKeys.flights(routeId),
+    queryFn: ({ signal }) => api.routeFlights(routeId, 50, signal),
+  });
+}
+
+export function routeAnomalyOptions(routeIds: readonly string[]) {
+  return queryOptions({
+    queryKey: routeQueryKeys.anomalyResult(routeIds),
+    queryFn: ({ signal }) => api.detectRouteAnomalies({ route_ids: [...routeIds] }, signal),
+    staleTime: Infinity,
+    retry: false,
   });
 }

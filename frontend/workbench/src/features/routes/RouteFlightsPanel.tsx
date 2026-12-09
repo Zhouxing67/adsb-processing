@@ -1,4 +1,3 @@
-import { api } from '@/api/client';
 import type { FlightItem, RouteItem } from '@/api/types';
 import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { useMapEntries } from '@/features/map/useMapEntries';
@@ -21,7 +20,8 @@ import { formatRouteOd } from '@/domain/features';
 import { FLIGHT_COLORS as colors, ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { routeQueryKeys } from '@/api/routeQueries';
+import { routeFlightsOptions, routeQueryKeys } from '@/api/routeQueries';
+import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import { ROUTE_COMPARISON_LIMIT, useRouteComparisonOverlay } from './useRouteComparisonOverlay';
 
 interface RouteFlightsPanelProps {
@@ -40,8 +40,7 @@ export function RouteFlightsPanel({
   const { issueKeys, issuesLoaded } = useMatchIssues();
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const comparisonRouteId = useRouteInspectionStore(store => store.comparisonRouteId);
-  const comparisonDesiredSlots = useRouteInspectionStore(store => store.comparisonDesiredSlots);
-  const comparisonTrajectories = useRouteInspectionStore(store => store.comparisonTrajectories);
+  const { trajectories: comparisonTrajectories, flightKeys: comparisonFlightKeys, pendingFlightKeys } = useRouteComparison();
   const autoOverlayOnStep = useRouteInspectionStore(store => store.autoOverlayOnStep);
   const queryClient = useQueryClient();
   const { ensureRoute } = useMapEntries(routeId);
@@ -51,10 +50,7 @@ export function RouteFlightsPanel({
     toggleSingleFlight,
   } = useRouteComparisonOverlay();
 
-  const flightsQuery = useQuery({
-    queryKey: routeQueryKeys.flights(routeId),
-    queryFn: ({ signal }) => api.routeFlights(routeId, 50, signal),
-  });
+  const flightsQuery = useQuery(routeFlightsOptions(routeId));
 
   const data = flightsQuery.data ?? null;
   const route = data?.route ?? null;
@@ -92,7 +88,7 @@ export function RouteFlightsPanel({
 
   const handleClearComparison = () => {
     if (overlaidCount === 0) return;
-    routeInspectionActions.clearComparisonTrajectories();
+    routeInspectionActions.clearComparison();
     showStatus(`已清除 ${overlaidCount} 条路径比对轨迹`);
   };
 
@@ -224,11 +220,11 @@ export function RouteFlightsPanel({
           <div className="divide-y divide-border/60 px-2 py-1">
             {items.map(item => {
               const comparisonEntry = isCurrentComparison ? comparisonTrajectories.get(item.flight_key) : undefined;
-              const desiredSlot = isCurrentComparison ? comparisonDesiredSlots.get(item.flight_key) : undefined;
-              const pending = desiredSlot !== undefined && !comparisonEntry;
+              const desiredSlot = isCurrentComparison ? comparisonFlightKeys.indexOf(item.flight_key) : undefined;
+              const pending = isCurrentComparison && pendingFlightKeys.has(item.flight_key) && !comparisonEntry;
               const overlaid = Boolean(comparisonEntry) || pending;
               const isIssue = issuesLoaded ? issueKeys.has(item.flight_key) : Boolean(item.is_issue);
-              const slotColor = desiredSlot !== undefined ? colors[desiredSlot % colors.length] : undefined;
+              const slotColor = desiredSlot !== undefined && desiredSlot >= 0 ? colors[desiredSlot % colors.length] : undefined;
               return (
                 <div
                   key={item.flight_key}
@@ -297,7 +293,7 @@ export function RouteFlightsPanel({
                   <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
                     <span className="truncate">{item.start_time.replace('T', ' ').slice(5, 16)}</span>
                     <span className="shrink-0">
-                      {item.stand_position || '空机位'} · {item.point_count} 点
+                      {item.stand_position ? `机位 ${item.stand_position}` : '空机位'}，{item.point_count} 个观测点
                     </span>
                   </div>
                 </div>

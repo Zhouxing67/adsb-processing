@@ -2,7 +2,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 import { Deck, MapView as DeckMapView } from '@deck.gl/core';
 import type { MapRouteEntry } from '@/api/types';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
+import type { RouteComparisonTrajectory } from '@/api/types';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   clampDeckZoom,

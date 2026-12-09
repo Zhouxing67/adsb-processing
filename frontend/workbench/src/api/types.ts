@@ -49,3 +49,10 @@ export interface MapRouteEntry {
   geometry: RouteGeometry; label: string; slot: number; visible: boolean;
 }
 export type SelectedFeature = GeoFeature<PointGeometry, NodeProperties> | GeoFeature<LineGeometry, EdgeProperties>;
+
+export interface RouteComparisonTrajectory {
+  flightKey: string;
+  label: string;
+  slot: number;
+  geometry: FlightGeometry;
+}

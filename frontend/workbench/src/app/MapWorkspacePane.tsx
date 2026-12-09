@@ -22,8 +22,8 @@ import { mapActions } from '@/state/map/mapActions';
 import { resolveMapFlights, useWorkspaceMapLayers, useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useObservationStore } from '@/state/map/useObservationStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
-import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
-import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+import type { RouteComparisonTrajectory } from '@/api/types';
+import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useState } from 'react';
 
@@ -78,7 +78,7 @@ export function MapWorkspacePane({
   const routesVisible = useMapLayerStore(store => store.routesLayer.visible);
   const standAssignActive = useStandAssignStore(store => store.active);
   const standBoxSelectActive = useStandAssignStore(store => store.boxSelectActive);
-  const comparisonTrajectories = useRouteInspectionStore(store => store.comparisonTrajectories);
+  const { trajectories: comparisonTrajectories } = useRouteComparison();
   const visibleComparisonTrajectories = routesVisible ? comparisonTrajectories : EMPTY_COMPARISONS;
   const {
     visibleMapFlights,

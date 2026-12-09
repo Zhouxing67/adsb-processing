@@ -1,3 +1,4 @@
+import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import type { EdgeProperties, GeoFeature, LineGeometry, SourceEdgeFeature, StandCluster, WorkbenchState } from '@/api/types';
 import { formatClusterLabel } from '@/domain/features';
 import { DeriveSourcePanel } from '@/features/graph-editor/DeriveSourcePanel';
@@ -53,7 +54,7 @@ export function WorkspaceRightRail({
   const graphBusy = useGraphBusy();
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
-  const routeAnomalyResult = useRouteInspectionStore(store => store.routeAnomalyResult);
+  const routeAnomalyResult = useRouteAnomalies().data;
   const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
   const selectedFeature = useEditorStore(store => store.selected);
   const detailsOpen = useEditorStore(store => store.detailsOpen);

@@ -1,3 +1,4 @@
+import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import type { RouteItem } from '@/api/types';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 
@@ -92,7 +93,7 @@ function FilterSameOdPopover({
 }
 
 export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: ctrl }: RouteLibraryPanelProps) {
-  const routeAnomalyResult = useRouteInspectionStore(store => store.routeAnomalyResult);
+  const routeAnomalyResult = useRouteAnomalies().data;
   const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
   const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);

@@ -8,7 +8,7 @@ import {
   ROUTE_STATUS_LABELS as routeStatusLabels,
   hexToRgba,
 } from '@/domain/palette';
-import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
+import type { RouteComparisonTrajectory } from '@/api/types';
 import { escapeHtml } from './mapFormatting';
 import {
   applySpreadOffset,

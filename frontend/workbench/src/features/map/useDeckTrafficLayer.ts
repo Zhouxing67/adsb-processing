@@ -4,7 +4,7 @@ import { PathStyleExtension } from '@deck.gl/extensions';
 import { IconLayer, PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
 import type { RgbaColor } from '@/domain/palette';
-import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
+import type { RouteComparisonTrajectory } from '@/api/types';
 import { useMemo } from 'react';
 import { buildEdgeOccupants, BULK_TRAFFIC_THRESHOLD, FLOW_CORRIDOR_THRESHOLD } from './pathOverlay';
 import {

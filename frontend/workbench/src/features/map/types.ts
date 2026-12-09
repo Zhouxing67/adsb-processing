@@ -1,4 +1,4 @@
-import type { RouteComparisonTrajectory } from '@/state/routes/useRouteInspectionStore';
+import type { RouteComparisonTrajectory } from '@/api/types';
 import type { FocusFeatureRequest, FocusFlightRequest } from '@/state/workbench/types';
 import type {
   LineGeometry,

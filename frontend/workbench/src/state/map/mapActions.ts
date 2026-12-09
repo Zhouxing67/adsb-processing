@@ -6,27 +6,27 @@ import { useMapLayerStore } from './useMapLayerStore';
 
 type MapActionInput<T extends MapLayerAction['type']> = Omit<Extract<MapLayerAction, { type: T }>, 'type'>;
 
-function syncRouteComparisonLifecycle(action: MapLayerAction) {
+function clearComparisonForMapChange(action: MapLayerAction) {
   const { comparisonRouteId } = useRouteInspectionStore.getState();
   if (!comparisonRouteId) return;
   switch (action.type) {
     case 'clear-map-routes':
     case 'replace-map-routes-batch':
-      routeInspectionActions.clearComparisonTrajectories();
+      routeInspectionActions.clearComparison();
       break;
     case 'remove-map-routes-batch':
       if (action.routeIds.includes(comparisonRouteId)) {
-        routeInspectionActions.clearComparisonTrajectories();
+        routeInspectionActions.clearComparison();
       }
       break;
     case 'map-route':
       if (action.value === null && action.routeId === comparisonRouteId) {
-        routeInspectionActions.clearComparisonTrajectories();
+        routeInspectionActions.clearComparison();
       }
       break;
     case 'isolate-route':
       if (action.routeId !== comparisonRouteId) {
-        routeInspectionActions.clearComparisonTrajectories();
+        routeInspectionActions.clearComparison();
       }
       break;
     default:
@@ -38,7 +38,7 @@ function syncRouteComparisonLifecycle(action: MapLayerAction) {
 function applyMapAction(action: MapLayerAction) {
   const before = useMapLayerStore.getState();
   before.dispatchMapLayer(action);
-  syncRouteComparisonLifecycle(action);
+  clearComparisonForMapChange(action);
   const statusStore = useStatusStore.getState();
 
   switch (action.type) {

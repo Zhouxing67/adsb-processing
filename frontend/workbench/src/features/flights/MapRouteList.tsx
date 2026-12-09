@@ -1,3 +1,4 @@
+import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import { routeQueryKeys } from '@/api/routeQueries';
 import type { MapRouteEntry, RouteGeometry } from '@/api/types';
 import { useQueryClient } from '@tanstack/react-query';
@@ -35,14 +36,13 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   const currentView = useNavigationStore(store => store.view);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const comparisonRouteId = useRouteInspectionStore(store => store.comparisonRouteId);
-  const comparisonCount = useRouteInspectionStore(store => store.comparisonTrajectories.size);
+  const comparisonCount = useRouteComparison().trajectories.size;
   const routesLayer = useMapLayerStore(store => store.routesLayer);
-  const { overlayTopFlights, toggleTopFlights, cancel: cancelComparison } = useRouteComparisonOverlay();
+  const { overlayTopFlights, toggleTopFlights } = useRouteComparisonOverlay();
   const reviewMutation = useUpdateRouteReview();
   const stepNextRef = useRef<() => void>(() => {});
 
   const handleIsolateRoute = (routeId: string | null) => {
-    cancelComparison();
     mapActions.isolateRoute({ routeId });
     const { inspectedRouteId: openRouteId, autoOverlayOnStep } = useRouteInspectionStore.getState();
     if (routeId !== null) {
@@ -50,7 +50,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
         routeInspectionActions.inspectFlights(routeId);
       }
       if (autoOverlayOnStep) {
-        void overlayTopFlights(routeId, { silentIfEmpty: true });
+        void overlayTopFlights(routeId);
       }
     }
   };
@@ -292,10 +292,10 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', statusDotClass)} />
                       {routeStatusLabels[route.status] ?? route.status}
                     </span>
-                    <span className="text-muted-foreground/50">·</span>
                     <span className="truncate">
-                      {Math.round(route.total_length_m)}m · {route.flight_count ?? 0}架次
+                      {Math.round(route.total_length_m)} m
                     </span>
+                    <span>{route.flight_count ?? 0} 架次</span>
                   </span>
                   <div className="flex shrink-0 items-center gap-0.5">
                     <IconActionButton

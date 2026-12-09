@@ -9,7 +9,6 @@ const { loadFlightEntry, loadRouteEntry, ensureRouteOnMap } = await import('../s
 const { updateMatchIssues } = await import('../src/features/flights/matchIssueMutation.ts');
 const { flightQueryKeys } = await import('../src/api/flightQueries.ts');
 const { routeQueryKeys } = await import('../src/api/routeQueries.ts');
-const { toggleSingleComparisonFlight } = await import('../src/features/routes/useRouteComparisonOverlay.ts');
 const { workbenchQueryKeys } = await import('../src/api/workbenchQueries.ts');
 const { recoveryPage } = await import('../src/features/shared/usePageRecovery.ts');
 const { useMapLayerStore } = await import('../src/state/map/useMapLayerStore.ts');
@@ -115,62 +114,22 @@ test('page recovery rejects malformed bounds and shared HTML escaping preserves 
   assert.equal(escapeHtml(`<A & "B">'`), '&lt;A &amp; &quot;B&quot;&gt;&#39;');
 });
 
-test('single comparison toggle ignores stale route responses including A->B->A and preserves concurrent reverse-order adds', async t => {
+test('late geometry reads only update Query cache, never restore a cleared comparison selection', async t => {
   const client = clientFor(t);
   useRouteInspectionStore.setState(useRouteInspectionStore.getInitialState(), true);
   t.after(() => useRouteInspectionStore.setState(useRouteInspectionStore.getInitialState(), true));
-
-  const pending = new Map();
-  t.mock.method(api, 'geometry', async key => {
-    if (!pending.has(key)) pending.set(key, deferred());
-    return pending.get(key).promise;
-  });
-
-  // 1) Start flight A1 on route A, switch to route B and add B1, then resolve A1 last
-  routeInspectionActions.inspectFlights('route-A');
-  const pA1 = toggleSingleComparisonFlight(client, 'route-A', { flight_key: 'A1', flight_id: 'A1', flight_number: 'CA1' });
-  routeInspectionActions.inspectFlights('route-B');
-  const pB1 = toggleSingleComparisonFlight(client, 'route-B', { flight_key: 'B1', flight_id: 'B1', flight_number: 'CA2' });
-  pending.get('B1').resolve({ flight_id: 'B1', flight_key: 'B1' });
-  await pB1;
-  pending.get('A1').resolve({ flight_id: 'A1', flight_key: 'A1' });
-  assert.equal(await pA1, false);
-  assert.equal(useRouteInspectionStore.getState().comparisonRouteId, 'route-B');
-  assert.deepEqual([...useRouteInspectionStore.getState().comparisonTrajectories.keys()], ['B1']);
-
-  // 2) A -> B -> A: late response from first visit to A must not apply after returning to A
-  routeInspectionActions.inspectFlights('route-A');
-  const pA2 = toggleSingleComparisonFlight(client, 'route-A', { flight_key: 'A2', flight_id: 'A2', flight_number: 'CA3' });
-  routeInspectionActions.inspectFlights('route-B');
-  routeInspectionActions.inspectFlights('route-A');
-  pending.get('A2').resolve({ flight_id: 'A2', flight_key: 'A2' });
-  assert.equal(await pA2, false);
-  assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.size, 0);
-
-  // 3) Concurrent toggles on same route resolving in reverse order keep both with deterministic click-order slots
-  const pX = toggleSingleComparisonFlight(client, 'route-A', { flight_key: 'X', flight_id: 'X', flight_number: 'FX' });
-  const pY = toggleSingleComparisonFlight(client, 'route-A', { flight_key: 'Y', flight_id: 'Y', flight_number: 'FY' });
-  pending.get('Y').resolve({ flight_id: 'Y', flight_key: 'Y' });
-  await pY;
-  pending.get('X').resolve({ flight_id: 'X', flight_key: 'X' });
-  await pX;
-  const trajectories = useRouteInspectionStore.getState().comparisonTrajectories;
-  assert.deepEqual([...trajectories.keys()].sort(), ['X', 'Y']);
-  assert.equal(trajectories.get('X').slot, 0);
-  assert.equal(trajectories.get('Y').slot, 1);
-
-  // 4) Toggle on then immediately cancel before response: late response does not re-add it
-  const pZ = toggleSingleComparisonFlight(client, 'route-A', { flight_key: 'Z', flight_id: 'Z', flight_number: 'FZ' });
-  await toggleSingleComparisonFlight(client, 'route-A', { flight_key: 'Z', flight_id: 'Z', flight_number: 'FZ' });
-  pending.get('Z').resolve({ flight_id: 'Z', flight_key: 'Z' });
-  assert.equal(await pZ, false);
-  assert.equal(useRouteInspectionStore.getState().comparisonTrajectories.has('Z'), false);
-
-  // 5) Failed fetch rolls back pending desired slot
-  const pFail = toggleSingleComparisonFlight(client, 'route-A', { flight_key: 'ERR', flight_id: 'ERR', flight_number: 'FE' });
-  pending.get('ERR').reject(new Error('network error'));
-  assert.equal(await pFail, false);
-  assert.equal(useRouteInspectionStore.getState().comparisonDesiredSlots.has('ERR'), false);
+  const slow = deferred();
+  t.mock.method(api, 'geometry', () => slow.promise);
+  const { flightGeometryOptions } = await import('../src/api/flightQueries.ts');
+  routeInspectionActions.selectComparison('A', ['A1']);
+  const read = client.fetchQuery(flightGeometryOptions('A1'));
+  routeInspectionActions.inspectFlights('B');
+  routeInspectionActions.inspectFlights('A');
+  slow.resolve({ flight_id: 'A1', flight_key: 'A1' });
+  await read;
+  assert.equal(client.getQueryData(flightGeometryOptions('A1').queryKey).flight_key, 'A1');
+  assert.equal(useRouteInspectionStore.getState().comparisonRouteId, null);
+  assert.deepEqual(useRouteInspectionStore.getState().comparisonFlightKeys, []);
 });
 
 test('page step coordinator drops stale page and map commits when filter scope changes mid-flight', async () => {

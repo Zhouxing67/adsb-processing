@@ -1,3 +1,4 @@
+import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Spinner } from '@/components/ui/spinner';
@@ -41,7 +42,7 @@ function Workspace() {
   const detailsOpen = useEditorStore(store => store.detailsOpen);
   const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
   const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
-  const routeAnomalyResult = useRouteInspectionStore(store => store.routeAnomalyResult);
+  const routeAnomalyResult = useRouteAnomalies().data;
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const currentView = useNavigationStore(store => store.view);
   const topologyOpen = useEditorStore(store => store.topologyOpen);

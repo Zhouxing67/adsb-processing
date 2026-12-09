@@ -9,7 +9,7 @@ import { extractFlightObservationCoords } from '../../domain/edgeGeometryIndex';
 import type { LngLat } from '../../domain/geometry';
 import { segmentScreenAngleDegrees } from '../../domain/geometry';
 import { FLIGHT_COLORS, ROUTE_COLORS, RUNWAY_INTERFACE_COLOR } from '../../domain/palette';
-import type { RouteComparisonTrajectory } from '../../state/routes/useRouteInspectionStore';
+import type { RouteComparisonTrajectory } from '@/api/types';
 import {
   partitionAirportGraph,
   resolveEdgeColor,
