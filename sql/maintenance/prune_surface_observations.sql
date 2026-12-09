@@ -9,8 +9,8 @@ CREATE TEMP TABLE _affected_flights (
 
 WITH params AS (
     SELECT
-        40.0::real AS max_gs_kt,
-        0::real AS max_alt
+        30.0::real AS max_gs_kt,
+        NULL::real AS max_alt
 ),
 deleted AS (
     DELETE FROM public.adsb_observations o

@@ -25,7 +25,7 @@ FROM public.adsb_observations;
 -- -----------------------------------------------------------------------------
 WITH thresholds(label, max_gs_kt, max_alt) AS (
     VALUES
-        ('gs<=30 (legacy)',      30.0::real,  NULL::real),
+        ('gs<=30 (legacy) & alt <= 0',      30.0::real,  0::real),
         ('gs<=60',               60.0::real,  NULL::real),
         ('gs<=80',               80.0::real,  NULL::real),
         ('gs<=100',             100.0::real,  NULL::real),
