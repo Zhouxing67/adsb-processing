@@ -1,6 +1,7 @@
+import { useTableMemory } from '@/features/shared/useTableMemory';
 import { api } from '@/api/client';
 import type { RouteItem } from '@/api/types';
-import { useStandClusters } from '@/api/useWorkbenchQueries';
+import { useStandClusters, useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { isAborted } from '@/features/map/mapEntries';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
@@ -9,9 +10,8 @@ import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions } from '@/state/routes/useRouteInspectionStore';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import type { TableSortState } from '@/components/ui/workbench-shell';
 import { cycleTableSort } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
 import { ROUTE_STATUS_LABELS as statusLabels } from '@/domain/palette';
@@ -26,6 +26,8 @@ import { routeListParams, routeSelectionParams } from './routeQueries';
 import { useRouteBatchSelection } from './useRouteBatchSelection';
 import { invalidateRouteCaches, useBatchUpdateRouteReview, useUpdateRouteReview } from './useRouteReviewMutations';
 
+const ROUTE_SORT_COLUMNS: readonly RouteSortColumn[] = ['flight_count', 'total_length_m', 'edge_count'];
+
 export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const clusters = useStandClusters();
   const anomaliesQuery = useRouteAnomalies();
@@ -34,11 +36,12 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const queryClient = useQueryClient();
   const { loadRoute } = useMapEntries();
   const standClusters = useMemo(() => clusters ?? [], [clusters]);
-  const [draft, setDraft] = useState<RouteFilters>(defaultRouteFilters);
-  const [filters, setFilters] = useState<RouteFilters>(defaultRouteFilters);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [sort, setSort] = useState<TableSortState<RouteSortColumn>>({ sortBy: null, sortDir: 'desc' });
+  const graph = useWorkbenchState()?.graph_id;
+  const { filters, setFilters, page, setPage, pageSize, setPageSize, sort, setSort } = useTableMemory(
+    'routes', graph, defaultRouteFilters, ROUTE_SORT_COLUMNS,
+  );
+  const [draft, setDraft] = useState<RouteFilters>(filters);
+  useEffect(() => { setDraft(filters); }, [filters]);
   const queryParams = useMemo(
     () => routeListParams(filters, standClusters, page, pageSize, sort),
     [filters, standClusters, page, pageSize, sort],
@@ -47,7 +50,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const routesQuery = useQuery({
     queryKey: routeQueryKeys.library(queryParams),
     queryFn: ({ signal }) => api.routes(queryParams, signal),
-    enabled: active,
+    enabled: active && Boolean(graph),
     placeholderData: keepPreviousData,
   });
   const data = routesQuery.data ?? null;
@@ -82,21 +85,6 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     },
   });
 
-  const reviewMutation = useUpdateRouteReview({
-    onSuccess: updated => {
-      batch.clearSelection();
-      showStatus(`已更新路径状态为「${statusLabels[updated.status] ?? updated.status}」`);
-    },
-  });
-
-  const batchReviewMutation = useBatchUpdateRouteReview({
-    onSuccess: summary => {
-      batch.clearSelection();
-      showStatus(`已批量将 ${summary.updated_count} 条路径设为「${statusLabels[summary.status] ?? summary.status}」`);
-    },
-  });
-
-
   const selectionParams = routeSelectionParams(filters, standClusters);
   const filteredSelection = useFilteredSelection({
     queryKey: routeQueryKeys.filteredSelection(selectionParams),
@@ -104,10 +92,30 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
       const result = await api.filteredRoutes(selectionParams, signal);
       return { keys: result.route_ids, count: result.count };
     },
-    selected: batch.selectedRouteIds, allPageSelected: batch.allPageSelected,
-    pageCount: batch.selectablePageItems.length, total: data?.total ?? 0, unitLabel: '路径',
+    selected: batch.selectedRouteIds, unitLabel: '路径',
+    revision: routesQuery.dataUpdatedAt, refreshing: routesQuery.isFetching || routesQuery.isError,
+    scope: data?.current_graph_id, clear: batch.clearSelection,
     merge: batch.mergeSelectedIds, remove: batch.removeSelectedIds, onError: showError,
   });
+
+  const getSelected = filteredSelection.getSelected;
+
+  const reviewMutation = useUpdateRouteReview({
+    onSuccess: (updated, variables) => {
+      showStatus(variables.note !== undefined
+        ? variables.note === null ? '已清空路径备注' : '已更新路径备注'
+        : `已更新路径状态为「${statusLabels[updated.status] ?? updated.status}」`);
+    },
+  });
+
+  const batchReviewMutation = useBatchUpdateRouteReview({
+    onSuccess: summary => {
+      showStatus(summary.status === null
+        ? `已更新 ${summary.updated_count} 条路径备注`
+        : `已批量将 ${summary.updated_count} 条路径设为「${statusLabels[summary.status] ?? summary.status}」`);
+    },
+  });
+
 
   const detection = useMutation({
     mutationFn: async (routeIds: string[]) => {
@@ -123,8 +131,8 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     onError: failure => showError(failure instanceof Error ? failure.message : '异常检测失败'),
   });
   const detectSelectedAnomalies = () => {
-    const ids = [...batch.selectedRouteIds].sort();
-    if (ids.length) detection.mutate(ids);
+    const ids = getSelected()?.sort();
+    if (ids?.length) detection.mutate(ids);
   };
 
   const mapMutation = useMutation({
@@ -166,7 +174,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     setDraft(current => ({ ...current, ...patch }));
     setFilters(current => ({ ...current, ...patch }));
     setPage(1);
-  }, []);
+  }, [setFilters, setPage]);
 
   const mutateReviewAsync = reviewMutation.mutateAsync;
   const applyReview = useCallback(async (routeId: string, status: string, note?: string | null): Promise<boolean> => {
@@ -179,16 +187,16 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   }, [mutateReviewAsync]);
 
   const mutateBatchReviewAsync = batchReviewMutation.mutateAsync;
-  const applyBatchReview = useCallback(async (status: string, note?: string | null): Promise<boolean> => {
-    const routeIds = [...batch.selectedRouteIds];
-    if (!routeIds.length) return false;
+  const applyBatchReview = useCallback(async (status: string | null, note?: string | null): Promise<boolean> => {
+    const routeIds = getSelected();
+    if (!routeIds?.length) return false;
     try {
       await mutateBatchReviewAsync({ routeIds, status, note });
       return true;
     } catch {
       return false;
     }
-  }, [batch.selectedRouteIds, mutateBatchReviewAsync]);
+  }, [getSelected, mutateBatchReviewAsync]);
 
   const applyFilters = () => {
     setPage(1);
@@ -220,7 +228,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const toggleSort = useCallback((column: RouteSortColumn) => {
     setSort(current => cycleTableSort(current, column));
     setPage(1);
-  }, []);
+  }, [setPage, setSort]);
 
   const openRouteFlights = useCallback((routeId: string) => {
     routeInspectionActions.inspectFlights(routeId);
@@ -240,6 +248,15 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     detectingAnomalies: detection.isPending || anomaliesQuery.isFetching,
     detectSelectedAnomalies, anomalousIdSet,
     savingReview: reviewMutation.isPending, batchSavingReview: batchReviewMutation.isPending,
+    selectionBlocked: filteredSelection.blocked,
+    addSelectedToMap: () => {
+      const ids = getSelected();
+      if (ids?.length) batch.addSelectedToMap(ids);
+    },
+    removeSelectedFromMap: () => {
+      const ids = getSelected();
+      if (ids?.length) batch.removeSelectedFromMap(ids);
+    },
     totalAllStatuses,
     invalidateRoutes, toggleOnMap, filterSameOd, applyReview, applyBatchReview,
     applyFilters, applyImmediatePatch, resetFilters, openRouteFlights, copyRouteId,

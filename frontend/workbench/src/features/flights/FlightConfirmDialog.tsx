@@ -11,10 +11,11 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 
-export type ConfirmDialogState = { kind: 'match'; keys: string[]; force: boolean } | null;
+export type ConfirmDialogState = { kind: 'match'; keys: string[]; force: boolean; selectionBased?: boolean } | null;
 
 interface FlightConfirmDialogProps {
   dialog: ConfirmDialogState;
+  disabled?: boolean;
   onClose(): void;
   onConfirm(): void;
   onForceChange(force: boolean): void;
@@ -22,6 +23,7 @@ interface FlightConfirmDialogProps {
 
 export function FlightConfirmDialog({
   dialog,
+  disabled = false,
   onClose,
   onConfirm,
   onForceChange,
@@ -45,7 +47,7 @@ export function FlightConfirmDialog({
         </Label>
         <AlertDialogFooter>
           <AlertDialogCancel>取消</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>确认提交</AlertDialogAction>
+          <AlertDialogAction disabled={disabled} onClick={onConfirm}>确认提交</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

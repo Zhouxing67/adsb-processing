@@ -7,7 +7,6 @@ import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
 import { Prohibit as Ban, Check, Eye, Airplane as Plane, X } from '@phosphor-icons/react';
-import { useRef } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -40,7 +39,6 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   const routesLayer = useMapLayerStore(store => store.routesLayer);
   const { overlayTopFlights, toggleTopFlights } = useRouteComparisonOverlay();
   const reviewMutation = useUpdateRouteReview();
-  const stepNextRef = useRef<() => void>(() => {});
 
   const handleIsolateRoute = (routeId: string | null) => {
     mapActions.isolateRoute({ routeId });
@@ -55,7 +53,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
     }
   };
 
-  const reviewRoute = async (routeId: string, status: 'verified' | 'rejected', advanceAfter = false) => {
+  const reviewRoute = async (routeId: string, status: 'verified' | 'rejected') => {
     if (reviewMutation.isPending) return;
     const entry = useMapLayerStore.getState().routesLayer.entries.get(routeId);
     if (!entry) return;
@@ -67,16 +65,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
         note: routeGeometry?.route.note ?? null,
       });
       const statusLabel = routeStatusLabels[updated.status] ?? updated.status;
-      const currentIdx = sortedRoutes.findIndex(([key]) => key === routeId);
-      const hasNext = currentIdx >= 0 && currentIdx < sortedRoutes.length - 1;
-      if (advanceAfter && hasNext) {
-        stepNextRef.current();
-        showStatus(`已将 ${entry.label} 设为「${statusLabel}」，已切换下一条`);
-      } else if (advanceAfter && currentIdx === sortedRoutes.length - 1 && sortedRoutes.length > 0) {
-        showStatus(`已将 ${entry.label} 设为「${statusLabel}」（已是当前列表最后一条）`);
-      } else {
-        showStatus(`已将 ${entry.label} 设为「${statusLabel}」`);
-      }
+      showStatus(`已将 ${entry.label} 设为「${statusLabel}」`);
     } catch {
       // Error surfaced via useUpdateRouteReview
     }
@@ -90,7 +79,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
       }
       return;
     }
-    void reviewRoute(activeRouteId, status, true);
+    void reviewRoute(activeRouteId, status);
   };
 
   const handleToggleTopComparison = () => {
@@ -126,13 +115,13 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
     extraBindings: [
       {
         key: 'v',
-        label: '审校通过并跳下一条',
+        label: '审校通过',
         category: '路径巡检',
         onTrigger: () => handleShortcutReview('verified'),
       },
       {
         key: 'r',
-        label: '审校拒绝并跳下一条',
+        label: '审校拒绝',
         category: '路径巡检',
         onTrigger: () => handleShortcutReview('rejected'),
       },
@@ -150,7 +139,6 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
       },
     ],
   });
-  stepNextRef.current = () => inspection.step(1);
 
   return (
     <>
@@ -311,7 +299,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       )}
                       label={`通过路径 ${entry.label}`}
                       tooltip="通过 (V)"
-                      onClick={() => void reviewRoute(routeId, 'verified', false)}
+                      onClick={() => void reviewRoute(routeId, 'verified')}
                     >
                       <Check />
                     </IconActionButton>
@@ -328,7 +316,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       )}
                       label={`拒绝路径 ${entry.label}`}
                       tooltip="拒绝 (R)"
-                      onClick={() => void reviewRoute(routeId, 'rejected', false)}
+                      onClick={() => void reviewRoute(routeId, 'rejected')}
                     >
                       <Ban />
                     </IconActionButton>

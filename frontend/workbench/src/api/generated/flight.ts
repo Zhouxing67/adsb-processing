@@ -210,23 +210,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/od-review/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Export Od */
-        post: operations["export_od_api_od_review_export_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/od-review/preview": {
         parameters: {
             query?: never;
@@ -448,14 +431,14 @@ export interface components {
             /** Route Ids */
             route_ids: string[];
             /** Status */
-            status: string;
+            status?: string | null;
         };
         /** BatchUpdateRouteReviewResponse */
         BatchUpdateRouteReviewResponse: {
             /** Route Ids */
             route_ids: string[];
             /** Status */
-            status: string;
+            status: string | null;
             /** Updated Count */
             updated_count: number;
         };
@@ -521,11 +504,6 @@ export interface components {
         ConflictField: "stand" | "runway";
         /** DetectRouteAnomaliesRequest */
         DetectRouteAnomaliesRequest: {
-            /**
-             * All Graphs
-             * @default false
-             */
-            all_graphs: boolean;
             /** Movement */
             movement?: string | null;
             /**
@@ -1106,15 +1084,6 @@ export interface components {
             /** Value */
             value: string;
         };
-        /** ODExportRow */
-        ODExportRow: {
-            /** Effective Runway */
-            effective_runway: string | null;
-            /** Effective Stand */
-            effective_stand: string | null;
-            /** Flight Key */
-            flight_key: string;
-        };
         /** ODReviewRequest */
         ODReviewRequest: {
             /**
@@ -1430,6 +1399,8 @@ export interface components {
             flight_count: number;
             /** Flight Mode */
             flight_mode: boolean;
+            /** Graph Id */
+            graph_id?: string | null;
             /** Node Count */
             node_count: number;
             nodes: components["schemas"]["NodeFeatureCollection"];
@@ -1461,7 +1432,7 @@ export interface operations {
                 match_status?: string | null;
                 od_field?: ("stand" | "runway") | null;
                 od_state?: ("ready" | "pending" | "recheck" | "accepted" | "rejected" | "unavailable") | null;
-                conflict_type?: ("any" | "stand" | "runway" | "both") | null;
+                conflict_type?: ("none" | "any" | "stand" | "runway" | "both") | null;
                 failure_type?: string | null;
                 min_points?: number;
                 max_points?: number | null;
@@ -1517,7 +1488,7 @@ export interface operations {
                 match_status?: string | null;
                 od_field?: ("stand" | "runway") | null;
                 od_state?: ("ready" | "pending" | "recheck" | "accepted" | "rejected" | "unavailable") | null;
-                conflict_type?: ("any" | "stand" | "runway" | "both") | null;
+                conflict_type?: ("none" | "any" | "stand" | "runway" | "both") | null;
                 failure_type?: string | null;
                 min_points?: number;
                 max_points?: number | null;
@@ -2080,48 +2051,6 @@ export interface operations {
             };
         };
     };
-    export_od_api_od_review_export_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FlightKeysRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ODExportRow"][];
-                };
-            };
-            /** @description Request validation error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error response */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     review_preview_api_od_review_preview_post: {
         parameters: {
             query?: never;
@@ -2175,7 +2104,6 @@ export interface operations {
                 runway_refs?: string[];
                 runway_interface_nodes?: string[];
                 status?: string | null;
-                all_graphs?: boolean;
             };
             header?: never;
             path?: never;
@@ -2221,7 +2149,6 @@ export interface operations {
                 runway_refs?: string[];
                 runway_interface_nodes?: string[];
                 status?: string | null;
-                all_graphs?: boolean;
                 sort_by?: ("flight_count" | "total_length_m" | "edge_count") | null;
                 sort_dir?: ("asc" | "desc") | null;
                 page?: number;

@@ -1,3 +1,7 @@
+import { MapRouteList } from '@/features/flights/MapRouteList';
+import type { MapRouteEntry, RouteGeometry } from '@/api/types';
+import { routeQueryKeys } from '@/api/routeQueries';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useState } from 'react';
 import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import { useRouteComparisonOverlay } from '@/features/routes/useRouteComparisonOverlay';
@@ -10,6 +14,8 @@ import { flightQueryKeys } from '@/api/flightQueries';
 import { mapActions } from '@/state/map/mapActions';
 
 export function InspectionHarness() {
+  const [railOpen, setRailOpen] = useState(false);
+  const isolated = useMapLayerStore(store => store.routesLayer.isolatedKey);
   const library = useRouteLibraryController(false, true);
   const anomalyIds = useRouteInspectionStore(store => store.anomalyRouteIds);
   const comparison = useRouteComparison();
@@ -19,9 +25,28 @@ export function InspectionHarness() {
   const anomalies = useRouteAnomalies();
   const review = useUpdateRouteReview();
   const client = useQueryClient();
+  const railEntries: Array<[string, MapRouteEntry]> = ['R1', 'R2'].map((key, index) => [key, {
+    label: key, slot: index,
+    geometry: client.getQueryData<RouteGeometry>(routeQueryKeys.geometry(key))!,
+  }]);
   return <>
+    <button onClick={() => {
+      for (const [key] of railEntries) {
+        client.setQueryData(routeQueryKeys.geometry(key), {
+          route: { route_id: key, status: 'candidate', total_length_m: 100, flight_count: 0, note: null },
+          path: { type: 'FeatureCollection', features: [] },
+        });
+        mapActions.setRoute({ routeId: key, value: { label: key } });
+      }
+      mapActions.isolateRoute({ routeId: 'R1' });
+      setRailOpen(true);
+    }}>open inspection rail</button>
+    <output data-testid="isolated-route">{isolated}</output>
+    {railOpen && <MapRouteList sortedRoutes={railEntries} splitView />}
+
     <button onClick={() => library.batch.mergeSelectedIds(['R1'])}>select anomaly route</button>
     <button onClick={() => library.detectSelectedAnomalies()}>run anomaly detection</button>
+    <output data-testid="anomaly-selection-blocked">{String(library.selectionBlocked)}</output>
     <output data-testid="selected-anomaly-ids">{anomalyIds?.join(',') ?? ''}</output>
     <button onClick={() => setReferenceSnapshot(comparison)}>capture references</button>
     <button onClick={() => setRenderCount(count => count + 1)}>rerender</button>

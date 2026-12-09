@@ -1,3 +1,4 @@
+import { stepInspectionCursor } from '@/features/shared/useSequentialInspection';
 import type { FocusRequest } from '@/state/map/mapLayerCollection';
 import { stepPage } from '@/state/workbench/pageNavigation';
 import type { PageStepperKind } from '@/state/workbench/types';
@@ -60,7 +61,8 @@ export function useRailInspection<TEntry>({
         ? delta > 0
           ? 0
           : sortedEntries.length - 1
-        : (currentIndex + delta + sortedEntries.length) % sortedEntries.length;
+        : stepInspectionCursor(currentIndex, sortedEntries.length, delta);
+    if (nextIndex === null) return;
     const [nextKey] = sortedEntries[nextIndex];
     onIsolate(nextKey);
     onFocus(nextKey);

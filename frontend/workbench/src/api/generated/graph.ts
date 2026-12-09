@@ -1264,6 +1264,8 @@ export interface components {
             flight_count: number;
             /** Flight Mode */
             flight_mode: boolean;
+            /** Graph Id */
+            graph_id?: string | null;
             /** Node Count */
             node_count: number;
             nodes: components["schemas"]["NodeFeatureCollection"];

@@ -44,7 +44,6 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
                 runway_refs=filters.runway_refs or None,
                 runway_interface_nodes=filters.runway_interface_nodes,
                 status=filters.status,
-                all_graphs=filters.all_graphs,
                 sort_by=filters.sort_by,
                 sort_dir=filters.sort_dir,
                 page=filters.page,
@@ -128,7 +127,6 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
                     query=item.q,
                     movement=item.movement,
                     status=item.status,
-                    all_graphs=item.all_graphs,
                 )
             )
         except ValueError as error:

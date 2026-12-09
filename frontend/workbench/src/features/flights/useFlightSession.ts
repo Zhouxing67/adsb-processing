@@ -1,6 +1,7 @@
 import { api } from '@/api/client';
-import { flightDetailOptions, flightQueryKeys } from '@/api/flightQueries';
+import { flightDetailOptions, flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
 import type { MatchStatus } from '@/api/types';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { showError } from '@/state/notifications/useStatusStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
 import { useQueryClient } from '@tanstack/react-query';
@@ -42,10 +43,12 @@ export function useFlightSession(enabled: boolean) {
   );
 
   const handleComplete = useCallback(async () => {
+    const mappedKeys = [...useMapLayerStore.getState().flightsLayer.entries.keys()];
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
-      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries(), refetchType: 'all' }),
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }),
+      ...mappedKeys.map(key => queryClient.fetchQuery({ ...flightGeometryOptions(key), staleTime: 0 })),
     ]);
   }, [queryClient]);
 

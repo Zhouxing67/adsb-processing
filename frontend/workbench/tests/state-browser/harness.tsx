@@ -1,3 +1,6 @@
+import { RetainedHarness } from './retained';
+import { FilteringHarness } from './filtering';
+import { SelectionMemoryHarness } from './selection';
 import { InspectionHarness } from './inspection';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
 import { memo, StrictMode, useRef } from 'react';
@@ -70,7 +73,11 @@ function Harness() {
 }
 createRoot(document.getElementById('root')!).render(<StrictMode>
   <QueryClientProvider client={client}><TooltipProvider><WorkbenchLifecycle>
-    {new URLSearchParams(location.search).has('inspection') ? <InspectionHarness />
+    {new URLSearchParams(location.search).has('retained') ? <RetainedHarness />
+      : new URLSearchParams(location.search).has('filtering') ? <FilteringHarness />
+      : new URLSearchParams(location.search).has('route-selection') ? <SelectionMemoryHarness kind="route" />
+      : new URLSearchParams(location.search).has('flight-selection') ? <SelectionMemoryHarness kind="flight" />
+      : new URLSearchParams(location.search).has('inspection') ? <InspectionHarness />
       : new URLSearchParams(location.search).has('operations') ? <OperationsHarness /> : <Harness />}
   </WorkbenchLifecycle></TooltipProvider></QueryClientProvider>
 </StrictMode>);

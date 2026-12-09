@@ -1,3 +1,4 @@
+import { ODRowActions } from './ODReview';
 import type { FlightItem } from '@/api/types';
 import { Crosshair, FileText, MinusCircle as MapPinOff, MapPinPlus, ArrowClockwise as RotateCw } from '@phosphor-icons/react';
 import { memo } from 'react';
@@ -20,6 +21,8 @@ function statusBadgeVariant(status: string) {
 
 interface FlightRowProps {
   item: FlightItem;
+  retained?: boolean;
+  retentionLabel?: string;
   checked: boolean;
   onMap: boolean;
   isIssue: boolean;
@@ -36,6 +39,8 @@ interface FlightRowProps {
 
 export const FlightRow = memo(function FlightRow({
   item,
+  retained = false,
+  retentionLabel = '已不符合筛选',
   checked,
   onMap,
   isIssue,
@@ -52,18 +57,19 @@ export const FlightRow = memo(function FlightRow({
   const candidateLabel = (field: 'stand' | 'runway') => {
     const candidate = item.od_candidates?.find(c => c.field === field);
     return candidate && <span className="block text-xs text-muted-foreground">
-      {candidate.value} <Badge variant="secondary">{OD_STATE_LABELS[candidate.state]}</Badge>
+      候选 {candidate.value} <Badge variant="secondary">{OD_STATE_LABELS[candidate.state]}</Badge>
     </span>;
   };
   return (
     <TableRow
       data-state={onMap ? 'selected' : undefined}
-      className={cn('group', isInspecting && 'bg-primary/5 shadow-[inset_3px_0_0_0_var(--primary)]')}
+      className={cn('group', retained && 'bg-muted/30 [&>td:not(:last-child)]:text-muted-foreground [&>td:not(:last-child)]:opacity-60', isInspecting && 'bg-primary/5 shadow-[inset_3px_0_0_0_var(--primary)]')}
     >
       <TableCell>
         <Checkbox
           aria-label={`选择航班 ${item.flight_id}`}
           checked={checked}
+          disabled={retained}
           onCheckedChange={next => onToggleMatch(item.flight_key, next === true)}
         />
       </TableCell>
@@ -84,6 +90,7 @@ export const FlightRow = memo(function FlightRow({
               点击复制 {item.flight_id}
             </TooltipContent>
           </Tooltip>
+          {retained && <Badge variant="outline">{retentionLabel}</Badge>}
           {isIssue && (
             <Badge
               dot
@@ -98,11 +105,12 @@ export const FlightRow = memo(function FlightRow({
       </TableCell>
       <TableCell className="text-xs text-muted-foreground">{movementLabels[item.movement_type] ?? '未知'}</TableCell>
       <TableCell>
-        {candidateLabel('stand')}
         <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
+        {candidateLabel('stand')}
       </TableCell>
       <TableCell className="font-mono text-xs tabular-nums text-foreground">
-        {candidateLabel('runway') || item.runway || <span className="text-muted-foreground">—</span>}
+        {item.runway || <span className="text-muted-foreground">—</span>}
+        {candidateLabel('runway')}
       </TableCell>
       <TableCell>
         <Badge dot variant={statusBadgeVariant(item.match.status)}>
@@ -123,6 +131,7 @@ export const FlightRow = memo(function FlightRow({
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-0.5">
+          <ODRowActions flightKey={item.flight_key} candidates={item.od_candidates ?? []} />
           <IconActionButton
             reveal="table"
             label="详情"
@@ -151,7 +160,7 @@ export const FlightRow = memo(function FlightRow({
               <Crosshair className="h-3.5 w-3.5" />
             </IconActionButton>
           )}
-          {(item.match.status === 'failed' || item.match.status === 'success') && (
+          {(retained || item.match.status === 'unmatched' || item.match.status === 'failed' || item.match.status === 'success') && (
             <IconActionButton
               reveal={item.match.status === 'success' ? 'table' : undefined}
               className={
@@ -159,7 +168,7 @@ export const FlightRow = memo(function FlightRow({
                   ? 'text-destructive hover:text-destructive'
                   : undefined
               }
-              label={item.match.status === 'failed' ? '重试' : '重新匹配'}
+              label={item.match.status === 'unmatched' ? '匹配' : item.match.status === 'failed' ? '重试' : '重新匹配'}
               tooltip={item.match.status === 'failed' ? '重新匹配' : '强制重新匹配'}
               onClick={() => onRetryMatch(item.flight_key)}
             >

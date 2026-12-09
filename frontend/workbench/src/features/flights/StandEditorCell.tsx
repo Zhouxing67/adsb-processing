@@ -58,10 +58,13 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
   }, [search, standOptions]);
 
   const handleSave = async () => {
+    if (saving) return;
     setSaving(true);
     try {
       await onSave(item.flight_key, value.trim() || null);
       setOpen(false);
+    } catch {
+      // The caller reports the failure; keep this draft open for retry.
     } finally {
       setSaving(false);
     }

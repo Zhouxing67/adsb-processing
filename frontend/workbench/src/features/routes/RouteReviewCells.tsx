@@ -19,12 +19,22 @@ function routeStatusBadgeVariant(status: string) {
 export function RouteStatusRadioGroup({
   value,
   onValueChange,
+  allowKeep = false,
+  disabled = false,
 }: {
   value: string;
   onValueChange(value: string): void;
+  allowKeep?: boolean;
+  disabled?: boolean;
 }) {
   return (
-    <RadioGroup value={value} onValueChange={onValueChange} className="gap-1">
+    <RadioGroup value={value} onValueChange={onValueChange} disabled={disabled} className="gap-1">
+      {allowKeep && (
+        <Label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal hover:bg-accent">
+          <RadioGroupItem value="__keep__" />
+          <span>保持状态</span>
+        </Label>
+      )}
       {STATUS_ORDER.map(status => (
         <Label
           key={status}
@@ -93,6 +103,7 @@ export function RouteNoteCell({ item, saving, onSave }: RouteReviewCellProps) {
   const [draft, setDraft] = useState(item.note ?? '');
 
   const commit = async () => {
+    if (saving) return;
     if (await onSave(item.route_id, item.status, draft.trim() || null)) setOpen(false);
   };
 

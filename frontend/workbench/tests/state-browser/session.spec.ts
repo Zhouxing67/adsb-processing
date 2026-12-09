@@ -13,7 +13,7 @@ function detail(key: string, page: number, expanded: boolean) {
   };
 }
 async function setup(page: Page) {
-  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, revision: 1 } }));
+  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
   await page.route('**/api/match-issues', route => route.fulfill({ json: { count: 0, flight_keys: [] } }));
   await page.route('**/api/matches**', route => route.fulfill({ json: { graph_id: 'g', progress, tasks: [] } }));
 }

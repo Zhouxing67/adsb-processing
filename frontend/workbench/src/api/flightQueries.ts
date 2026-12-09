@@ -1,3 +1,4 @@
+import { routeQueryKeys } from './routeQueries';
 import type { FlightCatalogueQuery, FlightSelectionQuery } from '@/api/client';
 import { api } from '@/api/client';
 import type { FlightGeometry } from '@/api/types';
@@ -71,9 +72,16 @@ function invalidateCachedFlightMatches(queryClient: QueryClient, flightKeys: str
 export async function invalidateAfterStandUpdate(queryClient: QueryClient, flightKeys: string[]) {
   if (!flightKeys.length) return;
   invalidateCachedFlightMatches(queryClient, flightKeys);
+  const routeUpdates = Promise.all([
+    queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
+    queryClient.invalidateQueries({ queryKey: routeQueryKeys.flightsAll() }),
+    queryClient.invalidateQueries({ queryKey: routeQueryKeys.anomalies() }),
+    queryClient.invalidateQueries({ queryKey: routeQueryKeys.geometries() }),
+  ]);
   if (flightKeys.length === 1) {
     const [flightKey] = flightKeys;
     await Promise.all([
+      routeUpdates,
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
       queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.details(), flightKey] }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometry(flightKey) }),
@@ -81,6 +89,7 @@ export async function invalidateAfterStandUpdate(queryClient: QueryClient, fligh
     return;
   }
   await Promise.all([
+    routeUpdates,
     queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
     queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
     queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }),

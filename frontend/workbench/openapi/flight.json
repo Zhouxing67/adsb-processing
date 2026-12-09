@@ -30,13 +30,19 @@
             "type": "array"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           }
         },
         "required": [
-          "route_ids",
-          "status"
+          "route_ids"
         ],
         "title": "BatchUpdateRouteReviewRequest",
         "type": "object"
@@ -52,8 +58,15 @@
             "type": "array"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           },
           "updated_count": {
             "title": "Updated Count",
@@ -289,11 +302,6 @@
       "DetectRouteAnomaliesRequest": {
         "additionalProperties": false,
         "properties": {
-          "all_graphs": {
-            "default": false,
-            "title": "All Graphs",
-            "type": "boolean"
-          },
           "movement": {
             "anyOf": [
               {
@@ -2009,44 +2017,6 @@
         "title": "ODCandidate",
         "type": "object"
       },
-      "ODExportRow": {
-        "additionalProperties": false,
-        "properties": {
-          "effective_runway": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective Runway"
-          },
-          "effective_stand": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective Stand"
-          },
-          "flight_key": {
-            "title": "Flight Key",
-            "type": "string"
-          }
-        },
-        "required": [
-          "flight_key",
-          "effective_stand",
-          "effective_runway"
-        ],
-        "title": "ODExportRow",
-        "type": "object"
-      },
       "ODReviewRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2951,6 +2921,17 @@
             "title": "Flight Mode",
             "type": "boolean"
           },
+          "graph_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph Id"
+          },
           "node_count": {
             "title": "Node Count",
             "type": "integer"
@@ -3121,6 +3102,7 @@
               "anyOf": [
                 {
                   "enum": [
+                    "none",
                     "any",
                     "stand",
                     "runway",
@@ -3417,6 +3399,7 @@
               "anyOf": [
                 {
                   "enum": [
+                    "none",
                     "any",
                     "stand",
                     "runway",
@@ -4271,58 +4254,6 @@
         "summary": "Review Endpoints"
       }
     },
-    "/api/od-review/export": {
-      "post": {
-        "operationId": "export_od_api_od_review_export_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FlightKeysRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ODExportRow"
-                  },
-                  "title": "Response Export Od Api Od Review Export Post",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error response"
-          }
-        },
-        "summary": "Export Od"
-      }
-    },
     "/api/od-review/preview": {
       "post": {
         "operationId": "review_preview_api_od_review_preview_post",
@@ -4459,16 +4390,6 @@
               ],
               "title": "Status"
             }
-          },
-          {
-            "in": "query",
-            "name": "all_graphs",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "All Graphs",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -4586,16 +4507,6 @@
                 }
               ],
               "title": "Status"
-            }
-          },
-          {
-            "in": "query",
-            "name": "all_graphs",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "All Graphs",
-              "type": "boolean"
             }
           },
           {

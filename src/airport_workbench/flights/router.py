@@ -25,7 +25,6 @@ from .schemas import (
     MatchStatusResponse,
     MatchSubmissionResponse,
     ODCandidate,
-    ODExportRow,
     ODReviewRequest,
     ODReviewResult,
     RouteFlightsResponse,
@@ -72,14 +71,6 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
 
 def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
     router = APIRouter()
-
-    @router.post("/api/od-review/export")
-    def export_od(body: FlightKeysRequest) -> list[ODExportRow]:
-        if len(body.flight_keys) > 1000:
-            raise HTTPException(422, "每次最多导出 1000 班")
-        return [
-            ODExportRow.model_validate(row) for row in flight_workbench.od_export(body.flight_keys)
-        ]
 
     @router.post("/api/od-review/preview")
     def review_preview(body: FlightKeysRequest) -> dict[str, list[ODCandidate]]:

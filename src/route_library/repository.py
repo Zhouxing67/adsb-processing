@@ -360,14 +360,15 @@ class RouteLibraryRepository:
             by_id = {row.route_id: _row_to_entry(row, counts.get(row.route_id, 0)) for row in rows}
             return [by_id[route_id] for route_id in deduped if route_id in by_id]
 
-    def list_flight_matches(self, route_id: str) -> list[tuple[str, str]]:
+    def list_flight_matches(
+        self, route_id: str, *, graph_id: str | None = None
+    ) -> list[tuple[str, str]]:
         """Return all deduplicated ``(movement, flight_id)`` pairs matching ``route_id``."""
+        statement = select(_MR.movement, _MR.flight_id).where(_MR.route_id == route_id)
+        if graph_id is not None:
+            statement = statement.where(_MR.graph_id == graph_id)
         with self._database.session() as session:
-            rows = session.execute(
-                select(_MR.movement, _MR.flight_id)
-                .where(_MR.route_id == route_id)
-                .order_by(_MR.movement, _MR.flight_id)
-            ).all()
+            rows = session.execute(statement.order_by(_MR.movement, _MR.flight_id)).all()
             return [(str(movement), str(flight_id)) for movement, flight_id in rows]
 
     def list_active_od_keys(self, graph_id: str) -> list[tuple[str, str, str]]:
@@ -647,6 +648,7 @@ class RouteLibraryRepository:
         *,
         note: str | None = None,
         clear_note: bool = False,
+        graph_id: str | None = None,
     ) -> RouteEntry:
         """Update review status and note for an existing route."""
         normalized_status = RouteStatus(status).value
@@ -656,13 +658,11 @@ class RouteLibraryRepository:
             values["note"] = None
         elif note is not None:
             values["note"] = note
+        statement = update(RouteLibraryRow).where(RouteLibraryRow.route_id == route_id)
+        if graph_id is not None:
+            statement = statement.where(RouteLibraryRow.graph_id == graph_id)
         with self._database.session(write=True) as session:
-            updated_row = session.scalar(
-                update(RouteLibraryRow)
-                .where(RouteLibraryRow.route_id == route_id)
-                .values(**values)
-                .returning(RouteLibraryRow)
-            )
+            updated_row = session.scalar(statement.values(**values).returning(RouteLibraryRow))
             if updated_row is None:
                 raise KeyError(f"Unknown route_id: {route_id!r}")
             counts = _flight_counts_for_routes(session, [route_id])
@@ -671,28 +671,33 @@ class RouteLibraryRepository:
     def batch_update_status(
         self,
         route_ids: Sequence[str],
-        status: RouteStatus | str,
+        status: RouteStatus | str | None,
         *,
         note: str | None = None,
         clear_note: bool = False,
+        graph_id: str | None = None,
     ) -> list[str]:
         """Update review status for multiple routes in one write transaction."""
         deduped = list(dict.fromkeys(route_ids))
         if not deduped:
             return []
-        normalized_status = RouteStatus(status).value
+        normalized_status = RouteStatus(status).value if status is not None else None
         now = datetime.now(timezone.utc)
-        values: dict[str, Any] = {"status": normalized_status, "updated_at": now}
+        values: dict[str, Any] = {"updated_at": now}
+        if normalized_status is not None:
+            values["status"] = normalized_status
         if clear_note:
             values["note"] = None
         elif note is not None:
             values["note"] = note
+        statement = update(RouteLibraryRow).where(
+            RouteLibraryRow.route_id == any_(cast(deduped, ARRAY(Text)))
+        )
+        if graph_id is not None:
+            statement = statement.where(RouteLibraryRow.graph_id == graph_id)
         with self._database.session(write=True) as session:
             updated_ids = session.scalars(
-                update(RouteLibraryRow)
-                .where(RouteLibraryRow.route_id == any_(cast(deduped, ARRAY(Text))))
-                .values(**values)
-                .returning(RouteLibraryRow.route_id)
+                statement.values(**values).returning(RouteLibraryRow.route_id)
             ).all()
             updated_set = set(updated_ids)
             return [route_id for route_id in deduped if route_id in updated_set]

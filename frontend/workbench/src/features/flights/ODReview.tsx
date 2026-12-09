@@ -1,3 +1,7 @@
+import { Check } from '@phosphor-icons/react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { IconActionButton } from '@/components/ui/workbench-shell';
+import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
@@ -69,21 +73,54 @@ export function ODDetail({ flightKey, movement, candidates, splitView }: {
   </div>;
 }
 
-function csvCell(value: string | null) {
-  let text = value ?? '';
-  if (/^[=+@\-\t\r]/.test(text)) text = "'" + text;
-  return '"' + text.replaceAll('"', '""') + '"';
+export function ODRowActions({ flightKey, candidates }: { flightKey: string; candidates: ODCandidate[] }) {
+  const [open, setOpen] = useState(false);
+  const refresh = useReviewRefresh();
+  const pending = candidates.filter(candidate => candidate.state !== 'accepted' && candidate.state !== 'rejected');
+  const review = useMutation({
+    mutationFn: (candidate: ODCandidate) => api.reviewOD({
+      action: 'accepted', bulk: false,
+      targets: [{ flight_key: flightKey, field: candidate.field, token: candidate.token }],
+    }),
+    onSuccess: async result => {
+      showStatus(result.updated ? '已采纳候选' : '候选已变化，请重新核对');
+      setOpen(false);
+      await refresh();
+    },
+    onError: error => showError(error.message),
+  });
+  return <Popover open={open} onOpenChange={setOpen}>
+    <PopoverTrigger asChild>
+      <IconActionButton label="采纳候选" tooltip="采纳候选" disabled={!pending.length}>
+        <Check className="h-3.5 w-3.5" />
+      </IconActionButton>
+    </PopoverTrigger>
+    <PopoverContent align="end" className="w-56 space-y-2 p-3">
+      <div className="text-xs font-semibold">采纳候选</div>
+      {pending.map(candidate => <div key={candidate.field} className="flex items-center justify-between gap-2 text-xs">
+        <span>{OD_FIELD_LABELS[candidate.field]} {candidate.value}</span>
+        <Button size="xs" variant="outline" disabled={!candidate.can_accept || review.isPending}
+          onClick={() => review.mutate(candidate)}>采纳{OD_FIELD_LABELS[candidate.field]}</Button>
+      </div>)}
+    </PopoverContent>
+  </Popover>;
 }
 
-export function ODBulk({ selection }: { selection: ReadonlySet<string> }) {
+export function ODBulk({ selection, disabled = false, getSelected }: {
+  selection: ReadonlySet<string>; disabled?: boolean; getSelected(): string[] | null;
+}) {
   const refresh = useReviewRefresh();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [message, setMessage] = useState('');
   const task = useMutation({
-    mutationFn: async (op: Field | Preview | 'export') => {
+    mutationFn: async (op: Field | Preview) => {
       setMessage('');
+      const keys = getSelected();
+      if (disabled || !keys?.length) throw new Error('选择尚未校验');
       if (typeof op === 'object') {
-        const { targets, count } = op;
+        const allowed = new Set(keys);
+        const targets = op.targets.filter(target => allowed.has(target.flight_key));
+        const count = targets.length;
         setPreview(null);
         let updated = 0;
         try {
@@ -98,38 +135,20 @@ export function ODBulk({ selection }: { selection: ReadonlySet<string> }) {
         } finally { await refresh(); }
         return;
       }
-      const keys = [...selection];
       const targets: Target[] = [];
-      const lines = ['航班键,机位,跑道'];
       for (let start = 0; start < keys.length; start += limit) {
-        const batch = keys.slice(start, start + limit);
-        if (op === 'export') {
-          for (const row of await api.exportOD(batch)) {
-            lines.push([row.flight_key, row.effective_stand, row.effective_runway].map(csvCell).join(','));
-          }
-        } else {
-          for (const [flight_key, candidates] of Object.entries(await api.previewOD(batch))) {
-            const c = candidates.find(item => item.field === op && item.state === 'ready');
-            if (c) targets.push({ flight_key, field: op, token: c.token });
-          }
+        for (const [flight_key, candidates] of Object.entries(await api.previewOD(keys.slice(start, start + limit)))) {
+          const candidate = candidates.find(item => item.field === op && item.state === 'ready');
+          if (candidate) targets.push({ flight_key, field: op, token: candidate.token });
         }
       }
-      if (op === 'export') {
-        const url = URL.createObjectURL(new Blob(['\uFEFF', lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = '航班OD.csv';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      } else if (targets.length) setPreview({ field: op, targets, count: keys.length });
+      if (targets.length) setPreview({ field: op, targets, count: keys.length });
       else setMessage('所选航班没有可批量采纳的候选。');
     },
   });
-  if (!selection.size && !message && !preview) return null;
-  return <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-xs">
-    {(['stand', 'runway'] as const).map(field => <Button key={field} size="xs" variant="outline"
-      disabled={!selection.size || task.isPending} onClick={() => task.mutate(field)}>采纳{OD_FIELD_LABELS[field]}</Button>)}
-    <Button size="xs" variant="ghost" disabled={!selection.size || task.isPending} onClick={() => task.mutate('export')}>导出 OD</Button>
+  return <div className="flex flex-wrap items-center gap-1.5 text-xs">
+    {(['stand', 'runway'] as const).map(field => <Button key={field} size="sm" variant="outline"
+      disabled={disabled || !selection.size || task.isPending} onClick={() => task.mutate(field)}>批量采纳{OD_FIELD_LABELS[field]}</Button>)}
     <span role="status">{task.isPending ? '处理中…' : message}</span>
     {task.error && <span role="alert" className="text-destructive">{task.error.message}</span>}
     <AlertDialog open={Boolean(preview)} onOpenChange={open => { if (!open) setPreview(null); }}>
@@ -138,7 +157,7 @@ export function ODBulk({ selection }: { selection: ReadonlySet<string> }) {
           <AlertDialogDescription>所选 {preview?.count} 班中，{preview?.targets.length} 班符合条件。每班使用各自的候选值。</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel>
-          <AlertDialogAction onClick={() => preview && task.mutate(preview)}>确认采纳</AlertDialogAction>
+          <AlertDialogAction disabled={disabled || !selection.size || task.isPending} onClick={() => preview && task.mutate(preview)}>确认采纳</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

@@ -49,6 +49,7 @@ class StandRepository:
                     update(FlightRow)
                     .where(FlightRow.movement == movement, FlightRow.flight_id == flight_id)
                     .values(
+                        od_review=FlightRow.od_review.op("-")(cast("stand", Text)),
                         stand=stand,
                         stand_count=stand_count,
                         conflict_fields=FlightRow.conflict_fields.op("-")(
@@ -81,6 +82,7 @@ class StandRepository:
                     update(FlightRow)
                     .where(tuple_(FlightRow.movement, FlightRow.flight_id).in_(deduped))
                     .values(
+                        od_review=FlightRow.od_review.op("-")(cast("stand", Text)),
                         stand=stand,
                         stand_count=stand_count,
                         conflict_fields=FlightRow.conflict_fields.op("-")(stand_col_expr),

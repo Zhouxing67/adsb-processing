@@ -23,7 +23,7 @@ export function BatchStandPopover({
   onBatchSaveStand,
 }: BatchStandPopoverProps) {
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState('');
+  const [value, setValue] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -41,10 +41,13 @@ export function BatchStandPopover({
   }, [search, standOptions]);
 
   const handleSave = async () => {
+    if (saving || value === null) return;
     setSaving(true);
     try {
       await onBatchSaveStand(value.trim() || null);
       setOpen(false);
+    } catch {
+      // The caller reports the failure; keep this draft open for retry.
     } finally {
       setSaving(false);
     }
@@ -56,7 +59,7 @@ export function BatchStandPopover({
       onOpenChange={nextOpen => {
         setOpen(nextOpen);
         if (nextOpen) {
-          setValue('');
+          setValue(null);
           setSearch('');
         }
       }}
@@ -82,15 +85,16 @@ export function BatchStandPopover({
           />
           <ScrollArea className="h-44">
             <RadioGroup
-              value={value || '__empty__'}
+              value={value === null ? '__keep__' : value || '__empty__'}
               onValueChange={next => {
-                const resolved = next === '__empty__' ? '' : next;
+                const resolved = next === '__keep__' ? null : next === '__empty__' ? '' : next;
                 setValue(resolved);
                 standPreviewActions.setPreviewStand(resolved || null);
               }}
               onMouseLeave={() => standPreviewActions.setPreviewStand(value || null)}
               className="gap-0.5 pr-2"
             >
+              <Label className="flex items-center gap-2 px-2 py-1 font-normal"><RadioGroupItem value="__keep__" />保持不变</Label>
               {editableStands.map(stand => {
                 const label = stand || '空机位';
                 return (
@@ -110,7 +114,7 @@ export function BatchStandPopover({
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
               取消
             </Button>
-            <Button variant="default" size="sm" disabled={saving} onClick={() => void handleSave()}>
+            <Button variant="default" size="sm" disabled={saving || value === null} onClick={() => void handleSave()}>
               保存
             </Button>
           </PopoverFooter>

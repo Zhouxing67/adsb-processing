@@ -4,9 +4,7 @@ import type { RouteList, StandCluster } from '@/api/types';
 import { formatClusterLabel } from '@/domain/features';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { MultiSelectFilter } from '@/components/ui/multi-select-filter';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Toggle } from '@/components/ui/toggle';
@@ -25,7 +23,6 @@ export interface RouteFilters {
   runways: string[];
   runwayInterfaceNodes: string[];
   status: string;
-  allGraphs: boolean;
 }
 
 export const defaultRouteFilters: RouteFilters = {
@@ -36,7 +33,6 @@ export const defaultRouteFilters: RouteFilters = {
   runways: [],
   runwayInterfaceNodes: [],
   status: '',
-  allGraphs: false,
 };
 
 interface RouteFilterBarProps {
@@ -234,13 +230,7 @@ export function RouteFilterBar({
           })}
         </div>
 
-        <Label className="flex cursor-pointer items-center gap-1.5 font-normal text-muted-foreground hover:text-foreground">
-          <Checkbox
-            checked={filters.allGraphs}
-            onCheckedChange={checked => onImmediatePatch({ allGraphs: checked === true })}
-          />
-          <span>显示全部图版本</span>
-        </Label>
+
       </div>
 
       {error && (

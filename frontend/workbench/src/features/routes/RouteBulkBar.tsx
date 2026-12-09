@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Checks as CheckCheck, MinusCircle as MapPinOff, MapPinPlus, ArrowsClockwise as RefreshCw, ShieldWarning as ShieldAlert, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -10,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { RouteStatusRadioGroup } from './RouteReviewCells';
 
 interface RouteBulkBarProps {
+  selectionBlocked?: boolean;
   selectedCount: number;
   selectedOnMapCount: number;
   selectablePageCount: number;
@@ -27,10 +29,11 @@ interface RouteBulkBarProps {
   onRemoveSelectedFromMap(): void;
   onCancelAddToMap(): void;
   onDetectSelectedAnomalies(): void;
-  onBatchReview(status: string, note?: string | null): Promise<boolean>;
+  onBatchReview(status: string | null, note?: string | null): Promise<boolean>;
 }
 
 export function RouteBulkBar({
+  selectionBlocked = false,
   selectedCount,
   selectedOnMapCount,
   selectablePageCount,
@@ -51,13 +54,16 @@ export function RouteBulkBar({
   onBatchReview,
 }: RouteBulkBarProps) {
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [draftStatus, setDraftStatus] = useState<string>('verified');
+  const [draftStatus, setDraftStatus] = useState<string>('__keep__');
   const [draftNote, setDraftNote] = useState('');
-  const [clearNote, setClearNote] = useState(false);
+  const [noteMode, setNoteMode] = useState('keep');
+  const canSubmit = (draftStatus !== '__keep__' || noteMode !== 'keep')
+    && (noteMode !== 'set' || Boolean(draftNote.trim()));
 
   const handleCommitBatchReview = async () => {
-    const normalizedNote = clearNote ? null : draftNote.trim() || undefined;
-    if (await onBatchReview(draftStatus, normalizedNote)) {
+    if (selectionBlocked || batchSavingReview || !selectedCount || !canSubmit) return;
+    const normalizedNote = noteMode === 'clear' ? null : noteMode === 'set' ? draftNote.trim() : undefined;
+    if (await onBatchReview(draftStatus === '__keep__' ? null : draftStatus, normalizedNote)) {
       setReviewOpen(false);
     }
   };
@@ -123,7 +129,7 @@ export function RouteBulkBar({
         <Button
           variant={selectedCount > 0 ? 'default' : 'outline'}
           size="sm"
-          disabled={!selectedCount || Boolean(addingProgress)}
+          disabled={selectionBlocked || !selectedCount || Boolean(addingProgress)}
           onClick={onAddSelectedToMap}
         >
           <MapPinPlus className="h-3.5 w-3.5" />
@@ -144,9 +150,9 @@ export function RouteBulkBar({
           open={reviewOpen}
           onOpenChange={next => {
             if (next) {
-              setDraftStatus('verified');
+              setDraftStatus('__keep__');
               setDraftNote('');
-              setClearNote(false);
+              setNoteMode('keep');
             }
             setReviewOpen(next);
           }}
@@ -155,40 +161,42 @@ export function RouteBulkBar({
             <Button
               variant="outline"
               size="sm"
-              disabled={!selectedCount || Boolean(addingProgress) || batchSavingReview}
-              title="批量设定已选路径的审校状态"
+              disabled={selectionBlocked || !selectedCount || Boolean(addingProgress) || batchSavingReview}
+              title="批量编辑路径"
             >
               <CheckCheck className="h-3.5 w-3.5" />
-              <span>{batchSavingReview ? '审校中…' : '批量设状态'}</span>
+              <span>{batchSavingReview ? '审校中…' : '批量编辑'}</span>
             </Button>
           </PopoverTrigger>
           {reviewOpen && (
             <PopoverContent align="end" className="w-60 space-y-2.5 p-3">
               <div>
-                <div className="text-xs font-semibold text-foreground">批量设定状态</div>
+                <div className="text-xs font-semibold text-foreground">批量编辑路径</div>
                 <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
                   将对已选 {selectedCount} 条路径生效
                 </div>
               </div>
-              <RouteStatusRadioGroup value={draftStatus} onValueChange={setDraftStatus} />
+              <RouteStatusRadioGroup value={draftStatus} onValueChange={setDraftStatus} allowKeep disabled={batchSavingReview} />
+              <Select value={noteMode} onValueChange={setNoteMode} disabled={batchSavingReview}>
+                <SelectTrigger aria-label="备注操作">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="keep">保持备注</SelectItem>
+                  <SelectItem value="set">设置备注</SelectItem>
+                  <SelectItem value="clear">清空备注</SelectItem>
+                </SelectContent>
+              </Select>
               <Input
                 aria-label="备注"
                 placeholder="新备注"
-                disabled={clearNote || batchSavingReview}
+                disabled={noteMode !== 'set' || batchSavingReview}
                 value={draftNote}
                 onChange={event => setDraftNote(event.target.value)}
                 onKeyDown={event => {
                   if (event.key === 'Enter') void handleCommitBatchReview();
                 }}
               />
-              <Label className="flex items-center gap-2 font-normal">
-                <Checkbox
-                  checked={clearNote}
-                  disabled={batchSavingReview}
-                  onCheckedChange={checked => setClearNote(checked === true)}
-                />
-                清空备注
-              </Label>
               <PopoverFooter>
                 <Button variant="ghost" size="sm" onClick={() => setReviewOpen(false)}>
                   取消
@@ -196,7 +204,7 @@ export function RouteBulkBar({
                 <Button
                   variant="default"
                   size="sm"
-                  disabled={batchSavingReview || !selectedCount}
+                  disabled={selectionBlocked || batchSavingReview || !selectedCount || !canSubmit}
                   onClick={() => void handleCommitBatchReview()}
                 >
                   应用
@@ -208,7 +216,7 @@ export function RouteBulkBar({
         <Button
           variant="outline"
           size="sm"
-          disabled={!selectedCount || Boolean(addingProgress) || detectingAnomalies}
+          disabled={selectionBlocked || !selectedCount || Boolean(addingProgress) || detectingAnomalies}
           title="检测闭合环路"
           onClick={onDetectSelectedAnomalies}
         >
@@ -218,7 +226,7 @@ export function RouteBulkBar({
         <Button
           variant="outline"
           size="sm"
-          disabled={!selectedOnMapCount || Boolean(addingProgress)}
+          disabled={selectionBlocked || !selectedOnMapCount || Boolean(addingProgress)}
           onClick={onRemoveSelectedFromMap}
         >
           <MapPinOff className="h-3.5 w-3.5" />

@@ -1,6 +1,8 @@
+import { useRetainedFlightRows } from './useRetainedFlightRows';
+import { useTableMemory } from '@/features/shared/useTableMemory';
 import { api } from '@/api/client';
 import type { FlightItem } from '@/api/types';
-import { useMatchIssues, useStandClusters } from '@/api/useWorkbenchQueries';
+import { useMatchIssues, useStandClusters, useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { isAborted } from '@/features/map/mapEntries';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
@@ -11,12 +13,11 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
 
-import type { TableSortState } from '@/components/ui/workbench-shell';
 import { cycleTableSort } from '@/components/ui/workbench-shell';
 import { useMapBatchLoader } from '@/features/map/useMapBatchLoader';
 import { copyToClipboard } from '@/lib/clipboard';
 import type { FlightFilters, FlightSortColumn } from '@/state/flights/storage';
-import { defaultFlightFilters, patchStoredFlightState, readStoredFlightState } from '@/state/flights/storage';
+import { defaultFlightFilters } from '@/state/flights/storage';
 import { matchSelectionActions, useMatchSelectionStore } from '@/state/flights/useMatchSelectionStore';
 import type { MapFlightInput } from '@/state/map/useMapLayerStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
@@ -34,6 +35,8 @@ import {
 
 import type { FlightPanelProps } from './flightPanelTypes';
 
+const FLIGHT_SORT_COLUMNS: readonly FlightSortColumn[] = ['point_count', 'start_time'];
+
 type ControllerOptions = Required<Pick<FlightPanelProps, 'active' | 'splitView' | 'onOpenDetail' | 'submitMatches'>>;
 
 export function useFlightPanelController({ active, splitView, onOpenDetail, submitMatches }: ControllerOptions) {
@@ -44,26 +47,10 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const queryClient = useQueryClient();
   const { loadFlight, loadFlightsBatch } = useMapEntries();
 
-  const saved = useMemo(readStoredFlightState, []);
-  const initialFilters = useMemo(
-    () => ({
-      ...defaultFlightFilters,
-      ...saved.filters,
-      clusterIds: Array.isArray(saved.filters?.clusterIds) ? saved.filters.clusterIds : [],
-      stands: saved.filters?.stands ?? [],
-      runways: saved.filters?.runways ?? [],
-    }),
-    [saved],
+  const graph = useWorkbenchState()?.graph_id;
+  const { filters, setFilters, page, setPage: setStoredPage, pageSize, setPageSize, sort, setSort } = useTableMemory(
+    'flights', graph, defaultFlightFilters, FLIGHT_SORT_COLUMNS,
   );
-  const [filters, setFilters] = useState<FlightFilters>(initialFilters);
-  const [page, setPage] = useState(Number.isInteger(saved.page) && saved.page! > 0 ? saved.page! : 1);
-  const [pageSize, setPageSize] = useState(
-    Number.isInteger(saved.pageSize) && saved.pageSize! > 0 ? saved.pageSize! : 20,
-  );
-  const [sort, setSort] = useState<TableSortState<FlightSortColumn>>(() => ({
-    sortBy: saved.sortBy === 'point_count' || saved.sortBy === 'start_time' ? saved.sortBy : null,
-    sortDir: saved.sortDir === 'asc' ? 'asc' : 'desc',
-  }));
   const [error, setError] = useState('');
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState>(null);
   const { updateIssues, isPending: mutatingIssues } = useMatchIssueMutation();
@@ -77,15 +64,47 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const catalogueQuery = useQuery({
     queryKey: flightQueryKeys.catalogue(queryParams),
     queryFn: ({ signal }) => api.catalogue(queryParams, signal),
-    enabled: active,
+    enabled: active && Boolean(graph),
     placeholderData: keepPreviousData,
   });
   const catalogue = catalogueQuery.data ?? null;
   const loading = catalogueQuery.isFetching;
-  const pageError = usePageRecovery(catalogueQuery.error, setPage);
+  const pageError = usePageRecovery(catalogueQuery.error, setStoredPage);
   const catalogueError = catalogueQuery.error && !pageError
     ? catalogueQuery.error instanceof Error ? catalogueQuery.error.message : '航班目录加载失败'
     : '';
+  const retentionScope = JSON.stringify([graph, paramsFor(filters, standClusters), pageSize, sort]);
+  const retained = useRetainedFlightRows(retentionScope, catalogue?.items ?? [], paramsFor(filters, standClusters));
+  const clearRetained = retained.clear;
+  const captureRetained = retained.capture;
+  const setPage = useCallback((next: number) => {
+    clearRetained();
+    setStoredPage(next);
+  }, [clearRetained, setStoredPage]);
+  const refreshCatalogue = useCallback(async () => {
+    clearRetained();
+    await queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() });
+  }, [clearRetained, queryClient]);
+  const allPageSelected = useMemo(
+    () => Boolean(catalogue?.items.length) && catalogue!.items.every(item => matchSelection.has(item.flight_key)),
+    [catalogue, matchSelection],
+  );
+
+  const selectionParams = paramsFor(filters, standClusters);
+  const filteredSelection = useFilteredSelection({
+    queryKey: flightQueryKeys.filteredSelection(selectionParams),
+    fetchKeys: async signal => {
+      const result = await api.filteredFlights(selectionParams, signal);
+      return { keys: result.flight_keys, count: result.count };
+    },
+    selected: matchSelection, unitLabel: '航班',
+    revision: catalogueQuery.dataUpdatedAt, refreshing: catalogueQuery.isFetching || catalogueQuery.isError,
+    scope: catalogue?.graph_id, clear: () => matchSelectionActions.setSelection([]),
+    merge: matchSelectionActions.mergeSelection, remove: matchSelectionActions.removeSelection, onError: setError,
+  });
+
+  const getSelected = filteredSelection.getSelected;
+
   const invalidateCatalogues = useCallback(
     async () => {
       await queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() });
@@ -102,18 +121,14 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
 
   useEffect(() => setError(''), [queryParams]);
 
-  useEffect(() => {
-    patchStoredFlightState({ filters, page, pageSize, sortBy: sort.sortBy, sortDir: sort.sortDir });
-  }, [filters, page, pageSize, sort]);
-
   const toggleSort = useCallback((column: FlightSortColumn) => {
     setSort(current => cycleTableSort(current, column));
     setPage(1);
-  }, []);
+  }, [setPage, setSort]);
 
   const mutateIssues = async (mode: 'add' | 'remove') => {
-    const keys = [...matchSelection];
-    if (!keys.length) return;
+    const keys = getSelected();
+    if (!keys?.length) return;
     const res = await updateIssues({ mode, keys });
     if (res) showStatus(mode === 'add'
       ? `异常归档完成：新增 ${res.inserted} 条，已存在 ${res.existing} 条`
@@ -124,14 +139,14 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     setError('');
     setFilters(nextFilters);
     setPage(1);
-  }, []);
+  }, [setFilters, setPage]);
 
   const resetFilters = useCallback(() => {
     const value = { ...defaultFlightFilters, maximum: catalogue?.dataset_max_points ?? null };
     setFilters(value);
     setPage(1);
     setError('');
-  }, [catalogue?.dataset_max_points]);
+  }, [catalogue?.dataset_max_points, setFilters, setPage]);
 
   const applyFilterPatch = useCallback(
     (patch: Partial<FlightFilters>) => {
@@ -139,7 +154,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
       setPage(1);
       setError('');
     },
-    [],
+    [setFilters, setPage],
   );
 
   const toggleMap = useCallback(async (item: FlightItem) => {
@@ -190,7 +205,9 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   });
 
   const addSelectedToMap = () => {
-    const pending = [...matchSelection]
+    const keys = getSelected();
+    if (!keys?.length) return;
+    const pending = keys
       .filter(key => !mapFlights.has(key))
       .map(flight_key => ({ flight_key }));
     if (!pending.length) {
@@ -205,15 +222,19 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
 
   const saveStand = useCallback(async (flightKey: string, standValue: string | null) => {
     try {
+      const retain = captureRetained(flightKey);
       await api.updateStand(flightKey, standValue);
+      retain();
       await invalidateAfterStandUpdate(queryClient, [flightKey]);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '机位保存失败');
+      throw failure;
     }
-  }, [queryClient]);
+  }, [queryClient, captureRetained]);
 
   const batchSaveStand = useCallback(async (standValue: string | null) => {
-    const keys = [...useMatchSelectionStore.getState().matchSelection];
+    const keys = getSelected();
+    if (!keys) throw new Error('选择尚未校验');
     if (!keys.length) return;
     const { updated, completedKeys, failedError } = await updateStandsInBatches(keys, standValue);
     if (completedKeys.length > 0) {
@@ -221,16 +242,18 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     }
     if (failedError !== null) {
       const message = failedError instanceof Error ? failedError.message : '批量修改机位失败';
+      matchSelectionActions.removeSelection(completedKeys);
       setError(updated > 0 ? `已更新 ${updated} 条航班机位，剩余批次失败：${message}` : message);
-      return;
+      throw new Error(message);
     }
     showStatus(`已更新 ${updated} 条航班机位`);
-  }, [queryClient]);
+  }, [queryClient, getSelected]);
 
-  const requestSubmit = useCallback((keys = [...useMatchSelectionStore.getState().matchSelection], force = false) => {
-    if (!keys.length) return;
-    setConfirmDialog({ kind: 'match', keys, force });
-  }, []);
+  const requestSubmit = useCallback((requestedKeys?: string[], force = false) => {
+    const keys = requestedKeys ?? getSelected();
+    if (!keys?.length) return;
+    setConfirmDialog({ kind: 'match', keys, force, selectionBased: requestedKeys === undefined });
+  }, [getSelected]);
 
   const handleToggleMatch = useCallback((key: string, checked: boolean) => {
     matchSelectionActions.toggleMatch({ key, checked });
@@ -264,29 +287,16 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     setConfirmDialog(null);
     if (!dialog || dialog.kind !== 'match') return;
     try {
-      await submitMatches(dialog.keys, dialog.force);
+      const selected = dialog.selectionBased ? getSelected() : dialog.keys;
+      if (selected === null) return;
+      const keys = dialog.keys.filter(key => selected.includes(key));
+      if (!keys.length) return;
+      await submitMatches(keys, dialog.force);
       await invalidateCatalogues();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '任务提交失败');
     }
   };
-
-  const allPageSelected = useMemo(
-    () => Boolean(catalogue?.items.length) && catalogue!.items.every(item => matchSelection.has(item.flight_key)),
-    [catalogue, matchSelection],
-  );
-
-  const selectionParams = paramsFor(filters, standClusters);
-  const filteredSelection = useFilteredSelection({
-    queryKey: flightQueryKeys.filteredSelection(selectionParams),
-    fetchKeys: async signal => {
-      const result = await api.filteredFlights(selectionParams, signal);
-      return { keys: result.flight_keys, count: result.count };
-    },
-    selected: matchSelection, allPageSelected,
-    pageCount: catalogue?.items.length ?? 0, total: catalogue?.total ?? 0, unitLabel: '航班',
-    merge: matchSelectionActions.mergeSelection, remove: matchSelectionActions.removeSelection, onError: setError,
-  });
 
   const datasetMax = catalogue?.dataset_max_points ?? null;
   const advancedActiveCount = useMemo(
@@ -299,7 +309,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   );
 
   return {
-    standClusters, catalogue, filters, error, setError, catalogueError,
+    standClusters, catalogue, displayRows: retained.rows, refreshCatalogue, filters, error: error || retained.error, setError, catalogueError,
     issueKeys, issuesLoaded, advancedActiveCount, activeChips,
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked,
     mutatingIssues, mapLoader, toggleFiltered: filteredSelection.toggle,
@@ -307,6 +317,6 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand,
     handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
     pageSize, setPage, setPageSize, confirmDialog, setConfirmDialog,
-    executeConfirm,
+    executeConfirm, selectionBlocked: filteredSelection.blocked, getSelected: filteredSelection.getSelected,
   };
 }

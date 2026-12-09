@@ -475,7 +475,7 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
 
 
 
-def test_od_review_is_field_scoped_and_rechecks_evidence():
+def test_od_review_writes_flight_fields_and_preserves_explicit_decisions():
     from sqlalchemy import text
 
     key = database_flight_key("departure", "missing")
@@ -534,21 +534,27 @@ def test_od_review_is_field_scoped_and_rechecks_evidence():
         assert wb.review_od([target(ready)], "accepted", bulk=True) == 1
         assert wb.review_od([target(ready)], "accepted", bulk=True) == 0
         assert candidate("runway")["state"] == "recheck"
-        filters = FlightFilter(od_field="stand", od_state="accepted", stands=("010",))
+        filters = FlightFilter(od_state="accepted", stands=("010",))
         assert wb.filtered_keys(filters)["flight_keys"] == [key]
         row = wb.catalogue(filters)["items"][0]
         assert row["effective_stand"] == "010"
-        assert row["stand_position"] is None
-        assert wb.od_export([key])[0]["effective_stand"] == "010"
+        assert row["stand_position"] == "010"
+        assert wb.detail(key)["summary"]["stand_position"] == "010"
         with wb.flight_database.postgres.session(write=True) as session:
             session.execute(
                 text("UPDATE public.route_library SET status = 'rejected' WHERE route_id = 'route'")
             )
-        blocked = candidate("stand")
-        assert blocked["state"] == "recheck" and blocked["reason"] == "rejected_route"
-        assert wb.od_export([key])[0]["effective_stand"] is None
-        assert wb.review_od([target(blocked)], "accepted", bulk=False) == 0
-        assert wb.review_od([target(blocked)], "undo", bulk=False) == 1
+        accepted = candidate("stand")
+        assert accepted["state"] == "accepted"
+        assert wb.detail(key)["summary"]["stand_position"] == "010"
+        assert wb.filtered_keys(FlightFilter(od_field="stand"))["count"] == 0
+        assert wb.filtered_keys(FlightFilter(stands=("",)))["count"] == 0
+        assert wb.review_od([target(accepted)], "accepted", bulk=False) == 0
+        assert wb.review_od([target(accepted)], "undo", bulk=False) == 1
+        assert wb.catalogue()["items"][0]["stand_position"] is None
+        assert wb.filtered_keys(FlightFilter(od_field="stand"))["count"] == 1
+        with wb.flight_database.postgres.session() as session:
+            assert session.scalar(text("SELECT to_regclass('public.flight_od_candidates')")) is None
     finally:
         wb.close()
 
@@ -870,3 +876,134 @@ def test_batch_loading_is_read_only_and_load_failure_settles_task(monkeypatch):
         assert not tasks.active_keys
     finally:
         workbench.close()
+
+
+@pytest.mark.parametrize("movement", ["departure", "arrival"])
+@pytest.mark.parametrize("first_field", ["stand", "runway"])
+def test_od_completion_writes_both_endpoints_and_undo_is_field_scoped(movement, first_field):
+    wb = FlightWorkbench(SmallGraph(), [flight_with_points("complete", 3)], movement_types=[movement])
+    key = database_flight_key(movement, "complete")
+    graph = wb.match_tasks.graph_id
+    try:
+        wb.flight_database.match_results.upsert_many([FlightMatchResultRecord(
+            graph_id=graph, movement=movement, flight_id="complete", status="success",
+            stand_ref="010", runway_ref="09", edges_json='[["1","2",0]]', coverage_ratio=1.0,
+            diagnostics={"phase1_result": "accepted", "stage": "trajectory", "conflicts": []},
+        )])
+        def review(field, action):
+            c = next(c for c in wb.review_candidates([key])[key] if c["field"] == field)
+            return wb.review_od([{"flight_key": key, "field": field, "token": c["token"]}], action, bulk=False)
+
+        second_field = "runway" if first_field == "stand" else "stand"
+        assert review(first_field, "accepted") == 1
+        assert review(second_field, "accepted") == 1
+        item = wb.catalogue()["items"][0]
+        assert item["stand_position"] == "010"
+        assert item["runway"] == "09"
+        assert wb.filtered_keys(FlightFilter(stands=("010",), runways=("09",)))["count"] == 1
+        loaded = wb.flight_database.observations.flight(movement, "complete")
+        assert loaded.stand_ref == "010"
+        assert loaded.runway_ref == "09"
+        assert review("stand", "undo") == 1
+        item = wb.catalogue()["items"][0]
+        assert item["stand_position"] is None and item["runway"] == "09"
+        assert review("stand", "accepted") == 1
+        wb.update_stand(key, "011")
+        assert all(c["field"] != "stand" for c in wb.review_candidates([key]).get(key, []))
+        assert wb.catalogue()["items"][0]["stand_position"] == "011"
+    finally:
+        wb.close()
+
+
+@pytest.mark.parametrize("criteria", [
+    {"status": "success", "failure_type": "missing_od"},
+    {"status": "failed", "rejected_routes_only": True},
+    {"status": "unmatched", "route_id": "R1"},
+    {"failure_type": "missing_od", "route_id": "R1"},
+    {"status": "unmatched", "conflict_type": "any"},
+    {"status": "failed", "od_state": "ready"},
+    {"failure_type": "missing_od", "od_state": "pending"},
+    {"od_field": "stand", "od_state": "accepted"},
+    {"od_field": "stand", "stands": ("010",)},
+    {"od_field": "runway", "runways": ("09",)},
+])
+def test_contradictory_flight_filters_are_rejected(criteria):
+    with pytest.raises(ValueError):
+        FlightFilter(**criteria).validate(100)
+
+
+@pytest.mark.parametrize("criteria", [
+    {"status": "failed", "failure_type": "missing_od"},
+    {"failure_type": "missing_od"},
+    {"status": "success", "rejected_routes_only": True},
+    {"status": "success", "conflict_type": "both"},
+    {"status": "failed", "conflict_type": "any"},
+    {"status": "unmatched", "od_state": "unavailable"},
+    {"status": "failed", "od_state": "accepted"},
+    {"od_field": "stand", "stands": ("", "010")},
+    {"od_field": "runway", "runways": ("",)},
+    {"issues_only": True, "status": "unmatched"},
+])
+def test_compatible_flight_filters_remain_available(criteria):
+    assert FlightFilter(**criteria).validate(100).max_points == 100
+
+
+
+def test_legacy_od_migration_writes_accepted_values_before_dropping_view():
+    from pathlib import Path as FilePath
+    from sqlalchemy import text
+
+    wb = FlightWorkbench(SmallGraph(), [flight_with_points("legacy", 3)], movement_types=["arrival"])
+    key = database_flight_key("arrival", "legacy")
+    graph = wb.match_tasks.graph_id
+    root = FilePath(__file__).resolve().parents[1]
+    try:
+        decisions = {
+            "stand": {"action": "accepted", "value": "010", "graph_id": graph, "evidence": "old"},
+            "runway": {"action": "accepted", "value": "09", "graph_id": graph, "evidence": "old"},
+        }
+        with wb.flight_database.postgres.session(write=True) as session:
+            session.execute(text("UPDATE public.flights SET stand = '', od_review = CAST(:review AS jsonb)"),
+                            {"review": json.dumps(decisions)})
+            session.connection().exec_driver_sql((root / "sql/schema/test_fixtures/legacy_od_candidates.sql").read_text(encoding="utf-8"))
+        with wb.flight_database.postgres.session(write=True) as session:
+            session.connection().exec_driver_sql((root / "sql/schema/migrate_od_completion.sql").read_text(encoding="utf-8"))
+        row = wb.catalogue()["items"][0]
+        assert row["stand_position"] == "010" and row["runway"] == "09"
+        reviews = wb.review_candidates([key])[key]
+        assert len(reviews) == 2 and all(c["state"] == "accepted" for c in reviews)
+        stand = next(c for c in reviews if c["field"] == "stand")
+        assert wb.review_od([{"flight_key": key, "field": "stand", "token": stand["token"]}], "undo", bulk=False) == 1
+        assert wb.catalogue()["items"][0]["stand_position"] == ""
+        with wb.flight_database.postgres.session() as session:
+            assert session.scalar(text("SELECT to_regclass('public.flight_od_candidates')")) is None
+    finally:
+        wb.close()
+
+
+
+def test_no_label_conflict_requires_explicit_assessment_and_filters_before_pagination():
+    ids = ["clear", "failed-clear", "conflict", "unknown", "no-path", "incomplete", "no-list", "unmatched"]
+    wb = FlightWorkbench(SmallGraph(), [flight_with_points(i, 3) for i in ids], movement_types=["departure"] * len(ids))
+    try:
+        for identifier, status, diagnostics in [
+            ("clear", "success", {"phase1_result": "accepted", "conflicts": []}),
+            ("failed-clear", "failed", {"phase1_result": "accepted", "conflicts": []}),
+            ("conflict", "success", {"phase1_result": "label_conflict", "conflicts": ["stand"]}),
+            ("unknown", "success", None),
+            ("no-path", "failed", {"phase1_result": "no_path", "conflicts": []}),
+            ("incomplete", "success", {"phase1_result": "incomplete_od", "conflicts": []}),
+            ("no-list", "success", {"phase1_result": "accepted"}),
+        ]:
+            _seed_match_result(wb, database_flight_key("departure", identifier), status=status, diagnostics=diagnostics)
+        filters = FlightFilter(conflict_type="none")
+        assert wb.catalogue(filters, page_size=1)["total"] == 2
+        assert len(wb.catalogue(filters, page_size=1)["items"]) == 1
+        assert set(wb.filtered_keys(filters)["flight_keys"]) == {
+            database_flight_key("departure", "clear"), database_flight_key("departure", "failed-clear"),
+        }
+        assert wb.filtered_keys(FlightFilter(conflict_type="none", status="failed"))["flight_keys"] == [database_flight_key("departure", "failed-clear")]
+        with pytest.raises(ValueError, match="标签冲突不能与未匹配组合"):
+            wb.filtered_keys(FlightFilter(conflict_type="none", status="unmatched"))
+    finally:
+        wb.close()

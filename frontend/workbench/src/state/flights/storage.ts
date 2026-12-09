@@ -23,14 +23,6 @@ export interface FlightFilters {
 
 export type FlightSortColumn = 'point_count' | 'start_time';
 
-export interface StoredFlightState {
-  filters?: Partial<FlightFilters>;
-  page?: number;
-  pageSize?: number;
-  sortBy?: FlightSortColumn | null;
-  sortDir?: 'asc' | 'desc';
-}
-
 export const defaultFlightFilters: FlightFilters = {
   query: '',
   routeId: '',
@@ -51,26 +43,3 @@ export const defaultFlightFilters: FlightFilters = {
   rejectedRoutes: false,
   invalidStand: false,
 };
-
-const STORAGE_KEY = 'airport-flight-workbench';
-
-export function readStoredFlightState(): StoredFlightState {
-  try {
-    return JSON.parse(sessionStorage.getItem(STORAGE_KEY) || '{}') as StoredFlightState;
-  } catch {
-    return {};
-  }
-}
-
-export function writeStoredFlightState(value: StoredFlightState): void {
-  try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
-  } catch {
-    /* storage is optional */
-  }
-}
-
-export function patchStoredFlightState(patch: Partial<StoredFlightState>): void {
-  const current = readStoredFlightState();
-  writeStoredFlightState({ ...current, ...patch });
-}

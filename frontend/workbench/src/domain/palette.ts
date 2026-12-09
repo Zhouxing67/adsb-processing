@@ -47,6 +47,7 @@ export const OD_REASON_LABELS: Record<string, string> = {
 };
 
 export const MATCH_CONFLICT_LABELS = {
+  none: '无冲突',
   any: '任一冲突',
   stand: '机位冲突',
   runway: '跑道冲突',

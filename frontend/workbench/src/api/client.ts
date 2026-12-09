@@ -72,8 +72,6 @@ export const api = {
   updateStand: (key: string, stand_position: string | null) => request<void>(`/api/flights/${encodeURIComponent(key)}/stand`, json('PATCH', { stand_position })),
   updateStandsBatch: (flight_keys: string[], stand_position: string | null) =>
     request<FlightApi['schemas']['BatchUpdateStandResponse']>('/api/flights/stands/batch', json('PATCH', { flight_keys, stand_position })),
-  exportOD: (flight_keys: string[]) =>
-    request<FlightApi['schemas']['ODExportRow'][]>('/api/od-review/export', json('POST', { flight_keys })),
   previewOD: (flight_keys: string[]) =>
     request<Record<string, FlightApi['schemas']['ODCandidate'][]>>('/api/od-review/preview', json('POST', { flight_keys })),
   reviewOD: (body: FlightApi['schemas']['ODReviewRequest']) =>
@@ -95,7 +93,7 @@ export const api = {
   updateRouteReview: (routeId: string, body: RouteReviewUpdate) => request<RouteItem>(`/api/routes/${encodeURIComponent(routeId)}`, json('PATCH', body)),
   detectRouteAnomalies: (body: DetectRouteAnomaliesRequest, signal?: AbortSignal) =>
     request<RouteAnomalyResult>('/api/routes/detect-anomalies', { ...json('POST', body), signal }),
-  batchUpdateRouteReview: (route_ids: string[], status: string, note?: string | null, clear_note = false) =>
+  batchUpdateRouteReview: (route_ids: string[], status: string | null, note?: string | null, clear_note = false) =>
     request<BatchRouteReviewResponse>('/api/routes/batch-review', json('POST', { route_ids, status, note, clear_note })),
   importMatchedRoutes: (body: ImportRoutesRequest = {}) =>
     request<ImportRoutesSummary>('/api/routes/import-matches', json('POST', body)),

@@ -91,7 +91,6 @@ class RouteLibraryService:
         runway_refs: Sequence[str] | None = None,
         runway_interface_nodes: Sequence[str] = (),
         status: str | None = None,
-        all_graphs: bool = False,
         sort_by: str | None = None,
         sort_dir: str | None = None,
         page: int = 1,
@@ -108,7 +107,7 @@ class RouteLibraryService:
         start = (page - 1) * page_size
 
         result = self.repository.query_metadata_page(
-            graph_id=None if all_graphs else self.graph_id,
+            graph_id=self.graph_id,
             movement=normalized_movement,
             stand_refs=normalized_stands,
             runway_refs=normalized_runways,
@@ -288,10 +287,15 @@ class RouteLibraryService:
             "uncovered_runways": [rwy for rwy in all_runways if rwy not in covered_runways],
         }
 
-    def geometry(self, route_id: str) -> dict[str, Any]:
-        entry = self.repository.get(route_id)
-        if entry is None:
+    def current_entry(self, route_id: str) -> RouteEntry:
+        """Resolve a route only within this workbench airport graph."""
+        entries = self.repository.get_many([route_id], graph_id=self.graph_id)
+        if not entries:
             raise KeyError(f"Unknown route_id: {route_id!r}")
+        return entries[0]
+
+    def geometry(self, route_id: str) -> dict[str, Any]:
+        entry = self.current_entry(route_id)
         try:
             path = entry.resolve(self.airport_graph, actual_graph_id=self.graph_id)
         except (PathGraphMismatch, ValueError, KeyError) as error:
@@ -332,7 +336,7 @@ class RouteLibraryService:
         target_status = RouteStatus(status)
         try:
             updated = self.repository.update_status(
-                route_id, target_status, note=note, clear_note=clear_note
+                route_id, target_status, note=note, clear_note=clear_note, graph_id=self.graph_id
             )
         except self.flight_database.database_error as error:
             raise RuntimeError("路径审校更新失败") from error
@@ -341,16 +345,18 @@ class RouteLibraryService:
     def batch_update_review(
         self,
         route_ids: Sequence[str],
-        status: str,
+        status: str | None,
         *,
         note: str | None = None,
         clear_note: bool = False,
     ) -> dict[str, Any]:
-        target_status = RouteStatus(status)
-        normalized_status = target_status.value
+        normalized_status = RouteStatus(status).value if status is not None else None
+        if normalized_status is None and note is None and not clear_note:
+            raise ValueError("请选择要修改的状态或备注")
         try:
             updated_ids = self.repository.batch_update_status(
-                route_ids, normalized_status, note=note, clear_note=clear_note
+                route_ids, normalized_status, note=note, clear_note=clear_note,
+                graph_id=self.graph_id,
             )
         except self.flight_database.database_error as error:
             raise RuntimeError("批量路径审校更新失败") from error
@@ -367,15 +373,14 @@ class RouteLibraryService:
         query: str = "",
         movement: str | None = None,
         status: str | None = None,
-        all_graphs: bool = False,
     ) -> dict[str, Any]:
         if route_ids is not None:
-            entries = self.repository.get_many(route_ids)
+            entries = self.repository.get_many(route_ids, graph_id=self.graph_id)
         else:
             normalized_movement = normalize_movement(movement) if movement else None
             normalized_status = RouteStatus(status).value if status else None
             entries = self.repository.find_by_od(
-                graph_id=None if all_graphs else self.graph_id,
+                graph_id=self.graph_id,
                 movement=normalized_movement,
                 status=normalized_status,
                 query=query,

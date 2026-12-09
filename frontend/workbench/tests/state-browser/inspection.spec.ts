@@ -3,7 +3,8 @@ import { test, expect } from '@playwright/test';
 const empty = { type: 'FeatureCollection', features: [] };
 
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, revision: 1 } }));
+  await page.route('**/api/route-selection?**', route => route.fulfill({ json: { route_ids: ['R1'], count: 1 } }));
+  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
   await page.route('**/api/routes/*/flights**', route => {
     const routeId = new URL(route.request().url()).pathname.split('/')[3];
     return route.fulfill({ json: { items: [{ flight_key: `${routeId}1`, flight_id: `${routeId}1` }] } });
@@ -108,6 +109,7 @@ test('detection activates anomaly observers only after the request has populated
   });
   await page.goto('/tests/state-browser/harness.html?inspection');
   await page.getByRole('button', { name: 'select anomaly route' }).click();
+  await expect(page.getByTestId('anomaly-selection-blocked')).toHaveText('false');
   await page.getByRole('button', { name: 'run anomaly detection' }).click();
   await expect.poll(() => requests).toBe(1);
   await expect(page.getByTestId('selected-anomaly-ids')).toBeEmpty();
@@ -116,4 +118,36 @@ test('detection activates anomaly observers only after the request has populated
   await expect(page.getByTestId('anomaly-status')).toHaveText('candidate');
   await expect(page.getByTestId('anomaly-fetching')).toHaveText('false');
   expect(requests).toBe(1);
+});
+
+
+test('review shortcuts keep the current route and inspection stops at both boundaries', async ({ page }) => {
+  const reviews: Array<{ routeId: string; status: string }> = [];
+  await page.route('**/api/routes/R1', async route => {
+    const { status } = route.request().postDataJSON();
+    reviews.push({ routeId: 'R1', status });
+    await route.fulfill({ json: { route_id: 'R1', status, total_length_m: 100, flight_count: 0, note: null } });
+  });
+  await page.goto('/tests/state-browser/harness.html?inspection');
+  await page.getByRole('button', { name: 'open inspection rail' }).click();
+  const previous = page.getByRole('button', { name: '上一条', exact: true });
+  const next = page.getByRole('button', { name: '下一条', exact: true });
+  await expect(previous).toBeDisabled();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('isolated-route')).toHaveText('R1');
+  await page.keyboard.press('v');
+  await expect.poll(() => reviews.length).toBe(1);
+  await expect(page.getByTestId('isolated-route')).toHaveText('R1');
+  await expect(page.getByRole('button', { name: '通过路径 R1' })).toBeEnabled();
+  await page.keyboard.press('r');
+  await expect.poll(() => reviews.length).toBe(2);
+  expect(reviews.map(item => item.status)).toEqual(['verified', 'rejected']);
+  await expect(page.getByTestId('isolated-route')).toHaveText('R1');
+  await next.click();
+  await expect(page.getByTestId('isolated-route')).toHaveText('R2');
+  await expect(next).toBeDisabled();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('isolated-route')).toHaveText('R2');
+  await previous.click();
+  await expect(page.getByTestId('isolated-route')).toHaveText('R1');
 });

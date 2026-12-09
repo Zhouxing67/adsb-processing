@@ -46,12 +46,6 @@ class ODReviewRequest(ApiModel):
     bulk: bool = False
 
 
-class ODExportRow(ApiModel):
-    flight_key: str
-    effective_stand: str | None
-    effective_runway: str | None
-
-
 class ODReviewResult(ApiModel):
     updated: int
     skipped: int
@@ -66,7 +60,7 @@ class FlightFilterRequest(ApiModel):
     od_state: (
         Literal["ready", "pending", "recheck", "accepted", "rejected", "unavailable"] | None
     ) = None
-    conflict_type: Literal["any", "stand", "runway", "both"] | None = None
+    conflict_type: Literal["none", "any", "stand", "runway", "both"] | None = None
     failure_type: str | None = None
     min_points: int = Field(default=0, ge=0)
     max_points: int | None = Field(default=None, ge=0)

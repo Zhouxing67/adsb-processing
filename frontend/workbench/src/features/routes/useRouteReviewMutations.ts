@@ -14,7 +14,7 @@ interface UpdateRouteReviewVariables {
 
 interface BatchUpdateRouteReviewVariables {
   routeIds: string[];
-  status: string;
+  status: string | null;
   note?: string | null;
 }
 
@@ -61,7 +61,7 @@ function syncBatchRouteReview(
             ...current,
             route: {
               ...current.route,
-              status: summary.status,
+              ...(summary.status !== null ? { status: summary.status } : {}),
               ...(note !== undefined ? { note } : {}),
             },
           }
@@ -71,16 +71,16 @@ function syncBatchRouteReview(
 }
 
 export function useUpdateRouteReview(options?: {
-  onSuccess?: (updated: RouteItem) => void;
+  onSuccess?: (updated: RouteItem, variables: UpdateRouteReviewVariables) => void;
   errorMessage?: string;
 }) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ routeId, status, note }: UpdateRouteReviewVariables) =>
       api.updateRouteReview(routeId, { status, note, clear_note: note === null }),
-    onSuccess: async updated => {
+    onSuccess: async (updated, variables) => {
       syncSingleRouteReview(queryClient, updated);
-      options?.onSuccess?.(updated);
+      options?.onSuccess?.(updated, variables);
       await invalidateRouteCaches(queryClient);
     },
     onError: failure => {

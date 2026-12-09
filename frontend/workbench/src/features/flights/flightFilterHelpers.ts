@@ -1,3 +1,4 @@
+import { flightFilterConflict } from '@/domain/flightFilterCompatibility';
 import type { FlightCatalogueQuery } from '@/api/client';
 import type { FlightCatalogue, StandCluster } from '@/api/types';
 import type { TableSortState } from '@/components/ui/workbench-shell';
@@ -59,7 +60,12 @@ export function buildFlightQueryParams(
 export function validateFlightDraft(
   draft: DraftFilters,
   catalogue: FlightCatalogue | null,
+  standClusters: StandCluster[] = [],
 ): { filters?: FlightFilters; error?: string } {
+  const conflict = flightFilterConflict({
+    ...draft, stands: resolveEffectiveStands(draft.stands, draft.clusterIds, standClusters),
+  });
+  if (conflict) return { error: conflict };
   const minText = draft.minimum.trim();
   const maxText = draft.maximum.trim();
   const minimum = minText === '' ? 0 : Number(minText);
@@ -122,7 +128,7 @@ export function buildFlightFilterChips(
     chips.push({
       id: 'status',
       label: `状态: ${statusLabels[filters.status] ?? filters.status}`,
-      clear: () => applyFilterPatch({ status: '', failureType: '' }),
+      clear: () => applyFilterPatch({ status: '' }),
     });
   }
   if (filters.odField) chips.push({ id: 'odField', label: `缺${OD_FIELD_LABELS[filters.odField]}`, clear: () => applyFilterPatch({ odField: '' }) });
@@ -167,7 +173,7 @@ export function buildFlightFilterChips(
   }
   if (filters.issues) chips.push({ id: 'issues', label: '仅异常归档航班', clear: () => applyFilterPatch({ issues: false }) });
   if (filters.rejectedRoutes) {
-    chips.push({ id: 'rejectedRoutes', label: '异常路径', clear: () => applyFilterPatch({ rejectedRoutes: false }) });
+    chips.push({ id: 'rejectedRoutes', label: '关联路径已拒绝', clear: () => applyFilterPatch({ rejectedRoutes: false }) });
   }
   if (filters.invalidStand) {
     chips.push({ id: 'invalidStand', label: '无效机位', clear: () => applyFilterPatch({ invalidStand: false }) });

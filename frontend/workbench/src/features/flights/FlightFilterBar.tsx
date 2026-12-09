@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
-import { CalendarBlank as CalendarIcon, Funnel as Filter, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search, X } from '@phosphor-icons/react';
+import { CalendarBlank as CalendarIcon, Funnel as Filter, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
 import { format, isValid, parseISO } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 import type { FlightCatalogue, StandCluster } from '@/api/types';
@@ -75,6 +75,7 @@ interface FlightFilterBarProps {
   onError(message: string): void;
   onApply(nextFilters: FlightFilters): void;
   onReset(): void;
+  onRefresh?(): void;
 }
 
 function draftWithDatasetBounds(filters: FlightFilters, catalogue: FlightCatalogue | null): DraftFilters {
@@ -100,6 +101,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
   onError,
   onApply,
   onReset,
+  onRefresh,
 }: FlightFilterBarProps) {
   const [draft, setDraft] = useState<DraftFilters>(() => draftWithDatasetBounds(filters, catalogue));
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -122,7 +124,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
   }, [filters, datasetMaxPoints, datasetMinDate, datasetMaxDate]);
 
   const handleValidateAndApply = () => {
-    const result = validateFlightDraft(draft, catalogue);
+    const result = validateFlightDraft(draft, catalogue, standClusters);
     if (result.error || !result.filters) {
       onError(result.error ?? '筛选条件无效');
       return false;
@@ -204,13 +206,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
         <Select
           value={draft.status || ALL_VALUE}
           onValueChange={value => {
-            const nextStatus = value === ALL_VALUE ? '' : value;
-            setDraft(current => ({
-              ...current,
-              status: nextStatus,
-              failureType: nextStatus === 'failed' ? current.failureType : '',
-              rejectedRoutes: nextStatus === '' || nextStatus === 'success' ? current.rejectedRoutes : false,
-            }));
+            setDraft(current => ({ ...current, status: value === ALL_VALUE ? '' : value }));
           }}
         >
           <SelectTrigger aria-label="匹配状态" className="w-[104px] shrink-0">
@@ -266,9 +262,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
             onValueChange={value =>
               setDraft(current => ({
                 ...current,
-                status: 'failed',
                 failureType: value === ALL_VALUE ? '' : value,
-                rejectedRoutes: false,
               }))
             }
           >
@@ -438,16 +432,10 @@ export const FlightFilterBar = memo(function FlightFilterBar({
               <Checkbox
                 checked={draft.rejectedRoutes}
                 onCheckedChange={checked => {
-                  const enabled = checked === true;
-                  setDraft(current => ({
-                    ...current,
-                    rejectedRoutes: enabled,
-                    status: enabled && current.status && current.status !== 'success' ? 'success' : current.status,
-                    failureType: enabled ? '' : current.failureType,
-                  }));
+                  setDraft(current => ({ ...current, rejectedRoutes: checked === true }));
                 }}
               />
-              <span>异常路径</span>
+              <span>关联路径已拒绝</span>
             </Label>
 
             <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
@@ -485,6 +473,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
         <Button variant="default" size="default" className="shrink-0" onClick={handleValidateAndApply}>
           过滤
         </Button>
+        {onRefresh && <IconActionButton label="刷新航班列表" onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /></IconActionButton>}
       </div>
 
       {activeChips.length > 0 && (

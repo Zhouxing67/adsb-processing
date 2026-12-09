@@ -180,6 +180,24 @@ def test_route_review_preserves_notes_unless_explicitly_cleared(batch):
             assert stored.status == patch["status"]
             assert stored.note == expected
 
+        if batch:
+            for patch, expected in [
+                ({"note": "独立备注"}, "独立备注"),
+                ({"clear_note": True}, None),
+            ]:
+                response = client.post(
+                    "/api/routes/batch-review",
+                    json={**patch, "route_ids": [route.route_id]},
+                )
+                assert response.status_code == 200
+                assert response.json()["status"] is None
+                stored = routes.get(route.route_id)
+                assert stored is not None
+                assert stored.status == "candidate"
+                assert stored.note == expected
+            response = client.post("/api/routes/batch-review", json={"route_ids": [route.route_id]})
+            assert response.status_code == 400
+
 
 @pytest.mark.parametrize("remove", [False, True])
 def test_match_issue_mutation_rolls_back_if_response_list_fails(monkeypatch, remove):
@@ -883,7 +901,7 @@ def test_rejected_route_filter_and_manual_issue_independence():
         assert {row.summary.flight_id for row in rows} == {"F1", "F2"}
         assert client.get(
             "/api/flights", params={"rejected_routes_only": True, "match_status": "failed"}
-        ).json()["total"] == 0
+        ).status_code == 400
 
         assert client.patch(
             f"/api/routes/{route_a.route_id}", json={"status": "candidate"}
@@ -1156,3 +1174,61 @@ def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
             ] == ["F1"]
         finally:
             release.set()
+
+
+def test_workbench_hides_historical_routes_and_matches_without_deleting_them():
+    airport_graph = _mini_graph()
+    store = _single_flight_db()
+    routes = RouteLibraryRepository(store.postgres)
+    path = Path(airport_graph, [("1", "2", 0), ("2", "3", 0)])
+    current = RouteEntry.from_path(
+        airport_graph, path, movement="departure", stand_ref="009", runway_ref="01"
+    )
+    historical = RouteEntry.from_path(
+        airport_graph, path, movement="departure", stand_ref="OLD", runway_ref="99",
+        graph_identity="previous-graph", status=RouteStatus.REJECTED, note="历史备注",
+    )
+    routes.upsert_routes([current, historical])
+    store.match_results.upsert_many([FlightMatchResultRecord(
+        graph_id=historical.graph_id, movement="departure", flight_id="F1", status="success",
+        edges_json=historical.edges_json,
+    )])
+    routes.upsert_routes(
+        [historical], flight_matches=[RouteFlightMatch(historical.route_id, "departure", "F1")]
+    )
+    app = create_app(EditorSession(airport_graph), flight_database=store)
+    with TestClient(app) as client:
+        listed = client.get("/api/routes").json()
+        assert listed["total"] == 1
+        assert [item["route_id"] for item in listed["items"]] == [current.route_id]
+        assert listed["status_counts"]["rejected"] == 0
+        assert "OLD" not in listed["stand_options"]
+        assert client.get("/api/routes", params={"q": "历史备注"}).json()["total"] == 0
+        assert client.get("/api/route-selection").json()["route_ids"] == [current.route_id]
+        for suffix in ("geometry", "flights"):
+            assert client.get(f"/api/routes/{historical.route_id}/{suffix}").status_code == 404
+        assert client.patch(
+            f"/api/routes/{historical.route_id}", json={"status": "verified"}
+        ).status_code == 404
+        assert client.post("/api/routes/compact-batch", json={
+            "route_ids": [historical.route_id]
+        }).json()["missing_ids"] == [historical.route_id]
+        assert client.post("/api/routes/detect-anomalies", json={
+            "route_ids": [historical.route_id]
+        }).json()["checked_count"] == 0
+        assert client.post("/api/routes/batch-review", json={
+            "route_ids": [historical.route_id], "status": "verified"
+        }).json()["updated_count"] == 0
+        flight = client.get("/api/flights").json()["items"][0]
+        assert flight["match"]["status"] == "unmatched"
+        key = flight["flight_key"]
+        assert client.get(f"/api/flights/{key}").json()["match"]["status"] == "unmatched"
+        assert client.get(f"/api/flights/{key}/geometry").json()["path"] is None
+        filters = {"route_id": historical.route_id}
+        assert client.get("/api/flights", params=filters).json()["total"] == 0
+        assert client.get("/api/flight-selection", params=filters).json()["count"] == 0
+        assert client.get("/api/flights", params={"rejected_routes_only": True}).json()["total"] == 0
+    stored = routes.get(historical.route_id)
+    assert stored is not None and stored.status == RouteStatus.REJECTED
+    assert store.match_results.get_by_keys(historical.graph_id, [key])[key].status == "success"
+    assert routes.list_flight_matches(historical.route_id) == [("departure", "F1")]

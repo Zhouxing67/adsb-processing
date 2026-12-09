@@ -147,13 +147,13 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
         onApply={ctrl.applyFilters}
         onReset={ctrl.resetFilters}
         onRefresh={() => {
-          batch.clearSelection();
           void ctrl.invalidateRoutes();
         }}
       />
 
       {data && (
         <RouteBulkBar
+          selectionBlocked={ctrl.selectionBlocked}
           selectedCount={batch.selectedRouteIds.size}
           selectedOnMapCount={batch.selectedOnMapCount}
           selectablePageCount={batch.selectablePageItems.length}
@@ -166,9 +166,9 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
           onTogglePage={batch.toggleSelectPage}
           onToggleAllResults={checked => void ctrl.toggleAllResults(checked)}
           onClearSelection={batch.clearSelection}
-          onAddSelectedToMap={() => void batch.addSelectedToMap()}
+          onAddSelectedToMap={ctrl.addSelectedToMap}
           onReplacePageToMap={() => void batch.replaceItemsOnMap(batch.selectablePageItems, data.page || ctrl.page)}
-          onRemoveSelectedFromMap={batch.removeSelectedFromMap}
+          onRemoveSelectedFromMap={ctrl.removeSelectedFromMap}
           onCancelAddToMap={batch.cancelAddToMap}
           onDetectSelectedAnomalies={() => void ctrl.detectSelectedAnomalies()}
           onBatchReview={ctrl.applyBatchReview}

@@ -184,61 +184,8 @@ CREATE TABLE IF NOT EXISTS public.airports_od (
     UNIQUE (type, ref)
 );
 
--- Missing local endpoints only. This projection never changes inputs to matching.
+-- Audit decisions for directly applied OD completion.
 ALTER TABLE public.flights ADD COLUMN IF NOT EXISTS od_review JSONB;
 
 CREATE INDEX IF NOT EXISTS idx_flights_od_review
 ON public.flights (flight_pk) WHERE od_review IS NOT NULL;
-
-CREATE OR REPLACE VIEW public.flight_od_candidates AS
-WITH candidates AS (
-    SELECT f.flight_pk, f.movement, f.flight_id, m.graph_id, endpoint.field,
-           endpoint.value, f.od_review -> endpoint.field AS decision,
-           m.edges_json, m.config_json, m.diagnostics, m.coverage_ratio,
-           m.max_gap_m, r.status AS route_status,
-           CASE
-             WHEN i.flight_id IS NOT NULL THEN 'archived'
-             WHEN r.status = 'rejected' THEN 'rejected_route'
-             WHEN f.stand_count > 1 OR f.conflict_fields ?| ARRAY[
-                 CASE f.movement WHEN 'departure' THEN 'dep_stand_position' ELSE 'arr_stand_position' END,
-                 CASE f.movement WHEN 'departure' THEN 'org_runway' ELSE 'dst_runway' END
-             ] THEN 'source_conflict'
-             WHEN endpoint.field = 'stand' AND f.stand_updated_at IS NOT NULL THEN 'cleared'
-             WHEN m.diagnostics->>'stage' IS NULL OR nullif(m.edges_json, '') IS NULL
-               OR m.edges_json = '[]' THEN 'missing_evidence'
-             WHEN m.diagnostics->>'phase1_result' IN ('label_conflict','direction_mismatch')
-               OR jsonb_array_length(m.diagnostics->'conflicts') > 0 THEN 'label_conflict'
-             WHEN m.diagnostics->>('reported_' || endpoint.field) IS NOT NULL
-               OR (m.diagnostics->>'stage' = 'trajectory' AND (
-                   (m.diagnostics->>'reported_stand') IS DISTINCT FROM nullif(trim(f.stand), '')
-                   OR (m.diagnostics->>'reported_runway') IS DISTINCT FROM
-                      nullif(trim(CASE f.movement WHEN 'departure' THEN f.org_runway ELSE f.dst_runway END), '')
-               )) THEN 'previous_label'
-             WHEN endpoint.field = 'runway' AND endpoint.value !~ '^(0[1-9]|[12][0-9]|3[0-6])[LCR]?$'
-               THEN 'ambiguous_runway'
-             WHEN m.coverage_ratio IS DISTINCT FROM 1.0 THEN 'coverage'
-             WHEN m.diagnostics->>'stage' <> 'trajectory' THEN 'bounded'
-             WHEN r.status IS DISTINCT FROM 'verified' THEN 'unverified'
-           END AS reason
-    FROM public.flight_match_results m
-    JOIN public.flights f USING (movement, flight_id)
-    LEFT JOIN public.route_library r ON r.route_id = m.route_id AND r.graph_id = m.graph_id
-    LEFT JOIN public.match_issues i ON i.movement = f.movement AND i.flight_id = f.flight_id
-    CROSS JOIN LATERAL (VALUES
-        ('stand', f.stand, m.stand_ref),
-        ('runway', CASE f.movement WHEN 'departure' THEN f.org_runway ELSE f.dst_runway END, m.runway_ref)
-    ) endpoint(field, original_value, value)
-    WHERE m.status = 'success' AND nullif(trim(endpoint.original_value), '') IS NULL
-      AND nullif(trim(endpoint.value), '') IS NOT NULL
-), evidence AS (
-    SELECT *, md5(jsonb_build_array(graph_id, field, value, edges_json, config_json, diagnostics,
-                                     coverage_ratio, max_gap_m, route_status, reason)::text) AS evidence_id
-    FROM candidates
-)
-SELECT flight_pk, movement, flight_id, graph_id, field, value, reason, evidence_id,
-       reason IS NULL OR reason IN ('coverage','bounded','unverified') AS can_accept,
-       md5(jsonb_build_array(evidence_id, decision)::text) AS token,
-       CASE WHEN decision->>'evidence' = evidence_id THEN decision->>'action'
-            WHEN decision IS NOT NULL THEN 'recheck'
-            WHEN reason IS NULL THEN 'ready' ELSE 'pending' END AS state
-FROM evidence;

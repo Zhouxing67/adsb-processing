@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Flag, Prohibit as FlagOff, MapPinPlus, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -40,6 +41,9 @@ function MatchProgressStrip({ progress }: { progress: MatchStatus['progress'] | 
 }
 
 interface FlightBulkBarProps {
+  reviewActions?: ReactNode;
+  selectionBlocked?: boolean;
+  getSelected?(): string[] | null;
   progress: MatchStatus['progress'] | null;
   selectedCount: number;
   pageCount: number;
@@ -62,6 +66,9 @@ interface FlightBulkBarProps {
 }
 
 export function FlightBulkBar({
+  reviewActions,
+  selectionBlocked = false,
+  getSelected,
   progress,
   selectedCount,
   pageCount,
@@ -130,13 +137,14 @@ export function FlightBulkBar({
         <div className="flex flex-wrap items-center gap-1.5">
           <BatchStandPopover
             selectedCount={selectedCount}
-            disabled={tracking}
+            disabled={tracking || selectionBlocked}
             standOptions={standOptions}
             onBatchSaveStand={onBatchSaveStand}
           />
+          {reviewActions}
           <IconActionButton
             variant="outline"
-            disabled={!selectedCount || mutatingIssues}
+            disabled={!selectedCount || mutatingIssues || selectionBlocked}
             label="加入异常"
             tooltip="加入异常归档"
             onClick={onArchiveIssues}
@@ -144,7 +152,7 @@ export function FlightBulkBar({
             <Flag className="h-3.5 w-3.5" />
           </IconActionButton>
           <IconActionButton
-            disabled={!selectedCount || mutatingIssues}
+            disabled={!selectedCount || mutatingIssues || selectionBlocked}
             label="移出异常"
             tooltip="移出异常归档"
             onClick={onRemoveIssues}
@@ -164,7 +172,7 @@ export function FlightBulkBar({
           <IconActionButton
             variant="outline"
             size={addingProgress ? 'sm' : 'icon-sm'}
-            disabled={!selectedCount || Boolean(addingProgress)}
+            disabled={!selectedCount || Boolean(addingProgress) || selectionBlocked}
             label="所选加入地图"
             onClick={onAddSelectedToMap}
           >
@@ -180,11 +188,11 @@ export function FlightBulkBar({
               取消
             </Button>
           )}
-          <RouteImportPopover disabled={tracking} />
+          <RouteImportPopover disabled={tracking} selectionBlocked={selectionBlocked} getSelected={getSelected} />
           <Button
             variant={selectedCount > 0 ? 'default' : 'outline'}
             size="sm"
-            disabled={!selectedCount || tracking}
+            disabled={!selectedCount || tracking || selectionBlocked}
             onClick={onRequestSubmit}
           >
             {tracking ? '匹配中…' : '匹配所选航班'}

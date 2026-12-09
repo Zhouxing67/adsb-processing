@@ -24,7 +24,6 @@ class RouteSelectionRequest(ApiModel):
     runway_refs: list[str] = Field(default_factory=list)
     runway_interface_nodes: list[str] = Field(default_factory=list)
     status: str | None = None
-    all_graphs: bool = False
 
     @field_validator("q")
     @classmethod
@@ -149,14 +148,14 @@ class UpdateRouteReviewRequest(ApiModel):
 
 class BatchUpdateRouteReviewRequest(ApiModel):
     route_ids: list[str] = Field(min_length=1)
-    status: str
+    status: str | None = None
     note: str | None = None
     clear_note: bool = Field(False, description="Remove the existing note, overriding note.")
 
     @field_validator("status")
     @classmethod
-    def _clean_status(cls, value: str) -> str:
-        return value.strip().lower()
+    def _clean_status(cls, value: str | None) -> str | None:
+        return value.strip().lower() if value is not None else None
 
     @field_validator("note")
     @classmethod
@@ -167,7 +166,7 @@ class BatchUpdateRouteReviewRequest(ApiModel):
 class BatchUpdateRouteReviewResponse(ApiModel):
     updated_count: int
     route_ids: list[str]
-    status: str
+    status: str | None
 
 
 class DetectRouteAnomaliesRequest(ApiModel):
@@ -175,7 +174,6 @@ class DetectRouteAnomaliesRequest(ApiModel):
     q: str = ""
     movement: str | None = None
     status: str | None = None
-    all_graphs: bool = False
 
     @field_validator("q")
     @classmethod

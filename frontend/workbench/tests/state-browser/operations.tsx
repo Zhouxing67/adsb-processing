@@ -1,3 +1,6 @@
+import { ODRowActions, ODBulk } from '@/features/flights/ODReview';
+import { RouteBulkBar } from '@/features/routes/RouteBulkBar';
+import { BatchStandPopover } from '@/features/flights/BatchStandPopover';
 import { useState } from 'react';
 import { api } from '@/api/client';
 import type { RouteAnomalyResult } from '@/api/types';
@@ -16,6 +19,8 @@ const anomalies = {
 } as RouteAnomalyResult;
 
 export function OperationsHarness() {
+  const [review, setReview] = useState('');
+  const [standAttempts, setStandAttempts] = useState(0);
   const [filter, setFilter] = useState('A');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const selection = useFilteredSelection({
@@ -24,7 +29,8 @@ export function OperationsHarness() {
       const result = await api.filteredFlights({ q: filter }, signal);
       return { keys: result.flight_keys, count: result.count };
     },
-    selected, allPageSelected: selected.has(`${filter}1`), pageCount: 1, total: 2, unitLabel: '航班',
+    clear: () => setSelected(new Set()),
+    selected, unitLabel: '航班',
     merge: keys => setSelected(current => new Set([...current, ...keys])),
     remove: keys => setSelected(current => new Set([...current].filter(key => !keys.includes(key)))),
     onError: showError,
@@ -33,6 +39,20 @@ export function OperationsHarness() {
   const status = useStatusStore(store => store.status);
   const error = useStatusStore(store => store.error);
   return <>
+    <ODRowActions flightKey="A" candidates={[{ field: 'stand', value: '520', state: 'pending', reason: 'unverified', can_accept: true, token: 'single-token' }]} />
+    <ODBulk selection={new Set(['A', 'B'])} getSelected={() => ['A', 'B']} />
+
+    <RouteBulkBar selectedCount={2} selectedOnMapCount={0} selectablePageCount={2} totalFilteredCount={2}
+      allPageSelected allResultsChecked addingProgress={null} onTogglePage={() => {}} onToggleAllResults={() => {}}
+      onClearSelection={() => {}} onAddSelectedToMap={() => {}} onReplacePageToMap={() => {}}
+      onRemoveSelectedFromMap={() => {}} onCancelAddToMap={() => {}} onDetectSelectedAnomalies={() => {}}
+      onBatchReview={async (status, note) => { setReview(JSON.stringify({ status, note })); return true; }} />
+    <output data-testid="review-patch">{review}</output>
+    <BatchStandPopover selectedCount={2} disabled={false} standOptions={['A01']} onBatchSaveStand={async () => {
+      setStandAttempts(current => current + 1);
+      if (standAttempts === 0) throw new Error('failed');
+    }} />
+    <output data-testid="stand-attempts">{standAttempts}</output>
     <button onClick={() => setFilter('A')}>filter A</button>
     <button onClick={() => setFilter('B')}>filter B</button>
     <button onClick={() => setFilter('F')}>filter failing</button>

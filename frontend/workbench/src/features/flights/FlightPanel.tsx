@@ -32,7 +32,7 @@ export const FlightPanel = memo(function FlightPanel({
   activeDetailKey = null,
 }: FlightPanelProps) {
   const {
-    standClusters, catalogue, filters, error, setError, catalogueError,
+    standClusters, catalogue, displayRows, refreshCatalogue, filters, error, setError, catalogueError,
     issueKeys, issuesLoaded, advancedActiveCount, activeChips,
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked,
     mutatingIssues, mapLoader, toggleFiltered,
@@ -40,7 +40,7 @@ export const FlightPanel = memo(function FlightPanel({
     sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand,
     handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
     pageSize, setPage, setPageSize, confirmDialog, setConfirmDialog,
-    executeConfirm,
+    executeConfirm, selectionBlocked, getSelected,
   } = useFlightPanelController({ active, splitView, onOpenDetail, submitMatches });
 
   const isolatedMapFlightKey = useMapLayerStore(store => store.flightsLayer.isolatedKey);
@@ -71,9 +71,13 @@ export const FlightPanel = memo(function FlightPanel({
         onError={setError}
         onApply={applyFilters}
         onReset={resetFilters}
+        onRefresh={() => void refreshCatalogue()}
       />
 
       <FlightBulkBar
+        reviewActions={<ODBulk selection={matchSelection} disabled={selectionBlocked || tracking} getSelected={getSelected} />}
+        selectionBlocked={selectionBlocked}
+        getSelected={getSelected}
         selectedCount={matchSelection.size}
         pageCount={catalogue?.items.length ?? 0}
         allPageSelected={allPageSelected}
@@ -106,7 +110,6 @@ export const FlightPanel = memo(function FlightPanel({
         onRequestSubmit={() => requestSubmit()}
       />
 
-      <ODBulk selection={matchSelection} />
       <DataTableContainer loading={loading}>
         <Table className="min-w-[800px]">
           <TableHeader>
@@ -146,11 +149,13 @@ export const FlightPanel = memo(function FlightPanel({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {catalogue?.items.map(item => (
+            {displayRows.map(({ item, retained, retentionLabel }) => (
               <FlightRow
                 key={item.flight_key}
                 item={item}
-                checked={matchSelection.has(item.flight_key)}
+                checked={!retained && matchSelection.has(item.flight_key)}
+                retained={retained}
+                retentionLabel={retentionLabel}
                 onMap={mapFlights.has(item.flight_key)}
                 isIssue={issuesLoaded ? issueKeys.has(item.flight_key) : Boolean(item.is_issue)}
                 isInspecting={activeDetailKey === item.flight_key || isolatedMapFlightKey === item.flight_key}
@@ -186,6 +191,7 @@ export const FlightPanel = memo(function FlightPanel({
 
       <FlightConfirmDialog
         dialog={confirmDialog}
+        disabled={Boolean(confirmDialog?.selectionBased && selectionBlocked)}
         onClose={() => setConfirmDialog(null)}
         onConfirm={() => void executeConfirm()}
         onForceChange={force => setConfirmDialog(prev => (prev ? { ...prev, force } : prev))}

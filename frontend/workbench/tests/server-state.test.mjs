@@ -135,3 +135,18 @@ test('updateStandsInBatches chunks keys and reports partial success on later bat
   assert.deepEqual(partial.completedKeys, ['k1', 'k2']);
   assert.ok(partial.failedError instanceof Error);
 });
+
+
+test('stand updates invalidate route lists, supporting flights and map geometries while retaining route templates', async t => {
+  const { routeQueryKeys } = await import('../src/api/routeQueries.ts');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  t.after(() => client.clear());
+  for (const key of [routeQueryKeys.library({}), routeQueryKeys.flights('R'), routeQueryKeys.geometry('R')]) {
+    client.setQueryData(key, { marker: 'route-template' });
+  }
+  await invalidateAfterStandUpdate(client, ['A']);
+  for (const key of [routeQueryKeys.library({}), routeQueryKeys.flights('R'), routeQueryKeys.geometry('R')]) {
+    assert.equal(client.getQueryState(key).isInvalidated, true);
+    assert.equal(client.getQueryData(key).marker, 'route-template');
+  }
+});

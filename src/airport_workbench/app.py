@@ -148,6 +148,7 @@ def create_app(
             "can_match": flight_mode,
         }
         if flight_workbench is not None:
+            value["graph_id"] = flight_workbench.match_tasks.graph_id
             value["flight_count"] = flight_workbench.dataset_total_flights
         return WorkbenchStateResponse.model_validate(value)
 

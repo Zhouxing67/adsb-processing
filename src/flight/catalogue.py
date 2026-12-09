@@ -31,7 +31,7 @@ from db import PostgresConnection
 
 from .keys import split_flight_keys
 from .models import FlightSummary
-from .od_review import candidates as od_candidates
+from .od_candidates import candidate_rows
 from .tables import (
     FlightMatchResultRow,
     FlightRow,
@@ -157,10 +157,19 @@ def _build_match_status_clause(flt: FlightMatchStatusFilter) -> ColumnElement[bo
             query = query.where(FlightMatchResultRow.failure_type == flt.failure_type)
         if flt.conflict_type:
             diagnostics = FlightMatchResultRow.diagnostics
-            query = query.where(diagnostics.contains({"phase1_result": "label_conflict"}))
-            if flt.conflict_type != "any":
-                fields = ["stand", "runway"] if flt.conflict_type == "both" else [flt.conflict_type]
-                query = query.where(diagnostics.contains({"conflicts": fields}))
+            if flt.conflict_type == "none":
+                # Empty conflict lists alone also occur when endpoints could not be assessed.
+                query = query.where(
+                    diagnostics.contains({"phase1_result": "accepted"}),
+                    diagnostics["conflicts"] == [],
+                )
+            else:
+                query = query.where(diagnostics.contains({"phase1_result": "label_conflict"}))
+                if flt.conflict_type != "any":
+                    fields = (
+                        ["stand", "runway"] if flt.conflict_type == "both" else [flt.conflict_type]
+                    )
+                    query = query.where(diagnostics.contains({"conflicts": fields}))
         persisted = exists(query)
 
     return persisted
@@ -210,24 +219,8 @@ def _build_filter_clauses(
             )
         )
 
-    def effective_value(field: str, original: ColumnElement) -> ColumnElement:
-        if not od_graph:
-            return original
-        c = od_candidates.c
-        accepted = (
-            select(c.value)
-            .where(
-                c.flight_pk == FlightRow.flight_pk,
-                c.graph_id == od_graph,
-                c.field == field,
-                c.state == "accepted",
-            )
-            .scalar_subquery()
-        )
-        return func.coalesce(original, accepted)
-
     if stands:
-        stand = effective_value("stand", FlightRow.stand.expression)
+        stand = FlightRow.stand.expression
         clauses.append(
             and_(
                 FlightRow.stand_count <= 1,
@@ -251,7 +244,7 @@ def _build_filter_clauses(
 
     if runways:
         clauses.append(
-            func.coalesce(effective_value("runway", _effective_runway_expr()), "")
+            func.coalesce(_effective_runway_expr(), "")
             == any_(cast(list(runways), ARRAY(Text)))
         )
 
@@ -265,17 +258,17 @@ def _build_filter_clauses(
         clauses.append(FlightRow.start_time < end_ts.astimezone(timezone.utc))
 
     if route_id:
-        clauses.append(
-            exists(
-                select(literal(1)).where(
-                    FlightMatchResultRow.route_id == route_id,
-                    FlightMatchResultRow.movement == FlightRow.movement,
-                    FlightMatchResultRow.flight_id == FlightRow.flight_id,
-                )
-            )
+        route_match = select(literal(1)).where(
+            FlightMatchResultRow.route_id == route_id,
+            FlightMatchResultRow.movement == FlightRow.movement,
+            FlightMatchResultRow.flight_id == FlightRow.flight_id,
         )
+        if od_graph is not None:
+            route_match = route_match.where(FlightMatchResultRow.graph_id == od_graph)
+        clauses.append(exists(route_match))
 
     if od_field or od_state:
+        od_candidates = candidate_rows(od_graph)
         c = od_candidates.c
         candidate = select(literal(1)).select_from(od_candidates).where(
             c.graph_id == od_graph, c.flight_pk == FlightRow.flight_pk,

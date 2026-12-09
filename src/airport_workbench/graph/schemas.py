@@ -100,6 +100,7 @@ class WorkbenchCapabilities(ApiModel):
 
 
 class WorkbenchStateResponse(ApiModel):
+    graph_id: str | None = None
     nodes: NodeFeatureCollection
     edges: EdgeFeatureCollection
     stand_clusters: list[StandClusterResponse] = Field(default_factory=list)

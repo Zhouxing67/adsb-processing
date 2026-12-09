@@ -19,9 +19,11 @@ import { flightQueryKeys } from '@/api/flightQueries';
 
 interface RouteImportPopoverProps {
   disabled: boolean;
+  selectionBlocked?: boolean;
+  getSelected?(): string[] | null;
 }
 
-export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
+export function RouteImportPopover({ disabled, selectionBlocked = false, getSelected }: RouteImportPopoverProps) {
 
   const selectedCount = useMatchSelectionStore(store => store.matchSelection.size);
   const queryClient = useQueryClient();
@@ -41,11 +43,13 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
   };
 
   const importToRouteLibrary = async () => {
+    const keys = scope === 'selected' ? getSelected?.() : null;
+    if (scope === 'selected' && (!keys?.length || selectionBlocked)) return;
     setImporting(true);
     setError('');
     try {
       const summary = await api.importMatchedRoutes({
-        flight_keys: scope === 'selected' ? [...useMatchSelectionStore.getState().matchSelection] : null,
+        flight_keys: keys,
       });
       setOpen(false);
       if (summary.evaluated_flights === 0) {
@@ -103,7 +107,7 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
                 : 'cursor-not-allowed text-muted-foreground',
             )}
           >
-            <RadioGroupItem value="selected" disabled={importing || selectedCount === 0} />
+            <RadioGroupItem value="selected" disabled={importing || selectionBlocked || selectedCount === 0} />
             <span>已勾选航班（{selectedCount}）</span>
           </Label>
         </RadioGroup>
@@ -119,7 +123,7 @@ export function RouteImportPopover({ disabled }: RouteImportPopoverProps) {
           <Button
             variant="default"
             size="sm"
-            disabled={importing || (scope === 'selected' && selectedCount === 0)}
+            disabled={importing || (scope === 'selected' && (selectionBlocked || selectedCount === 0))}
             onClick={() => void importToRouteLibrary()}
           >
             {importing && <Spinner className="h-3.5 w-3.5" />}

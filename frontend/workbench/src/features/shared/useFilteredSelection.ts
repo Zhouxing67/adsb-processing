@@ -1,68 +1,101 @@
 import { showStatus } from '@/state/notifications/useStatusStore';
 import type { QueryKey } from '@tanstack/react-query';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 export interface FilteredKeys { keys: string[]; count: number }
 interface Options {
   queryKey: QueryKey;
   fetchKeys(signal: AbortSignal): Promise<FilteredKeys>;
   selected: Set<string>;
-  allPageSelected: boolean;
-  pageCount: number;
-  total: number;
   unitLabel: string;
+  revision?: number;
+  refreshing?: boolean;
+  scope?: string;
+  clear(): void;
   merge(keys: string[]): void;
   remove(keys: string[]): void;
   onError(message: string): void;
 }
 
-/** Shared selection lifecycle; each feature keeps its filter and selection rules. */
+// Multi-select order does not change the meaning of committed filters.
+function canonicalFilters(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalFilters).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  if (value && typeof value === 'object') return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, canonicalFilters(entry)]),
+  );
+  return value;
+}
+
+/** Keep table selection inside committed filters, independently of map layers. */
 export function useFilteredSelection(options: Options) {
   const client = useQueryClient();
-  const identity = hashKey(options.queryKey);
-  const current = useRef(options);
-  current.current = options;
+  const identity = hashKey([options.scope, ...options.queryKey.map(canonicalFilters)]);
+  const validationKey = [...options.queryKey, 'validation', options.scope, options.revision ?? 0];
+  const current = useRef({ options, identity, validationKey });
+  current.current = { options, identity, validationKey };
+  const committedIdentity = useRef(identity);
   const mounted = useRef(false);
   const sequence = useRef(0);
-  const identityRef = useRef(identity);
-  if (identityRef.current !== identity) { identityRef.current = identity; sequence.current += 1; }
-  const [intent, setIntent] = useState<{ identity: string; request: number; checked: boolean } | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; sequence.current += 1; };
   }, []);
+  useEffect(() => {
+    if (committedIdentity.current === identity) return;
+    committedIdentity.current = identity;
+    sequence.current += 1;
+    current.current.options.clear();
+  }, [identity]);
   const query = useQuery({
-    queryKey: options.queryKey,
+    queryKey: validationKey,
     queryFn: ({ signal }) => options.fetchKeys(signal),
-    enabled: options.allPageSelected && options.total > options.pageCount && options.selected.size >= options.total,
+    enabled: options.selected.size > 0 && !options.refreshing,
     staleTime: Infinity,
+    retry: false,
   });
   useEffect(() => {
-    if (query.error) current.current.onError(query.error.message);
-  }, [query.error]);
+    if (query.error) current.current.options.onError(`选择校验失败：${query.error.message}`);
+  }, [query.error, query.errorUpdatedAt]);
+  useEffect(() => {
+    if (!query.isSuccess || query.isFetching || options.refreshing || committedIdentity.current !== identity) return;
+    const valid = new Set(query.data.keys);
+    const removed = [...options.selected].filter(key => !valid.has(key));
+    if (removed.length) options.remove(removed);
+  }, [identity, options, query.data, query.isSuccess, query.isFetching]);
+
+  const getSelected = useCallback((): string[] | null => {
+    const snapshot = current.current;
+    const state = client.getQueryState<FilteredKeys>(snapshot.validationKey);
+    if (snapshot.options.refreshing || committedIdentity.current !== snapshot.identity
+      || !state || state.status !== 'success' || state.fetchStatus !== 'idle' || state.isInvalidated) {
+      snapshot.options.onError(state?.status === 'error' ? '选择校验失败，请刷新重试' : '正在校验所选项');
+      return null;
+    }
+    const valid = new Set(state.data?.keys);
+    return [...snapshot.options.selected].filter(key => valid.has(key));
+  }, [client]);
+
   const toggle = useCallback(async (checked: boolean) => {
     const snapshot = current.current;
-    const requestIdentity = hashKey(snapshot.queryKey);
+    if (snapshot.options.refreshing) return;
     const request = ++sequence.current;
-    setIntent({ identity: requestIdentity, request, checked });
-    const live = () => mounted.current && request === sequence.current && requestIdentity === identityRef.current;
+    const live = () => mounted.current && request === sequence.current && snapshot.identity === current.current.identity
+      && hashKey(snapshot.validationKey) === hashKey(current.current.validationKey);
     try {
       const result = await client.fetchQuery({
-        queryKey: snapshot.queryKey, queryFn: ({ signal }) => snapshot.fetchKeys(signal), staleTime: 0,
+        queryKey: snapshot.validationKey, queryFn: ({ signal }) => snapshot.options.fetchKeys(signal), staleTime: 0, retry: false,
       });
       if (!live()) return;
-      (checked ? snapshot.merge : snapshot.remove)(result.keys);
-      showStatus(checked ? `已选择当前筛选的 ${result.count} 条${snapshot.unitLabel}` : `已取消当前筛选的 ${result.count} 条${snapshot.unitLabel}`);
+      (checked ? snapshot.options.merge : snapshot.options.remove)(result.keys);
+      showStatus(checked ? `已选择当前筛选的 ${result.count} 条${snapshot.options.unitLabel}` : `已取消当前筛选的 ${result.count} 条${snapshot.options.unitLabel}`);
     } catch (error) {
-      if (live()) snapshot.onError(error instanceof Error ? error.message : '选择失败');
-    } finally {
-      if (live()) setIntent(null);
+      if (live()) snapshot.options.onError(`选择校验失败：${error instanceof Error ? error.message : '选择失败'}`);
     }
   }, [client]);
-  const selected = options.allPageSelected && (
-    options.total === options.pageCount ||
-    Boolean(query.data?.keys.length && query.data.keys.every(key => options.selected.has(key)))
-  );
-  return { checked: intent?.identity === identity && intent.request === sequence.current ? intent.checked : selected, toggle };
+  const validKeys = new Set(query.data?.keys);
+  const blocked = Boolean(options.selected.size) && (options.refreshing || query.isPending || query.isFetching || query.isError
+    || committedIdentity.current !== identity || [...options.selected].some(key => !validKeys.has(key)));
+  const checked = validKeys.size > 0 && !blocked && [...validKeys].every(key => options.selected.has(key));
+  return { checked, toggle, blocked: Boolean(blocked), getSelected };
 }

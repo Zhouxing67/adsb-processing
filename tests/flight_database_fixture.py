@@ -28,6 +28,7 @@ def apply_core_schema(
     sql = schema_path.read_text(encoding="utf-8")
     with connection.cursor() as cur:
         cur.execute(sql)
+        cur.execute((CORE_SCHEMA_SQL.parent / "migrate_od_completion.sql").read_text(encoding="utf-8"))
     connection.commit()
 
 

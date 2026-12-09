@@ -158,18 +158,18 @@ export function useRouteBatchSelection({
     [splitView, mapLoader, mapRoutes, labelFor],
   );
 
-  const addSelectedToMap = useCallback(() => {
-    if (selectedRouteIds.size === 0) return;
+  const addSelectedToMap = useCallback((targetIds = [...selectedRouteIds]) => {
+    if (targetIds.length === 0) return;
     const itemById = new Map(items.map(item => [item.route_id, item]));
     const pending: RouteLoadTarget[] = [];
-    selectedRouteIds.forEach(routeId => {
+    targetIds.forEach(routeId => {
       if (mapRoutes.has(routeId)) return;
       const known = itemById.get(routeId);
       pending.push({ route_id: routeId, label: known ? labelFor(known) : undefined });
     });
     if (pending.length === 0) {
       mapActions.fitRoutes({ preserveView: splitView });
-      showStatus(`所选 ${selectedRouteIds.size} 条路径均已在地图中`);
+      showStatus(`所选 ${targetIds.length} 条路径均已在地图中`);
       return;
     }
     mapLoader.addItems(pending);
@@ -186,8 +186,8 @@ export function useRouteBatchSelection({
     [mapLoader, labelFor],
   );
 
-  const removeSelectedFromMap = useCallback(() => {
-    const onMapIds = [...selectedRouteIds].filter(routeId => mapRoutes.has(routeId));
+  const removeSelectedFromMap = useCallback((targetIds = [...selectedRouteIds]) => {
+    const onMapIds = targetIds.filter(routeId => mapRoutes.has(routeId));
     if (onMapIds.length === 0) return;
     mapActions.removeRoutes({ routeIds: onMapIds });
     showStatus(`已从地图移出 ${onMapIds.length} 条路径`);

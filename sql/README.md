@@ -17,6 +17,22 @@
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f sql/schema/create_core_tables.sql
 ```
 
+## OD 补全迁移
+
+已有数据库升级时，在停止旧版工作台后执行一次：
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f sql/schema/migrate_od_completion.sql
+```
+
+迁移会先将旧视图中仍有效的已采纳值写入 `flights.stand` 及本场跑道字段
+（离港 `org_runway`、进港 `dst_runway`），保留撤销所需的审校记录，然后删除
+`flight_od_candidates` 视图。脚本可重复执行；不采纳待复核或已驳回的候选。
+
+运行时的候选由仓储查询生成。采纳直接填充空字段；筛选、导出和匹配读取同一航班字段，
+不再用审校记录替代字段值。`od_review` 只保存审校决定和撤销信息；显式修改机位会清除
+该机位的旧补全决定。已写入的值不会因之后路径被拒绝而自动消失。
+
 ## 核心表与约定
 
 - **`public.flights`**：航班主表（主键 `flight_pk`，业务唯一键 `(movement, flight_id)`），保存航班静态元数据、机位（`stand`）、起止时间/点数摘要及多值冲突记录（`conflict_fields`）。

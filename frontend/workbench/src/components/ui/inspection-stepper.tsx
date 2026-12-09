@@ -30,6 +30,7 @@ export function InspectionStepper({
           className="h-6 w-6"
           label="上一条"
           tooltip="上一条（↑ / ←）"
+          disabled={isolated && currentIndex === 0}
           onClick={onPrev}
         >
           <ChevronLeft className="h-3.5 w-3.5" />
@@ -43,6 +44,7 @@ export function InspectionStepper({
           className="h-6 w-6"
           label="下一条"
           tooltip="下一条（↓ / →）"
+          disabled={isolated && currentIndex === total - 1}
           onClick={onNext}
         >
           <ChevronRight className="h-3.5 w-3.5" />

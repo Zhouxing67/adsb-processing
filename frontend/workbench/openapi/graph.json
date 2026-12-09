@@ -2602,6 +2602,17 @@
             "title": "Flight Mode",
             "type": "boolean"
           },
+          "graph_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph Id"
+          },
           "node_count": {
             "title": "Node Count",
             "type": "integer"

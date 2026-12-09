@@ -1,5 +1,5 @@
 import { flightQueryKeys } from '@/api/flightQueries';
-import { routeQueryKeys } from '@/api/routeQueries';
+import { routeQueryKeys, routeGeometryOptions } from '@/api/routeQueries';
 import type { FlightGeometry, MapFlightEntry, MapRouteEntry, RouteGeometry } from '@/api/types';
 import type { MapLayerCollection, MapLayerInput } from '@/state/map/mapLayerCollection';
 import {
@@ -16,7 +16,7 @@ import {
   upsertLayerEntry,
 } from '@/state/map/mapLayerCollection';
 import type { QueryClient } from '@tanstack/react-query';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
@@ -201,6 +201,7 @@ export function useResolvedMapFlights(): Map<string, MapFlightEntry> {
 export function useResolvedMapRoutes(): Map<string, MapRouteEntry> {
   const queryClient = useQueryClient();
   const entries = useMapLayerStore(store => store.routesLayer.entries);
+  useQueries({ queries: [...entries.keys()].map(routeGeometryOptions) });
   const version = useGeometryCacheVersion('routes');
   return useMemo(() => {
     void version;
