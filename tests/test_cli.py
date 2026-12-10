@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+from sqlalchemy.exc import SQLAlchemyError
 from typer.testing import CliRunner
 
 from cli import app
@@ -30,6 +32,64 @@ def test_subcommand_help_pages():
     assert "batch" in runner.invoke(app, ["match", "--help"]).output
     assert "workbench" in runner.invoke(app, ["match", "--help"]).output
     assert "import" in runner.invoke(app, ["routes", "--help"]).output
+    assert "clear" in runner.invoke(app, ["routes", "--help"]).output
+
+
+@pytest.mark.parametrize(
+    ("flags", "answer", "count", "deleted", "exit_code"),
+    [([], "y\n", 3, True, 0), ([], "n\n", 3, False, 1),
+     ([], "\n", 3, False, 1), ([], "", 3, False, 1),
+     (["--yes"], "", 3, True, 0), (["-y"], "", 3, True, 0),
+     ([], "", 0, False, 0)],
+)
+def test_routes_clear_requires_confirmation_and_closes_database(
+    tmp_path, monkeypatch, flags, answer, count, deleted, exit_code,
+):
+    graph_file = tmp_path / "graph.json"
+    graph_file.write_text("{}", encoding="utf-8")
+    calls = []
+
+    class FakeDatabase:
+        database_error = SQLAlchemyError
+        postgres = "pg-conn"
+
+        def close(self):
+            calls.append("closed")
+
+    class FakeRepository:
+        def __init__(self, connection):
+            assert connection == "pg-conn"
+
+        def count_graph(self, identity):
+            assert identity == "sha256:target"
+            return count
+
+        def clear_graph(self, identity):
+            calls.append(("clear", identity))
+            return 2  # Report actual deletion count, not the earlier preview.
+
+    monkeypatch.setattr(routes_cli, "load_settings", lambda: SimpleNamespace(database="config"))
+    monkeypatch.setattr(routes_cli, "load_graph", lambda path: ("graph", path))
+    monkeypatch.setattr(routes_cli, "graph_id", lambda graph: "sha256:target")
+    monkeypatch.setattr(routes_cli, "open_flight_database", lambda config: FakeDatabase())
+    monkeypatch.setattr(routes_cli, "RouteLibraryRepository", FakeRepository)
+    result = runner.invoke(
+        app, ["routes", "clear", "--graph", str(graph_file), *flags], input=answer,
+    )
+    assert result.exit_code == exit_code, result.output
+    assert f"Graph sha256:target: {count} routes." in result.output
+    assert (("clear", "sha256:target") in calls) is deleted
+    assert calls[-1] == "closed"
+    if deleted:
+        assert "deleted=2" in result.output
+
+
+def test_routes_clear_requires_explicit_existing_graph(tmp_path):
+    assert runner.invoke(app, ["routes", "clear", "--yes"]).exit_code == 2
+    result = runner.invoke(
+        app, ["routes", "clear", "--graph", str(tmp_path / "missing.json"), "--yes"],
+    )
+    assert result.exit_code == 2
 
 
 def test_surface_edit_rejects_existing_output_without_force(tmp_path: Path):

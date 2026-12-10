@@ -126,6 +126,40 @@
         "title": "BatchUpdateStandResponse",
         "type": "object"
       },
+      "ClearGraphRoutesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "graph_id": {
+            "minLength": 1,
+            "title": "Graph Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "graph_id"
+        ],
+        "title": "ClearGraphRoutesRequest",
+        "type": "object"
+      },
+      "ClearGraphRoutesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "deleted_count": {
+            "title": "Deleted Count",
+            "type": "integer"
+          },
+          "graph_id": {
+            "title": "Graph Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "graph_id",
+          "deleted_count"
+        ],
+        "title": "ClearGraphRoutesResponse",
+        "type": "object"
+      },
       "CompactFlightGeometryItem": {
         "additionalProperties": false,
         "properties": {
@@ -4776,6 +4810,54 @@
           }
         },
         "summary": "Batch Update Route Review"
+      }
+    },
+    "/api/routes/clear": {
+      "post": {
+        "operationId": "clear_graph_routes_api_routes_clear_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearGraphRoutesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearGraphRoutesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Clear Graph Routes"
       }
     },
     "/api/routes/compact-batch": {

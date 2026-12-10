@@ -312,6 +312,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/routes/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear Graph Routes */
+        post: operations["clear_graph_routes_api_routes_clear_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/routes/compact-batch": {
         parameters: {
             query?: never;
@@ -487,6 +504,18 @@ export interface components {
         BatchUpdateStandResponse: {
             /** Updated */
             updated: number;
+        };
+        /** ClearGraphRoutesRequest */
+        ClearGraphRoutesRequest: {
+            /** Graph Id */
+            graph_id: string;
+        };
+        /** ClearGraphRoutesResponse */
+        ClearGraphRoutesResponse: {
+            /** Deleted Count */
+            deleted_count: number;
+            /** Graph Id */
+            graph_id: string;
         };
         /** CompactFlightGeometryItem */
         CompactFlightGeometryItem: {
@@ -2345,6 +2374,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BatchUpdateRouteReviewResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    clear_graph_routes_api_routes_clear_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearGraphRoutesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearGraphRoutesResponse"];
                 };
             };
             /** @description Request validation error */

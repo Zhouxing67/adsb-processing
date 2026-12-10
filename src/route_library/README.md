@@ -7,15 +7,20 @@
 
 ## 命令行入口
 
-从仓库根目录运行独立入库命令，将一次 `BatchMatchingRunner` 产出目录（包含 `graph.json`、`paths.jsonl`、`matches.jsonl`）导入到 `config.local.toml` 指定的 PostgreSQL 数据库：
+从仓库根目录运行入库命令，将 PostgreSQL 中已持久化的匹配结果导入路径库：
 
 ```powershell
 # 默认模式：先清理当前 graph_id 下旧的 candidate 记录，再导入本批去重路径
 # （完整保留已人工审校的 verified / rejected / manual 记录及其他 graph_id 的数据）
-uv run adsb routes import outputs/path_map/<run_id>
+uv run adsb routes import --graph data/output/airport_graph.json
 
 # 增量追加模式：保留已有 candidate，仅追加本次新出现的路径
-uv run adsb routes import --append outputs/path_map/<run_id>
+uv run adsb routes import --graph data/output/airport_graph.json --append
+
+# 清空指定图的全部路径，显示数量后确认；保留航班匹配结果
+uv run adsb routes clear --graph data/output/airport_graph.json
+# 脚本中跳过确认
+uv run adsb routes clear --graph data/output/airport_graph.json --yes
 ```
 
 ## Python 常用入口
@@ -63,7 +68,7 @@ connection.close()
 | `models.py` | 定义 `RouteEntry`、`RouteStatus`、`RouteSource`，提供字段规范化、边序列 JSON 编解码、`make_route_id` 确定性哈希及 `RouteEntry.from_path()` / `resolve()`。 |
 | `repository.py` | `RouteLibraryRepository`：操作 `public.route_library`（DDL 由 `sql/schema/create_core_tables.sql` 统一维护），提供单事务 `replace_candidates()`、幂等 `upsert_routes()`、SQL 分页 `query_metadata_page()`、按分组键查询 `find_by_od()`、`get()` 与 `update_status()`。 |
 | `importer.py` | `import_matched_paths()` 按路径去重并入库，由 `match_pipeline.import_routes_from_match_results()` 读取 PostgreSQL 中的匹配结果后调用。 |
-| `src/cli/routes.py` | `adsb routes import [--append] <run_dir>` 命令行入口。 |
+| `src/cli/routes.py` | `adsb routes import [--graph <图文件>] [--append]` 和 `adsb routes clear --graph <图文件> [--yes]` 命令行入口。 |
 
 ## 数据表与语义约定
 

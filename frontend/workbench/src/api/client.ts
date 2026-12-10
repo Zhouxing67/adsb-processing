@@ -61,6 +61,7 @@ function queryString(params: FlightCatalogueQuery | FlightSelectionQuery | Route
   return query.toString();
 }
 export const api = {
+  clearGraphRoutes: (graph_id: string) => request<FlightApi['schemas']['ClearGraphRoutesResponse']>('/api/routes/clear', json('POST', { graph_id })),
   state: (signal?: AbortSignal) => request<WorkbenchState>('/api/state', { signal }),
   catalogue: (params: FlightCatalogueQuery, signal?: AbortSignal) => request<FlightCatalogue>(`/api/flights?${queryString(params)}`, { signal }),
   filteredFlights: (params: FlightSelectionQuery, signal?: AbortSignal) => request<FlightApi['schemas']['FlightSelectionResponse']>(`/api/flight-selection?${queryString(params)}`, { signal }),

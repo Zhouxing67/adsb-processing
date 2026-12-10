@@ -214,6 +214,25 @@ class RouteLibraryRepository:
     def __init__(self, database: ConnectionProvider) -> None:
         self._database = database
 
+    def count_graph(self, graph_id: str) -> int:
+        """Count all routes belonging to one graph, regardless of review status."""
+        with self._database.session() as session:
+            return int(session.scalar(
+                select(func.count()).select_from(RouteLibraryRow)
+                .where(RouteLibraryRow.graph_id == graph_id)
+            ) or 0)
+
+    def clear_graph(self, graph_id: str) -> int:
+        """Delete a graph's routes; foreign keys detach matching flights atomically."""
+        with self._database.session(write=True) as session:
+            deleted = (
+                delete(RouteLibraryRow)
+                .where(RouteLibraryRow.graph_id == graph_id)
+                .returning(RouteLibraryRow.route_id)
+                .cte("deleted")
+            )
+            return int(session.scalar(select(func.count()).select_from(deleted)) or 0)
+
     def _insert_entries(
         self,
         session: Session,

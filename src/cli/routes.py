@@ -20,6 +20,49 @@ routes_app = typer.Typer(
 )
 
 
+@routes_app.command("clear")
+def clear_routes(
+    graph: Annotated[
+        Path,
+        typer.Option(
+            "--graph", exists=True, file_okay=True, dir_okay=False, readable=True,
+            help="Graph file identifying the routes to delete. Required.",
+        ),
+    ],
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Skip confirmation."),
+    ] = False,
+) -> None:
+    """Delete all routes for the specified graph, preserving flight match results."""
+    try:
+        settings = load_settings()
+        identity = graph_id(load_graph(graph))
+        database = open_flight_database(settings.database)
+        try:
+            repository = RouteLibraryRepository(database.postgres)
+            try:
+                count = repository.count_graph(identity)
+                typer.echo(f"Graph {identity}: {count} routes.")
+                if not count:
+                    return
+                if not yes:
+                    typer.confirm(
+                        "Delete all routes for this graph? This cannot be undone. "
+                        "Flight match results will be preserved",
+                        default=False, abort=True,
+                    )
+                deleted = repository.clear_graph(identity)
+            except database.database_error as error:
+                typer.secho(f"PostgreSQL: {error}", fg=typer.colors.RED, err=True)
+                raise typer.Exit(code=2) from error
+            typer.echo(f"Cleared route library for graph {identity}: deleted={deleted}")
+        finally:
+            database.close()
+    except (OSError, TypeError, ValueError) as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from error
+
+
 @routes_app.command("import")
 def import_routes(
     graph: Annotated[

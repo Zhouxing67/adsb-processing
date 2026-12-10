@@ -58,6 +58,16 @@ uv run adsb routes import --graph data/output/airport_graph.json --append
 
 导入器按机场图的 `graph_id` 读取已持久化匹配结果，校验有向边序列并建立关联。导入完成后，命令会输出新增路径数和已有路径数。
 
+清空指定图的全部路径（含已审校和手动路径），保留航班匹配结果和其他图数据：
+
+```powershell
+uv run adsb routes clear --graph data/output/airport_graph.json
+# 脚本中跳过确认
+uv run adsb routes clear --graph data/output/airport_graph.json --yes
+```
+
+`--graph` 必填。命令显示图 ID 和路径数量，默认需确认；删除不可撤销。
+
 ---
 
 ## 3. Workbench：可视化、路径库管理与结果汇总

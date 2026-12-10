@@ -17,6 +17,15 @@ from ..shared.schemas import (
 
 RouteSortBy = Literal["flight_count", "total_length_m", "edge_count"]
 
+
+class ClearGraphRoutesRequest(ApiModel):
+    graph_id: str = Field(min_length=1)
+
+
+class ClearGraphRoutesResponse(ApiModel):
+    graph_id: str
+    deleted_count: int
+
 class RouteSelectionRequest(ApiModel):
     q: str = ""
     movement: str | None = None

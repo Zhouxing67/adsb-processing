@@ -23,6 +23,7 @@ import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
 import { ChartBar as BarChart3, Crosshair, Funnel as Filter, GitMerge, MinusCircle as MapPinOff, MapPinPlus, ShieldWarning as ShieldAlert } from '@phosphor-icons/react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { RouteBulkBar } from './RouteBulkBar';
+import { ClearGraphRoutesButton } from './ClearGraphRoutesButton';
 import { RouteFilterBar } from './RouteFilterBar';
 import { RouteNoteCell, RouteStatusCell } from './RouteReviewCells';
 import type { useRouteLibraryController } from './useRouteLibraryController';
@@ -116,6 +117,9 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
         <h2 className="m-0 text-[15px] font-semibold text-foreground">路径库</h2>
         {data && (
           <div className="flex items-center gap-1.5">
+            <ClearGraphRoutesButton key={data.current_graph_id} graphId={data.current_graph_id}
+              disabled={loading || Boolean(batch.addingProgress) || Boolean(batch.confirmDialog) || Boolean(ctrl.busyRouteId) || ctrl.savingReview || ctrl.batchSavingReview || ctrl.detectingAnomalies}
+              onCleared={() => { batch.clearSelection(); ctrl.setPage(1); }} />
             {inspection && <Button size="sm" variant="outline" onClick={() => inspection.active ? inspection.stop() : inspection.start()}>{inspection.active ? '退出巡检' : '巡检路径'}</Button>}
             {anomalyCount > 0 && (
               <Button

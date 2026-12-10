@@ -42,6 +42,15 @@ class RouteLibraryService:
         self.graph_id = graph_id
         self._resolve_items = resolve_items
 
+    def clear_graph_routes(self, graph_id: str) -> dict[str, Any]:
+        if graph_id != self.graph_id:
+            raise ValueError("当前路网图已变更，请刷新后重试")
+        try:
+            deleted_count = self.repository.clear_graph(self.graph_id)
+        except self.flight_database.database_error as error:
+            raise RuntimeError("清空路径库失败") from error
+        return {"graph_id": self.graph_id, "deleted_count": deleted_count}
+
     def serialize_entry(self, entry: RouteEntry) -> dict[str, Any]:
         return {
             "route_id": entry.route_id,

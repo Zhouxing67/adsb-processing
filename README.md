@@ -19,6 +19,7 @@
 | 航班工作台 | `uv run adsb match workbench` | 筛选航班、编辑机位、提交匹配、轨迹对比与路径库审校（机场图只读）。 |
 | 批量匹配 | `uv run adsb match batch` | 按进港、离港分别匹配并持久化到 PostgreSQL `public.flight_match_results`，本地输出 `summary.json`。用 `--workers 1` 可串行运行。 |
 | 路径库入库 | `uv run adsb routes import` | 从 PostgreSQL `public.flight_match_results` 去重导入 `public.route_library`（支持 `--graph`、`--append`）。 |
+| 路径库清空 | `uv run adsb routes clear --graph <图文件>` | 显示图 ID 和路径数量后确认清空，保留航班匹配结果；`--yes` 跳过确认。 |
 | 机场图编辑 | `uv run adsb surface edit` | 检查和修复机场路网 JSON（传 `--output` 可另存修订版）。 |
 
 ## 文档导航

@@ -144,6 +144,52 @@ def test_route_library_endpoints_list_geometry_review_and_import():
         assert routes.get(unrelated_candidate.route_id) is not None
 
 
+def test_clear_graph_routes_preserves_other_graphs_and_flight_matches():
+    airport_graph = _mini_graph()
+    store = _single_flight_db()
+    routes = RouteLibraryRepository(store.postgres)
+    entry = RouteEntry.from_path(
+        airport_graph,
+        Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
+        movement="departure", stand_ref="009", runway_ref="01",
+    )
+    historical = replace(entry, route_id="historical-route", graph_id="historical-graph")
+    rejected = replace(entry, route_id="rejected-route", status=RouteStatus.REJECTED)
+    store.match_results.upsert_many([
+        FlightMatchResultRecord(
+            graph_id=entry.graph_id, movement="departure", flight_id="F1",
+            status="success", edges_json=entry.edges_json,
+        ),
+    ])
+    routes.upsert_routes(
+        [entry, historical, rejected],
+        flight_matches=[RouteFlightMatch(entry.route_id, "departure", "F1")],
+    )
+    app = create_app(EditorSession(airport_graph), flight_database=store)
+    with TestClient(app) as client:
+        assert routes.count_graph(entry.graph_id) == 2
+        assert routes.count_graph(historical.graph_id) == 1
+        wrong_graph = client.post("/api/routes/clear", json={"graph_id": "historical-graph"})
+        assert wrong_graph.status_code == 400
+        assert routes.get(entry.route_id) is not None
+        assert client.post("/api/routes/clear", json={}).status_code == 422
+        response = client.post("/api/routes/clear", json={"graph_id": entry.graph_id})
+        assert response.status_code == 200
+        assert response.json() == {"graph_id": entry.graph_id, "deleted_count": 2}
+        assert routes.get(entry.route_id) is None
+        assert routes.get(rejected.route_id) is None
+        assert routes.get(historical.route_id) is not None
+        assert routes.count_graph(entry.graph_id) == 0
+        assert client.get("/api/routes").json()["total"] == 0
+        repeated = client.post("/api/routes/clear", json={"graph_id": entry.graph_id})
+        assert repeated.json()["deleted_count"] == 0
+        match = store.match_results.get_by_keys(entry.graph_id, ["departure:F1"])["departure:F1"]
+        assert match is not None
+        assert match.status == "success"
+        assert match.edges_json == entry.edges_json
+        assert routes.list_flight_matches(entry.route_id) == []
+
+
 @pytest.mark.parametrize("batch", [False, True])
 def test_route_review_preserves_notes_unless_explicitly_cleared(batch):
     airport_graph = _mini_graph()
