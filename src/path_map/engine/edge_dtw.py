@@ -40,30 +40,20 @@ def observation_log_score(distance: float, sigma: float) -> float:
     return -(distance**2) / (2 * sigma**2) - log(sigma * (2 * pi) ** 0.5)
 
 
-type _EdgeValues = dict[DirectedEdgeId, float]
-
-
-@dataclass(frozen=True, slots=True)
-class _Projection:
-    distance: float
-    remaining: float
-
-
 def directed_edge_distances(
     candidates: Sequence[Candidate],
     router: DirectedNetworkRouter,
-) -> dict[DirectedEdgeId, _Projection]:
-    """Keep the nearest projection and its remaining distance in each direction."""
-    projections: dict[DirectedEdgeId, _Projection] = {}
+) -> dict[DirectedEdgeId, float]:
+    """Expand undirected edge candidates to both travel directions keeping min 2D distance."""
+    del router  # CandidateIndex guarantees every indexed edge is valid in both directions.
+    distances: dict[DirectedEdgeId, float] = {}
     for candidate in candidates:
         u, v, key = candidate.edge_id
-        length = router.lengths[candidate.edge_id]
-        progress = min(length, max(0.0, candidate.along_edge_m))
-        for edge, rem in ((candidate.edge_id, length - progress), ((v, u, key), progress)):
-            previous = projections.get(edge)
-            if previous is None or candidate.distance < previous.distance:
-                projections[edge] = _Projection(candidate.distance, rem)
-    return projections
+        for directed_edge in ((u, v, key), (v, u, key)):
+            previous = distances.get(directed_edge)
+            if previous is None or candidate.distance < previous:
+                distances[directed_edge] = candidate.distance
+    return distances
 
 
 def _build_emission_layers(
@@ -74,23 +64,21 @@ def _build_emission_layers(
     *,
     start_edges: Iterable[DirectedEdgeId] | None = None,
     end_edges: Iterable[DirectedEdgeId] | None = None,
-) -> tuple[list[_EdgeValues], list[_EdgeValues], list[PointLike]]:
+) -> tuple[list[dict[DirectedEdgeId, float]], list[PointLike]]:
     """Build per-layer ``{directed_edge: emission_log_score}`` maps and reference points."""
     if not observation_candidates:
         raise nx.NetworkXNoPath("No reachable candidate sequence")
 
     emission_layers: list[dict[DirectedEdgeId, float]] = []
-    remaining_layers: list[_EdgeValues] = []
     layer_points: list[PointLike] = []
 
-    def _append_boundary(edges: Iterable[DirectedEdgeId], ref_point: PointLike, label: str) -> None:
+    def _append_boundary(
+        edges: Iterable[DirectedEdgeId], ref_point: PointLike, label: str
+    ) -> None:
         valid = {edge: 0.0 for edge in edges}
         if not valid:
             raise nx.NetworkXNoPath(f"No usable {label} boundary edges")
         emission_layers.append(valid)
-        remaining_layers.append(
-            {edge: router.lengths[edge] if label == "end" else 0.0 for edge in valid}
-        )
         layer_points.append(ref_point)
 
     if start_edges is not None:
@@ -101,15 +89,14 @@ def _build_emission_layers(
         if not edge_dists:
             raise nx.NetworkXNoPath("Observation layer has no usable directed edges")
         emission_layers.append(
-            {edge: observation_log_score(proj.distance, sigma) for edge, proj in edge_dists.items()}
+            {edge: observation_log_score(dist, sigma) for edge, dist in edge_dists.items()}
         )
-        remaining_layers.append({edge: proj.remaining for edge, proj in edge_dists.items()})
         layer_points.append(point)
 
     if end_edges is not None:
         _append_boundary(end_edges, observations[-1], "end")
 
-    return emission_layers, remaining_layers, layer_points
+    return emission_layers, layer_points
 
 
 @dataclass(slots=True)
@@ -120,17 +107,13 @@ class _SourceBucket:
     scores: list[float] = field(default_factory=list)
     edge_indices: list[int] = field(default_factory=list)
 
-    rems: list[float] = field(default_factory=list)
-
-    def add(self, position: int, score: float, edge_idx: int, rem: float) -> None:
-        self.rems.append(rem)
+    def add(self, position: int, score: float, edge_idx: int) -> None:
         self.positions.append(position)
         self.scores.append(score)
         self.edge_indices.append(edge_idx)
 
     def merged_with(self, other: _SourceBucket) -> _SourceBucket:
         return _SourceBucket(
-            rems=self.rems + other.rems,
             positions=self.positions + other.positions,
             scores=self.scores + other.scores,
             edge_indices=self.edge_indices + other.edge_indices,
@@ -153,7 +136,6 @@ def _best_predecessors_matrix(
     router: DirectedNetworkRouter,
     sources: _SourceBucket,
     target_edge_indices: Sequence[int],
-    target_rems: Sequence[float],
     inv_scale: float,
 ) -> tuple[list[float], list[int]]:
     """Vectorized best-predecessor evaluation over cached CSR Dijkstra rows."""
@@ -166,16 +148,10 @@ def _best_predecessors_matrix(
     dist_rows = [
         router.distance_array_from_index(e_idx)[target_arr] for e_idx in sources.edge_indices
     ]
-    dist_mat = np.asarray(dist_rows)
+    dist_mat = np.vstack(dist_rows)
 
     # 2. Broadcast column vector (num_sources, 1) against distance penalties.
     scores_arr = np.asarray(sources.scores, dtype=np.float64)[:, None]
-    r_prev = np.asarray(sources.rems)[:, None]
-    # dist_mat is a fresh gather; cached router rows stay read-only here.
-    # Unreachable distances remain +inf when adjusted by finite edge lengths.
-    dist_mat += r_prev
-    dist_mat -= target_rems
-    np.maximum(dist_mat, 0.0, out=dist_mat)
     total_scores = scores_arr - dist_mat * inv_scale
 
     # 3. Column-wise argmax: pick the best predecessor row for each target.
@@ -201,8 +177,6 @@ class ArrivalTransitionStep:
     """Length-regularized transition scorer for arrival trajectories (no reversal)."""
 
     router: DirectedNetworkRouter
-    prev_rems: _EdgeValues
-    curr_rems: _EdgeValues
     length_scale_m: float = DEFAULT_LENGTH_SCALE_M
 
     def best_predecessors(
@@ -215,13 +189,12 @@ class ArrivalTransitionStep:
         sources = _SourceBucket()
         for index, (directed_edge, score) in enumerate(zip(previous_layer, previous_scores)):
             if score > -inf:
-                sources.add(index, score, edge_index(directed_edge), self.prev_rems[directed_edge])
+                sources.add(index, score, edge_index(directed_edge))
         target_edge_indices = [edge_index(edge) for edge in current_layer]
         return _best_predecessors_matrix(
             self.router,
             sources,
             target_edge_indices,
-            [self.curr_rems[edge] for edge in current_layer],
             1.0 / self.length_scale_m,
         )
 
@@ -237,7 +210,7 @@ def decode_arrival_route(
     end_edges: Iterable[DirectedEdgeId] | None = None,
 ) -> list[DirectedEdge]:
     """Decode an arrival route using plain directed-edge Dual-Graph DTW (no reversal)."""
-    emission_layers, remaining_layers, _ = _build_emission_layers(
+    emission_layers, _ = _build_emission_layers(
         observation_candidates,
         observations,
         router,
@@ -247,11 +220,8 @@ def decode_arrival_route(
     )
     state_layers = [list(layer.keys()) for layer in emission_layers]
     emission_values = [list(layer.values()) for layer in emission_layers]
-    steps = [
-        ArrivalTransitionStep(router, prev, curr, length_scale_m)
-        for prev, curr in zip(remaining_layers, remaining_layers[1:])
-    ]
-    edges = viterbi(state_layers, emission_values, steps)
+    step = ArrivalTransitionStep(router=router, length_scale_m=length_scale_m)
+    edges = viterbi(state_layers, emission_values, [step] * (len(state_layers) - 1))
 
     output: list[DirectedEdge] = [DirectedEdge(*edges[0])]
     for previous, current in zip(edges, edges[1:]):
@@ -281,8 +251,6 @@ class DepartureTransitionStep:
     """Transition scorer allowing at most one in-place reversal (False -> True)."""
 
     router: DirectedNetworkRouter
-    prev_rems: _EdgeValues
-    curr_rems: _EdgeValues
     length_scale_m: float = DEFAULT_LENGTH_SCALE_M
     allow_reversal: bool = False
     reversal_penalty_m: float = REVERSAL_PENALTY_M
@@ -305,17 +273,13 @@ class DepartureTransitionStep:
             if score == -inf:
                 continue
             directed_edge = state.directed_edge
-            rem = self.prev_rems[directed_edge]
             if state.reversed_used:
-                after_sources.add(index, score, edge_index(directed_edge), rem)
+                after_sources.add(index, score, edge_index(directed_edge))
             else:
-                before_sources.add(index, score, edge_index(directed_edge), rem)
+                before_sources.add(index, score, edge_index(directed_edge))
                 if self.allow_reversal:
                     u, v, key = directed_edge
-                    flipped_rem = max(0.0, self.router.lengths[directed_edge] - rem)
-                    flipped_sources.add(
-                        index, score + reversal_penalty, edge_index((v, u, key)), flipped_rem
-                    )
+                    flipped_sources.add(index, score + reversal_penalty, edge_index((v, u, key)))
 
         # 2. Partition current-layer targets by whether reversal has been used.
         before_targets = _TargetBucket()
@@ -339,11 +303,7 @@ class DepartureTransitionStep:
             if not targets.slots:
                 continue
             scores, indices = _best_predecessors_matrix(
-                self.router,
-                sources,
-                targets.edge_indices,
-                [self.curr_rems[current_layer[i].directed_edge] for i in targets.slots],
-                inv_scale,
+                self.router, sources, targets.edge_indices, inv_scale
             )
             for slot, score, idx in zip(targets.slots, scores, indices):
                 best_scores[slot] = score
@@ -365,7 +325,7 @@ def decode_departure_route(
     end_edges: Iterable[DirectedEdgeId] | None = None,
 ) -> list[DirectedEdge]:
     """Decode a departure route allowing at most one in-place pushback reversal near stand."""
-    emission_layers, remaining_layers, layer_points = _build_emission_layers(
+    emission_layers, layer_points = _build_emission_layers(
         observation_candidates,
         observations,
         router,
@@ -393,8 +353,6 @@ def decode_departure_route(
     step_scorers = [
         DepartureTransitionStep(
             router=router,
-            prev_rems=remaining_layers[step - 1],
-            curr_rems=remaining_layers[step],
             length_scale_m=length_scale_m,
             allow_reversal=(
                 max_pushback_radius_m is None

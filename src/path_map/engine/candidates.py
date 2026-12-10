@@ -29,8 +29,6 @@ class Candidate:
     edge_id: EdgeId
     # 观测点到该边线段的 2D 欧氏距离（米）
     distance: float
-    # Projected metres from the first node of edge_id.
-    along_edge_m: float = 0.0
 
 
 def _point_to_segments_distance(
@@ -41,19 +39,14 @@ def _point_to_segments_distance(
     dx: np.ndarray,
     dy: np.ndarray,
     len_sq: np.ndarray,
-    seg_len: np.ndarray,
-    cum_start: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return lateral distances and along-edge positions at the closest points."""
+) -> np.ndarray:
+    """Return exact 2D Euclidean distances from points ``(px, py)`` to segments."""
     wx = px - x0
     wy = py - y0
     safe_len_sq = np.where(len_sq > 0.0, len_sq, 1.0)
     t = np.where(len_sq > 0.0, (wx * dx + wy * dy) / safe_len_sq, 0.0)
     np.clip(t, 0.0, 1.0, out=t)
-    return np.hypot(wx - t * dx, wy - t * dy), cum_start + t * seg_len
-
-
-type _EdgeProjections = dict[int, tuple[float, float]]
+    return np.hypot(wx - t * dx, wy - t * dy)
 
 
 class CandidateIndex:
@@ -68,8 +61,6 @@ class CandidateIndex:
         seg_y0: list[float] = []
         seg_x1: list[float] = []
         seg_y1: list[float] = []
-        cum_starts: list[np.ndarray] = []
-        seg_lengths: list[np.ndarray] = []
         seg_edge_idx: list[int] = []
 
         for u, v, key in airport_graph.graph.edges(keys=True):
@@ -86,9 +77,6 @@ class CandidateIndex:
             ys = np.fromiter((float(c[1]) for c in coords), dtype=np.float64, count=len(coords))
             self._projected_edge_xy[(u, v, key)] = (xs, ys)
             self._projected_edge_xy[(v, u, key)] = (xs[::-1].copy(), ys[::-1].copy())
-            lengths = np.hypot(np.diff(xs), np.diff(ys))
-            seg_lengths.append(lengths)
-            cum_starts.append(np.r_[0.0, np.cumsum(lengths[:-1])])
             for (ax, ay), (bx, by) in zip(coords, coords[1:]):
                 seg_x0.append(float(ax))
                 seg_y0.append(float(ay))
@@ -105,8 +93,6 @@ class CandidateIndex:
         y1 = np.asarray(seg_y1, dtype=np.float64)
         self._seg_dx = x1 - self._seg_x0
         self._seg_dy = y1 - self._seg_y0
-        self._seg_len = np.concatenate(seg_lengths)
-        self._seg_cum_start = np.concatenate(cum_starts)
         self._seg_len_sq = self._seg_dx * self._seg_dx + self._seg_dy * self._seg_dy
         self._seg_edge_idx = np.asarray(seg_edge_idx, dtype=np.intp)
         self._seg_min_x = np.minimum(self._seg_x0, x1)
@@ -174,7 +160,8 @@ class CandidateIndex:
     ) -> list[Candidate]:
         layer = self.candidates_batch([point], radius, maximum)[0]
         return [
-            Candidate(observation_index, c.edge_id, c.distance, c.along_edge_m) for c in layer
+            Candidate(observation_index, candidate.edge_id, candidate.distance)
+            for candidate in layer
         ]
 
     def candidates_batch(
@@ -202,7 +189,7 @@ class CandidateIndex:
         seg_indices = np.concatenate(seg_chunks)
         px_arr = np.asarray(pxs, dtype=np.float64)[obs_indices]
         py_arr = np.asarray(pys, dtype=np.float64)[obs_indices]
-        distances, along = _point_to_segments_distance(
+        distances = _point_to_segments_distance(
             px_arr,
             py_arr,
             self._seg_x0[seg_indices],
@@ -210,8 +197,6 @@ class CandidateIndex:
             self._seg_dx[seg_indices],
             self._seg_dy[seg_indices],
             self._seg_len_sq[seg_indices],
-            self._seg_len[seg_indices],
-            self._seg_cum_start[seg_indices],
         )
 
         # Keep exact minimum distance per (observation, edge) within radius.
@@ -219,17 +204,16 @@ class CandidateIndex:
         if within.size == 0:
             return [[] for _ in range(num_points)]
 
-        grouped: list[_EdgeProjections] = [{} for _ in range(num_points)]
-        for obs_idx, edge_idx, dist, progress in zip(
+        grouped: list[dict[int, float]] = [{} for _ in range(num_points)]
+        for obs_idx, edge_idx, dist in zip(
             obs_indices[within].tolist(),
             self._seg_edge_idx[seg_indices[within]].tolist(),
             distances[within].tolist(),
-            along[within].tolist(),
         ):
             bucket = grouped[obs_idx]
             prev = bucket.get(edge_idx)
-            if prev is None or (dist, progress) < prev:
-                bucket[edge_idx] = (dist, progress)
+            if prev is None or dist < prev:
+                bucket[edge_idx] = dist
 
         edge_ids = self.edge_ids
         result: list[list[Candidate]] = []
@@ -237,11 +221,11 @@ class CandidateIndex:
             if not bucket:
                 result.append([])
                 continue
-            scored = sorted((dist, idx, progress) for idx, (dist, progress) in bucket.items())
+            scored = sorted((dist, edge_idx) for edge_idx, dist in bucket.items())
             result.append(
                 [
-                    Candidate(obs_idx, edge_ids[edge_idx], dist, progress)
-                    for dist, edge_idx, progress in scored[:maximum]
+                    Candidate(obs_idx, edge_ids[edge_idx], dist)
+                    for dist, edge_idx in scored[:maximum]
                 ]
             )
         return result

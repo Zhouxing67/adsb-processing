@@ -20,7 +20,6 @@ from path_map import (
     PathRecord,
     get_od,
 )
-from path_map.engine.candidates import CandidateIndex
 from tests.flight_database_fixture import create_flight_database
 
 
@@ -291,24 +290,6 @@ def test_observations_without_candidates_are_skipped(missing_points):
     path = robust_matcher(airport_graph).map_flight(flight)
 
     assert path.edge_ids == (("1", "2", 0), ("2", "3", 1))
-
-
-def test_candidate_progress_follows_multisegment_polyline():
-    airport, transform = straight_airport_graph()
-    edge = ("1", "2", 0)
-    # Store geometry in reverse order; progress must still start at node 1.
-    offsets = [(10, 0), (10, 8), (0, 8), (0, 0)]
-    airport.graph.edges[edge]["geometry"] = LineString(
-        [transform.transform(450_000 + x, 4_428_000 + y) for x, y in offsets]
-    )
-    index = CandidateIndex(airport)
-    points = [Point(450_000 + x, 4_428_000 + y) for x, y in [(-1, 3), (6, 9), (11, 4)]]
-    batches = index.candidates_batch(points, radius=2, maximum=2)
-    for i, (point, batch, progress) in enumerate(zip(points, batches, [3, 14, 22])):
-        assert index.candidates(i, point, radius=2, maximum=2) == batch
-        candidate = next(c for c in batch if c.edge_id == edge)
-        assert candidate.along_edge_m == pytest.approx(progress)
-        assert candidate.distance == pytest.approx(1)
 
 
 def test_candidate_radius_finds_candidates_across_the_complete_range():

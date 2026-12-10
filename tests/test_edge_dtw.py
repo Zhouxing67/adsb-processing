@@ -6,16 +6,12 @@ from itertools import product
 from math import isfinite
 
 import networkx as nx
-import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString, Point
 
 from airport_surface import AirportGraph
 from path_map.engine.candidates import CandidateIndex
 from path_map.engine.edge_dtw import (
-    ArrivalTransitionStep,
-    DepartureState,
-    DepartureTransitionStep,
     decode_arrival_route,
     decode_departure_route,
     directed_edge_distances,
@@ -52,74 +48,18 @@ def test_arrival_dtw_matches_exhaustive_search_on_straight_graph():
     per_layer_dists = [directed_edge_distances(cands, router) for cands in obs_candidates]
 
     def score_seq(seq):
-        total = sum(
-            observation_log_score(d[e].distance, sigma) for d, e in zip(per_layer_dists, seq)
-        )
-        for i, (e1, e2) in enumerate(zip(seq, seq[1:])):
+        total = sum(observation_log_score(d[e], sigma) for d, e in zip(per_layer_dists, seq))
+        for e1, e2 in zip(seq, seq[1:]):
+            if e1 == e2:
+                continue
             dist = router.distance_array_from_index(router.edge_index(e1))[router.edge_index(e2)]
             if not isfinite(dist):
                 return float("-inf")
-            total -= (
-                max(
-                    0,
-                    dist + per_layer_dists[i][e1].remaining - per_layer_dists[i + 1][e2].remaining,
-                )
-                / length_scale
-            )
+            total -= dist / length_scale
         return total
 
     best_seq = max(product(*(d.keys() for d in per_layer_dists)), key=score_seq)
     assert best_seq == (("1", "2", 0), ("1", "2", 0), ("2", "3", 1))
-
-
-def test_arrival_charges_only_first_15_m_of_long_stand_edge():
-    graph, transform = straight_airport_graph()
-    graph.graph.add_node("stand", pos=transform.transform(450_120, 4_428_000))
-    taxi, stand = ("2", "3", 1), ("3", "stand", 0)
-    graph.graph.add_edge(
-        *stand,
-        aeroway="parking_position",
-        geometry=LineString([graph.graph.nodes[node]["pos"] for node in stand[:2]]),
-    )
-    index = CandidateIndex(graph)
-    router = DirectedNetworkRouter(index)
-    points = [Point(450_020, 4_428_000), Point(450_035, 4_428_000)]
-    layers = index.candidates_batch(points, radius=16, maximum=4)
-    projections = directed_edge_distances(layers[1], router)
-    step = ArrivalTransitionStep(router, {taxi: 0.0}, {stand: projections[stand].remaining}, 1.0)
-    scores, _ = step.best_predecessors([taxi], [0.0], [stand])
-    assert scores == pytest.approx([-15])
-    edges = decode_arrival_route(
-        layers[1:], points[1:], router, sigma=2, length_scale_m=1, start_edges=[taxi]
-    )
-    assert Path(graph, edges).edge_ids == (taxi, stand)
-
-
-@pytest.mark.parametrize(("remaining", "score"), [(3.0, -4.0), (7.5, 0.0)])
-def test_same_edge_charges_only_forward_progress(remaining, score):
-    graph, _ = straight_airport_graph()
-    router = DirectedNetworkRouter(CandidateIndex(graph))
-    edge = ("1", "2", 0)
-    step = ArrivalTransitionStep(router, {edge: 7.0}, {edge: remaining}, 1.0)
-    assert step.best_predecessors([edge], [0.0], [edge]) == ([score], [0])
-
-
-def test_pushback_flip_preserves_projected_position():
-    graph, _ = straight_airport_graph()
-    router = DirectedNetworkRouter(CandidateIndex(graph))
-    edge, reverse = ("1", "2", 0), ("2", "1", 0)
-    step = DepartureTransitionStep(
-        router,
-        {edge: router.lengths[edge] - 2},
-        {reverse: 2.0},
-        length_scale_m=1,
-        allow_reversal=True,
-    )
-    scores, indices = step.best_predecessors(
-        [DepartureState(edge)], [0.0], [DepartureState(reverse, reversed_used=True)]
-    )
-    assert indices == [0]
-    assert scores == pytest.approx([-step.reversal_penalty_m])
 
 
 def test_arrival_dtw_absorbs_heavy_backward_jitter_without_heuristics():
