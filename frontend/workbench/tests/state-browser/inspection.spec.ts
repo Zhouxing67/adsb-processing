@@ -139,7 +139,7 @@ test('review shortcuts keep the current route and inspection stops at both bound
   await expect.poll(() => reviews.length).toBe(1);
   await expect(page.getByTestId('isolated-route')).toHaveText('R1');
   await expect(page.getByRole('button', { name: '通过路径 R1' })).toBeEnabled();
-  await page.keyboard.press('r');
+  await page.keyboard.press('x');
   await expect.poll(() => reviews.length).toBe(2);
   expect(reviews.map(item => item.status)).toEqual(['verified', 'rejected']);
   await expect(page.getByTestId('isolated-route')).toHaveText('R1');

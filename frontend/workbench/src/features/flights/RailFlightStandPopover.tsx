@@ -14,6 +14,7 @@ import { PencilSimple as Pencil } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 
 interface RailFlightStandPopoverProps {
+  captureRetained?(key: string): () => void;
   flightKey: string;
   label: string;
   standOptions: string[];
@@ -21,6 +22,7 @@ interface RailFlightStandPopoverProps {
 
 export function RailFlightStandPopover({
   flightKey,
+  captureRetained,
   label,
   standOptions,
 }: RailFlightStandPopoverProps) {
@@ -32,6 +34,7 @@ export function RailFlightStandPopover({
   const [recommendations, setRecommendations] = useState<Awaited<ReturnType<typeof api.recommendStands>> | null>(null);
   const [recommendationError, setRecommendationError] = useState('');
   const process = useFlightFieldUpdateProcess(standFieldUpdate, {
+    prepare: () => captureRetained?.(flightKey),
     successMessage: (_result, request) => `已将 ${label} 机位修改为 ${request.value ?? '空机位'}`,
   });
   const saving = process.isPending;
@@ -69,9 +72,8 @@ export function RailFlightStandPopover({
 
   const handleSave = async () => {
     if (value === null || saving) return;
-    const resolved = value.trim() || null;
     try {
-      await process.saveOne(flightKey, resolved);
+      await process.saveOne(flightKey, value);
       setOpen(false);
     } catch {
       // The process reports failure; retain this draft for retry.

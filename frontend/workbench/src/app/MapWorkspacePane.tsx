@@ -1,4 +1,8 @@
-import type { SelectedFeature, SourceEdgeFeatureCollection, WorkbenchState } from '@/api/types';
+import { useRouteMapProjection } from '@/features/routes/RouteWorkspace';
+import type { RouteTableInspection } from '@/features/routes/useRouteTableInspection';
+import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
+import { useFlightMapProjection } from '@/features/flights/FlightWorkspace';
+import type { MapFlightEntry, SelectedFeature, SourceEdgeFeatureCollection, WorkbenchState } from '@/api/types';
 import { isParkingEdgeFeature } from '@/domain/features';
 import type { GeoBounds } from '@/domain/geometry';
 import { lineIntersectsBounds } from '@/domain/geometry';
@@ -25,7 +29,9 @@ import { showStatus } from '@/state/notifications/useStatusStore';
 import type { RouteComparisonTrajectory } from '@/api/types';
 import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import type { FocusRequest } from '@/state/map/mapLayerCollection';
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
+import { lazy, memo, Suspense, useMemo, useState } from 'react';
 
 const MapView = lazy(async () => ({ default: (await import('@/features/map/MapView')).MapView }));
 
@@ -51,7 +57,14 @@ interface MapWorkspacePaneProps {
   onOpenLeftRail(): void;
 }
 
-export function MapWorkspacePane({
+export const MapWorkspacePane = memo(function MapWorkspacePane(props: MapWorkspacePaneProps) {
+  const inspectionProjection = useFlightMapProjection();
+  const routeProjection = useRouteMapProjection();
+  return <MapWorkspaceContent {...props} inspectionProjection={inspectionProjection} routeProjection={routeProjection} />;
+});
+
+const MapWorkspaceContent = memo(function MapWorkspaceContent({
+  inspectionProjection, routeProjection,
   active,
   state,
   layers,
@@ -69,7 +82,7 @@ export function MapWorkspacePane({
   onToggleSpreadRoutes,
   onPickAngleEdge,
   onOpenLeftRail,
-}: MapWorkspacePaneProps) {
+}: MapWorkspacePaneProps & { routeProjection?: RouteTableInspection['projection']; inspectionProjection?: { visibleFlights: Map<string, MapFlightEntry>; focusRequest: FocusRequest | null } }) {
   const selectedFeature = useEditorStore(store => store.selected);
   const topologyOpen = useEditorStore(store => store.topologyOpen);
   const editorTool = useEditorStore(store => store.tool);
@@ -79,16 +92,20 @@ export function MapWorkspacePane({
   const standAssignActive = useStandAssignStore(store => store.active);
   const standBoxSelectActive = useStandAssignStore(store => store.boxSelectActive);
   const { trajectories: comparisonTrajectories } = useRouteComparison();
-  const visibleComparisonTrajectories = routesVisible ? comparisonTrajectories : EMPTY_COMPARISONS;
+  const visibleComparisonTrajectories = (routeProjection || routesVisible) ? comparisonTrajectories : EMPTY_COMPARISONS;
   const {
-    visibleMapFlights,
-    visibleMapRoutes,
-    flightFocusRequest,
+    visibleMapFlights: manualFlights,
+    visibleMapRoutes: manualRoutes,
+    flightFocusRequest: manualFocus,
     flightFitVersion,
-    routeFocusRequest,
+    routeFocusRequest: manualRouteFocus,
     routeFitVersion,
   } = useWorkspaceMapLayers();
 
+  const visibleMapRoutes = routeProjection?.visibleRoutes ?? manualRoutes;
+  const routeFocusRequest = routeProjection ? routeProjection.focusRequest : manualRouteFocus;
+  const visibleMapFlights = inspectionProjection?.visibleFlights ?? manualFlights;
+  const flightFocusRequest = inspectionProjection ? inspectionProjection.focusRequest : manualFocus;
   const selectedFeatures = useMemo(() => {
     const base = selectedFeature ? [...editor.selection, selectedFeature] : [...editor.selection];
     return angleEdges.length ? [...base, ...angleEdges] : base;
@@ -109,7 +126,7 @@ export function MapWorkspacePane({
   const handleBoxSelect = (bounds: GeoBounds) => {
     if (state.flight_mode && standAssignActive && standBoxSelectActive) {
       const matchedKeys = findFlightsByEndpointBounds(
-        resolveMapFlights(queryClient, useMapLayerStore.getState().flightsLayer.entries),
+        inspectionProjection?.visibleFlights ?? resolveMapFlights(queryClient, useMapLayerStore.getState().flightsLayer.entries),
         bounds,
       );
       standAssignActions.setBoxSelectActive(false);
@@ -118,7 +135,7 @@ export function MapWorkspacePane({
         return;
       }
       standAssignActions.setScopedKeys(matchedKeys);
-      mapActions.isolateFlight({ key: matchedKeys[0] });
+      if (!inspectionProjection) mapActions.isolateFlight({ key: matchedKeys[0] });
       onOpenLeftRail();
       showStatus(`已框选 ${matchedKeys.length} 条航班`);
       return;
@@ -239,11 +256,13 @@ export function MapWorkspacePane({
           onBoxSelect={handleBoxSelect}
           onFlightClick={key => {
             onOpenLeftRail();
-            mapActions.highlightFlight({ key });
+            if (useFlightInspectionStore.getState().active) useFlightInspectionStore.getState().select(key);
+            else mapActions.highlightFlight({ key });
           }}
           onRouteClick={routeId => {
             onOpenLeftRail();
-            mapActions.highlightRoute({ routeId });
+            if (useRouteTableInspectionStore.getState().active) useRouteTableInspectionStore.getState().select(routeId);
+            else mapActions.highlightRoute({ routeId });
           }}
         />
       </Suspense>}
@@ -291,4 +310,4 @@ export function MapWorkspacePane({
       />
     </section>
   );
-}
+});

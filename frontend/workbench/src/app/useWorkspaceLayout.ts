@@ -169,13 +169,19 @@ export function useWorkspaceLayout({
     onSelectView('flights');
   }, [onSelectView]);
 
+  const openRouteInspection = useCallback(() => {
+    setSplitViews(['map', 'routes']);
+    setLeftOpen(true);
+    onSelectView('routes');
+  }, [onSelectView]);
+
   return {
     zoomLocked, setZoomLocked, graphEditing, setGraphEditing,
     splitViews, splitView,
     splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,
     leftOpen, setLeftOpen, rightOpen, setRightOpen, layers, setLayers,
     workspaceRef, showRightRail, topologyLeft, graphLeft, flightLeft, shellLeft, gridTemplateColumns,
-    openFlightInspection, startDrag, finishDrag, dropIntoWorkspace, returnToSingleView,
+    openFlightInspection, openRouteInspection, startDrag, finishDrag, dropIntoWorkspace, returnToSingleView,
     handleSplitLayoutChange, handleWorkspaceDragOver, handleWorkspaceDragLeave,
   };
 }

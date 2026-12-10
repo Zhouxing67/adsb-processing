@@ -1,4 +1,4 @@
-import type { OD_FIELD_LABELS, OD_STATE_LABELS, MATCH_CONFLICT_LABELS } from '@/domain/palette';
+import type { OD_STATE_LABELS, MATCH_CONFLICT_LABELS } from '@/domain/palette';
 
 export interface FlightFilters {
   query: string;
@@ -6,7 +6,6 @@ export interface FlightFilters {
   movement: string;
   status: string;
   failureType: string;
-  odField: keyof typeof OD_FIELD_LABELS | '';
   odState: keyof typeof OD_STATE_LABELS | '';
   conflictType: keyof typeof MATCH_CONFLICT_LABELS | '';
   clusterIds: number[];
@@ -29,7 +28,6 @@ export const defaultFlightFilters: FlightFilters = {
   movement: '',
   status: '',
   failureType: '',
-  odField: '',
   odState: '',
   conflictType: '',
   clusterIds: [],

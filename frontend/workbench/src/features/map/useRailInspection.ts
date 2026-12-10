@@ -1,13 +1,10 @@
 import { stepInspectionCursor } from '@/features/shared/useSequentialInspection';
 import type { FocusRequest } from '@/state/map/mapLayerCollection';
-import { stepPage } from '@/state/workbench/pageNavigation';
-import type { PageStepperKind } from '@/state/workbench/types';
 import { useEffect, useRef, useState } from 'react';
 
 import type { KeyboardShortcutBinding } from '@/components/ui/keyboard-shortcuts';
 
 interface UseRailInspectionOptions<TEntry> {
-  kind: PageStepperKind;
   sortedEntries: Array<[string, TEntry]>;
   isolatedKey: string | null;
   highlighted: FocusRequest | null;
@@ -19,7 +16,6 @@ interface UseRailInspectionOptions<TEntry> {
 }
 
 export function useRailInspection<TEntry>({
-  kind,
   sortedEntries,
   isolatedKey,
   highlighted,
@@ -49,6 +45,10 @@ export function useRailInspection<TEntry>({
       window.clearTimeout(timer);
     };
   }, [highlighted]);
+
+  useEffect(() => {
+    if (isolatedKey) itemRefs.current.get(isolatedKey)?.scrollIntoView({ block: 'nearest' });
+  }, [isolatedKey]);
 
   const currentIndex = isolatedKey
     ? sortedEntries.findIndex(([key]) => key === isolatedKey)
@@ -89,8 +89,6 @@ export function useRailInspection<TEntry>({
     ...(isolatedKey !== null
       ? [{ key: 'Escape', label: '恢复显示全部', category: '地图巡检', onTrigger: showAll }]
       : []),
-    { key: 'PageUp', label: '上一页', category: '地图巡检', onTrigger: () => void stepPage(kind, -1) },
-    { key: 'PageDown', label: '下一页', category: '地图巡检', onTrigger: () => void stepPage(kind, 1) },
     ...extraBindings,
   ];
 

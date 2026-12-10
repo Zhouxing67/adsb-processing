@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { QueryClient } from '@tanstack/react-query';
 
 const { api, ApiError } = await import('../src/api/client.ts');
-const { createPageStepCoordinator, loadMapBatch } = await import('../src/features/map/mapBatch.ts');
+const { loadMapBatch } = await import('../src/features/map/mapBatch.ts');
 const { loadFlightEntry, loadRouteEntry, ensureRouteOnMap } = await import('../src/features/map/mapEntries.ts');
 const { updateMatchIssues } = await import('../src/features/flights/matchIssueMutation.ts');
 const { flightQueryKeys } = await import('../src/api/flightQueries.ts');
@@ -130,45 +130,4 @@ test('late geometry reads only update Query cache, never restore a cleared compa
   assert.equal(client.getQueryData(flightGeometryOptions('A1').queryKey).flight_key, 'A1');
   assert.equal(useRouteInspectionStore.getState().comparisonRouteId, null);
   assert.deepEqual(useRouteInspectionStore.getState().comparisonFlightKeys, []);
-});
-
-test('page step coordinator drops stale page and map commits when filter scope changes mid-flight', async () => {
-  const coordinator = createPageStepCoordinator();
-  coordinator.setScope('status=candidate');
-
-  const pageFetch = deferred();
-  const committedPages = [];
-  const committedItems = [];
-
-  const stepPromise = coordinator.run(
-    2,
-    async () => pageFetch.promise,
-    async (result, _signal, isCurrent) => {
-      if (!isCurrent()) return;
-      committedPages.push(result.page);
-      committedItems.push(result.items);
-    },
-  );
-
-  // User changes filter before page 2 finishes fetching
-  coordinator.setScope('status=rejected');
-  pageFetch.resolve({ page: 2, items: ['stale-route'] });
-
-  assert.equal(await stepPromise, false);
-  assert.deepEqual(committedPages, []);
-  assert.deepEqual(committedItems, []);
-
-  // A new step under the new scope commits cleanly
-  const ok = await coordinator.run(
-    2,
-    async () => ({ page: 2, items: ['fresh-route'] }),
-    async (result, _signal, isCurrent) => {
-      if (!isCurrent()) return;
-      committedPages.push(result.page);
-      committedItems.push(result.items);
-    },
-  );
-  assert.equal(ok, true);
-  assert.deepEqual(committedPages, [2]);
-  assert.deepEqual(committedItems, [['fresh-route']]);
 });

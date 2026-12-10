@@ -1,3 +1,7 @@
+import type { RouteTableInspection } from '@/features/routes/useRouteTableInspection';
+import { useMapEntries } from '@/features/map/useMapEntries';
+import { formatRouteOd } from '@/domain/features';
+import { useMemo } from 'react';
 import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import { routeQueryKeys } from '@/api/routeQueries';
 import type { MapRouteEntry, RouteGeometry } from '@/api/types';
@@ -6,7 +10,7 @@ import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
-import { Prohibit as Ban, Check, Eye, Airplane as Plane, X } from '@phosphor-icons/react';
+import { Prohibit as Ban, Check, Eye, Airplane as Plane, PushPin, X } from '@phosphor-icons/react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -26,11 +30,17 @@ import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 
 interface MapRouteListProps {
+  tableInspection?: RouteTableInspection;
   sortedRoutes: Array<[string, MapRouteEntry]>;
   splitView: boolean;
 }
 
-export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
+export function MapRouteList({ sortedRoutes: manualRoutes, splitView, tableInspection }: MapRouteListProps) {
+  const { loadRoute } = useMapEntries();
+  const sortedRoutes = useMemo<Array<[string, MapRouteEntry]>>(() => tableInspection
+    ? tableInspection.rows.map(({ item }, slot) => [item.route_id, tableInspection.entries.get(item.route_id) ?? {
+      label: formatRouteOd(item), slot, visible: true, geometry: { route: item, path: { type: 'FeatureCollection', features: [] } },
+    }]) : manualRoutes, [tableInspection, manualRoutes]);
   const queryClient = useQueryClient();
   const currentView = useNavigationStore(store => store.view);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
@@ -40,7 +50,18 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   const { overlayTopFlights, toggleTopFlights } = useRouteComparisonOverlay();
   const reviewMutation = useUpdateRouteReview();
 
+  const isolatedKey = tableInspection ? tableInspection.showAllPage ? null : tableInspection.currentRouteId : routesLayer.isolatedKey;
+  const pin = async (routeId: string, label: string) => {
+    try {
+      const value = await loadRoute({ route_id: routeId, label });
+      if (!useMapLayerStore.getState().routesLayer.entries.has(routeId)) mapActions.setRoute({ routeId, value });
+    } catch (error) { showError(error instanceof Error ? error.message : '路径加载失败'); }
+  };
   const handleIsolateRoute = (routeId: string | null) => {
+    if (tableInspection) {
+      if (routeId) tableInspection.select(routeId); else tableInspection.showAll();
+      return;
+    }
     mapActions.isolateRoute({ routeId });
     const { inspectedRouteId: openRouteId, autoOverlayOnStep } = useRouteInspectionStore.getState();
     if (routeId !== null) {
@@ -54,6 +75,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   };
 
   const reviewRoute = async (routeId: string, status: 'verified' | 'rejected') => {
+    if (tableInspection) { await tableInspection.review(routeId, status); return; }
     if (reviewMutation.isPending) return;
     const entry = useMapLayerStore.getState().routesLayer.entries.get(routeId);
     if (!entry) return;
@@ -72,7 +94,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   };
 
   const handleShortcutReview = (status: 'verified' | 'rejected') => {
-    const activeRouteId = routesLayer.isolatedKey;
+    const activeRouteId = isolatedKey;
     if (!activeRouteId) {
       if (sortedRoutes.length > 0) {
         showStatus('请先单选路径');
@@ -83,7 +105,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   };
 
   const handleToggleTopComparison = () => {
-    const activeRouteId = routesLayer.isolatedKey;
+    const activeRouteId = isolatedKey;
     if (!activeRouteId) {
       if (sortedRoutes.length > 0) {
         showStatus('请先单选路径');
@@ -94,7 +116,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   };
 
   const handleToggleFlightsPanel = () => {
-    const activeRouteId = routesLayer.isolatedKey;
+    const activeRouteId = isolatedKey;
     if (!activeRouteId) {
       if (sortedRoutes.length > 0) {
         showStatus('请先单选路径');
@@ -105,13 +127,12 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
   };
 
   const inspection = useRailInspection({
-    kind: 'routes',
     sortedEntries: sortedRoutes,
-    isolatedKey: routesLayer.isolatedKey,
+    isolatedKey,
     highlighted: routesLayer.highlighted,
     onIsolate: handleIsolateRoute,
-    onFocus: routeId => mapActions.focusRoute({ routeId, preserveView: splitView }),
-    onFitAll: () => mapActions.fitRoutes({ preserveView: splitView }),
+    onFocus: routeId => { if (!tableInspection) mapActions.focusRoute({ routeId, preserveView: splitView }); },
+    onFitAll: () => { if (!tableInspection) mapActions.fitRoutes({ preserveView: splitView }); },
     extraBindings: [
       {
         key: 'v',
@@ -120,19 +141,19 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
         onTrigger: () => handleShortcutReview('verified'),
       },
       {
-        key: 'r',
+        key: 'x',
         label: '审校拒绝',
         category: '路径巡检',
         onTrigger: () => handleShortcutReview('rejected'),
       },
       {
-        key: 't',
+        key: 'f',
         label: '叠加/清除前 5 条比对轨迹',
         category: '路径巡检',
         onTrigger: handleToggleTopComparison,
       },
       {
-        key: 'f',
+        key: 'l',
         label: '切换支撑航班面板',
         category: '路径巡检',
         onTrigger: handleToggleFlightsPanel,
@@ -146,18 +167,24 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
         scope="inspection"
         enabled={
           (splitView || currentView === 'map') &&
-          routesLayer.visible &&
-          sortedRoutes.length > 0
+          (Boolean(tableInspection) || (routesLayer.visible && sortedRoutes.length > 0))
         }
-        bindings={inspection.bindings}
+        bindings={tableInspection ? [
+          ...inspection.bindings.filter(binding => binding.key !== 'Escape'),
+          { key: 'Escape', label: '退出巡检', onTrigger: tableInspection.stop },
+          { key: 'PageUp', label: '上一页', onTrigger: () => tableInspection.changePage(-1) },
+          { key: 'PageDown', label: '下一页', onTrigger: () => tableInspection.changePage(1) },
+        ] : inspection.bindings}
       />
       <InspectionStepper
         total={sortedRoutes.length}
         currentIndex={inspection.currentIndex}
         onPrev={() => inspection.step(-1)}
         onNext={() => inspection.step(1)}
+        showAllShortcut={tableInspection ? null : 'Esc'}
         onShowAll={inspection.showAll}
       />
+      {tableInspection?.error && <Button size="sm" variant="outline" onClick={tableInspection.retry}>重新加载路径</Button>}
       <ScrollArea className="min-h-0 flex-1 bg-background/60">
         <div className="divide-y divide-border/60 px-2 py-1">
           {sortedRoutes.length === 0 && (
@@ -166,7 +193,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
             </Empty>
           )}
           {sortedRoutes.map(([routeId, entry]) => {
-            const isolated = routesLayer.isolatedKey === routeId;
+            const isolated = isolatedKey === routeId;
             const highlighted = inspection.flashingKey === routeId;
             const slotColor = routeColors[entry.slot % routeColors.length];
             const route = entry.geometry.route;
@@ -182,6 +209,8 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
             return (
               <div
                 key={routeId}
+                data-route-id={routeId}
+                data-current={isolated}
                 ref={element => inspection.setItemRef(routeId, element)}
                 data-highlighted={highlighted ? 'true' : undefined}
                 className={cn(
@@ -222,7 +251,13 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                         variant="ghost"
                         size="xs"
                         className="h-auto min-w-0 flex-1 justify-start px-0 py-0 font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
+                        aria-label={tableInspection ? `${entry.slot + 1} ${entry.label}` : undefined}
                         onClick={() => {
+                          if (tableInspection) {
+                            if (tableInspection.currentRouteId === routeId) tableInspection.focus(routeId);
+                            tableInspection.select(routeId);
+                            return;
+                          }
                           void copyToClipboard(routeId).then(
                             () => showStatus(`已复制路径 ID：${routeId}`),
                             () => showError('复制失败，请手动复制'),
@@ -233,14 +268,14 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent side="right" className="font-mono text-[11px]">
-                      点击复制 {routeId}
+                      {tableInspection ? '定位路径' : `复制 ${routeId}`}
                     </TooltipContent>
                   </Tooltip>
                   {activeComparisonCount > 0 && (
                     <Badge
                       variant="secondary"
                       className="h-4 shrink-0 px-1 text-[11px] font-normal text-primary tabular-nums"
-                      title="比对轨迹 (T)"
+                      title="支撑航班 (F)"
                     >
                       {activeComparisonCount} 轨
                     </Badge>
@@ -266,11 +301,12 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       variant="ghost"
                       size="icon-xs"
                       className={cn('h-5 w-5', RAIL_ACTION_REVEAL, 'hover:text-destructive')}
-                      label={`移除路径 ${entry.label}`}
-                      tooltip="移出地图"
-                      onClick={() => mapActions.setRoute({ routeId, value: null })}
+                      label={tableInspection ? `${routesLayer.entries.has(routeId) ? '已加入地图' : '加入地图'} ${entry.label}` : `移除路径 ${entry.label}`}
+                      tooltip={tableInspection ? routesLayer.entries.has(routeId) ? '已加入地图' : '加入地图' : '移出地图'}
+                      disabled={Boolean(tableInspection) && routesLayer.entries.has(routeId)}
+                      onClick={() => tableInspection ? void pin(routeId, entry.label) : mapActions.setRoute({ routeId, value: null })}
                     >
-                      <X className="h-3 w-3" />
+                      {tableInspection ? <PushPin className="h-3 w-3" /> : <X className="h-3 w-3" />}
                     </IconActionButton>
                   </div>
                 </div>
@@ -290,7 +326,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       size="icon-xs"
                       variant={route.status === 'verified' ? 'secondary' : 'ghost'}
                       reveal={route.status === 'verified' || isolated ? undefined : 'rail'}
-                      disabled={reviewMutation.isPending}
+                      disabled={tableInspection?.savingReview ?? reviewMutation.isPending}
                       className={cn(
                         'h-5 w-5 [&_svg]:size-3',
                         route.status === 'verified'
@@ -307,7 +343,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                       size="icon-xs"
                       variant={route.status === 'rejected' ? 'secondary' : 'ghost'}
                       reveal={route.status === 'rejected' || isolated ? undefined : 'rail'}
-                      disabled={reviewMutation.isPending}
+                      disabled={tableInspection?.savingReview ?? reviewMutation.isPending}
                       className={cn(
                         'h-5 w-5 [&_svg]:size-3',
                         route.status === 'rejected'
@@ -315,7 +351,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                           : 'hover:text-destructive',
                       )}
                       label={`拒绝路径 ${entry.label}`}
-                      tooltip="拒绝 (R)"
+                      tooltip="驳回 (X)"
                       onClick={() => void reviewRoute(routeId, 'rejected')}
                     >
                       <Ban />
@@ -327,7 +363,7 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
                         reveal={inspectedRouteId === routeId ? undefined : 'rail'}
                         className="h-5 w-5 [&_svg]:size-3"
                         label="支撑航班"
-                        tooltip={`查看 ${route.flight_count} 架次支撑航班并叠加比对轨迹（F）`}
+                        tooltip="关联航班 (L)"
                         onClick={() => routeInspectionActions.inspectFlights(routeId)}
                       >
                         <Plane />
@@ -341,13 +377,16 @@ export function MapRouteList({ sortedRoutes, splitView }: MapRouteListProps) {
         </div>
       </ScrollArea>
 
-      <MapRailFooter
+      {tableInspection ? <div className="flex justify-between border-t border-border p-2">
+        <Button size="sm" variant="outline" disabled={tableInspection.loading || tableInspection.page <= 1} onClick={() => tableInspection.changePage(-1)}>上一页</Button>
+        <Button size="sm" variant="outline" disabled={tableInspection.loading || tableInspection.page >= tableInspection.totalPages} onClick={() => tableInspection.changePage(1)}>下一页</Button>
+      </div> : <MapRailFooter
         disabled={!routesLayer.entries.size}
         fitLabel="适配全部路径"
         clearLabel="清空地图路径"
         onFitAll={() => mapActions.fitRoutes({ preserveView: splitView })}
         onClear={() => mapActions.clearRoutes()}
-      />
+      />}
     </>
   );
 }

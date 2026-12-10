@@ -31,7 +31,12 @@ test('failed writes do not retain rows, mutate selection or refresh related data
   definition.updateOne = async () => { throw new Error('database failed'); };
   await assert.rejects(executeFlightFieldUpdate(client, definition, { mode: 'single', keys: ['A'], value: null }, {
     prepare: () => () => events.push(['retain']), onPartialFailure: () => events.push(['remove-selection']),
-  }), /database failed/);
+  }), error => {
+    assert.ok(error instanceof FlightFieldUpdateFailure);
+    assert.equal(error.message, 'database failed');
+    assert.deepEqual(error.result, { updated: 0, completedKeys: [], failedKeys: ['A'], refreshError: null });
+    return true;
+  });
   assert.deepEqual(events, []);
 });
 
@@ -101,4 +106,19 @@ test('real Query refresh errors reach the process after the write has committed'
   assert.equal(result.updated, 1);
   assert.equal(result.refreshError.message, 'route unavailable');
   assert.deepEqual(events, [['write', 'A', '009']]);
+});
+
+
+test('partial write failure retains the successful keys and the refresh failure together', async t => {
+  const { client, definition } = setup(t);
+  const refreshError = new Error('refresh unavailable');
+  definition.updateMany = async () => ({ updated: 1, completedKeys: ['A'], failedError: new Error('write unavailable') });
+  definition.refresh = async () => { throw refreshError; };
+  await assert.rejects(executeFlightFieldUpdate(client, definition, { mode: 'batch', keys: ['A', 'B'], value: '009' }), error => {
+    assert.ok(error instanceof FlightFieldUpdateFailure);
+    assert.deepEqual(error.result.completedKeys, ['A']);
+    assert.deepEqual(error.result.failedKeys, ['B']);
+    assert.equal(error.result.refreshError, refreshError);
+    return true;
+  });
 });

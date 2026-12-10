@@ -4,7 +4,7 @@ import type { FlightCatalogue, StandCluster } from '@/api/types';
 import type { TableSortState } from '@/components/ui/workbench-shell';
 import { formatClusterLabel, resolveEffectiveStands } from '@/domain/features';
 import {
-  OD_FIELD_LABELS, OD_STATE_LABELS, MATCH_CONFLICT_LABELS,
+  OD_STATE_LABELS, MATCH_CONFLICT_LABELS,
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
   MOVEMENT_LABELS as movementLabels,
   MATCH_STATUS_LABELS as statusLabels,
@@ -37,7 +37,6 @@ export function buildFlightQueryParams(
     route_id: filters.routeId.trim() || undefined,
     movement_type: filters.movement || undefined,
     match_status: filters.status || undefined,
-    od_field: filters.odField || undefined,
     od_state: filters.odState || undefined,
     conflict_type: filters.conflictType || undefined,
     failure_type: filters.failureType || undefined,
@@ -60,11 +59,8 @@ export function buildFlightQueryParams(
 export function validateFlightDraft(
   draft: DraftFilters,
   catalogue: FlightCatalogue | null,
-  standClusters: StandCluster[] = [],
 ): { filters?: FlightFilters; error?: string } {
-  const conflict = flightFilterConflict({
-    ...draft, stands: resolveEffectiveStands(draft.stands, draft.clusterIds, standClusters),
-  });
+  const conflict = flightFilterConflict(draft);
   if (conflict) return { error: conflict };
   const minText = draft.minimum.trim();
   const maxText = draft.maximum.trim();
@@ -129,7 +125,6 @@ export function buildFlightFilterChips(
       clear: () => applyFilterPatch({ status: '' }),
     });
   }
-  if (filters.odField) chips.push({ id: 'odField', label: `缺${OD_FIELD_LABELS[filters.odField]}`, clear: () => applyFilterPatch({ odField: '' }) });
   if (filters.odState) chips.push({ id: 'odState', label: OD_STATE_LABELS[filters.odState], clear: () => applyFilterPatch({ odState: '' }) });
   if (filters.conflictType) {
     chips.push({

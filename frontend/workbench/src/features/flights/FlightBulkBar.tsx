@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Flag, Prohibit as FlagOff, MapPinPlus, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
+import { Flag, Prohibit as FlagOff, MapPinPlus, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -46,7 +46,6 @@ interface FlightBulkBarProps {
   getSelected?(): string[] | null;
   progress: MatchStatus['progress'] | null;
   selectedCount: number;
-  pageCount: number;
   allPageSelected: boolean;
   allResultsChecked: boolean;
   mutatingIssues: boolean;
@@ -60,7 +59,6 @@ interface FlightBulkBarProps {
   onRemoveIssues(): void;
   onBatchSaveStand(standValue: string | null): Promise<void>;
   onAddSelectedToMap(): void;
-  onReplacePageToMap(): void;
   onCancelAddToMap(): void;
   onRequestSubmit(): void;
 }
@@ -71,7 +69,6 @@ export function FlightBulkBar({
   getSelected,
   progress,
   selectedCount,
-  pageCount,
   allPageSelected,
   allResultsChecked,
   mutatingIssues,
@@ -85,7 +82,6 @@ export function FlightBulkBar({
   onRemoveIssues,
   onBatchSaveStand,
   onAddSelectedToMap,
-  onReplacePageToMap,
   onCancelAddToMap,
   onRequestSubmit,
 }: FlightBulkBarProps) {
@@ -159,16 +155,6 @@ export function FlightBulkBar({
           >
             <FlagOff className="h-3.5 w-3.5" />
           </IconActionButton>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!pageCount || Boolean(addingProgress)}
-            title="巡检本页航班"
-            onClick={onReplacePageToMap}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>本页替换到地图</span>
-          </Button>
           <IconActionButton
             variant="outline"
             size={addingProgress ? 'sm' : 'icon-sm'}

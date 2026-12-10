@@ -9,6 +9,7 @@ export const routeQueryKeys = {
   library: (params: RouteListQuery) => [...routeQueryKeys.libraryLists(), params] as const,
   filteredSelection: (params: RouteSelectionQuery) => [...routeQueryKeys.libraries(), 'filtered-selection', params] as const,
   geometries: () => [...routeQueryKeys.all, 'geometry'] as const,
+  inspectionPage: (ids: string[]) => [...routeQueryKeys.geometries(), 'page', ids] as const,
   geometry: (id: string) => [...routeQueryKeys.geometries(), id] as const,
   anomalies: () => [...routeQueryKeys.all, 'anomalies'] as const,
   anomalyResult: (routeIds: readonly string[]) => [...routeQueryKeys.anomalies(), [...routeIds].sort()] as const,

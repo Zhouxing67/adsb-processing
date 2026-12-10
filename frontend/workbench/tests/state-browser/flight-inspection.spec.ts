@@ -1,18 +1,22 @@
 import { expect, test } from '@playwright/test';
 
 test('flight inspection shares table order and cursor, supports all 100 rows and pages without changing selection', async ({ page }) => {
+  test.setTimeout(30_000);
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   let delayed = false;
+  const batchKeys: string[][] = [];
+  let geometryReads = 0;
+  let stand = '009';
   const empty = { type: 'FeatureCollection', features: [] };
   const item = (index: number) => ({
     flight_key: `K${index}`, flight_id: `F${index}`, flight_number: `F${index}`, movement_type: 'departure',
-    stand_position: '009', runway: '01', start_time: '2024-01-01T00:00:00Z', end_time: '2024-01-01T00:01:00Z',
+    stand_position: stand, runway: '01', start_time: '2024-01-01T00:00:00Z', end_time: '2024-01-01T00:01:00Z',
     source: 'test', inconsistent_fields: [], point_count: 20, effective_point_count: 20,
     is_issue: false, od_candidates: [], match: { status: 'success', diagnostics: null },
   });
   await page.addInitScript(() => localStorage.setItem('airport-workbench:table:v1:flights:graph', JSON.stringify({ pageSize: 100 })));
-  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1, stand_clusters: [] } }));
+  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1, stand_clusters: [], edges: empty, nodes: empty } }));
   await page.route('**/api/match-issues', route => route.fulfill({ json: { flight_keys: [], count: 0 } }));
   await page.route('**/api/flights?**', route => {
     const params = new URL(route.request().url()).searchParams;
@@ -25,10 +29,21 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
     } });
   });
   await page.route('**/api/flight-selection?**', route => route.fulfill({ json: { flight_keys: Array.from({ length: 102 }, (_, index) => `K${index + 1}`), count: 102 } }));
+  await page.route('**/api/flights/geometry-batch', route => {
+    const { flight_keys } = route.request().postDataJSON() as { flight_keys: string[] };
+    batchKeys.push(flight_keys);
+    return route.fulfill({ json: { items: flight_keys.map(key => ({
+      flight_key: key, flight_id: key, trajectory: [[116, 40], [116.001, 40]], origin: [116, 40],
+      path_edges: null, match: { status: 'success' },
+    })) } });
+  });
+  await page.route('**/api/flights/K1?**', route => route.fulfill({ json: { summary: item(1), match: item(1).match } }));
+  await page.route('**/api/flights/K1/stand', route => { stand = '010'; return route.fulfill({ status: 204 }); });
   await page.route('**/api/flights/*/geometry', async route => {
+    geometryReads++;
     const key = new URL(route.request().url()).pathname.split('/')[3];
     if (key === 'K102') { delayed = true; await held; }
-    await route.fulfill({ json: { flight_key: key, flight_id: key, flight: empty, path: null, match: { status: 'success' } } });
+    await route.fulfill({ json: { flight_key: key, flight_id: key, flight: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[116, 40], [116.001, 40]] } }] }, path: null, match: { status: 'success' } } });
   });
   await page.goto('/tests/state-browser/harness.html?flight-inspection');
   await page.getByRole('button', { name: 'add background' }).click();
@@ -38,6 +53,51 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   const tableRow = (key: string) => page.locator(`tr[data-flight-key="${key}"]`);
   const current = page.getByTestId('inspection-current');
   await expect(current).toHaveText('K1');
+  await expect(page.getByTestId('focus-seq')).toHaveText('1');
+  await expect(page.getByTestId('manual-keys')).toHaveText('BACKGROUND');
+  await expect(page.getByTestId('manual-isolated')).toHaveText('BACKGROUND');
+  const renders = await page.getByTestId('projection-renders').textContent();
+  await page.getByRole('button', { name: 'unrelated render' }).click();
+  await expect(page.getByTestId('projection-renders')).toHaveText(renders!);
+  await page.getByRole('button', { name: 'pan camera' }).click();
+  const camera = await page.getByTestId('camera').textContent();
+  await rail.getByRole('button', { name: '修改 F1 机位', exact: true }).click();
+  await page.getByRole('radio', { name: '空机位', exact: true }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => stand).toBe('010');
+  await expect(page.getByRole('dialog', { name: '编辑 F1 机位' })).toHaveCount(0);
+  await expect(page.getByTestId('focus-seq')).toHaveText('1');
+  await expect(page.getByTestId('camera')).toHaveText(camera!);
+  const reads = geometryReads;
+  await rail.getByRole('button', { name: '全部', exact: true }).click();
+  await expect.poll(() => batchKeys.length).toBe(1);
+  expect(batchKeys[0]).toHaveLength(99);
+  expect(batchKeys[0]).not.toContain('K1');
+  await expect.poll(async () => (await page.getByTestId('visible-keys').textContent())!.split(',').length).toBe(100);
+  expect(geometryReads).toBe(reads);
+  await expect(page.getByTestId('manual-keys')).toHaveText('BACKGROUND');
+  await rail.getByRole('button', { name: '90 F90', exact: true }).click();
+  await expect(page.getByTestId('visible-keys')).toHaveText('K90');
+  await rail.getByRole('button', { name: '退出巡检', exact: true }).click();
+  await expect(page.getByTestId('manual-keys')).toHaveText('BACKGROUND');
+  await expect(page.getByTestId('manual-isolated')).toHaveText('BACKGROUND');
+  await tableRow('K90').getByRole('button', { name: '巡检此航班' }).click();
+  await rail.getByRole('button', { name: '加入地图 F90', exact: true }).click();
+  await expect(page.getByTestId('manual-keys')).toHaveText('BACKGROUND,K90');
+  await expect(rail.getByRole('button', { name: '已加入地图 F90', exact: true })).toBeDisabled();
+  await rail.getByRole('button', { name: '机位巡检修改', exact: true }).click();
+  const focusBeforeLock = await page.getByTestId('focus-seq').textContent();
+  await page.getByRole('button', { name: 'pan camera' }).click();
+  const lockedCamera = await page.getByTestId('camera').textContent();
+  await rail.getByRole('button', { name: '91 F91', exact: true }).click();
+  await expect(current).toHaveText('K91');
+  await expect(page.getByTestId('focus-seq')).toHaveText(focusBeforeLock!);
+  await expect(page.getByTestId('camera')).toHaveText(lockedCamera!);
+  await rail.getByRole('button', { name: '框选地图航班', exact: true }).click();
+  await expect(page.getByTestId('inspection-isolated')).toHaveText('all');
+  await expect.poll(async () => (await page.getByTestId('visible-keys').textContent())!.split(',').length).toBe(100);
+  expect(batchKeys).toHaveLength(1);
+  await rail.getByRole('button', { name: '退出机位巡检修改', exact: true }).click();
   await expect(page.getByTestId('inspection-layout')).toHaveText('map,flights');
   await expect(rail.locator('[data-flight-key]')).toHaveCount(100);
   await rail.getByRole('button', { name: /90 F90/ }).click();
@@ -71,4 +131,6 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   await rail.getByRole('button', { name: '退出巡检', exact: true }).click();
   await expect(rail.locator('[data-flight-key]')).toHaveCount(0);
   await expect(tableRow('K201')).toHaveCount(1);
+  await expect(page.getByTestId('manual-keys')).toHaveText('BACKGROUND,K90');
+  await expect(page.getByTestId('manual-isolated')).toHaveText('BACKGROUND');
 });

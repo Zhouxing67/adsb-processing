@@ -28,7 +28,7 @@ export interface MapFlightMeta {
   pathVisible: boolean;
 }
 
-interface MapRouteMeta {
+export interface MapRouteMeta {
   label: string;
   slot: number;
   visible: boolean;
@@ -188,25 +188,25 @@ function resolveMapRoutes(
   return resolved;
 }
 
-export function useResolvedMapFlights(): Map<string, MapFlightEntry> {
+export function useResolvedMapFlights(projection?: Map<string, MapFlightMeta>): Map<string, MapFlightEntry> {
   const queryClient = useQueryClient();
   const entries = useMapLayerStore(store => store.flightsLayer.entries);
   const version = useGeometryCacheVersion('flights');
   return useMemo(() => {
     void version;
-    return resolveMapFlights(queryClient, entries);
-  }, [queryClient, entries, version]);
+    return resolveMapFlights(queryClient, projection ?? entries);
+  }, [queryClient, entries, projection, version]);
 }
 
-export function useResolvedMapRoutes(): Map<string, MapRouteEntry> {
+export function useResolvedMapRoutes(projection?: Map<string, MapRouteMeta>): Map<string, MapRouteEntry> {
   const queryClient = useQueryClient();
   const entries = useMapLayerStore(store => store.routesLayer.entries);
-  useQueries({ queries: [...entries.keys()].map(routeGeometryOptions) });
+  useQueries({ queries: projection ? [] : [...entries.keys()].map(routeGeometryOptions) });
   const version = useGeometryCacheVersion('routes');
   return useMemo(() => {
     void version;
-    return resolveMapRoutes(queryClient, entries);
-  }, [queryClient, entries, version]);
+    return resolveMapRoutes(queryClient, projection ?? entries);
+  }, [queryClient, entries, projection, version]);
 }
 
 export function useWorkspaceMapLayers() {

@@ -11,12 +11,18 @@ import { standAssignActions } from '@/state/flights/useStandAssignStore';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { Eye, FileText, Flag, CircleNotch as LoaderCircle, Path as Route, X } from '@phosphor-icons/react';
+import { Eye, FileText, Flag, CircleNotch as LoaderCircle, Path as Route, PushPin, X } from '@phosphor-icons/react';
 import { memo } from 'react';
 import { RailFlightStandPopover } from './RailFlightStandPopover';
 
 interface MapFlightRailItemProps {
+  captureRetained?(key: string): () => void;
   flightKey: string;
+  onPin?(): void;
+  onSelect?(): void;
+  onIsolate?(): void;
+  pin?: boolean;
+  pinned?: boolean;
   entry: MapFlightEntry;
   isolated: boolean;
   highlighted: boolean;
@@ -36,7 +42,7 @@ interface MapFlightRailItemProps {
 }
 
 export const MapFlightRailItem = memo(function MapFlightRailItem({
-  flightKey,
+  captureRetained, flightKey, onSelect, onIsolate, onPin, pin, pinned,
   entry,
   isolated,
   highlighted,
@@ -72,6 +78,8 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
 
   return (
     <div
+      data-flight-key={flightKey}
+      data-current={isolated}
       ref={element => setItemRef(flightKey, element)}
       data-highlighted={highlighted ? 'true' : undefined}
       className={cn(
@@ -117,7 +125,9 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
               variant="ghost"
               size="xs"
               className="h-auto min-w-0 flex-1 justify-start gap-1.5 px-0 py-0 font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
+              aria-label={onSelect ? `${entry.slot + 1} ${entry.label}` : undefined}
               onClick={() => {
+                if (onSelect) { onSelect(); return; }
                 const flightId = entry.geometry.flight_id;
                 void copyToClipboard(flightId).then(
                   () => showStatus(`已复制航班 ID：${flightId}`),
@@ -150,7 +160,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             label={isolated ? '恢复全部航班' : `仅显示 ${entry.label}`}
             aria-pressed={isolated}
             tooltip={isolated ? '恢复全部地图航班' : '仅显示此航班'}
-            onClick={() => mapActions.isolateFlight({ key: isolated ? null : flightKey })}
+            onClick={() => onIsolate ? onIsolate() : mapActions.isolateFlight({ key: isolated ? null : flightKey })}
           >
             <Eye className="h-3 w-3" />
           </IconActionButton>
@@ -193,11 +203,12 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             variant="ghost"
             size="icon-xs"
             className={cn('flight-remove-action h-5 w-5', RAIL_ACTION_REVEAL, 'hover:text-destructive')}
-            label={`移除 ${entry.label}`}
-            tooltip="移出地图"
-            onClick={() => mapActions.setFlight({ key: flightKey, value: null })}
+            label={pin ? `${pinned ? '已加入地图' : '加入地图'} ${entry.label}` : `移除 ${entry.label}`}
+            tooltip={pin ? pinned ? '已加入地图' : '加入地图' : '移出地图'}
+            disabled={pin && pinned}
+            onClick={() => pin ? onPin?.() : mapActions.setFlight({ key: flightKey, value: null })}
           >
-            <X className="h-3 w-3" />
+            {pin ? <PushPin className="h-3 w-3" /> : <X className="h-3 w-3" />}
           </IconActionButton>
         </div>
       </div>
@@ -248,6 +259,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
         <div className="flex items-center gap-0.5">
           <RailFlightStandPopover
             flightKey={flightKey}
+            captureRetained={captureRetained}
             label={entry.label}
             standOptions={standOptions}
           />

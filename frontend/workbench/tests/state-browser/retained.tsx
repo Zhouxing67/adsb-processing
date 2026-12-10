@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import { useFlightPanelController } from '@/features/flights/useFlightPanelController';
 import { useFlightInspection } from '@/features/flights/useFlightInspection';
-import { FlightInspectionRail } from '@/features/flights/FlightInspectionRail';
+import { MapSelectionRail } from '@/features/flights/MapSelectionRail';
+import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
@@ -12,6 +13,7 @@ import { FlightPanel } from '@/features/flights/FlightPanel';
 
 const noop = async () => {};
 export function RetainedHarness() {
+  const state = useWorkbenchState();
   const controller = useFlightPanelController({ active: true, splitView: true, onOpenDetail: noop, submitMatches: noop });
   const inspection = useFlightInspection(controller, useCallback(() => {}, []));
   useEffect(() => {
@@ -25,8 +27,10 @@ export function RetainedHarness() {
     <output data-testid="map-support">{routes.get('R')?.geometry.route.flight_count}</output>
     <output data-testid="panel-support">{support.data?.total}</output>
     <output data-testid="list-support">{list.data?.items[0]?.flight_count}</output>
+    <output data-testid="retained-focus-seq">{inspection.projection?.focusRequest?.seq ?? 0}</output>
     <output data-testid="retained-inspection-key">{inspection.currentKey}</output>
-    <aside data-testid="retained-inspection-rail">{inspection.active && <FlightInspectionRail inspection={inspection} />}</aside>
+    <aside data-testid="retained-inspection-rail">{inspection.active && <MapSelectionRail flightInspection={inspection} state={{ ...state!, edges: state?.edges ?? { type: 'FeatureCollection', features: [] } }}
+          layers={{} as never} onLayers={() => {}} submitMatches={noop} splitView onOpenDetail={noop} />}</aside>
     <div style={{ position: 'relative', height: 700 }}>
       <FlightPanel controller={controller} inspection={inspection} tracking={false} progress={null} submitMatches={noop} onOpenDetail={noop} />
     </div>

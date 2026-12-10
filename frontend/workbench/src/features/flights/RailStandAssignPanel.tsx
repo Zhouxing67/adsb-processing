@@ -1,3 +1,4 @@
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
 import { standFieldUpdate } from './flightFieldUpdates';
 import type { WorkbenchState } from '@/api/types';
@@ -20,11 +21,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 interface RailStandAssignPanelProps {
+  captureRetained?(key: string): () => void;
   state: WorkbenchState;
   displayedKeys: string[];
 }
 
-export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPanelProps) {
+export function RailStandAssignPanel({ state, displayedKeys, captureRetained }: RailStandAssignPanelProps) {
   const { targetStand, boxSelectActive, viewLockedOnStand, scopedKeys, queuedKeys } = useStandAssignStore(
     useShallow(store => ({
       targetStand: store.targetStand,
@@ -70,6 +72,13 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
 
   const process = useFlightFieldUpdateProcess(standFieldUpdate, {
     prepare: request => {
+      if (useFlightInspectionStore.getState().active) {
+        const retain = new Map(request.keys.map(key => [key, captureRetained?.(key)]));
+        return result => {
+          for (const key of result.completedKeys) retain.get(key)?.();
+          standAssignActions.pruneRemovedKeys(result.completedKeys);
+        };
+      }
       const removed = new Set(request.keys);
       const previous = useMapLayerStore.getState().flightsLayer.isolatedKey;
       const index = previous ? displayedKeys.indexOf(previous) : -1;
@@ -88,7 +97,7 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
   const submitting = process.isPending;
   const handleCommit = async () => {
     if (targetStand === null || queuedKeys.size === 0 || submitting) return;
-    try { await process.saveMany([...queuedKeys], targetStand); }
+    try { await process.saveMany(displayedKeys.filter(key => queuedKeys.has(key)), targetStand); }
     catch { /* The process reports failure and preserves uncommitted queue entries. */ }
   };
 
@@ -202,7 +211,7 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
               className="h-3.5 w-3.5 [&_svg]:size-2.5"
               onClick={() => {
                 standAssignActions.setScopedKeys(null);
-                mapActions.isolateFlight({ key: null });
+                if (!useFlightInspectionStore.getState().active) mapActions.isolateFlight({ key: null });
               }}
             >
               <X />

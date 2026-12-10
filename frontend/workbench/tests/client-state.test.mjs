@@ -8,7 +8,6 @@ const { navigateTo, useNavigationStore } = await import('../src/state/workbench/
 const { useMapLayerStore } = await import('../src/state/map/useMapLayerStore.ts');
 const { mapActions } = await import('../src/state/map/mapActions.ts');
 const { useStatusStore } = await import('../src/state/notifications/useStatusStore.ts');
-const { registerPageStepper, stepPage } = await import('../src/state/workbench/pageNavigation.ts');
 
 function reset(t) {
   for (const store of [useEditorStore, useRouteInspectionStore, useNavigationStore, useMapLayerStore, useStatusStore]) {
@@ -62,17 +61,6 @@ test('map focus preserves split-view navigation and reuses collection focus tran
   mapActions.focusFlight({ key: 'A' });
   assert.equal(useNavigationStore.getState().view, 'map');
   assert.equal(useMapLayerStore.getState().flightsLayer.focusRequest.key, 'A');
-});
-
-test('an older page-step registration cannot remove the current handler', async () => {
-  const calls = [];
-  const oldCleanup = registerPageStepper('flights', async delta => { calls.push(['old', delta]); });
-  const currentCleanup = registerPageStepper('flights', async delta => { calls.push(['current', delta]); });
-  oldCleanup();
-  await stepPage('flights', 1);
-  currentCleanup();
-  await stepPage('flights', -1);
-  assert.deepEqual(calls, [['current', 1]]);
 });
 
 test('route comparison trajectories stay isolated from flightsLayer and clear on route switch', t => {

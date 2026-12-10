@@ -45,8 +45,12 @@ export async function executeFlightFieldUpdate<Value>(
   const commit = effects.prepare?.(request);
   let write: FlightFieldBatchResult;
   if (request.mode === 'single') {
-    await definition.updateOne(keys[0], request.value);
-    write = { updated: 1, completedKeys: keys, failedError: null };
+    try {
+      await definition.updateOne(keys[0], request.value);
+      write = { updated: 1, completedKeys: keys, failedError: null };
+    } catch (failedError) {
+      write = { updated: 0, completedKeys: [], failedError };
+    }
   } else {
     write = await definition.updateMany(keys, request.value);
   }

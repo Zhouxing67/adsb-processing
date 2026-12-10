@@ -1,13 +1,10 @@
-import { useFlightPanelController } from '@/features/flights/useFlightPanelController';
-import { useFlightInspection } from '@/features/flights/useFlightInspection';
+import { FlightWorkspaceProvider, WorkspaceFlightPanel as FlightPanel, WorkspaceMapSelectionRail as MapSelectionRail } from '@/features/flights/FlightWorkspace';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Spinner } from '@/components/ui/spinner';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { FlightPanel } from '@/features/flights/FlightPanel';
-import { MapSelectionRail } from '@/features/flights/MapSelectionRail';
 import { ObservationView } from '@/features/flights/ObservationView';
 import { useFlightSession } from '@/features/flights/useFlightSession';
 import { GraphLeftRail } from '@/features/graph-editor/GraphLeftRail';
@@ -18,8 +15,8 @@ import { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMac
 import { Header } from '@/features/layout/Header';
 import { RailResizer, RestoreRailWidth } from '@/features/layout/RailResizer';
 import { FlightStatusBanner, LoadingFallback, WorkspaceFooter } from '@/features/layout/WorkspaceFooter';
-import { RouteLibraryPanel } from '@/features/routes/RouteLibraryPanel';
-import { useRouteLibraryController } from '@/features/routes/useRouteLibraryController';
+import { RouteWorkspaceProvider, WorkspaceRouteLibraryPanel as RouteLibraryPanel } from '@/features/routes/RouteWorkspace';
+import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { isParkingEdgeFeature } from '@/domain/features';
 import { MAP_OVERLAY_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/types';
@@ -79,15 +76,7 @@ function Workspace() {
     workspaceRef, showRightRail, topologyLeft, graphLeft, flightLeft, shellLeft, gridTemplateColumns,
   } = layout;
   const inspectingFlights = useFlightInspectionStore(store => store.active);
-  const flightController = useFlightPanelController({
-    active: flightMode && (inspectingFlights || (splitViews ? splitViews.includes('flights') : currentView === 'flights')),
-    splitView, onOpenDetail: session.openFlightDetail, submitMatches: session.submitMatches,
-  });
-  const flightInspection = useFlightInspection(flightController, layout.openFlightInspection);
-  const routes = useRouteLibraryController(
-    flightMode && (splitViews ? splitViews.includes('routes') : currentView === 'routes'),
-    splitView,
-  );
+  const inspectingRoutes = useRouteTableInspectionStore(store => store.active);
   const showSourceEdges = layers.sourceEdges || editorTool === 'derive';
   const { sourceEdges: sourceEdgesCollection, inspectedSourceEdge } = useSourceEdgesLayer(
     state?.revision, showSourceEdges, derive.inspectedSourceId, derive.clearInspectedSource, derive.clearOverlaps,
@@ -166,8 +155,6 @@ function Workspace() {
 
   const renderFlightPanel = (active: boolean, split: boolean) => (
     <FlightPanel
-      controller={flightController}
-      inspection={flightInspection}
       tracking={session.tracking}
       progress={session.progress}
       submitMatches={session.submitMatches}
@@ -181,13 +168,22 @@ function Workspace() {
   const renderSplitPane = (view: MainView) => {
     if (view === 'map') return renderMapPane(true);
     if (view === 'flights') return renderFlightPanel(true, true);
-    if (view === 'routes') return <RouteLibraryPanel controller={routes} />;
+    if (view === 'routes') return <RouteLibraryPanel />;
     return <ObservationView key={session.detailKey} flightKey={session.detailKey} splitView />;
   };
 
   const tabTitle = splitView ? '拖回标签栏退出分屏，或拖到内容区切换左右分屏' : '拖到内容区左侧或右侧分屏';
 
   return (
+    <RouteWorkspaceProvider
+      active={flightMode && (inspectingRoutes || (splitViews ? splitViews.includes('routes') : currentView === 'routes'))}
+      splitView={splitView} openLayout={layout.openRouteInspection}
+    >
+    <FlightWorkspaceProvider
+      active={flightMode && (inspectingFlights || (splitViews ? splitViews.includes('flights') : currentView === 'flights'))}
+      splitView={splitView} onOpenDetail={session.openFlightDetail} submitMatches={session.submitMatches}
+      openLayout={layout.openFlightInspection}
+    >
     <div
       className="grid h-full w-full grid-rows-[56px_minmax(0,1fr)_34px] overflow-hidden bg-[var(--canvas)]"
       style={{ gridTemplateColumns }}
@@ -242,7 +238,6 @@ function Workspace() {
       ) : (
         flightLeft && (
           <MapSelectionRail
-            flightInspection={flightInspection}
             state={state}
             layers={layers}
             onLayers={setLayers}
@@ -303,7 +298,7 @@ function Workspace() {
           <>
             {renderMapPane(currentView === 'map')}
             {state.flight_mode && renderFlightPanel(currentView === 'flights', false)}
-            {state.flight_mode && currentView === 'routes' && <RouteLibraryPanel controller={routes} />}
+            {state.flight_mode && currentView === 'routes' && <RouteLibraryPanel />}
             {state.flight_mode && currentView === 'observations' && (
               <ObservationView key={session.detailKey} flightKey={session.detailKey} splitView={false} />
             )}
@@ -377,6 +372,8 @@ function Workspace() {
         </div>
       )}
     </div>
+    </FlightWorkspaceProvider>
+    </RouteWorkspaceProvider>
   );
 }
 

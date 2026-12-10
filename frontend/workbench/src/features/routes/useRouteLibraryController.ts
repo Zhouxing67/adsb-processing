@@ -1,3 +1,4 @@
+import { useRetainedRouteRows } from './useRetainedRouteRows';
 import { useTableMemory } from '@/features/shared/useTableMemory';
 import { api } from '@/api/client';
 import type { RouteItem } from '@/api/types';
@@ -37,7 +38,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const { loadRoute } = useMapEntries();
   const standClusters = useMemo(() => clusters ?? [], [clusters]);
   const { graphId: graph, error: graphError } = useWorkbenchGraph();
-  const { filters, setFilters, page, setPage, pageSize, setPageSize, sort, setSort } = useTableMemory(
+  const { filters, setFilters, page, setPage: setStoredPage, pageSize, setPageSize, sort, setSort } = useTableMemory(
     'routes', graph, defaultRouteFilters, ROUTE_SORT_COLUMNS,
   );
   const [draft, setDraft] = useState<RouteFilters>(filters);
@@ -55,37 +56,20 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   });
   const data = routesQuery.data ?? null;
   const loading = routesQuery.isFetching;
-  const pageError = usePageRecovery(routesQuery.error, setPage);
+  const pageError = usePageRecovery(routesQuery.error, setStoredPage);
   const error = graphError?.message || (routesQuery.error && !pageError
     ? routesQuery.error instanceof Error ? routesQuery.error.message : '路径库加载失败'
     : '');
 
   const invalidateRoutes = useCallback(() => invalidateRouteCaches(queryClient), [queryClient]);
 
-  const pageScope = useMemo(
-    () => JSON.stringify(routeListParams(filters, standClusters, 1, pageSize, sort)),
-    [filters, standClusters, pageSize, sort],
-  );
+  const selectionParams = useMemo(() => routeSelectionParams(filters, standClusters), [filters, standClusters]);
+  const retained = useRetainedRouteRows(JSON.stringify([graph, selectionParams, pageSize, sort, page]), data?.items ?? [], selectionParams);
+  const clearRetained = retained.clear;
+  const captureRetained = retained.capture;
+  const setPage = useCallback((next: number) => { clearRetained(); setStoredPage(next); }, [clearRetained, setStoredPage]);
+  const batch = useRouteBatchSelection({ items: data?.items ?? [], splitView, labelFor: formatRouteOd });
 
-  const batch = useRouteBatchSelection({
-    items: data?.items ?? [],
-    page,
-    pageScope,
-    totalPages: data?.total_pages ?? 0,
-    splitView,
-    labelFor: formatRouteOd,
-    onCommitPage: setPage,
-    fetchPage: async targetPage => {
-      const targetParams = routeListParams(filters, standClusters, targetPage, pageSize, sort);
-      const nextData = await queryClient.fetchQuery({
-        queryKey: routeQueryKeys.library(targetParams),
-        queryFn: ({ signal }) => api.routes(targetParams, signal),
-      });
-      return { items: nextData.items, page: nextData.page || targetPage };
-    },
-  });
-
-  const selectionParams = routeSelectionParams(filters, standClusters);
   const filteredSelection = useFilteredSelection({
     queryKey: routeQueryKeys.filteredSelection(selectionParams),
     fetchKeys: async signal => {
@@ -101,6 +85,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const getSelected = filteredSelection.getSelected;
 
   const reviewMutation = useUpdateRouteReview({
+    prepare: variables => captureRetained(variables.routeId),
     onSuccess: (updated, variables) => {
       showStatus(variables.note !== undefined
         ? variables.note === null ? '已清空路径备注' : '已更新路径备注'
@@ -242,7 +227,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   }, []);
 
   return {
-    mapRoutes, standClusters, draft, setDraft, filters, page, setPage, pageSize, setPageSize,
+    captureRetained, displayRows: retained.rows, mapRoutes, standClusters, draft, setDraft, filters, page, setPage, pageSize, setPageSize,
     sort, toggleSort, busyRouteId: mapMutation.isPending ? mapMutation.variables?.route_id : null, data, loading, error, batch,
     allResultsChecked: filteredSelection.checked, toggleAllResults: filteredSelection.toggle,
     detectingAnomalies: detection.isPending || anomaliesQuery.isFetching,

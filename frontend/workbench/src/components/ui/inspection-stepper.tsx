@@ -8,6 +8,7 @@ interface InspectionStepperProps {
   onPrev(): void;
   onNext(): void;
   onShowAll?(): void;
+  showAllShortcut?: string | null;
 }
 
 /** Compact sequential inspection bar for stepping through map flights or routes one by one. */
@@ -17,6 +18,7 @@ export function InspectionStepper({
   onPrev,
   onNext,
   onShowAll,
+  showAllShortcut = 'Esc',
 }: InspectionStepperProps) {
   if (total === 0) return null;
   const isolated = currentIndex >= 0;
@@ -55,7 +57,7 @@ export function InspectionStepper({
         size="xs"
         disabled={!isolated}
         className="h-6 gap-1 px-2 text-[11px]"
-        title="恢复显示全部（Esc）"
+        title={showAllShortcut ? `全部 (${showAllShortcut})` : '全部'}
         onClick={onShowAll}
       >
         <Layers className="h-3 w-3" />

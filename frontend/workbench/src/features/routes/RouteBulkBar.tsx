@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Checks as CheckCheck, MinusCircle as MapPinOff, MapPinPlus, ArrowsClockwise as RefreshCw, ShieldWarning as ShieldAlert, X } from '@phosphor-icons/react';
+import { Checks as CheckCheck, MinusCircle as MapPinOff, MapPinPlus, ShieldWarning as ShieldAlert, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -25,7 +25,6 @@ interface RouteBulkBarProps {
   onToggleAllResults(checked: boolean): void;
   onClearSelection(): void;
   onAddSelectedToMap(): void;
-  onReplacePageToMap(): void;
   onRemoveSelectedFromMap(): void;
   onCancelAddToMap(): void;
   onDetectSelectedAnomalies(): void;
@@ -47,7 +46,6 @@ export function RouteBulkBar({
   onToggleAllResults,
   onClearSelection,
   onAddSelectedToMap,
-  onReplacePageToMap,
   onRemoveSelectedFromMap,
   onCancelAddToMap,
   onDetectSelectedAnomalies,
@@ -116,16 +114,6 @@ export function RouteBulkBar({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!selectablePageCount || Boolean(addingProgress)}
-          title="巡检本页路径"
-          onClick={onReplacePageToMap}
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          <span>本页替换到地图</span>
-        </Button>
         <Button
           variant={selectedCount > 0 ? 'default' : 'outline'}
           size="sm"

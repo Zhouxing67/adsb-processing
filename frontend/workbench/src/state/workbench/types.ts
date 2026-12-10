@@ -5,5 +5,3 @@ export type EditorTool = 'inspect' | 'split' | 'draw' | 'derive' | 'collapse' | 
 export type MainView = 'map' | 'flights' | 'observations' | 'routes';
 export type FocusFlightRequest = FocusRequest;
 export interface FocusFeatureRequest { feature: SelectedFeature; seq: number }
-export type PageStepperKind = 'flights' | 'routes';
-export type PageStepHandler = (delta: -1 | 1) => Promise<void>;

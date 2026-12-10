@@ -12,7 +12,7 @@ test('stand edits retain the updated excluded row without selection and refresh 
   });
   const routeItem = () => ({ route_id: 'R', flight_count: count, status: 'verified', total_length_m: 100 });
   await page.addInitScript(() => localStorage.setItem('airport-workbench:table:v1:flights:graph', JSON.stringify({ filters: { stands: ['009'] } })));
-  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1, stand_clusters: [] } }));
+  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1, stand_clusters: [], edges: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { aeroway: 'parking_position', ref: '010' }, geometry: { type: 'LineString', coordinates: [] } }] } } }));
   await page.route('**/api/match-issues', route => route.fulfill({ json: { flight_keys: [], count: 0 } }));
   await page.route('**/api/flights?**', route => route.fulfill({ json: {
     items: (stand === '009' ? ['A', 'B'] : ['B', 'C']).map(flight),
@@ -21,7 +21,10 @@ test('stand edits retain the updated excluded row without selection and refresh 
   } }));
   await page.route('**/api/flight-selection?**', route => route.fulfill({ json: { flight_keys: stand === '009' ? ['A', 'B'] : ['B', 'C'], count: 2 } }));
   await page.route('**/api/flights/A?**', route => route.fulfill({ json: { summary: flight('A'), match: flight('A').match } }));
-  await page.route('**/api/flights/A/geometry', route => route.fulfill({ json: { flight_key: 'A', flight_id: 'A', flight: { type: 'FeatureCollection', features: [] }, path: null, match: flight('A').match } }));
+  await page.route('**/api/flights/*/geometry', route => {
+    const key = new URL(route.request().url()).pathname.split('/')[3];
+    return route.fulfill({ json: { flight_key: key, flight_id: key, flight: { type: 'FeatureCollection', features: [] }, path: null, match: flight(key).match } });
+  });
   await page.route('**/api/flights/A/stand', route => {
     stand = route.request().postDataJSON().stand_position;
     count = stand === '009' ? 1 : 0;
@@ -44,7 +47,11 @@ test('stand edits retain the updated excluded row without selection and refresh 
     await page.getByRole('radio', { name: value, exact: true }).click();
     await page.getByRole('button', { name: '保存', exact: true }).click();
   };
-  await edit('010');
+  await expect(page.getByTestId('retained-focus-seq')).toHaveText('1');
+  await page.getByTestId('retained-inspection-rail').getByRole('button', { name: '修改 A 机位' }).click();
+  await page.getByRole('radio', { name: '010', exact: true }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByTestId('retained-focus-seq')).toHaveText('1');
   await expect(row()).toContainText('已不符合筛选');
   await expect(row()).toContainText('010');
   await expect(row()).toContainText('未匹配');

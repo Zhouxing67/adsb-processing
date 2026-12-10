@@ -32,7 +32,7 @@ export const FlightPanel = memo(function FlightPanel({
     issueKeys, issuesLoaded, advancedActiveCount, activeChips,
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked,
     mutatingIssues, mapLoader, toggleFiltered,
-    mutateIssues, addSelectedToMap, page, requestSubmit, loading,
+    mutateIssues, addSelectedToMap, requestSubmit, loading,
     sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand,
     handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
     pageSize, setPage, setPageSize, confirmDialog, setConfirmDialog,
@@ -86,7 +86,6 @@ export const FlightPanel = memo(function FlightPanel({
         selectionBlocked={selectionBlocked}
         getSelected={getSelected}
         selectedCount={matchSelection.size}
-        pageCount={catalogue?.items.length ?? 0}
         allPageSelected={allPageSelected}
         allResultsChecked={allResultsChecked}
         mutatingIssues={mutatingIssues}
@@ -107,12 +106,6 @@ export const FlightPanel = memo(function FlightPanel({
         onRemoveIssues={() => void mutateIssues('remove')}
         onBatchSaveStand={batchSaveStand}
         onAddSelectedToMap={addSelectedToMap}
-        onReplacePageToMap={() =>
-          void mapLoader.replaceItems(
-            (catalogue?.items ?? []).map(item => ({ flight_key: item.flight_key, label: item.flight_id })),
-            catalogue?.page || page,
-          )
-        }
         onCancelAddToMap={mapLoader.cancel}
         onRequestSubmit={() => requestSubmit()}
       />

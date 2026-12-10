@@ -1,43 +1,76 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
-import { useQuery } from '@tanstack/react-query';
-import { flightGeometryOptions } from '@/api/flightQueries';
-import { mapActions } from '@/state/map/mapActions';
-import { useMapLayerStore } from '@/state/map/useMapLayerStore';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
+import { useResolvedMapFlights, type MapFlightMeta } from '@/state/map/useMapLayerStore';
+import type { FocusRequest } from '@/state/map/mapLayerCollection';
+import { useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { showError } from '@/state/notifications/useStatusStore';
+import { useMapEntries } from '@/features/map/useMapEntries';
 import type { useFlightPanelController } from './useFlightPanelController';
 
 export function useFlightInspection(controller: ReturnType<typeof useFlightPanelController>, openLayout: () => void) {
   const active = useFlightInspectionStore(store => store.active);
   const currentKey = useFlightInspectionStore(store => store.currentKey);
-  const scope = JSON.stringify([controller.catalogue?.graph_id, controller.filters, controller.sort, controller.page, controller.pageSize]);
+  const showAllPage = useFlightInspectionStore(store => store.showAllPage);
+  const visibility = useFlightInspectionStore(store => store.visibility);
+  const boxSelectActive = useStandAssignStore(store => store.boxSelectActive);
+  const client = useQueryClient();
+  const { loadFlightsBatch } = useMapEntries();
   const rows = controller.displayRows;
   const currentIndex = rows.findIndex(row => row.item.flight_key === currentKey);
   const latest = useRef({ rows });
   latest.current = { rows };
   const geometry = useQuery({ ...flightGeometryOptions(currentKey ?? ''),
-    enabled: active && currentIndex >= 0 && !controller.loading,
+    enabled: active && !showAllPage && currentIndex >= 0 && !controller.loading,
   });
+  const keys = useMemo(() => rows.map(row => row.item.flight_key), [rows]);
+  const batch = useQuery({
+    queryKey: flightQueryKeys.inspectionPage(keys),
+    enabled: active && showAllPage && keys.length > 0 && !controller.loading,
+    queryFn: async ({ signal }) => {
+      const missing = keys.filter(key => !client.getQueryData(flightQueryKeys.geometry(key))
+        || client.getQueryState(flightQueryKeys.geometry(key))?.isInvalidated);
+      await loadFlightsBatch(missing.map(flight_key => ({ flight_key })), signal);
+      return true;
+    },
+    staleTime: 0,
+  });
+  const metadata = useMemo(() => new Map(rows.map(({ item }, slot): [string, MapFlightMeta] => [item.flight_key, {
+    label: String(item.flight_number || item.flight_id), slot,
+    trajectoryVisible: true, pathVisible: true, ...visibility[item.flight_key],
+  }])), [rows, visibility]);
+  const entries = useResolvedMapFlights(metadata);
+  const visibleFlights = useMemo(() => !active ? undefined : showAllPage ? entries
+    : new Map([...entries].filter(([key]) => key === currentKey)), [active, showAllPage, entries, currentKey]);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
+  const focused = useRef<string | null>(null);
+  const focus = useCallback((key: string) => {
+    if (useStandAssignStore.getState().active && useStandAssignStore.getState().viewLockedOnStand) return;
+    setFocusRequest(previous => ({ key, seq: (previous?.seq ?? 0) + 1 }));
+  }, []);
+  useEffect(() => { focused.current = null; }, [active, currentKey]);
+  useEffect(() => {
+    if (!active) return;
+    if (!currentKey || !entries.has(currentKey) || focused.current === currentKey) return;
+    focused.current = currentKey;
+    focus(currentKey);
+  }, [active, currentKey, entries, focus]);
   useEffect(() => {
     if (!active || controller.loading) return;
     if (!rows.some(row => row.item.flight_key === currentKey)) {
       useFlightInspectionStore.getState().select(rows[0]?.item.flight_key ?? null);
+      if (showAllPage) useFlightInspectionStore.getState().showAll();
     }
-  }, [active, controller.loading, currentKey, rows]);
+  }, [active, controller.loading, currentKey, rows, showAllPage]);
   useEffect(() => {
-    if (!active || !currentKey || !geometry.data || controller.loading) return;
-    const row = latest.current.rows.find(row => row.item.flight_key === currentKey);
-    if (!row) return;
-    const existing = useMapLayerStore.getState().flightsLayer.entries.get(currentKey);
-    mapActions.setFlight({ key: currentKey, value: {
-      ...existing, label: String(row.item.flight_number || row.item.flight_id),
-      trajectoryVisible: true, pathVisible: existing?.pathVisible ?? true,
-    } });
-    mapActions.isolateFlight({ key: currentKey });
-    mapActions.focusFlight({ key: currentKey, preserveView: true });
-  }, [active, currentKey, controller.loading, geometry.data, scope]);
-  useEffect(() => { if (geometry.error && active) showError(geometry.error.message); }, [geometry.error, active]);
+    if (active && boxSelectActive) useFlightInspectionStore.getState().showAll();
+  }, [active, boxSelectActive]);
+  const error = showAllPage ? batch.error : geometry.error;
+  useEffect(() => { if (error && active) showError(error.message); }, [error, active]);
   const start = useCallback((key?: string) => {
+    useRouteTableInspectionStore.getState().stop();
     openLayout();
     useFlightInspectionStore.getState().start(key);
   }, [openLayout]);
@@ -56,9 +89,13 @@ export function useFlightInspection(controller: ReturnType<typeof useFlightPanel
     if (controller.loading || target < 1 || target > (controller.catalogue?.total_pages ?? 0)) return;
     controller.setPage(target);
   };
-  return { active, currentKey, currentIndex, rows, loading: controller.loading,
-    page: controller.catalogue?.page ?? 0, totalPages: controller.catalogue?.total_pages ?? 0,
-    error: geometry.error, retry: () => void geometry.refetch(),
+  const projection = useMemo(() => active ? { visibleFlights: visibleFlights!, focusRequest } : undefined,
+    [active, visibleFlights, focusRequest]);
+  return { captureRetained: controller.captureRetained, active, currentKey, currentIndex, rows, entries, showAllPage, projection, focus,
+    showAll: useFlightInspectionStore.getState().showAll,
+    loading: controller.loading, page: controller.catalogue?.page ?? 0,
+    totalPages: controller.catalogue?.total_pages ?? 0,
+    error, retry: () => void (showAllPage ? batch.refetch() : geometry.refetch()),
     start, select, step, changePage, stop: useFlightInspectionStore.getState().stop };
 }
 export type FlightInspection = ReturnType<typeof useFlightInspection>;

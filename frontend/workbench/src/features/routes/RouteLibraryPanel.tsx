@@ -1,3 +1,4 @@
+import type { RouteTableInspection } from './useRouteTableInspection';
 import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import type { RouteItem } from '@/api/types';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
@@ -20,13 +21,14 @@ import {
 import { formatRouteOd } from '@/domain/features';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
 import { ChartBar as BarChart3, Crosshair, Funnel as Filter, GitMerge, MinusCircle as MapPinOff, MapPinPlus, ShieldWarning as ShieldAlert } from '@phosphor-icons/react';
-import { memo, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { RouteBulkBar } from './RouteBulkBar';
 import { RouteFilterBar } from './RouteFilterBar';
 import { RouteNoteCell, RouteStatusCell } from './RouteReviewCells';
 import type { useRouteLibraryController } from './useRouteLibraryController';
 
 interface RouteLibraryPanelProps {
+  inspection?: RouteTableInspection;
   controller: ReturnType<typeof useRouteLibraryController>;
 }
 
@@ -92,22 +94,29 @@ function FilterSameOdPopover({
   );
 }
 
-export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: ctrl }: RouteLibraryPanelProps) {
+export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: ctrl, inspection }: RouteLibraryPanelProps) {
   const routeAnomalyResult = useRouteAnomalies().data;
   const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
   const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const { mapRoutes, data, loading, batch, sort } = ctrl;
+  const tableRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!inspection?.active || !inspection.currentRouteId) return;
+    Array.from(tableRef.current?.querySelectorAll<HTMLElement>('tr[data-route-id]') ?? [])
+      .find(row => row.dataset.routeId === inspection.currentRouteId)?.scrollIntoView({ block: 'nearest' });
+  }, [inspection?.active, inspection?.currentRouteId]);
   const anomalyCount = routeAnomalyResult?.anomalous_count ?? 0;
 
   return (
-    <section
+    <section ref={tableRef}
       className="main-view route-library-panel absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
     >
       <ViewHeader>
         <h2 className="m-0 text-[15px] font-semibold text-foreground">路径库</h2>
         {data && (
           <div className="flex items-center gap-1.5">
+            {inspection && <Button size="sm" variant="outline" onClick={() => inspection.active ? inspection.stop() : inspection.start()}>{inspection.active ? '退出巡检' : '巡检路径'}</Button>}
             {anomalyCount > 0 && (
               <Button
                 variant={anomaliesOpen ? 'secondary' : 'outline'}
@@ -167,7 +176,6 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
           onToggleAllResults={checked => void ctrl.toggleAllResults(checked)}
           onClearSelection={batch.clearSelection}
           onAddSelectedToMap={ctrl.addSelectedToMap}
-          onReplacePageToMap={() => void batch.replaceItemsOnMap(batch.selectablePageItems, data.page || ctrl.page)}
           onRemoveSelectedFromMap={ctrl.removeSelectedFromMap}
           onCancelAddToMap={batch.cancelAddToMap}
           onDetectSelectedAnomalies={() => void ctrl.detectSelectedAnomalies()}
@@ -176,7 +184,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
       )}
 
       <DataTableContainer loading={loading}>
-        {!loading && data && data.items.length === 0 ? (
+        {!loading && data && ctrl.displayRows.length === 0 ? (
           <Empty className="py-16">
             <EmptyDescription>当前筛选条件下暂无路径记录</EmptyDescription>
           </Empty>
@@ -220,20 +228,25 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(data?.items ?? []).map(item => {
+              {ctrl.displayRows.map(({ item, retained, retentionLabel }) => {
                 const onMap = mapRoutes.has(item.route_id);
-                const checked = batch.selectedRouteIds.has(item.route_id);
+                const checked = !retained && batch.selectedRouteIds.has(item.route_id);
                 const busy = ctrl.busyRouteId === item.route_id || batch.addingProgress !== null;
                 return (
                   <TableRow
                     key={item.route_id}
+                    data-route-id={item.route_id}
+                    data-current={inspection?.active && inspection.currentRouteId === item.route_id}
+                    onClick={event => {
+                      if (inspection?.active && !(event.target as HTMLElement).closest('button,input,a,[role="checkbox"],[role="combobox"]')) inspection.select(item.route_id);
+                    }}
                     data-state={onMap || checked ? 'selected' : undefined}
-                    className="group"
+                    className={inspection?.active && inspection.currentRouteId === item.route_id ? "group bg-primary/10" : retained ? "group text-muted-foreground" : "group"}
                   >
                     <TableCell>
                       <Checkbox
                         aria-label={`选择路径 ${formatRouteOd(item)}`}
-                        disabled={!item.matches_current_graph}
+                        disabled={retained || !item.matches_current_graph}
                         checked={checked}
                         onCheckedChange={next => batch.toggleSelectRoute(item, next === true)}
                       />
@@ -265,6 +278,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                           <GitMerge className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
                           <span>{item.runway_interface_node}</span>
                         </Button>
+                        {retained && <Badge variant="outline">{retentionLabel}</Badge>}
                         {ctrl.anomalousIdSet.has(item.route_id) && (
                           <Badge dot variant="warning" className="h-5 px-1.5 text-[11px]">
                             异常
@@ -312,6 +326,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-0.5">
+                        {inspection && <IconActionButton label="巡检此路径" reveal="table" onClick={() => inspection.start(item.route_id)}><Crosshair className="h-3.5 w-3.5" /></IconActionButton>}
                         <IconActionButton
                           variant={onMap ? 'secondary' : 'ghost'}
                           reveal={!onMap ? 'table' : undefined}

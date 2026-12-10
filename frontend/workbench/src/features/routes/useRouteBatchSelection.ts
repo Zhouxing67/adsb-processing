@@ -11,24 +11,14 @@ import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 
 interface UseRouteBatchSelectionOptions {
   items: RouteItem[];
-  page: number;
-  pageScope: string;
-  totalPages: number;
   splitView: boolean;
   labelFor(item: RouteItem): string;
-  onCommitPage(pageNumber: number): void;
-  fetchPage(targetPage: number, signal: AbortSignal): Promise<{ items: RouteItem[]; page: number }>;
 }
 
 export function useRouteBatchSelection({
   items,
-  page,
-  pageScope,
-  totalPages,
   splitView,
   labelFor,
-  onCommitPage,
-  fetchPage,
 }: UseRouteBatchSelectionOptions) {
 
   const { loadRoute, loadRoutesBatch } = useMapEntries();
@@ -36,11 +26,7 @@ export function useRouteBatchSelection({
   const [selectedRouteIds, setSelectedRouteIds] = useState<Set<string>>(() => new Set());
 
   const mapLoader = useMapBatchLoader<RouteLoadTarget, MapRouteInput>({
-    kind: 'routes',
-    pageScope,
     unitLabel: '路径',
-    page,
-    totalPages,
     getKey: item => item.route_id,
     fetchEntry: loadRoute,
     fetchBatch: loadRoutesBatch,
@@ -49,19 +35,7 @@ export function useRouteBatchSelection({
       mapActions.addRoutes({ entries: entries.map(({ key, value }) => ({ routeId: key, value })) });
       mapActions.fitRoutes({ preserveView: splitView });
     },
-    onCommitReplace: entries => {
-      mapActions.replaceRoutes({ entries: entries.map(({ key, value }) => ({ routeId: key, value })), isolateFirst: true, preserveView: splitView });
-    },
-    onCommitPage,
-    fetchPage: async (targetPage, signal) => {
-      const result = await fetchPage(targetPage, signal);
-      return {
-        items: result.items
-          .filter(item => item.matches_current_graph)
-          .map(item => ({ route_id: item.route_id, label: labelFor(item) })),
-        page: result.page,
-      };
-    },
+
   });
 
   useEffect(() => {
@@ -175,17 +149,6 @@ export function useRouteBatchSelection({
     mapLoader.addItems(pending);
   }, [selectedRouteIds, items, mapRoutes, labelFor, splitView, mapLoader]);
 
-  const replaceItemsOnMap = useCallback(
-    (targetItems: RouteItem[], pageNumber?: number) =>
-      mapLoader.replaceItems(
-        targetItems
-          .filter(item => item.matches_current_graph)
-          .map(item => ({ route_id: item.route_id, label: labelFor(item) })),
-        pageNumber,
-      ),
-    [mapLoader, labelFor],
-  );
-
   const removeSelectedFromMap = useCallback((targetIds = [...selectedRouteIds]) => {
     const onMapIds = targetIds.filter(routeId => mapRoutes.has(routeId));
     if (onMapIds.length === 0) return;
@@ -208,7 +171,6 @@ export function useRouteBatchSelection({
     clearSelection,
     addSelectedToMap,
     addRouteItemsToMap,
-    replaceItemsOnMap,
     removeSelectedFromMap,
     cancelAddToMap: mapLoader.cancel,
   };

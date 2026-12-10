@@ -73,7 +73,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const catalogueError = graphError?.message || (catalogueQuery.error && !pageError
     ? catalogueQuery.error instanceof Error ? catalogueQuery.error.message : '航班目录加载失败'
     : '');
-  const retentionScope = JSON.stringify([graph, paramsFor(filters, standClusters), pageSize, sort]);
+  const retentionScope = JSON.stringify([graph, paramsFor(filters, standClusters), pageSize, sort, page]);
   const retained = useRetainedFlightRows(retentionScope, catalogue?.items ?? [], paramsFor(filters, standClusters));
   const clearRetained = retained.clear;
   const captureRetained = retained.capture;
@@ -171,36 +171,13 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     }
   }, [loadFlight]);
 
-  const pageScope = useMemo(
-    () => JSON.stringify(paramsFor(filters, standClusters, 1, pageSize, sort)),
-    [filters, standClusters, pageSize, sort],
-  );
-
   const mapLoader = useMapBatchLoader<{ flight_key: string; label?: string }, MapFlightInput>({
-    kind: 'flights',
-    pageScope,
     unitLabel: '航班',
-    page,
-    totalPages: catalogue?.total_pages ?? 0,
     getKey: item => item.flight_key,
     fetchEntry: loadFlight,
     fetchBatch: loadFlightsBatch,
     batchSize: 300,
     onCommitAdd: entries => mapActions.addFlights({ entries }),
-    onCommitReplace: entries =>
-      mapActions.replaceFlights({ entries, isolateFirst: true, preserveView: splitView }),
-    onCommitPage: setPage,
-    fetchPage: async targetPage => {
-      const targetParams = paramsFor(filters, standClusters, targetPage, pageSize, sort);
-      const nextCatalogue = await queryClient.fetchQuery({
-        queryKey: flightQueryKeys.catalogue(targetParams),
-        queryFn: ({ signal }) => api.catalogue(targetParams, signal),
-      });
-      return {
-        items: nextCatalogue.items.map(item => ({ flight_key: item.flight_key, label: item.flight_id })),
-        page: nextCatalogue.page || targetPage,
-      };
-    },
     onError: setError,
   });
 
@@ -294,7 +271,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   );
 
   return {
-    standClusters, catalogue, displayRows: retained.rows, refreshCatalogue, filters, error: error || retained.error, setError, catalogueError,
+    captureRetained, standClusters, catalogue, displayRows: retained.rows, refreshCatalogue, filters, error: error || retained.error, setError, catalogueError,
     issueKeys, issuesLoaded, advancedActiveCount, activeChips,
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked,
     mutatingIssues, mapLoader, toggleFiltered: filteredSelection.toggle,

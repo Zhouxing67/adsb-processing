@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { clearError, showError, showStatus } from '@/state/notifications/useStatusStore';
-import { executeFlightFieldUpdate } from './flightFieldUpdateProcess';
+import { executeFlightFieldUpdate, FlightFieldUpdateFailure } from './flightFieldUpdateProcess';
 import type { FlightFieldUpdateDefinition, FlightFieldUpdateEffects, FlightFieldUpdateRequest, FlightFieldUpdateResult } from './flightFieldUpdateProcess';
 
 interface ProcessOptions<Value> extends FlightFieldUpdateEffects<Value> {
@@ -21,7 +21,12 @@ export function useFlightFieldUpdateProcess<Value>(definition: FlightFieldUpdate
       showStatus(options.successMessage?.(result, request) ?? `已更新 ${result.updated} 条航班${definition.label}`);
       if (result.refreshError) (options.onError ?? showError)(`${definition.label}已保存，刷新失败，请刷新重试`);
     },
-    onError: error => (options.onError ?? showError)(error instanceof Error ? error.message : `${definition.label}保存失败`),
+    onError: error => {
+      const message = error instanceof Error ? error.message : `${definition.label}保存失败`;
+      const refresh = error instanceof FlightFieldUpdateFailure && error.result.refreshError
+        ? '；已保存部分刷新失败，请刷新重试' : '';
+      (options.onError ?? showError)(message + refresh);
+    },
   });
   const mutate = mutation.mutateAsync;
   const run = useCallback(async (request: FlightFieldUpdateRequest<Value>) => {
