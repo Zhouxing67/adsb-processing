@@ -1,3 +1,5 @@
+import { useTablePageShortcut } from '@/features/shared/useTablePageShortcut';
+import { useTableSearchShortcut } from '@/features/shared/useTableSearchShortcut';
 import { createContext, memo, useContext, type ReactNode } from 'react';
 import { useRouteLibraryController } from './useRouteLibraryController';
 import { useRouteTableInspection, type RouteTableInspection } from './useRouteTableInspection';
@@ -15,6 +17,8 @@ export function RouteWorkspaceProvider({ active, splitView, openLayout, children
 }) {
   const controller = useRouteLibraryController(active, splitView);
   const inspection = useRouteTableInspection(controller, openLayout);
+  useTableSearchShortcut('routes', active, inspection.active);
+  useTablePageShortcut('routes', active, inspection.active, controller.canAppendPage, controller.appendPageToMap);
   return <WorkspaceContext.Provider value={{ controller, inspection }}>
     <ProjectionContext.Provider value={inspection.projection}>{children}</ProjectionContext.Provider>
   </WorkspaceContext.Provider>;

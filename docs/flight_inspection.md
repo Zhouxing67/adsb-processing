@@ -48,3 +48,10 @@
 路径审校继续使用 `useUpdateRouteReview` / `useBatchUpdateRouteReview`。单条状态或备注修改在成功后、刷新列表前提交暂留锚点；例如 candidate 改为 verified/rejected 后保留原位，禁用批量复选框，仍可继续核查或反悔。筛选成员资格以服务端筛选查询为准。路径表格与侧栏审校共用这条流程。
 
 路径回归位于 `tests/state-browser/route-inspection.spec.ts`，覆盖零污染退出、审校暂留与视角保持、完整页面、批量缓存、Pin、分页、对比联动以及两种巡检互斥。
+
+
+## 快捷键上下文
+
+完整键位与保护规则见 [工作台快捷键](keyboard_shortcuts.md)。表格巡检处理器已从侧栏移入持续挂载的协调 hook，收起左栏或切换 Tab 不会使巡检键位失效；表格、地图与关联航班面板按交互上下文分配按键。Space 只标记，Shift+Space 标记并下一条；V/X 原位审校，Shift+V/X 成功后推进。
+
+Shift+P 将当前页（含暂留行）追加到手动画布，两张表共用既有批量加载与确认。已加入项跳过，不覆盖手动集合，不改变勾选、隔离和视角；取消确认不会加图。

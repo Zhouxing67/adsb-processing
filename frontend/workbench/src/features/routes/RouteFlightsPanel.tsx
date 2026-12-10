@@ -1,3 +1,6 @@
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { shortcut } from '@/features/shared/inspectionShortcuts';
+import { shortcutHint } from '@/domain/shortcuts';
 import type { FlightItem, RouteItem } from '@/api/types';
 import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { useMapEntries } from '@/features/map/useMapEntries';
@@ -71,20 +74,17 @@ export function RouteFlightsPanel({
 
   const handleOverlayTop = async () => {
     if (!route || items.length === 0) return;
-    if (!routeOnMap && route.matches_current_graph) {
-      await ensureRouteOnMap(route, true);
-      if (useRouteInspectionStore.getState().inspectedRouteId !== routeId) return;
-    }
-    await toggleTopFlights(routeId, { items });
+    await toggleTopFlights(routeId);
   };
 
   const handleToggleFlight = async (item: FlightItem) => {
-    if (route && !routeOnMap && route.matches_current_graph) {
-      await ensureRouteOnMap(route, false);
-      if (useRouteInspectionStore.getState().inspectedRouteId !== routeId) return;
-    }
     await toggleSingleFlight(routeId, item);
   };
+
+  useKeyboardShortcuts([
+    shortcut('compare', () => void handleOverlayTop(), !batchLoading && items.length > 0),
+    shortcut('related', onClose),
+  ], { scope: 'inspection', contexts: ['route-flights'] });
 
   const handleClearComparison = () => {
     if (overlaidCount === 0) return;
@@ -93,7 +93,7 @@ export function RouteFlightsPanel({
   };
 
   return (
-    <aside className="relative flex h-full min-h-0 w-full flex-col bg-background">
+    <aside data-shortcut-context="route-flights" className="relative flex h-full min-h-0 w-full flex-col bg-background">
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4">
         <div className="min-w-0">
           <h2 className="m-0 truncate text-[15px] leading-tight font-semibold text-foreground">支撑航班</h2>
@@ -150,7 +150,7 @@ export function RouteFlightsPanel({
                 size="xs"
                 className="h-7 gap-1 px-2 text-xs"
                 disabled={batchLoading || items.length === 0}
-                title="比对轨迹 (T)"
+                title={shortcutHint('compare')}
                 onClick={() => void handleOverlayTop()}
               >
                 {batchLoading ? <Spinner className="h-3 w-3" /> : <Layers className="h-3.5 w-3.5" />}

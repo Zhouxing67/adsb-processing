@@ -177,7 +177,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     fetchEntry: loadFlight,
     fetchBatch: loadFlightsBatch,
     batchSize: 300,
-    onCommitAdd: entries => mapActions.addFlights({ entries }),
+    onCommitAdd: entries => mapActions.addFlights({ entries: entries.filter(({ key }) => !useMapLayerStore.getState().flightsLayer.entries.has(key)) }),
     onError: setError,
   });
 
@@ -196,6 +196,12 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     }
     mapLoader.addItems(pending);
   };
+
+  const pendingPageItems = retained.rows
+    .filter(({ item }) => !mapFlights.has(item.flight_key))
+    .map(({ item }) => ({ flight_key: item.flight_key, label: String(item.flight_number || item.flight_id) }));
+  const canAppendPage = !loading && pendingPageItems.length > 0 && !mapLoader.addingProgress && !mapLoader.confirmDialog;
+  const appendPageToMap = () => { if (canAppendPage) mapLoader.addItems(pendingPageItems); };
 
   const standUpdate = useFlightFieldUpdateProcess(standFieldUpdate, {
     onError: setError,
@@ -271,7 +277,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   );
 
   return {
-    captureRetained, standClusters, catalogue, displayRows: retained.rows, refreshCatalogue, filters, error: error || retained.error, setError, catalogueError,
+    appendPageToMap, canAppendPage, captureRetained, standClusters, catalogue, displayRows: retained.rows, refreshCatalogue, filters, error: error || retained.error, setError, catalogueError,
     issueKeys, issuesLoaded, advancedActiveCount, activeChips,
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked,
     mutatingIssues, mapLoader, toggleFiltered: filteredSelection.toggle,

@@ -1,3 +1,5 @@
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
+import { shortcutHint } from '@/domain/shortcuts';
 import { api } from '@/api/client';
 import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
 import { standFieldUpdate } from './flightFieldUpdates';
@@ -14,6 +16,8 @@ import { PencilSimple as Pencil } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 
 interface RailFlightStandPopoverProps {
+  defaultOpen?: boolean;
+  onOpenChange?(open: boolean): void;
   captureRetained?(key: string): () => void;
   flightKey: string;
   label: string;
@@ -21,12 +25,14 @@ interface RailFlightStandPopoverProps {
 }
 
 export function RailFlightStandPopover({
+  defaultOpen = false, onOpenChange,
   flightKey,
   captureRetained,
   label,
   standOptions,
 }: RailFlightStandPopoverProps) {
-  const [open, setOpen] = useState(false);
+  const inspecting = useFlightInspectionStore(store => store.active);
+  const [open, setOpen] = useState(defaultOpen);
   /** null = not yet chosen; '' = empty stand; non-empty = stand ref */
   const [value, setValue] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -75,6 +81,7 @@ export function RailFlightStandPopover({
     try {
       await process.saveOne(flightKey, value);
       setOpen(false);
+      onOpenChange?.(false);
     } catch {
       // The process reports failure; retain this draft for retry.
     }
@@ -85,6 +92,7 @@ export function RailFlightStandPopover({
       open={open}
       onOpenChange={nextOpen => {
         setOpen(nextOpen);
+        onOpenChange?.(nextOpen);
         if (nextOpen) {
           setShowRecommendations(false);
           setValue(null);
@@ -98,7 +106,7 @@ export function RailFlightStandPopover({
           reveal="rail"
           className="h-5 w-5 [&_svg]:size-3"
           label={`修改 ${label} 机位`}
-          tooltip="修改机位"
+          tooltip={inspecting ? shortcutHint('stand') : '修改机位'}
         >
           <Pencil />
         </IconActionButton>
@@ -185,7 +193,7 @@ export function RailFlightStandPopover({
             </RadioGroup>
           </ScrollArea>
           <PopoverFooter>
-            <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
+            <Button variant="ghost" size="sm" onClick={() => { setOpen(false); onOpenChange?.(false); }}>
               取消
             </Button>
             <Button variant="default" size="sm" disabled={value === null || saving} onClick={() => void handleSave()}>

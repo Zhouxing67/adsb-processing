@@ -231,7 +231,7 @@ export function DeriveSourcePanel({
   onCancel,
 }: DeriveSourcePanelProps) {
   useKeyboardShortcuts(
-    [{ key: 'Escape', label: '取消来源构造', category: '确认面板', onTrigger: onCancel }],
+    [{ key: 'Escape', allowInInput: true, label: '取消来源构造', category: '确认面板', onTrigger: onCancel }],
     { scope: 'dialog' },
   );
 

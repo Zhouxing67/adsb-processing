@@ -1,3 +1,6 @@
+import { shortcutHint } from '@/domain/shortcuts';
+import { shortcut } from '@/features/shared/inspectionShortcuts';
+import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { useRouteWorkspaceInspection } from '@/features/routes/RouteWorkspace';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import type { FlightInspection } from './useFlightInspection';
@@ -56,6 +59,8 @@ export function MapSelectionRail({
   onFocusCluster,
   submitMatches,
 }: MapSelectionRailProps) {
+  const inspectingFlights = useFlightInspectionStore(store => store.active);
+  const inspectingRoutes = useRouteTableInspectionStore(store => store.active);
   const routeInspection = useRouteWorkspaceInspection();
   const { issueKeys } = useMatchIssues();
   const { loadFlight } = useMapEntries();
@@ -192,7 +197,7 @@ export function MapSelectionRail({
     await toggleIssue(key, entry.label, entry.geometry.match.error);
   };
 
-  const toggleIsolatedStandQueue = () => {
+  const toggleIsolatedStandQueue = (advance = false) => {
     if (!standAssign.active || displayedFlights.length === 0) return;
     const currentIndex = isolatedKey
       ? displayedFlights.findIndex(([key]) => key === isolatedKey)
@@ -202,9 +207,10 @@ export function MapSelectionRail({
       return;
     }
     const [key] = displayedFlights[currentIndex];
-    standAssignActions.toggleQueued(key);
+    if (advance) standAssignActions.setQueued(new Set([...useStandAssignStore.getState().queuedKeys, key]));
+    else standAssignActions.toggleQueued(key);
     const nextIndex = currentIndex + 1;
-    if (nextIndex < displayedFlights.length) {
+    if (advance && nextIndex < displayedFlights.length) {
       isolate(displayedFlights[nextIndex][0]);
     }
   };
@@ -222,9 +228,9 @@ export function MapSelectionRail({
     onFitAll: () => { if (!inspection) mapActions.fitFlights({ preserveView: splitView }); },
     onHighlightMatch: () => setTab('flights'),
     extraBindings: [
-      { key: 'i', label: '切换异常归档', category: '地图巡检', onTrigger: () => void toggleIsolatedFlightIssue() },
+      shortcut('issue', () => void toggleIsolatedFlightIssue()),
       ...(standAssign.active
-        ? [{ key: ' ', label: '标记待改并下一条', category: '机位修改', onTrigger: toggleIsolatedStandQueue }]
+        ? [shortcut('mark', () => toggleIsolatedStandQueue()), shortcut('markNext', () => toggleIsolatedStandQueue(true))]
         : []),
     ],
   });
@@ -251,7 +257,7 @@ export function MapSelectionRail({
   const tabTitle = tab === 'flights' ? flightInspection?.active ? '航班巡检' : '地图航班' : tab === 'routes' ? routeInspection?.active ? '路径巡检' : '地图路径' : '机场网络与图层';
 
   return (
-    <aside className="map-selection relative z-[900] col-start-1 row-start-2 flex h-full min-h-0 min-w-0 flex-col border-r border-border bg-muted">
+    <aside data-shortcut-context="map" className="map-selection relative z-[900] col-start-1 row-start-2 flex h-full min-h-0 min-w-0 flex-col border-r border-border bg-muted">
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
         <strong className="truncate text-[15px] font-semibold text-foreground">{tabTitle}</strong>
         {tab === 'flights' && (
@@ -303,17 +309,13 @@ export function MapSelectionRail({
         <>
           <KeyboardShortcuts scope="inspection"
             enabled={
-              tab === 'flights' &&
+              !inspectingFlights && !inspectingRoutes && tab === 'flights' &&
               (splitView || currentView === 'map') &&
               (Boolean(inspection) || flightsLayer.visible) &&
               (Boolean(inspection) || displayedFlights.length > 0)
             }
-            bindings={inspection ? [
-              ...mapFlightInspection.bindings.filter(binding => !['PageUp', 'PageDown', 'Escape'].includes(binding.key)),
-              { key: 'PageUp', label: '上一页', onTrigger: () => inspection.changePage(-1) },
-              { key: 'PageDown', label: '下一页', onTrigger: () => inspection.changePage(1) },
-              { key: 'Escape', label: '退出巡检', onTrigger: inspection.stop },
-            ] : mapFlightInspection.bindings}
+            contexts={['map']}
+            bindings={mapFlightInspection.bindings}
           />
           {standAssign.active && (
             <RailStandAssignPanel state={state} captureRetained={inspection?.captureRetained} displayedKeys={displayedFlightKeys} />
@@ -323,6 +325,7 @@ export function MapSelectionRail({
             currentIndex={mapFlightInspection.currentIndex}
             onPrev={() => mapFlightInspection.step(-1)}
             onNext={() => mapFlightInspection.step(1)}
+            showAllHint={shortcutHint('all')}
             showAllShortcut={inspection ? null : 'Esc'}
             onShowAll={mapFlightInspection.showAll}
           />
@@ -406,6 +409,18 @@ export function MapSelectionRail({
       <div
         role="tablist"
         aria-label="左侧栏切换"
+        onKeyDown={event => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+          const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+          const target = (event.target as HTMLElement).closest<HTMLButtonElement>('[role="tab"]');
+          const index = target ? tabs.indexOf(target) : -1;
+          if (index < 0) return;
+          event.preventDefault();
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+            : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+          setTab((['flights', 'routes', 'layers'] as const)[next]);
+          tabs[next]?.focus();
+        }}
         className="grid shrink-0 grid-cols-3 gap-1 border-t border-border bg-muted px-1.5 py-2"
       >
         {(

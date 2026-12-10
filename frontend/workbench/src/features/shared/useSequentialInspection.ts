@@ -1,3 +1,4 @@
+import { shortcut } from './inspectionShortcuts';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 
 export function clampInspectionCursor(cursor: number, count: number): number {
@@ -47,19 +48,9 @@ export function useSequentialInspection({
 
   useKeyboardShortcuts(
     [
-      ...(prevTarget !== null
-        ? [
-            { key: 'ArrowUp', label: '上一项', category, onTrigger: stepPrev },
-            { key: 'ArrowLeft', label: '上一项', category, onTrigger: stepPrev },
-          ]
-        : []),
-      ...(nextTarget !== null
-        ? [
-            { key: 'ArrowDown', label: '下一项', category, onTrigger: stepNext },
-            { key: 'ArrowRight', label: '下一项', category, onTrigger: stepNext },
-          ]
-        : []),
-      { key: 'Escape', label: '退出巡检', category, onTrigger: onExit },
+      ...(['previous', 'previousAlt'] as const).map(action => ({ ...shortcut(action, stepPrev, prevTarget !== null), label: '上一项', category })),
+      ...(['next', 'nextAlt'] as const).map(action => ({ ...shortcut(action, stepNext, nextTarget !== null), label: '下一项', category })),
+      { ...shortcut('exit', onExit), category },
     ],
     { scope: 'inspection', enabled: active },
   );

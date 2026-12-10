@@ -127,7 +127,7 @@ export function CollapseNodesDialog({
   useKeyboardShortcuts(
     [
       {
-        key: 'Escape',
+        key: 'Escape', allowInInput: true,
         label: pickingHub ? '退出点选汇聚中心' : '关闭简化拓扑预览',
         category: '确认面板',
         onTrigger: () => {

@@ -149,6 +149,15 @@ export function useRouteBatchSelection({
     mapLoader.addItems(pending);
   }, [selectedRouteIds, items, mapRoutes, labelFor, splitView, mapLoader]);
 
+  const appendPageToMap = (pageItems: RouteItem[]) => {
+    const pending = pageItems.filter(item => item.matches_current_graph && !useMapLayerStore.getState().routesLayer.entries.has(item.route_id))
+      .map(item => ({ route_id: item.route_id, label: labelFor(item) }));
+    mapLoader.addItems(pending, entries => {
+      const existing = useMapLayerStore.getState().routesLayer.entries;
+      mapActions.addRoutes({ entries: entries.filter(({ key }) => !existing.has(key)).map(({ key, value }) => ({ routeId: key, value })) });
+    });
+  };
+
   const removeSelectedFromMap = useCallback((targetIds = [...selectedRouteIds]) => {
     const onMapIds = targetIds.filter(routeId => mapRoutes.has(routeId));
     if (onMapIds.length === 0) return;
@@ -157,7 +166,7 @@ export function useRouteBatchSelection({
   }, [selectedRouteIds, mapRoutes]);
 
   return {
-    selectedRouteIds,
+    appendPageToMap, selectedRouteIds,
     addingProgress: mapLoader.addingProgress,
     confirmDialog: mapLoader.confirmDialog,
     dismissConfirm: mapLoader.dismissConfirm,

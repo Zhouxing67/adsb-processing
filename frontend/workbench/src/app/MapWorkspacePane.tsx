@@ -198,7 +198,7 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
   };
 
   return (
-    <section
+    <section data-shortcut-context="map"
       className={cn(
         'main-view map-view absolute inset-0 h-full w-full',
         !active && 'hidden',

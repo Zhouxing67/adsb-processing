@@ -19,6 +19,7 @@ export function useRouteComparisonOverlay() {
     routeInspectionActions.selectComparison(routeId, keys);
   };
   const toggleTopFlights = (routeId: string, options?: { items?: FlightItem[] }) => {
+    if (!options?.items) { routeInspectionActions.toggleTopComparison(routeId); return; }
     if (comparison.routeId === routeId) routeInspectionActions.clearComparison();
     else overlayTopFlights(routeId, options);
   };

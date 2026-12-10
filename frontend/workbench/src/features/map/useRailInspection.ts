@@ -1,3 +1,4 @@
+import { inspectionNavigation, shortcut } from '@/features/shared/inspectionShortcuts';
 import { stepInspectionCursor } from '@/features/shared/useSequentialInspection';
 import type { FocusRequest } from '@/state/map/mapLayerCollection';
 import { useEffect, useRef, useState } from 'react';
@@ -82,14 +83,9 @@ export function useRailInspection<TEntry>({
   };
 
   const bindings: KeyboardShortcutBinding[] = [
-    { key: 'ArrowUp', label: '上一条', category: '地图巡检', onTrigger: () => step(-1) },
-    { key: 'ArrowLeft', label: '上一条', category: '地图巡检', onTrigger: () => step(-1) },
-    { key: 'ArrowDown', label: '下一条', category: '地图巡检', onTrigger: () => step(1) },
-    { key: 'ArrowRight', label: '下一条', category: '地图巡检', onTrigger: () => step(1) },
-    ...(isolatedKey !== null
-      ? [{ key: 'Escape', label: '恢复显示全部', category: '地图巡检', onTrigger: showAll }]
-      : []),
-    ...extraBindings,
+    ...inspectionNavigation({ keys: sortedEntries.map(([key]) => key), currentKey: isolatedKey, loading: false,
+      select: key => { onIsolate(key); onFocus(key); }, showAll, focus: onFocus }),
+    ...(isolatedKey !== null ? [shortcut('restore', showAll)] : []), ...extraBindings,
   ];
 
   return {

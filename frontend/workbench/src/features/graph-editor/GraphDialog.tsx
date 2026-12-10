@@ -233,7 +233,7 @@ function StandardGraphDialog({
 
   useKeyboardShortcuts(
     [
-      { key: 'Escape', label: '取消操作', category: '确认面板', onTrigger: onClose },
+      { key: 'Escape', allowInInput: true, label: '取消操作', category: '确认面板', onTrigger: onClose },
       ...(!confirmDisabled
         ? [
             {

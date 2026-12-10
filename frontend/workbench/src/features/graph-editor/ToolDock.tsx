@@ -1,3 +1,4 @@
+import { shortcutActions } from '@/domain/shortcuts';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -11,13 +12,13 @@ import { Crosshair, Stack as Layers, ArrowsInSimple as Minimize2, PenNib as PenL
 import type { ComponentType } from 'react';
 
 const tools: Array<{ key: EditorTool; shortcut: string; label: string; icon: ComponentType<{ className?: string }> }> = [
-  { key: 'inspect', shortcut: '1', label: '查看', icon: Crosshair },
-  { key: 'split', shortcut: '2', label: '分割点', icon: Scissors },
-  { key: 'draw', shortcut: '3', label: '绘制连接', icon: PenLine },
-  { key: 'derive', shortcut: '4', label: '来源构造', icon: Route },
-  { key: 'collapse', shortcut: '5', label: '简化拓扑', icon: Minimize2 },
-  { key: 'cluster', shortcut: '6', label: '机位聚类', icon: Layers },
-  { key: 'delete', shortcut: '7', label: '删除', icon: Trash2 },
+  { key: 'inspect', shortcut: shortcutActions.toolInspect.key, label: '查看', icon: Crosshair },
+  { key: 'split', shortcut: shortcutActions.toolSplit.key, label: '分割点', icon: Scissors },
+  { key: 'draw', shortcut: shortcutActions.toolDraw.key, label: '绘制连接', icon: PenLine },
+  { key: 'derive', shortcut: shortcutActions.toolDerive.key, label: '来源构造', icon: Route },
+  { key: 'collapse', shortcut: shortcutActions.toolCollapse.key, label: '简化拓扑', icon: Minimize2 },
+  { key: 'cluster', shortcut: shortcutActions.toolCluster.key, label: '机位聚类', icon: Layers },
+  { key: 'delete', shortcut: shortcutActions.toolDelete.key, label: '删除', icon: Trash2 },
 ];
 
 const toolMessages: Record<EditorTool, string> = {
@@ -47,19 +48,13 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
   useKeyboardShortcuts(
     [
       {
-        key: 'z',
-        mod: true,
-        label: '撤销图编辑',
-        category: '编辑工具',
+        ...shortcutActions.graphUndo, id: 'graphUndo',
         onTrigger: () => {
           if (canUndo && !busy) void runGraphCommand('/api/undo');
         },
       },
       {
-        key: 's',
-        mod: true,
-        label: '保存图修改',
-        category: '编辑工具',
+        ...shortcutActions.graphSave, id: 'graphSave',
         onTrigger: () => {
           if (!busy) void runGraphCommand('/api/save');
         },
@@ -88,7 +83,7 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
         },
       })),
     ],
-    { scope: 'editor', enabled: canEdit },
+    { scope: 'editor', enabled: canEdit, contexts: ['map'] },
   );
 
   if (!canEdit) return null;

@@ -1,3 +1,4 @@
+import { globalShortcutRegistry } from '@/components/ui/keyboard-shortcuts-core';
 import { FlightWorkspaceProvider, WorkspaceFlightPanel as FlightPanel, WorkspaceMapSelectionRail as MapSelectionRail } from '@/features/flights/FlightWorkspace';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
@@ -28,7 +29,7 @@ import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore'
 import { type MainView } from '@/state/workbench/types';
 import { navigateTo, useNavigationStore } from '@/state/workbench/useNavigationStore';
 import { WorkbenchLifecycle } from '@/state/workbench/WorkbenchLifecycle';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { MapWorkspacePane } from './MapWorkspacePane';
 import { useStandFocusActions } from './useStandFocusActions';
@@ -45,6 +46,7 @@ function Workspace() {
   const routeAnomalyResult = useRouteAnomalies().data;
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const currentView = useNavigationStore(store => store.view);
+  useEffect(() => { globalShortcutRegistry.setContext(currentView); }, [currentView]);
   const topologyOpen = useEditorStore(store => store.topologyOpen);
   const editorTool = useEditorStore(store => store.tool);
   const graphBusy = useGraphBusy();

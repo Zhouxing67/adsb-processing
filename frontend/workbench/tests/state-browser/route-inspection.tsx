@@ -1,3 +1,7 @@
+import { ShortcutHelp } from '@/features/layout/ShortcutHelp';
+import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
+import { useStatusStore } from '@/state/notifications/useStatusStore';
+import { useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { memo, useCallback, useRef, useState } from 'react';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { RouteWorkspaceProvider, WorkspaceRouteLibraryPanel, useRouteMapProjection } from '@/features/routes/RouteWorkspace';
@@ -27,6 +31,12 @@ const Camera = memo(function Camera({ projection }: { projection: ReturnType<typ
     <button onClick={() => updateCamera(current => ({ ...current, longitude: 110, zoom: 12 }))}>pan route camera</button></>;
 });
 function Content({ layout }: { layout: string }) {
+  const [railOpen, setRailOpen] = useState(true);
+  const flightKey = useFlightInspectionStore(store => store.currentKey);
+  const flightManual = useMapLayerStore(store => store.flightsLayer.entries);
+  const flightIsolated = useMapLayerStore(store => store.flightsLayer.isolatedKey);
+  const queued = useStandAssignStore(store => store.queuedKeys);
+  const error = useStatusStore(store => store.error);
   const state = useWorkbenchState();
   const projection = useRouteMapProjection();
   const flightProjection = useFlightMapProjection();
@@ -37,6 +47,18 @@ function Content({ layout }: { layout: string }) {
   const inspected = useRouteInspectionStore(store => store.inspectedRouteId);
   const comparison = useRouteInspectionStore(store => store.comparisonRouteId);
   return <>
+    <ShortcutHelp />
+    <button onClick={() => setRailOpen(value => !value)}>toggle test rail</button>
+    <output data-testid="shortcut-error">{error}</output>
+    <output data-testid="flight-current">{flightKey}</output>
+    <output data-testid="flight-manual">{[...flightManual.keys()].join(',')}</output>
+    <output data-testid="flight-manual-isolated">{flightIsolated}</output>
+    <output data-testid="route-existing-meta">{JSON.stringify(manual.entries.get('R2'))}</output>
+    <output data-testid="flight-existing-meta">{JSON.stringify(flightManual.get('F1'))}</output>
+    <output data-testid="flight-queued">{[...queued].join(',')}</output>
+    <output data-testid="flight-focus">{flightProjection?.focusRequest?.seq ?? 0}</output>
+    <output data-testid="flight-trajectory">{String(flightProjection?.visibleFlights.get(flightKey ?? '')?.trajectoryVisible)}</output>
+    <output data-testid="flight-path">{String(flightProjection?.visibleFlights.get(flightKey ?? '')?.pathVisible)}</output>
     <Camera projection={projection} />
     <output data-testid="route-current">{current}</output><output data-testid="route-active">{String(active)}</output>
     <output data-testid="flight-active">{String(flightActive)}</output><output data-testid="route-layout">{layout}</output>
@@ -46,13 +68,24 @@ function Content({ layout }: { layout: string }) {
     <output data-testid="route-inspected">{inspected}</output><output data-testid="route-comparison">{comparison}</output>
     <output data-testid="flight-visible">{flightProjection ? 'active' : 'inactive'}</output>
     <button onClick={() => { mapActions.setRoute({ routeId: 'BACKGROUND', value: { label: 'background', visible: true } }); mapActions.isolateRoute({ routeId: 'BACKGROUND' }); }}>seed route canvas</button>
+    <button onClick={() => {
+      mapActions.setRoute({ routeId: 'R2', value: { label: 'original route', visible: false } });
+      mapActions.addFlights({ entries: [
+        { key: 'BACKGROUND', value: { label: 'background flight', trajectoryVisible: true, pathVisible: true } },
+        { key: 'F1', value: { label: 'original flight', trajectoryVisible: false, pathVisible: false } },
+      ] });
+      mapActions.isolateFlight({ key: 'BACKGROUND' });
+    }}>seed page pins</button>
     <button onClick={() => routeInspectionActions.setAutoOverlayOnStep(true)}>auto overlay routes</button>
     <div style={{ display: 'flex', height: 700 }}>
       <aside data-testid="route-rail" style={{ width: 330, display: 'flex', flexDirection: 'column' }}>
-        {state && <WorkspaceMapSelectionRail state={state} layers={{} as LayerSettings} onLayers={() => {}} submitMatches={noop} splitView onOpenDetail={noop} />}
+        {state && railOpen && <WorkspaceMapSelectionRail state={state} layers={{} as LayerSettings} onLayers={() => {}} submitMatches={noop} splitView onOpenDetail={noop} />}
       </aside>
       <div data-testid="route-table" style={{ width: 950, position: 'relative' }}><WorkspaceRouteLibraryPanel /></div>
     </div>
+    {inspected && <div data-testid="related-panel" style={{ height: 600, width: 400 }}>
+      <RouteFlightsPanel routeId={inspected} splitView onOpenDetail={noop} onClose={() => routeInspectionActions.inspectFlights(null)} />
+    </div>}
     <div data-testid="flight-table" style={{ position: 'relative', height: 500 }}><WorkspaceFlightPanel tracking={false} progress={null} submitMatches={noop} onOpenDetail={noop} /></div>
   </>;
 }

@@ -1,3 +1,4 @@
+import { useRouteInspectionShortcuts } from './useRouteInspectionShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { routeGeometryOptions, routeQueryKeys } from '@/api/routeQueries';
@@ -81,6 +82,8 @@ export function useRouteTableInspection(controller: ReturnType<typeof useRouteLi
     const page = controller.page + delta;
     if (!controller.loading && page >= 1 && page <= (controller.data?.total_pages ?? 0)) controller.setPage(page);
   };
+  useRouteInspectionShortcuts({ active, currentRouteId, showAllPage, select, focus, changePage,
+    showAll: useRouteTableInspectionStore.getState().showAll, stop: useRouteTableInspectionStore.getState().stop }, controller);
   const projection = useMemo(() => active ? { visibleRoutes, focusRequest } : undefined, [active, visibleRoutes, focusRequest]);
   return { active, currentRouteId, currentIndex, showAllPage, rows, entries, projection, focus, start, select, step, changePage,
     showAll: useRouteTableInspectionStore.getState().showAll, stop: useRouteTableInspectionStore.getState().stop,

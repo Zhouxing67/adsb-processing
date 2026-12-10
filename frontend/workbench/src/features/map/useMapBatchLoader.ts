@@ -11,6 +11,8 @@ export interface PendingBulkMapConfirm {
   onConfirm(): void;
 }
 
+type MapBatchCommit<T> = (entries: Array<{ key: string; value: T }>) => void;
+
 interface UseMapBatchLoaderOptions<TItem, TEntry> {
   scope?: string;
   unitLabel: string;
@@ -69,6 +71,7 @@ export function useMapBatchLoader<TItem, TEntry>({
   const runBatch = useCallback(
     async (
       items: TItem[],
+      commit?: MapBatchCommit<TEntry>,
     ): Promise<void> => {
       const stillValid = () => mountedRef.current;
 
@@ -109,7 +112,7 @@ export function useMapBatchLoader<TItem, TEntry>({
           }
           return;
         }
-        callbacks.onCommitAdd(entries);
+        (commit ?? callbacks.onCommitAdd)(entries);
         const suffix = failed > 0 ? `（${failed} 条加载失败）` : '';
         showStatus(`已将 ${entries.length} 条${unitLabel}批量加入地图${suffix}`);
       } finally {
@@ -128,7 +131,7 @@ export function useMapBatchLoader<TItem, TEntry>({
   );
 
   const addItems = useCallback(
-    (items: TItem[]) => {
+    (items: TItem[], commit?: MapBatchCommit<TEntry>) => {
       if (items.length === 0) return;
       if (items.length > BULK_MAP_CONFIRM_THRESHOLD) {
         setConfirmDialog({
@@ -136,12 +139,12 @@ export function useMapBatchLoader<TItem, TEntry>({
           unitLabel,
           onConfirm: () => {
             setConfirmDialog(null);
-            void runBatch(items);
+            void runBatch(items, commit);
           },
         });
         return;
       }
-      void runBatch(items);
+      void runBatch(items, commit);
     },
     [unitLabel, runBatch],
   );

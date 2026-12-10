@@ -52,6 +52,11 @@ export const routeInspectionActions = {
       inspectedRouteId: value ? null : state.inspectedRouteId,
     }));
   },
+  toggleTopComparison(routeId: string) {
+    useRouteInspectionStore.setState(state => state.comparisonRouteId === routeId
+      ? { comparisonRouteId: null, comparisonFlightKeys: [] }
+      : { comparisonRouteId: routeId, comparisonFlightKeys: null });
+  },
   selectComparison(routeId: string, flightKeys: string[] | null = null) {
     useRouteInspectionStore.setState({ comparisonRouteId: routeId, comparisonFlightKeys: flightKeys });
   },

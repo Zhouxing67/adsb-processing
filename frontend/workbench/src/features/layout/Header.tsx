@@ -1,3 +1,4 @@
+import { ShortcutHelp } from './ShortcutHelp';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { useGraphCommands } from '@/features/graph-editor/useGraphCommands';
 import { useEditorStore } from '@/state/editor/useEditorStore';
@@ -83,6 +84,7 @@ export function Header({ editing, leftOpen, rightOpen, showRightToggle = true, o
       </div>
 
       <div className="ml-auto flex items-center gap-1.5">
+        <ShortcutHelp />
         {state?.capabilities.can_edit_graph && editing && (
           <>
             <Button

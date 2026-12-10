@@ -1,3 +1,4 @@
+import { shortcutHint } from '@/domain/shortcuts';
 import type { MapFlightEntry } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -144,7 +145,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             </Button>
           </TooltipTrigger>
           <TooltipContent side="right" className="font-mono text-[11px]">
-            点击复制 {entry.geometry.flight_id}
+            {onSelect ? shortcutHint('focus') : `复制 ${entry.geometry.flight_id}`}
           </TooltipContent>
         </Tooltip>
         <div className="flex shrink-0 items-center gap-0.5">
@@ -176,7 +177,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
                   : RAIL_ACTION_REVEAL,
             )}
             label={`${matchLabel} ${entry.label}`}
-            tooltip={match.status === 'failed' && !matching ? `上次匹配失败：${match.error ?? '未生成路径'}。点击重试` : matchLabel}
+            tooltip={pin ? shortcutHint('match') : matchLabel}
             disabled={matching}
             onClick={() => onMatchFlight(flightKey, entry.label)}
           >
@@ -193,7 +194,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             )}
             label={isIssue ? `将 ${entry.label} 移出异常归档` : `将 ${entry.label} 加入异常归档`}
             aria-pressed={isIssue}
-            tooltip={isIssue ? '已在异常归档中（点击移出）' : '加入异常归档'}
+            tooltip={shortcutHint('issue')}
             disabled={togglingIssue}
             onClick={() => onToggleIssue(flightKey, entry.label, match.error)}
           >
@@ -204,7 +205,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             size="icon-xs"
             className={cn('flight-remove-action h-5 w-5', RAIL_ACTION_REVEAL, 'hover:text-destructive')}
             label={pin ? `${pinned ? '已加入地图' : '加入地图'} ${entry.label}` : `移除 ${entry.label}`}
-            tooltip={pin ? pinned ? '已加入地图' : '加入地图' : '移出地图'}
+            tooltip={pin ? pinned ? '已加入地图' : shortcutHint('pin') : '移出地图'}
             disabled={pin && pinned}
             onClick={() => pin ? onPin?.() : mapActions.setFlight({ key: flightKey, value: null })}
           >
@@ -221,7 +222,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             pressed={entry.trajectoryVisible}
             aria-checked={entry.trajectoryVisible}
             aria-label={`${entry.label} 轨迹`}
-            title="显示/隐藏原始轨迹"
+            title={pin ? shortcutHint('trajectory') : '显示/隐藏原始轨迹'}
             className="h-5 gap-1 rounded-full px-2 text-[11px]"
             onClick={() => onUpdateEntry(flightKey, { trajectoryVisible: !entry.trajectoryVisible })}
           >
@@ -240,7 +241,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             pressed={hasPath && entry.pathVisible}
             aria-checked={entry.pathVisible}
             aria-label={`${entry.label} 路径`}
-            title={hasPath ? '显示/隐藏匹配路径' : '尚无匹配路径'}
+            title={hasPath ? pin ? shortcutHint('path') : '显示/隐藏匹配路径' : '尚无匹配路径'}
             disabled={!hasPath}
             className="h-5 gap-1 rounded-full px-2 text-[11px]"
             onClick={() => hasPath && onUpdateEntry(flightKey, { pathVisible: !entry.pathVisible })}

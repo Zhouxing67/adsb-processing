@@ -109,7 +109,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
   const anomalyCount = routeAnomalyResult?.anomalous_count ?? 0;
 
   return (
-    <section ref={tableRef}
+    <section ref={tableRef} data-shortcut-context="routes"
       className="main-view route-library-panel absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
     >
       <ViewHeader>

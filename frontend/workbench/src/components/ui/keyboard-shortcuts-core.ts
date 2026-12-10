@@ -3,6 +3,9 @@ export type ShortcutScope = 'modal' | 'dialog' | 'editor' | 'inspection' | 'glob
 export interface KeyboardShortcutBinding {
   /** Key value matched against KeyboardEvent.key (case-insensitive for single letters). */
   key: string;
+  id?: string;
+  enabled?: boolean;
+  repeat?: boolean;
   /** Require Ctrl (Windows/Linux) or Meta/Cmd (macOS). Default false. */
   mod?: boolean;
   /** Require Shift key. Default false. */
@@ -26,6 +29,7 @@ export interface KeyboardShortcutBinding {
 export interface ShortcutRegistration {
   id: number;
   scope: ShortcutScope;
+  contexts?: readonly string[];
   getBindings(): KeyboardShortcutBinding[];
 }
 
@@ -45,6 +49,7 @@ export interface ShortcutKeyEventLike {
   altKey: boolean;
   defaultPrevented: boolean;
   isComposing?: boolean;
+  repeat?: boolean;
   target: EventTarget | null;
   preventDefault(): void;
 }
@@ -58,7 +63,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   if (target.isContentEditable) return true;
   const tag = target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (typeof target.closest === 'function' && target.closest('[role="listbox"]')) return true;
+  if (typeof target.closest === 'function' && target.closest('[role="listbox"],[role="combobox"],[role="checkbox"],[role="radio"],[role="switch"],[role="tab"],[role="slider"],[role="separator"]')) return true;
   return false;
 }
 
@@ -85,19 +90,37 @@ function matchesModifiers(event: ShortcutKeyEventLike, binding: KeyboardShortcut
   return (
     Boolean(binding.mod) === modPressed &&
     Boolean(binding.alt) === Boolean(event.altKey) &&
-    Boolean(binding.shift) === Boolean(event.shiftKey)
+    (binding.key === '?' && binding.shift === undefined || Boolean(binding.shift) === Boolean(event.shiftKey))
   );
 }
 
 export class ShortcutRegistry {
   private nextId = 1;
   private entries: ShortcutRegistration[] = [];
+  private context = 'map';
+  private signature = '';
+  private version = 0;
+  private listeners = new Set<() => void>();
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  getVersion = () => this.version;
+  setContext(context: string) { if (this.context !== context) { this.context = context; this.refresh(); } }
+  getContext = () => this.context;
+  refresh() {
+    const signature = JSON.stringify([this.context, this.orderedEntries().map(entry => [entry.scope, entry.contexts,
+      entry.getBindings().map(binding => [binding.id, binding.key, binding.mod, binding.alt, binding.shift, binding.label, binding.category, binding.enabled, binding.repeat])])]);
+    if (signature === this.signature) return;
+    this.signature = signature;
+    this.version++;
+    this.listeners.forEach(listener => listener());
+  }
 
-  register(scope: ShortcutScope, getBindings: () => KeyboardShortcutBinding[]): () => void {
+  register(scope: ShortcutScope, getBindings: () => KeyboardShortcutBinding[], contexts?: readonly string[]): () => void {
     const id = this.nextId++;
-    this.entries.push({ id, scope, getBindings });
+    this.entries.push({ id, scope, getBindings, contexts });
+    this.refresh();
     return () => {
       this.entries = this.entries.filter(entry => entry.id !== id);
+      this.refresh();
     };
   }
 
@@ -107,9 +130,20 @@ export class ShortcutRegistry {
 
   getActiveShortcuts(): Array<KeyboardShortcutBinding & { scope: ShortcutScope }> {
     const ordered = this.orderedEntries();
-    return ordered.flatMap(entry =>
-      entry.getBindings().map(binding => ({ ...binding, scope: entry.scope })),
+    return ordered.filter(entry => !entry.contexts || entry.contexts.includes(this.context)).flatMap(entry =>
+      entry.getBindings().filter(binding => binding.enabled !== false).map(binding => ({ ...binding, scope: entry.scope })),
     );
+  }
+
+  getConflicts(): Array<{ chord: string; labels: string[] }> {
+    const groups = new Map<string, string[]>();
+    for (const binding of this.getActiveShortcuts()) {
+      const chord = JSON.stringify([binding.scope, binding.key.toLowerCase(), !!binding.mod, !!binding.shift, !!binding.alt]);
+      const labels = groups.get(chord) ?? [];
+      labels.push(binding.label ?? binding.key);
+      groups.set(chord, labels);
+    }
+    return [...groups].filter(([, labels]) => labels.length > 1).map(([chord, labels]) => ({ chord, labels }));
   }
 
   dispatch(event: ShortcutKeyEventLike): boolean {
@@ -121,18 +155,30 @@ export class ShortcutRegistry {
     const editable = isEditableTarget(event.target);
     const inModalDialog = isInsideModalDialog(event.target);
     const inButton = isButtonTarget(event.target);
+    const targetContext = isElementLike(event.target) && typeof event.target.closest === 'function'
+      ? event.target.closest<HTMLElement>('[data-shortcut-context]')?.dataset.shortcutContext : undefined;
+    const context = targetContext ?? this.context;
 
     for (const entry of ordered) {
       if (hasModal && entry.scope !== 'modal') continue;
-      if (hasDialog && entry.scope === 'editor') continue;
+      if (hasDialog && !['modal', 'dialog'].includes(entry.scope)) continue;
       if (inModalDialog && entry.scope !== 'modal' && entry.scope !== 'dialog') continue;
 
+      if (entry.contexts && !entry.contexts.includes(context)) continue;
       for (const binding of entry.getBindings()) {
         if (!binding.allowInInput && editable) continue;
         if (binding.ignoreInButton && inButton) continue;
         if (!matchesModifiers(event, binding)) continue;
         if (!matchesKey(event.key, binding.key)) continue;
 
+        if (entry.scope === 'inspection' || entry.scope === 'global') {
+          const ambiguous = ordered.some(other => other.id !== entry.id && other.scope === entry.scope
+            && (!other.contexts || other.contexts.includes(context))
+            && other.getBindings().some(candidate => matchesKey(event.key, candidate.key) && matchesModifiers(event, candidate)));
+          if (ambiguous) { event.preventDefault(); return true; }
+        }
+        // A disabled or non-repeatable action still owns its chord: never fall through to another queue.
+        if (binding.enabled === false || event.repeat && !binding.repeat) { event.preventDefault(); return true; }
         if (binding.preventDefault !== false) event.preventDefault();
         binding.onTrigger(event as KeyboardEvent);
         return true;

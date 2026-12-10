@@ -54,7 +54,7 @@ export const FlightPanel = memo(function FlightPanel({
   return (
     <section
       ref={tableRef}
-      id="flight-sheet"
+      id="flight-sheet" data-shortcut-context="flights"
       className={cn(
         'main-view flight-sheet absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background',
         !active && 'hidden',

@@ -103,7 +103,50 @@ test('editable targets, buttons with ignoreInButton, and alertdialogs are respec
   assert.equal(registry.dispatch(keyEvent({ key: 'Enter', target: null })), true);
 
   assert.equal(registry.dispatch(keyEvent({ key: 'i', target: alertDialogTarget })), false);
-  assert.equal(registry.dispatch(keyEvent({ key: 'i', target: null })), true);
+  assert.equal(registry.dispatch(keyEvent({ key: 'i', target: null })), false);
 
-  assert.deepEqual(hits, ['confirm', 'issue']);
+  assert.deepEqual(hits, ['confirm']);
+});
+
+
+test('context ownership survives layout changes and ambiguous chords fail closed', () => {
+  const registry = new ShortcutRegistry();
+  const hits = [];
+  registry.register('inspection', () => [{ key: 'v', onTrigger: () => hits.push('routes') }], ['routes', 'map']);
+  registry.register('inspection', () => [{ key: 'v', onTrigger: () => hits.push('flights') }], ['flights']);
+  registry.setContext('routes');
+  registry.dispatch(keyEvent({ key: 'v' }));
+  registry.setContext('flights');
+  registry.dispatch(keyEvent({ key: 'v' }));
+  registry.register('inspection', () => [{ key: 'v', label: 'duplicate', onTrigger: () => hits.push('unexpected') }], ['flights']);
+  assert.equal(registry.getConflicts().length, 1);
+  assert.equal(registry.dispatch(keyEvent({ key: 'v' })), true);
+  assert.deepEqual(hits, ['routes', 'flights']);
+});
+
+test('repeat and unavailable actions consume their chord without executing or falling through', () => {
+  const registry = new ShortcutRegistry();
+  const hits = [];
+  registry.register('global', () => [{ key: 'v', onTrigger: () => hits.push('fallback') }]);
+  registry.register('inspection', () => [
+    { key: 'v', enabled: false, onTrigger: () => hits.push('disabled') },
+    { key: 'i', onTrigger: () => hits.push('toggle') },
+    { key: 'ArrowDown', repeat: true, onTrigger: () => hits.push('next') },
+  ]);
+  assert.equal(registry.dispatch(keyEvent({ key: 'v' })), true);
+  registry.dispatch(keyEvent({ key: 'i', repeat: true }));
+  registry.dispatch(keyEvent({ key: 'ArrowDown', repeat: true }));
+  assert.deepEqual(hits, ['next']);
+});
+
+test('question mark works across Shift layouts and Space leaves focused controls alone', () => {
+  const registry = new ShortcutRegistry();
+  const hits = [];
+  registry.register('global', () => [{ key: '?', onTrigger: () => hits.push('help') }]);
+  registry.register('inspection', () => [{ key: ' ', ignoreInButton: true, onTrigger: () => hits.push('mark') }]);
+  registry.dispatch(keyEvent({ key: '?', shiftKey: true }));
+  registry.dispatch(keyEvent({ key: '?' }));
+  assert.equal(registry.dispatch(keyEvent({ key: ' ', target: { tagName: 'BUTTON', closest: () => null } })), false);
+  assert.equal(registry.dispatch(keyEvent({ key: 'v', isComposing: true })), false);
+  assert.deepEqual(hits, ['help', 'help']);
 });

@@ -226,8 +226,12 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     );
   }, []);
 
+  const canAppendPage = !loading && !batch.addingProgress && !batch.confirmDialog
+    && retained.rows.some(({ item }) => item.matches_current_graph && !mapRoutes.has(item.route_id));
+  const appendPageToMap = () => { if (canAppendPage) batch.appendPageToMap(retained.rows.map(({ item }) => item)); };
+
   return {
-    captureRetained, displayRows: retained.rows, mapRoutes, standClusters, draft, setDraft, filters, page, setPage, pageSize, setPageSize,
+    appendPageToMap, canAppendPage, captureRetained, displayRows: retained.rows, mapRoutes, standClusters, draft, setDraft, filters, page, setPage, pageSize, setPageSize,
     sort, toggleSort, busyRouteId: mapMutation.isPending ? mapMutation.variables?.route_id : null, data, loading, error, batch,
     allResultsChecked: filteredSelection.checked, toggleAllResults: filteredSelection.toggle,
     detectingAnomalies: detection.isPending || anomaliesQuery.isFetching,

@@ -1,3 +1,4 @@
+import { useFlightInspectionShortcuts } from './useFlightInspectionShortcuts';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
@@ -89,9 +90,12 @@ export function useFlightInspection(controller: ReturnType<typeof useFlightPanel
     if (controller.loading || target < 1 || target > (controller.catalogue?.total_pages ?? 0)) return;
     controller.setPage(target);
   };
+  const editor = useFlightInspectionShortcuts({ active, currentKey, showAllPage, entries, select, focus, changePage,
+    showAll: useFlightInspectionStore.getState().showAll, stop: useFlightInspectionStore.getState().stop,
+    updateVisibility: useFlightInspectionStore.getState().updateVisibility }, controller);
   const projection = useMemo(() => active ? { visibleFlights: visibleFlights!, focusRequest } : undefined,
     [active, visibleFlights, focusRequest]);
-  return { captureRetained: controller.captureRetained, active, currentKey, currentIndex, rows, entries, showAllPage, projection, focus,
+  return { ...editor, captureRetained: controller.captureRetained, active, currentKey, currentIndex, rows, entries, showAllPage, projection, focus,
     showAll: useFlightInspectionStore.getState().showAll,
     loading: controller.loading, page: controller.catalogue?.page ?? 0,
     totalPages: controller.catalogue?.total_pages ?? 0,
