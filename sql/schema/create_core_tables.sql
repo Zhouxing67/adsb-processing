@@ -74,6 +74,7 @@ ON public.flights (stand)
 WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.adsb_observations (
+    observation_id BIGSERIAL PRIMARY KEY,
     flight_pk     BIGINT NOT NULL,
     ts            TIMESTAMPTZ NOT NULL,
     longitude     DOUBLE PRECISION NOT NULL,
@@ -84,6 +85,18 @@ CREATE TABLE IF NOT EXISTS public.adsb_observations (
     track         REAL,
     source_month  TEXT
 );
+
+-- Also upgrades existing installations; IDs remain internal record identities.
+ALTER TABLE public.adsb_observations ADD COLUMN IF NOT EXISTS observation_id BIGSERIAL;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.adsb_observations'::regclass AND contype = 'p'
+    ) THEN
+        ALTER TABLE public.adsb_observations ADD PRIMARY KEY (observation_id);
+    END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_adsb_observations_flight_ts
 ON public.adsb_observations (flight_pk, ts);

@@ -4,11 +4,11 @@ import type { Page } from '@playwright/test';
 const empty = { type: 'FeatureCollection', features: [] };
 const progress = { complete: true, total: 1, running: 0, waiting: 0, failed: 0, success: 1, error: null };
 const matched = { flight_key: 'A', task_id: 'run-1', status: 'success' };
-function detail(key: string, page: number, expanded: boolean) {
+function detail(key: string, expanded: boolean) {
   return {
     summary: { flight_key: key, flight_id: key, flight_number: key }, all_fields: expanded,
-    observation_columns: ['record_index'], observations: [{ record_index: `${key}-${page}-${expanded}` }],
-    observation_page: page, observation_pages: 2, observation_total: 2,
+    observation_columns: ['flight_id'], observations: [{ observation_id: '1', flight_id: `${key}-${expanded}` }],
+    observation_total: 1,
     fields: {}, inconsistent_fields: {}, match: { status: 'unmatched', diagnostics: null },
   };
 }
@@ -34,7 +34,7 @@ test('editor subscriptions ignore navigation, route inspection and unrelated edi
   await expect(page.getByTestId('editor-renders')).not.toHaveText(initialRenders!);
 });
 
-test('late detail responses cannot replace the most recently opened flight; paging and fields use separate queries', async ({ page }) => {
+test('late detail responses cannot replace the most recently opened flight; fields use separate queries', async ({ page }) => {
   await setup(page);
   let releaseA!: () => void;
   const aReady = new Promise<void>(resolve => { releaseA = resolve; });
@@ -43,7 +43,7 @@ test('late detail responses cannot replace the most recently opened flight; pagi
     const url = new URL(route.request().url());
     const key = url.pathname.split('/').at(-1)!;
     if (key === 'A') { aRequests += 1; await aReady; }
-    await route.fulfill({ json: detail(key, Number(url.searchParams.get('observation_page')), url.searchParams.get('all_fields') === 'true') });
+    await route.fulfill({ json: detail(key, url.searchParams.get('all_fields') === 'true') });
   });
   await page.goto('/tests/state-browser/harness.html');
   await page.getByRole('button', { name: 'open A' }).click();
@@ -54,10 +54,9 @@ test('late detail responses cannot replace the most recently opened flight; pagi
   releaseA();
   await aResponse;
   await expect(page.getByTestId('detail-key')).toHaveText('B');
-  await page.getByRole('button', { name: '下一页', exact: true }).click();
-  await expect(page.getByRole('cell', { name: 'B-2-false', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '下一页', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '显示全部字段' }).click();
-  await expect(page.getByRole('cell', { name: 'B-1-true', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'B-true', exact: true })).toBeVisible();
 });
 
 for (const failWrite of [false, true]) test(`matching polls only the current task and settles ${failWrite ? 'write failure' : 'success'}`, async ({ page }) => {
@@ -98,22 +97,18 @@ for (const failWrite of [false, true]) test(`matching polls only the current tas
   expect(geometryRequests).toBe(1);
 });
 
-test('failed observation paging preserves the last page and can retry the same target', async ({ page }) => {
+test('failed field expansion can retry without enabling observation actions', async ({ page }) => {
   await setup(page);
-  let pageTwoAttempts = 0;
+  let attempts = 0;
   await page.route('**/api/flights/B?**', route => {
-    const url = new URL(route.request().url());
-    const requestedPage = Number(url.searchParams.get('observation_page'));
-    if (requestedPage === 2 && ++pageTwoAttempts === 1) return route.fulfill({ status: 503, json: {} });
-    return route.fulfill({ json: detail('B', requestedPage, false) });
+    const expanded = new URL(route.request().url()).searchParams.get('all_fields') === 'true';
+    if (expanded && ++attempts === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: detail('B', expanded) });
   });
   await page.goto('/tests/state-browser/harness.html');
   await page.getByRole('button', { name: 'open B' }).click();
-  await expect(page.getByRole('cell', { name: 'B-1-false', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '下一页', exact: true }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'B-1-false', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '下一页', exact: true }).click();
-  await expect(page.getByRole('cell', { name: 'B-2-false', exact: true })).toBeVisible();
-  expect(pageTwoAttempts).toBe(2);
+  await page.getByRole('button', { name: '显示全部字段' }).click();
+  await expect(page.getByText('请求失败', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'B-true', exact: true })).toBeVisible();
 });

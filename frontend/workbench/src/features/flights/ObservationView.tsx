@@ -1,8 +1,8 @@
 import { flightDetailOptions } from '@/api/flightQueries';
 import { setObservationLocation, useObservationStore } from '@/state/map/useObservationStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Crosshair, X } from '@phosphor-icons/react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, ArrowUp, ArrowDown, Trash, Crosshair, X } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -10,10 +10,11 @@ import { MATCH_CONFLICT_LABELS, MATCH_FALLBACK_LABELS, MATCH_STAGE_LABELS } from
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { TableActionHead, TableActionCell, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, ViewHeader } from '@/components/ui/workbench-shell';
 
 import { ODDetail } from './ODReview';
+import { useObservationEditor } from './useObservationEditor';
 
 interface ObservationViewProps {
   flightKey: string | null;
@@ -29,21 +30,17 @@ const COLUMN_LABELS: Record<string, string> = {
   groundspeed: '地速',
   track: '航向',
   vertical_rate: '垂直速度',
-  icao24: 'ICAO24',
-  callsign: '呼号',
-  flight_id: '航班 ID',
-  flight_number: '航班号',
-  onground: '接地',
+  source_month: '来源月份',
 };
 
 function formatObservationCell(column: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
   const key = column.toLowerCase();
   if (key.includes('time') && typeof value === 'string') {
-    return value.replace('T', ' ').replace(/(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/, '');
+    return value.replace('T', ' ').replace(/(?:Z|[+-]\d{2}:\d{2})$/, ' UTC');
   }
   if (typeof value === 'number' && Number.isFinite(value)) {
-    if (key === 'longitude' || key === 'lon' || key === 'latitude' || key === 'lat') {
+    if (key === 'longitude' || key === 'latitude') {
       return value.toFixed(5);
     }
     if (Number.isInteger(value)) return String(value);
@@ -54,23 +51,23 @@ function formatObservationCell(column: string, value: unknown): string {
 
 export function ObservationView({ flightKey, splitView }: ObservationViewProps) {
   const observationLocation = useObservationStore(store => store.location);
-  const [page, setPage] = useState(1);
   const [allFields, setAllFields] = useState(false);
-  const client = useQueryClient();
-  const options = flightDetailOptions(flightKey ?? '', page, allFields);
-  const lastSuccessfulKey = useRef(options.queryKey);
+  const tableRef = useRef<HTMLDivElement>(null);
   const detailQuery = useQuery({
-    ...options,
+    ...flightDetailOptions(flightKey ?? '', allFields),
     enabled: Boolean(flightKey),
-    placeholderData: keepPreviousData,
   });
-  // Keep the last readable page on failure without copying server data into local state.
-  useEffect(() => {
-    if (detailQuery.isSuccess && !detailQuery.isPlaceholderData) lastSuccessfulKey.current = options.queryKey;
-  }, [detailQuery.isSuccess, detailQuery.isPlaceholderData, options.queryKey]);
-  const current = detailQuery.data ?? client.getQueryData(lastSuccessfulKey.current);
+  const current = detailQuery.data;
+  const editor = useObservationEditor(flightKey ?? '', current, splitView);
   const loading = detailQuery.isFetching;
-  const error = detailQuery.error instanceof Error ? detailQuery.error.message : '';
+  const disabled = loading || editor.pending || !current;
+  const error = editor.error || (detailQuery.error instanceof Error ? detailQuery.error.message : '');
+  useEffect(() => {
+    if (editor.selected) {
+      tableRef.current?.querySelector(`[data-observation-id="${editor.selected}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [editor.selected, editor.rows]);
+  const focusTable = () => tableRef.current?.focus({ preventScroll: true });
 
   if (!flightKey) {
     return (
@@ -83,27 +80,17 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
   }
   if (!current) return (
     <section className="grid h-full place-items-center">
-      <Empty><EmptyDescription>{error || '正在加载观测记录…'}</EmptyDescription></Empty>
+      <Empty><EmptyDescription>{error || '正在加载观测记录…'}</EmptyDescription>
+        {error && <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>重试</Button>}
+      </Empty>
     </section>
   );
 
   const diagnostics = current.match.diagnostics;
-  const load = (nextPage: number, expanded = current.all_fields) => {
-    if (nextPage === page && expanded === allFields) {
-      void detailQuery.refetch();
-      return;
-    }
-    setPage(nextPage);
-    setAllFields(expanded);
-  };
 
   const locate = (row: Record<string, unknown>) => {
-    const find = (...names: string[]) => {
-      const key = Object.keys(row).find(item => names.includes(item.toLowerCase()));
-      return key ? row[key] : undefined;
-    };
-    const longitude = Number(find('longitude', 'lon'));
-    const latitude = Number(find('latitude', 'lat'));
+    const longitude = Number(row.longitude);
+    const latitude = Number(row.latitude);
     if (Number.isFinite(longitude) && Number.isFinite(latitude)) {
       setObservationLocation({ value: [latitude, longitude], preserveView: splitView });
     }
@@ -154,18 +141,33 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
 
       <FilterBar className="py-2">
         <div className="flex items-center justify-between gap-2">
-          <Button variant="outline" size="sm" disabled={loading} onClick={() => load(1, !current.all_fields)}>
+          <Button variant="outline" size="sm" disabled={disabled || editor.dirty} onClick={() => setAllFields(!allFields)}>
             {current.all_fields ? '显示默认字段' : '显示全部字段'}
           </Button>
         </div>
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
+            {editor.refreshFailed && <Button variant="outline" size="sm" disabled={disabled} onClick={editor.retryRefresh}>刷新</Button>}
           </Alert>
         )}
       </FilterBar>
 
-      <DataTableContainer loading={loading} className="observations-content">
+      <DataTableContainer loading={loading || editor.pending} className="observations-content">
+        <div ref={tableRef} tabIndex={0} role="region" data-shortcut-context="observations" aria-label="观测记录" className="min-h-full outline-none"
+          onKeyDown={event => {
+            if (disabled || !editor.selected || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (!['ArrowUp', 'ArrowDown', 'Delete', 'Enter', 'Escape'].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.key === 'ArrowUp') editor.move(editor.selected, -1);
+            if (event.key === 'ArrowDown') editor.move(editor.selected, 1);
+            if (event.key === 'Delete') editor.remove(editor.selected);
+            if (event.key === 'Enter') editor.commit();
+            if (event.key === 'Escape') editor.cancel();
+            focusTable();
+          }}>
+
         <Table className="min-w-[680px]">
           <TableHeader>
             <TableRow className="bg-muted hover:bg-muted">
@@ -177,62 +179,67 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
                   {COLUMN_LABELS[column.toLowerCase()] ?? column}
                 </TableHead>
               ))}
-              <TableHead className="right-0 z-[3] border-l border-border/70">操作</TableHead>
+              <TableActionHead>操作</TableActionHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {current.observations.map((row, index) => (
-              <TableRow key={index} className="group">
+            {editor.rows.map((row, index) => (
+              <TableRow key={String(row.observation_id)} className="group"
+                data-observation-id={String(row.observation_id)}
+                data-state={editor.selected === row.observation_id ? 'selected' : undefined}
+                onClick={() => { editor.select(String(row.observation_id)); focusTable(); }}>
+
                 {current.observation_columns.map((column, columnIndex) => (
                   <TableCell
                     key={column}
                     className={
                       columnIndex === 0
-                        ? 'sticky left-0 z-[1] border-r border-border/60 bg-background tabular-nums group-hover:bg-muted'
+                        ? 'sticky left-0 z-[1] border-r border-border/60 bg-background tabular-nums group-hover:bg-muted group-data-[state=selected]:bg-accent'
                         : 'tabular-nums'
                     }
                   >
-                    {formatObservationCell(column, row[column])}
+                    {formatObservationCell(column, column === 'record_index' ? index + 1 : row[column])}
                   </TableCell>
                 ))}
-                <TableCell className="sticky right-0 z-[1] border-l border-border/60 bg-background group-hover:bg-muted">
+                <TableActionCell>
+                  <div className="flex flex-nowrap items-center gap-0.5" onClick={event => event.stopPropagation()}>
+                    <IconActionButton label="前移 (↑)" disabled={disabled || !editor.canMove(String(row.observation_id), -1)}
+                      onClick={() => { editor.move(String(row.observation_id), -1); focusTable(); }}>
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </IconActionButton>
+                    <IconActionButton label="后移 (↓)" disabled={disabled || !editor.canMove(String(row.observation_id), 1)}
+                      onClick={() => { editor.move(String(row.observation_id), 1); focusTable(); }}>
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </IconActionButton>
+                    <IconActionButton label="删除 (Delete)" disabled={disabled}
+                      onClick={() => { editor.remove(String(row.observation_id)); focusTable(); }}>
+                      <Trash className="h-3.5 w-3.5" />
+                    </IconActionButton>
                   <IconActionButton
                     reveal="table"
                     label="在地图中定位"
+                    disabled={editor.pending}
                     tooltipSide="left"
-                    onClick={() => locate(row)}
+                    onClick={() => { editor.select(String(row.observation_id)); locate(row); }}
                   >
                     <Crosshair className="h-3.5 w-3.5" />
                   </IconActionButton>
-                </TableCell>
+                  </div>
+                </TableActionCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+        </div>
       </DataTableContainer>
 
       <PaginationFooter>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          共 {current.observation_total} 条，第 {current.observation_page || 0} / {current.observation_pages} 页
-        </span>
-        <div className="flex items-center gap-1.5">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={loading || current.observation_page <= 1}
-            onClick={() => void load(current.observation_page - 1)}
-          >
-            上一页
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={loading || current.observation_page >= current.observation_pages}
-            onClick={() => void load(current.observation_page + 1)}
-          >
-            下一页
-          </Button>
-        </div>
+        <span className="text-xs text-muted-foreground tabular-nums">共 {current.observation_total} 条</span>
+        {editor.dirty && <div className="flex items-center gap-2">
+          <Badge variant="warning">待保存</Badge>
+          <Button size="sm" disabled={disabled} onClick={editor.commit}>保存 (Enter)</Button>
+          <Button variant="outline" size="sm" disabled={editor.pending} onClick={editor.cancel}>取消 (Esc)</Button>
+        </div>}
       </PaginationFooter>
     </section>
   );

@@ -95,6 +95,7 @@ class FlightFilterRequest(ApiModel):
 
 FlightSortBy = Literal["point_count", "effective_point_count", "start_time"]
 
+
 class FlightCatalogueRequest(FlightFilterRequest):
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1)
@@ -193,10 +194,12 @@ class BatchUpdateStandRequest(ApiModel):
 class BatchUpdateStandResponse(ApiModel):
     updated: int
 
+
 class RouteFlightsResponse(ApiModel):
     route: RouteItemResponse
     total: int
     items: list[FlightCatalogueItemResponse]
+
 
 class FlightDetailResponse(ApiModel):
     summary: FlightSummaryResponse
@@ -204,10 +207,7 @@ class FlightDetailResponse(ApiModel):
     inconsistent_fields: dict[str, list[JsonValue]]
     observations: list[dict[str, JsonValue]]
     observation_columns: list[str]
-    observation_page: int
-    observation_pages: int
     observation_total: int
-    observation_page_size: int
     all_fields: bool
     match: MatchResultResponse
 
@@ -218,6 +218,7 @@ class FlightGeometryResponse(ApiModel):
     flight: GeoJsonFeatureCollection
     path: GeoJsonFeatureCollection | None
     match: MatchResultResponse
+
 
 class FlightGeometryBatchRequest(ApiModel):
     flight_keys: list[str] = Field(min_length=1, max_length=2000)
@@ -264,3 +265,8 @@ class MatchProgressResponse(ApiModel):
 class MatchStatusResponse(ApiModel):
     graph_id: str
     progress: MatchProgressResponse
+
+
+class MoveObservationRequest(ApiModel):
+    anchor_id: str = Field(pattern=r"^[0-9]+$")
+    placement: Literal["before", "after"]

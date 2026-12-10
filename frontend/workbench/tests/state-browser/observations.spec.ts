@@ -1,0 +1,110 @@
+import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+async function observations(page: Page) {
+  let ids = ['1', '2', '3', '4'];
+  const writes: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
+  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
+  await page.route('**/api/match-issues', route => route.fulfill({ json: { count: 0, flight_keys: [] } }));
+  await page.route('**/api/flights/B/geometry', route => route.fulfill({ json: {
+    flight_key: 'B', flight_id: 'B', flight: { type: 'FeatureCollection', features: [] }, path: null,
+    match: { status: 'unmatched' },
+  } }));
+  await page.route('**/api/flights/B?**', route => {
+    return route.fulfill({ json: {
+      summary: { flight_key: 'B', flight_id: 'B', flight_number: 'B' }, all_fields: false,
+      observation_total: ids.length,
+      observations: ids.map((id, i) => ({ observation_id: id, record_index: i + 1, longitude: Number(id), latitude: 40 })),
+      observation_columns: ['record_index', 'longitude', 'latitude'], match: { status: 'unmatched', diagnostics: null },
+    } });
+  });
+  await page.route('**/api/flights/B/observations/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const id = url.pathname.split('/')[5];
+    const body = request.method() === 'POST' ? request.postDataJSON() : null;
+    writes.push({ method: request.method(), path: url.pathname, body });
+    ids = ids.filter(value => value !== id);
+    if (body) ids.splice(ids.indexOf(body.anchor_id) + Number(body.placement === 'after'), 0, id);
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/tests/state-browser/harness.html');
+  await page.getByRole('button', { name: 'open B' }).click();
+  const table = page.getByRole('region', { name: '观测记录', exact: true });
+  await expect(table.locator('tbody tr')).toHaveCount(4);
+  return { table, writes,
+    order: () => table.locator('tbody tr').evaluateAll(rows => rows.map(row => row.getAttribute('data-observation-id'))) };
+}
+
+test('arrow preview submits one anchored move only on Enter and keeps action columns visible', async ({ page }) => {
+  const ui = await observations(page);
+  await ui.table.locator('[data-observation-id="3"]').click();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  expect(await ui.order()).toEqual(['3', '1', '2', '4']);
+  expect(ui.writes).toHaveLength(0);
+  await expect(page.getByText('待保存', { exact: true })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => ui.writes.length).toBe(1);
+  expect(ui.writes[0].body).toEqual({ anchor_id: '1', placement: 'before' });
+  await expect(page.getByText('待保存', { exact: true })).toHaveCount(0);
+  expect(await ui.order()).toEqual(['3', '1', '2', '4']);
+  await page.setViewportSize({ width: 500, height: 800 });
+  const bounds = await ui.table.locator('tbody tr').first().locator('.table-actions').evaluate(cell => {
+    const rect = cell.getBoundingClientRect();
+    const container = cell.closest('.observations-content')!.getBoundingClientRect();
+    return { width: rect.width, right: rect.right, containerRight: container.right };
+  });
+  expect(bounds.width).toBeGreaterThanOrEqual(148);
+  expect(bounds.right).toBeLessThanOrEqual(bounds.containerRight + 1);
+});
+
+test('Escape, selecting another row and returning to origin cancel without writing', async ({ page }) => {
+  const ui = await observations(page);
+  await ui.table.locator('[data-observation-id="3"]').click();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Escape');
+  expect(await ui.order()).toEqual(['1', '2', '3', '4']);
+  await page.keyboard.press('ArrowUp');
+  await ui.table.locator('[data-observation-id="4"]').click();
+  expect(await ui.order()).toEqual(['1', '2', '3', '4']);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  expect(ui.writes).toHaveLength(0);
+  await page.keyboard.press('ArrowUp');
+  await page.getByRole('button', { name: 'navigate routes' }).click();
+  await page.getByRole('button', { name: 'open B' }).click();
+  expect(await ui.order()).toEqual(['1', '2', '3', '4']);
+  expect(ui.writes).toHaveLength(0);
+});
+
+test('Delete discards the preview and deletes only the selected observation', async ({ page }) => {
+  const ui = await observations(page);
+  await ui.table.locator('[data-observation-id="3"]').click();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Delete');
+  await expect(ui.table.locator('tbody tr')).toHaveCount(3);
+  expect(await ui.order()).toEqual(['1', '2', '4']);
+  expect(ui.writes).toHaveLength(1);
+  expect(ui.writes[0].method).toBe('DELETE');
+  expect(ui.writes[0].path.endsWith('/observations/3')).toBe(true);
+});
+
+test('post-save refresh failures can retry reads without repeating the move', async ({ page }) => {
+  const ui = await observations(page);
+  let failing = true;
+  await page.route('**/api/flights/B/geometry', route => failing
+    ? route.fulfill({ status: 503, json: {} })
+    : route.fulfill({ json: { flight_key: 'B', flight_id: 'B', flight: { type: 'FeatureCollection', features: [] }, path: null, match: { status: 'unmatched' } } }));
+  await ui.table.locator('[data-observation-id="3"]').click();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('已保存，刷新失败');
+  await expect(page.getByText('待保存', { exact: true })).toHaveCount(0);
+  failing = false;
+  await page.getByRole('button', { name: '刷新', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(ui.writes).toHaveLength(1);
+  expect(await ui.order()).toEqual(['1', '3', '2', '4']);
+});

@@ -76,23 +76,22 @@ test('failed post-edit refresh preserves mutation success and the next command r
   assert.deepEqual(revisions, [4, 8]);
 });
 
-test('detail cache isolates flights, pages and expanded fields while sharing identical reads', async t => {
+test('detail cache isolates flights and expanded fields while sharing identical reads', async t => {
   const { client } = setup(t);
   const slow = deferred();
   const calls = [];
-  t.mock.method(api, 'detail', async (key, page, expanded) => {
-    calls.push([key, page, expanded]);
+  t.mock.method(api, 'detail', async (key, expanded) => {
+    calls.push([key, expanded]);
     if (key === 'A') await slow.promise;
-    return { key, page, expanded };
+    return { key, expanded };
   });
   const a = client.fetchQuery(flightDetailOptions('A'));
   const aAgain = client.fetchQuery(flightDetailOptions('A'));
   const b = await client.fetchQuery(flightDetailOptions('B'));
-  await client.fetchQuery(flightDetailOptions('B', 2));
-  await client.fetchQuery(flightDetailOptions('B', 1, true));
+  await client.fetchQuery(flightDetailOptions('B', true));
   slow.resolve();
   await Promise.all([a, aAgain]);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 3);
   assert.deepEqual(client.getQueryData(flightDetailOptions('B').queryKey), b);
 });
 

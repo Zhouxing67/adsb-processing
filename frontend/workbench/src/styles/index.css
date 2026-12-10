@@ -143,3 +143,19 @@
 .splitter-resizing .workspace-pane > .main-view {
   pointer-events: none;
 }
+
+
+/* Reserve the complete action strip, independent of each row's available actions. */
+.sheet-table .table-actions {
+  position: sticky;
+  right: 0;
+  width: var(--table-actions-width, 148px);
+  min-width: var(--table-actions-width, 148px);
+  max-width: var(--table-actions-width, 148px);
+  white-space: nowrap;
+  box-shadow: -1px 0 0 var(--border);
+}
+.sheet-table th.table-actions { z-index: 4; background: var(--muted); }
+.sheet-table td.table-actions { z-index: 2; background: var(--background); }
+.sheet-table tr:hover td.table-actions { background: var(--muted); }
+.sheet-table tr[data-state="selected"] td.table-actions { background: var(--accent); }

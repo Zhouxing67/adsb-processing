@@ -469,3 +469,63 @@ test('OD bulk adoption confirms field-specific evidence before submitting', asyn
     targets: [{ flight_key: 'arrival:F00', field: 'runway', token: 'snapshot' }],
   });
 });
+
+
+test('observation editing persists one anchored move and a hard deletion', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
+  await page.getByPlaceholder('航班号 / ID').fill('F22');
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
+  const flightAction = page.locator('.sheet-table tbody .table-actions').first();
+  const wideWidth = (await flightAction.boundingBox())!.width;
+  await page.setViewportSize({ width: 900, height: 800 });
+  const narrowBounds = await flightAction.boundingBox();
+  expect(narrowBounds!.width).toBeCloseTo(wideWidth, 0);
+  await expect(page.getByRole('button', { name: '详情', exact: true })).toBeInViewport();
+  await page.getByRole('button', { name: '详情', exact: true }).click();
+  const table = page.getByRole('region', { name: '观测记录', exact: true });
+  const rows = table.locator('tbody tr');
+  await expect(rows).toHaveCount(3);
+  const ids = await rows.evaluateAll(elements => elements.map(row => row.getAttribute('data-observation-id')));
+  let moves = 0;
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/move')) moves += 1; });
+  await rows.nth(2).getByRole('button', { name: '前移 (↑)', exact: true }).click();
+  await page.keyboard.press('ArrowUp');
+  expect(moves).toBe(0);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('待保存', { exact: true })).toHaveCount(0);
+  expect(moves).toBe(1);
+  expect(await rows.evaluateAll(elements => elements.map(row => row.getAttribute('data-observation-id')))).toEqual([ids[2], ids[0], ids[1]]);
+  await page.reload();
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  await page.getByRole('button', { name: '详情', exact: true }).click();
+  await expect(rows.first()).toHaveAttribute('data-observation-id', ids[2]!);
+  await rows.first().click();
+  await page.keyboard.press('Delete');
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByText('共 2 条', { exact: true })).toBeVisible();
+});
+
+
+test('route action column stays pinned at a stable width while scrolling', async ({ page }) => {
+  const listing = await (await page.request.get('/api/routes')).json();
+  await page.route('**/api/routes?**', route => route.fulfill({ json: {
+    ...listing, total: 1, total_pages: 1, page: 1,
+    items: [{ route_id: 'fixed-actions', graph_id: listing.graph_id, movement: 'departure',
+      stand_ref: 'A01', runway_ref: '01', runway_interface_node: '2', edge_count: 1,
+      total_length_m: 100, flight_count: 1, status: 'candidate', note: '',
+      matches_current_graph: true, source: 'matched' }],
+  } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: '路径库', exact: true }).click();
+  const action = page.locator('.route-library-panel tbody .table-actions').first();
+  await expect(action).toBeVisible();
+  const original = (await action.boundingBox())!.width;
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(action).toBeInViewport();
+  expect((await action.boundingBox())!.width).toBeCloseTo(original, 0);
+  await action.evaluate(cell => { cell.closest('.overflow-auto')!.scrollLeft = 10000; });
+  await expect(action).toBeInViewport();
+});

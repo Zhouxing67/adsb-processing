@@ -48,10 +48,11 @@ class FlightRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
-# High-volume time-series table without a surrogate primary key; queried via Core select().
+# Observation identities are stable across timestamp edits; queried via Core select().
 adsb_observations_table = Table(
     "adsb_observations",
     Base.metadata,
+    Column("observation_id", BigInteger, primary_key=True),
     Column("flight_pk", BigInteger, nullable=False),
     Column("ts", DateTime(timezone=True), nullable=False),
     Column("longitude", Double, nullable=False),

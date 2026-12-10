@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { memo, useEffect, useRef } from 'react';
 
 import { Checkbox } from '@/components/ui/checkbox';
-import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { TableActionHead, Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
   DataTableContainer,
   PaginationFooter,
@@ -111,7 +111,7 @@ export const FlightPanel = memo(function FlightPanel({
       />
 
       <DataTableContainer loading={loading}>
-        <Table className="min-w-[800px]">
+        <Table style={{ '--table-actions-width': '224px' } as React.CSSProperties} className="min-w-[800px]">
           <TableHeader>
             <TableRow className="bg-muted hover:bg-muted">
               <TableHead className="w-9">
@@ -145,7 +145,7 @@ export const FlightPanel = memo(function FlightPanel({
                 disabled={loading}
                 onToggle={() => toggleSort('start_time')}
               />
-              <TableHead>操作</TableHead>
+              <TableActionHead>操作</TableActionHead>
             </TableRow>
           </TableHeader>
           <TableBody>

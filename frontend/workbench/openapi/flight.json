@@ -889,18 +889,6 @@
             "title": "Observation Columns",
             "type": "array"
           },
-          "observation_page": {
-            "title": "Observation Page",
-            "type": "integer"
-          },
-          "observation_page_size": {
-            "title": "Observation Page Size",
-            "type": "integer"
-          },
-          "observation_pages": {
-            "title": "Observation Pages",
-            "type": "integer"
-          },
           "observation_total": {
             "title": "Observation Total",
             "type": "integer"
@@ -925,10 +913,7 @@
           "inconsistent_fields",
           "observations",
           "observation_columns",
-          "observation_page",
-          "observation_pages",
           "observation_total",
-          "observation_page_size",
           "all_fields",
           "match"
         ],
@@ -1793,6 +1778,30 @@
           "skipped_count"
         ],
         "title": "MatchSubmissionResponse",
+        "type": "object"
+      },
+      "MoveObservationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_id": {
+            "pattern": "^[0-9]+$",
+            "title": "Anchor Id",
+            "type": "string"
+          },
+          "placement": {
+            "enum": [
+              "before",
+              "after"
+            ],
+            "title": "Placement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "anchor_id",
+          "placement"
+        ],
+        "title": "MoveObservationRequest",
         "type": "object"
       },
       "MovementCoverageSummary": {
@@ -3766,26 +3775,6 @@
           },
           {
             "in": "query",
-            "name": "observation_page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "title": "Observation Page",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "observation_page_size",
-            "required": false,
-            "schema": {
-              "default": 100,
-              "title": "Observation Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
             "name": "all_fields",
             "required": false,
             "schema": {
@@ -3877,6 +3866,138 @@
           }
         },
         "summary": "Flight Geometry"
+      }
+    },
+    "/api/flights/{flight_key}/observations/{observation_id}": {
+      "delete": {
+        "operationId": "delete_observation_api_flights__flight_key__observations__observation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flight_key",
+            "required": true,
+            "schema": {
+              "title": "Flight Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "observation_id",
+            "required": true,
+            "schema": {
+              "title": "Observation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flight matching in progress"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Delete Observation"
+      }
+    },
+    "/api/flights/{flight_key}/observations/{observation_id}/move": {
+      "post": {
+        "operationId": "move_observation_api_flights__flight_key__observations__observation_id__move_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flight_key",
+            "required": true,
+            "schema": {
+              "title": "Flight Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "observation_id",
+            "required": true,
+            "schema": {
+              "title": "Observation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveObservationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flight matching in progress"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Move Observation"
       }
     },
     "/api/flights/{flight_key}/stand": {

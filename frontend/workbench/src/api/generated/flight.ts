@@ -106,6 +106,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flights/{flight_key}/observations/{observation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Observation */
+        delete: operations["delete_observation_api_flights__flight_key__observations__observation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/flights/{flight_key}/observations/{observation_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move Observation */
+        post: operations["move_observation_api_flights__flight_key__observations__observation_id__move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/flights/{flight_key}/stand": {
         parameters: {
             query?: never;
@@ -696,12 +730,6 @@ export interface components {
             match: components["schemas"]["MatchResultResponse"];
             /** Observation Columns */
             observation_columns: string[];
-            /** Observation Page */
-            observation_page: number;
-            /** Observation Page Size */
-            observation_page_size: number;
-            /** Observation Pages */
-            observation_pages: number;
             /** Observation Total */
             observation_total: number;
             /** Observations */
@@ -993,6 +1021,16 @@ export interface components {
             skipped_count: number;
             /** Task Id */
             task_id: string;
+        };
+        /** MoveObservationRequest */
+        MoveObservationRequest: {
+            /** Anchor Id */
+            anchor_id: string;
+            /**
+             * Placement
+             * @enum {string}
+             */
+            placement: "before" | "after";
         };
         /** MovementCoverageSummary */
         MovementCoverageSummary: {
@@ -1635,8 +1673,6 @@ export interface operations {
     flight_detail_api_flights__flight_key__get: {
         parameters: {
             query?: {
-                observation_page?: number;
-                observation_page_size?: number;
                 all_fields?: boolean;
             };
             header?: never;
@@ -1694,6 +1730,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FlightGeometryResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_observation_api_flights__flight_key__observations__observation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flight_key: string;
+                observation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Flight matching in progress */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    move_observation_api_flights__flight_key__observations__observation_id__move_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flight_key: string;
+                observation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveObservationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Flight matching in progress */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Request validation error */

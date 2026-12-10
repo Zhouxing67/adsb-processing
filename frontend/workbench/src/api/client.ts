@@ -67,8 +67,12 @@ export const api = {
   geometry: (key: string, signal?: AbortSignal) => request<FlightGeometry>(`/api/flights/${encodeURIComponent(key)}/geometry`, { signal }),
   flightGeometriesBatch: (flight_keys: string[], signal?: AbortSignal) =>
     request<FlightGeometryBatchResponse>('/api/flights/geometry-batch', { ...json('POST', { flight_keys }), signal }),
-  detail: (key: string, page = 1, allFields = false, signal?: AbortSignal) =>
-    request<FlightDetail>(`/api/flights/${encodeURIComponent(key)}?observation_page=${page}&observation_page_size=100&all_fields=${allFields}`, { signal }),
+  detail: (key: string, allFields = false, signal?: AbortSignal) =>
+    request<FlightDetail>(`/api/flights/${encodeURIComponent(key)}?all_fields=${allFields}`, { signal }),
+  moveObservation: (key: string, id: string, body: FlightApi['schemas']['MoveObservationRequest']) =>
+    request<void>(`/api/flights/${encodeURIComponent(key)}/observations/${id}/move`, json('POST', body)),
+  deleteObservation: (key: string, id: string) =>
+    request<void>(`/api/flights/${encodeURIComponent(key)}/observations/${id}`, { method: 'DELETE' }),
   updateStand: (key: string, stand_position: string | null) => request<void>(`/api/flights/${encodeURIComponent(key)}/stand`, json('PATCH', { stand_position })),
   updateStandsBatch: (flight_keys: string[], stand_position: string | null) =>
     request<FlightApi['schemas']['BatchUpdateStandResponse']>('/api/flights/stands/batch', json('PATCH', { flight_keys, stand_position })),

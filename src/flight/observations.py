@@ -3,23 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from itertools import groupby
-from typing import Any
+from typing import Any, Literal
 
-from sqlalchemy import BigInteger, Text, any_, cast, column, select
+from sqlalchemy import BigInteger, Text, any_, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
-from db import PostgresConnection
+from db import ConnectionProvider
 
 from .models import Flight, FlightObservation
-from .tables import FlightRow, adsb_observations_table
+from .tables import FlightMatchResultRow, FlightRow, adsb_observations_table
 
 _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _OBS = adsb_observations_table.c
-_CTID = column("ctid")
+
 
 type LonLat = tuple[float, float]
 type Trajectory = list[LonLat]
@@ -37,6 +37,7 @@ OBSERVATION_COLUMNS = [
 ]
 
 _FULL_OBS_COLUMNS = (
+    _OBS.observation_id,
     _OBS.ts,
     _OBS.longitude,
     _OBS.latitude,
@@ -140,7 +141,7 @@ def _load_coordinates_by_pk(
     obs_rows = session.execute(
         select(_OBS.flight_pk, _OBS.longitude, _OBS.latitude)
         .where(_OBS.flight_pk == any_(cast(list(pks), ARRAY(BigInteger))))
-        .order_by(_OBS.flight_pk, _OBS.ts, _CTID)
+        .order_by(_OBS.flight_pk, _OBS.ts, _OBS.observation_id)
     ).all()
     return {
         fpk: [(float(row[1]), float(row[2])) for row in group]
@@ -149,7 +150,7 @@ def _load_coordinates_by_pk(
 
 
 class FlightObservationRepository:
-    def __init__(self, database: PostgresConnection) -> None:
+    def __init__(self, database: ConnectionProvider) -> None:
         self._database = database
 
     def flight(self, movement: str, identifier: str) -> Flight:
@@ -165,7 +166,7 @@ class FlightObservationRepository:
             obs_rows = session.execute(
                 select(*_FULL_OBS_COLUMNS)
                 .where(_OBS.flight_pk == flight_row.flight_pk)
-                .order_by(_OBS.ts, _CTID)
+                .order_by(_OBS.ts, _OBS.observation_id)
             ).mappings()
             return _build_flight(flight_row, obs_rows)
 
@@ -238,8 +239,6 @@ class FlightObservationRepository:
         self,
         movement: str,
         identifier: str,
-        offset: int,
-        limit: int,
     ) -> tuple[list[str], dict[str, Any], dict[str, list[Any]], list[dict[str, Any]], int]:
         with self._database.session() as session:
             flight_row = session.scalar(
@@ -257,12 +256,11 @@ class FlightObservationRepository:
             obs_rows = session.execute(
                 select(*_FULL_OBS_COLUMNS)
                 .where(_OBS.flight_pk == flight_row.flight_pk)
-                .order_by(_OBS.ts, _CTID)
-                .limit(limit)
-                .offset(offset)
+                .order_by(_OBS.ts, _OBS.observation_id)
             ).mappings()
             observations = [
                 {
+                    "observation_id": str(row["observation_id"]),
                     "timestamp": (
                         row["ts"].astimezone(timezone.utc) if row["ts"] is not None else None
                     ),
@@ -282,6 +280,73 @@ class FlightObservationRepository:
                 _active_conflicts(flight_row),
                 observations,
                 flight_row.point_count,
+            )
+
+    def edit(
+        self,
+        movement: str,
+        identifier: str,
+        observation_id: int,
+        *,
+        anchor_id: int | None = None,
+        placement: Literal["before", "after"] = "before",
+    ) -> None:
+        """Delete or relocate a point, refreshing summaries and invalidating all graph results."""
+        with self._database.session(write=True) as session:
+            flight = session.scalar(
+                select(FlightRow)
+                .where(
+                    FlightRow.movement == movement,
+                    FlightRow.flight_id == identifier,
+                )
+                .with_for_update()
+            )
+            if flight is None:
+                raise KeyError("未知航班")
+            rows = session.execute(
+                select(_OBS.observation_id, _OBS.ts)
+                .where(_OBS.flight_pk == flight.flight_pk)
+                .order_by(_OBS.ts, _OBS.observation_id)
+            ).all()
+            points = [(int(row[0]), row[1]) for row in rows]
+            if observation_id not in {point[0] for point in points}:
+                raise KeyError("未知观测点")
+            if anchor_id is None:
+                session.execute(
+                    delete(adsb_observations_table).where(
+                        _OBS.flight_pk == flight.flight_pk,
+                        _OBS.observation_id == observation_id,
+                    )
+                )
+            else:
+                changes = relocate_timestamps(points, observation_id, anchor_id, placement)
+                if not changes:
+                    return
+                for point_id, timestamp in changes.items():
+                    session.execute(
+                        update(adsb_observations_table)
+                        .where(
+                            _OBS.flight_pk == flight.flight_pk,
+                            _OBS.observation_id == point_id,
+                        )
+                        .values(ts=timestamp)
+                    )
+            summary = session.execute(
+                select(
+                    func.min(_OBS.ts),
+                    func.max(_OBS.ts),
+                    func.count(),
+                    func.count(func.distinct(func.row(_OBS.longitude, _OBS.latitude))),
+                ).where(_OBS.flight_pk == flight.flight_pk)
+            ).one()
+            flight.start_time, flight.end_time = summary[0], summary[1]
+            flight.point_count, flight.effective_point_count = int(summary[2]), int(summary[3])
+            flight.updated_at = datetime.now(timezone.utc)
+            session.execute(
+                delete(FlightMatchResultRow).where(
+                    FlightMatchResultRow.movement == movement,
+                    FlightMatchResultRow.flight_id == identifier,
+                )
             )
 
     def iterate(
@@ -314,3 +379,39 @@ class FlightObservationRepository:
                 flight = loaded.get(fid)
                 if flight is not None:
                     yield flight
+
+
+def relocate_timestamps(
+    points: Sequence[tuple[int, datetime]],
+    observation_id: int,
+    anchor_id: int,
+    placement: Literal["before", "after"],
+) -> dict[int, datetime]:
+    """Keep unaffected relative order, shifting only collisions after the inserted point."""
+    original = dict(points)
+    if anchor_id == observation_id:
+        raise ValueError("目标点不能是自身")
+    if anchor_id not in original:
+        raise KeyError("未知目标观测点")
+    ordered = [point_id for point_id, _ in points if point_id != observation_id]
+    index = ordered.index(anchor_id) + int(placement == "after")
+    ordered.insert(index, observation_id)
+    if ordered == [point_id for point_id, _ in points]:
+        return {}
+    previous = original[ordered[index - 1]] if index else None
+    following = original[ordered[index + 1]] if index + 1 < len(ordered) else None
+    tick = timedelta(microseconds=1)
+    if previous is None:
+        assert following is not None
+        timestamp = following - timedelta(seconds=1)
+    elif following is None:
+        timestamp = previous + timedelta(seconds=1)
+    else:
+        timestamp = previous + max(tick, (following - previous) // 2)
+    changes = {observation_id: timestamp}
+    for point_id in ordered[index + 1 :]:
+        if original[point_id] > timestamp:
+            break
+        timestamp += tick
+        changes[point_id] = timestamp
+    return changes

@@ -10,8 +10,8 @@ export const flightQueryKeys = {
   catalogues: () => [...flightQueryKeys.all, 'catalogue'] as const,
   catalogue: (params: FlightCatalogueQuery) => [...flightQueryKeys.catalogues(), params] as const,
   details: () => [...flightQueryKeys.all, 'detail'] as const,
-  detail: (key: string, page: number, allFields: boolean) =>
-    [...flightQueryKeys.details(), key, page, allFields] as const,
+  detail: (key: string, allFields: boolean) =>
+    [...flightQueryKeys.details(), key, allFields] as const,
   filteredSelection: (params: FlightSelectionQuery) => [...flightQueryKeys.catalogues(), 'filtered-selection', params] as const,
   geometries: () => [...flightQueryKeys.all, 'geometry'] as const,
   inspectionPage: (keys: string[]) => [...flightQueryKeys.geometries(), 'page', keys] as const,
@@ -20,10 +20,10 @@ export const flightQueryKeys = {
     [...flightQueryKeys.all, 'match-status', matchRun] as const,
 };
 
-export function flightDetailOptions(key: string, page = 1, allFields = false) {
+export function flightDetailOptions(key: string, allFields = false) {
   return queryOptions({
-    queryKey: flightQueryKeys.detail(key, page, allFields),
-    queryFn: ({ signal }) => api.detail(key, page, allFields, signal),
+    queryKey: flightQueryKeys.detail(key, allFields),
+    queryFn: ({ signal }) => api.detail(key, allFields, signal),
     staleTime: 30_000,
   });
 }
@@ -117,4 +117,13 @@ export async function updateStandsInBatches(
     }
   }
   return { updated, completedKeys, failedError: null };
+}
+
+
+/** Observation edits also change the trajectory and any compact inspection-page snapshots. */
+export async function invalidateAfterObservationUpdate(queryClient: QueryClient, key: string) {
+  await queryClient.cancelQueries({ queryKey: flightQueryKeys.geometries() });
+  await invalidateAfterFlightFieldUpdate(queryClient, [key]);
+  await queryClient.fetchQuery(flightGeometryOptions(key));
+  await queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.geometries(), 'page'] });
 }

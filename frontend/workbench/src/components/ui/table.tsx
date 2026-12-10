@@ -70,3 +70,12 @@ export const TableCell = React.forwardRef<
   />
 ));
 TableCell.displayName = 'TableCell';
+
+
+export function TableActionHead({ className, ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) {
+  return <TableHead className={cn('table-actions', className)} {...props} />;
+}
+
+export function TableActionCell({ className, ...props }: React.TdHTMLAttributes<HTMLTableCellElement>) {
+  return <TableCell className={cn('table-actions', className)} {...props} />;
+}

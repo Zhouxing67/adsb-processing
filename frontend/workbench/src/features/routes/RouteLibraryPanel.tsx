@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { TableActionHead, TableActionCell, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   DataTableContainer,
@@ -224,7 +224,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                 />
                 <TableHead>状态</TableHead>
                 <TableHead>备注</TableHead>
-                <TableHead>操作</TableHead>
+                <TableActionHead>操作</TableActionHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -324,7 +324,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         onSave={ctrl.applyReview}
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableActionCell>
                       <div className="flex items-center gap-0.5">
                         {inspection && <IconActionButton label="巡检此路径" reveal="table" onClick={() => inspection.start(item.route_id)}><Crosshair className="h-3.5 w-3.5" /></IconActionButton>}
                         <IconActionButton
@@ -358,7 +358,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                           onSelect={granularity => ctrl.filterSameOd(item, granularity)}
                         />
                       </div>
-                    </TableCell>
+                    </TableActionCell>
                   </TableRow>
                 );
               })}

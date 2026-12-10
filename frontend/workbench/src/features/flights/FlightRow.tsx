@@ -6,7 +6,7 @@ import { memo } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { TableCell, TableRow } from '@/components/ui/table';
+import { TableActionCell, TableCell, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { OD_STATE_LABELS, MATCH_CONFLICT_LABELS, MOVEMENT_LABELS as movementLabels, MATCH_STATUS_LABELS as statusLabels } from '@/domain/palette';
@@ -138,7 +138,7 @@ export const FlightRow = memo(function FlightRow({
       <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">
         {item.start_time.replace('T', ' ').slice(0, 19)}
       </TableCell>
-      <TableCell>
+      <TableActionCell>
         <div className="flex items-center gap-0.5">
           {onInspect && <IconActionButton label="巡检此航班" reveal="table" onClick={() => onInspect(item.flight_key)}><Crosshair className="h-3.5 w-3.5" /></IconActionButton>}
           <ODRowActions flightKey={item.flight_key} candidates={item.od_candidates ?? []} />
@@ -186,7 +186,7 @@ export const FlightRow = memo(function FlightRow({
             </IconActionButton>
           )}
         </div>
-      </TableCell>
+      </TableActionCell>
     </TableRow>
   );
 });

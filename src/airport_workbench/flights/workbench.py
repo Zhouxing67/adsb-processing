@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from functools import cached_property
 from math import ceil
-from typing import Any, Sequence
+from typing import Any, Literal, Sequence
 from zoneinfo import ZoneInfo
 
 from airport_surface import AirportGraph
@@ -26,6 +26,7 @@ from flight.database import (
 )
 from flight.match_results import FlightMatchResultRepository
 from flight.models import FlightSummary
+from flight.observations import FlightObservationRepository
 from flight.od_review import ReviewAction, ReviewTarget
 from path_map import MapMatchingFailure, MatchConfig
 from utils.json_value import to_json_value
@@ -240,6 +241,38 @@ class FlightWorkbench:
             return StandRecommendations(high=[])
         return StandRecommendations(high=self._stand_geometry.candidates(flight))
 
+    def edit_observation(
+        self,
+        key: str,
+        observation_id: int,
+        *,
+        anchor_id: int | None = None,
+        placement: Literal["before", "after"] = "before",
+    ) -> None:
+        identity = parse_flight_key(key)
+        if identity is None:
+            raise KeyError("未知 flight_key")
+        with self.lock:
+            if self.match_tasks.is_active(key):
+                raise ActiveMatchConflict("该航班正在匹配中，请等待匹配完成后再修改观测点")
+            try:
+                with self.flight_database.postgres.transaction() as tx:
+                    FlightObservationRepository(tx).edit(
+                        *identity,
+                        observation_id,
+                        anchor_id=anchor_id,
+                        placement=placement,
+                    )
+            except self.flight_database.database_error as error:
+                raise RuntimeError("观测点更新事务失败") from error
+            stats = self.flight_database.catalogue.dataset_stats(
+                display_timezone=self.display_timezone
+            )
+            # Preserve the session filter ceiling when deleting from the largest flight.
+            self.dataset_max_points = max(self.dataset_max_points, stats["dataset_max_points"])
+            self.dataset_min_date = stats["dataset_min_date"]
+            self.dataset_max_date = stats["dataset_max_date"]
+
     def update_stand(self, key: str, stand: str | None) -> None:
         item = self._resolve_item(key)
         if item is None:
@@ -446,37 +479,28 @@ class FlightWorkbench:
         self,
         flight_key: str,
         *,
-        observation_page: int = 1,
-        observation_page_size: int = 100,
         all_fields: bool = False,
     ) -> dict[str, Any]:
-        if observation_page < 1 or not 1 <= observation_page_size <= 500:
-            raise ValueError("observation page must be >= 1 and page size between 1 and 500")
-        start = (observation_page - 1) * observation_page_size
         item = self._resolve_item(flight_key)
         if item is None:
             raise KeyError(f"未知 flight_key: {flight_key}")
-        columns, fields, inconsistent, page_records, observation_total = (
+        columns, fields, inconsistent, records, observation_total = (
             self.flight_database.observations.detail(
                 item.movement_type,
                 item.flight_id,
-                start,
-                observation_page_size,
             )
         )
         fields = {name: to_json_value(value) for name, value in fields.items()}
         inconsistent = to_json_value(inconsistent)
         match_public = self.match_tasks.result_public(flight_key)
-        observation_pages = ceil(observation_total / observation_page_size)
-        if observation_pages and observation_page > observation_pages:
-            raise CataloguePageOutOfRange(observation_page, observation_pages)
         default_names = [col for col in self._DEFAULT_OBSERVATION_COLUMNS if col in columns]
         column_names = columns if all_fields else default_names
         observations = []
-        for offset, row in enumerate(page_records, start=start):
+        for offset, row in enumerate(records):
             observations.append(
                 {
                     "record_index": offset + 1,
+                    "observation_id": row["observation_id"],
                     **{name: to_json_value(row.get(name)) for name in column_names},
                 }
             )
@@ -495,10 +519,7 @@ class FlightWorkbench:
             "inconsistent_fields": inconsistent,
             "observations": observations,
             "observation_columns": ["record_index", *column_names],
-            "observation_page": observation_page if observation_pages else 0,
-            "observation_pages": observation_pages,
             "observation_total": observation_total,
-            "observation_page_size": observation_page_size,
             "all_fields": all_fields,
             "match": match_public,
         }

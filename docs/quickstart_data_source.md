@@ -39,6 +39,8 @@ psql postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb -f sql/schema/creat
 psql postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb_test -f sql/schema/create_core_tables.sql
 ```
 
+已有数据库升级观测点编辑功能时，也需重新执行此脚本，为观测点补充稳定 ID。该升级会更新存量观测表，请在工作台停止写入时执行。
+
 执行后会创建核心业务表与索引：`public.flights`、`public.adsb_observations`、`public.ingest_batches`、`public.route_library`、`public.flight_match_results`、`public.match_issues` 与 `public.airports_od`。
 
 ---

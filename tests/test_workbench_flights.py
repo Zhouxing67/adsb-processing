@@ -295,20 +295,20 @@ def test_batch_rejects_unknown_atomically_and_reports_skip_reasons() -> None:
     ]
 
 
-def test_observation_detail_is_paginated_and_can_expand_fields() -> None:
+def test_observation_detail_loads_all_points_and_can_expand_fields() -> None:
     item = flight_with_points("many", 205)
     for obs in item.observations:
         obs.metadata["source_month"] = "2024-06"
     workbench = FlightWorkbench(SmallGraph(), [item])
     key = _all_keys(workbench)[0]
 
-    second = workbench.detail(key, observation_page=2)
-    expanded = workbench.detail(key, observation_page=3, all_fields=True)
+    detail = workbench.detail(key)
+    expanded = workbench.detail(key, all_fields=True)
 
-    assert len(second["observations"]) == 100
-    assert second["observations"][0]["record_index"] == 101
-    assert "source_month" not in second["observation_columns"]
-    assert len(expanded["observations"]) == 5
+    assert len(detail["observations"]) == 205
+    assert detail["observations"][-1]["record_index"] == 205
+    assert "source_month" not in detail["observation_columns"]
+    assert len(expanded["observations"]) == 205
     assert "source_month" in expanded["observation_columns"]
 
 
@@ -434,10 +434,10 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
             workbench.catalogue(FlightFilter(movement_type="arrival"))["items"][0]["flight_key"]
             == arrival
         )
-        detail = workbench.detail(arrival, observation_page=2, observation_page_size=1)
+        detail = workbench.detail(arrival)
         assert detail["summary"]["start_time"] == "2024-06-15T00:05:00+08:00"
-        assert detail["observations"][0]["timestamp"] == "2024-06-14T16:06:00+00:00"
-        assert detail["observations"][0]["record_index"] == 2
+        assert detail["observations"][1]["timestamp"] == "2024-06-14T16:06:00+00:00"
+        assert detail["observations"][1]["record_index"] == 2
         assert detail["observation_total"] == 2
         assert len(workbench.geometry(arrival)["flight"]["features"]) == 3
 
@@ -1007,3 +1007,97 @@ def test_no_label_conflict_requires_explicit_assessment_and_filters_before_pagin
             wb.filtered_keys(FlightFilter(conflict_type="none", status="unmatched"))
     finally:
         wb.close()
+
+
+def test_observation_edit_moves_by_anchor_and_invalidates_all_graph_results() -> None:
+    workbench = FlightWorkbench(SmallGraph(), [flight_with_points("edit", 205)])
+    key = _all_keys(workbench)[0]
+    detail = workbench.detail(key)
+    assert len(detail["observations"]) == 205
+    ids = [row["observation_id"] for row in detail["observations"]]
+    _seed_match_result(workbench, key)
+    workbench.flight_database.match_results.upsert_many([
+        FlightMatchResultRecord(graph_id="other-graph", movement="departure", flight_id="edit",
+                                status="failed"),
+    ])
+    workbench.edit_observation(key, int(ids[2]), anchor_id=int(ids[0]), placement="before")
+    moved = workbench.detail(key)
+    assert [row["observation_id"] for row in moved["observations"]] == [ids[2], *ids[:2], *ids[3:]]
+    assert moved["match"]["status"] == "unmatched"
+    assert moved["summary"]["point_count"] == 205
+    assert moved["summary"]["start_time"] < detail["summary"]["start_time"]
+    assert workbench.flight_database.match_results.get_by_keys("other-graph", [key]) == {}
+    assert workbench.geometry(key)["flight"] != {}
+    workbench.close()
+
+
+def test_observation_delete_is_exact_and_updates_summary() -> None:
+    workbench = FlightWorkbench(SmallGraph(), [flight_with_points("edit", 6)])
+    key = _all_keys(workbench)[0]
+    rows = workbench.detail(key)["observations"]
+    client = TestClient(create_app(EditorSession(SmallGraph()), flight_database=workbench.flight_database))
+    url = f"/api/flights/{key}/observations/{rows[0]['observation_id']}"
+    assert client.delete(url).status_code == 204
+    updated = workbench.detail(key)
+    assert updated["observation_total"] == 5
+    assert updated["summary"]["effective_point_count"] == 5
+    assert updated["summary"]["start_time"] == rows[1]["timestamp"]
+    assert client.delete(url).status_code == 404
+    assert workbench.detail(key)["observation_total"] == 5
+    workbench.close()
+
+
+def test_observation_edit_rejects_foreign_anchor_and_active_match() -> None:
+    workbench = FlightWorkbench(SmallGraph(), [flight("edit"), flight("other")])
+    key, other = _all_keys(workbench)
+    point = workbench.detail(key)["observations"][0]["observation_id"]
+    anchor = workbench.detail(other)["observations"][0]["observation_id"]
+    with pytest.raises(KeyError):
+        workbench.edit_observation(key, int(point), anchor_id=int(anchor))
+    workbench.match_tasks.active_keys = frozenset([key])
+    from airport_workbench.shared.errors import ActiveMatchConflict
+    with pytest.raises(ActiveMatchConflict):
+        workbench.edit_observation(key, int(point))
+    workbench.match_tasks.active_keys = frozenset()
+    workbench.close()
+
+
+def test_observation_duplicate_timestamps_keep_order_and_delete_one_copy() -> None:
+    item = flight_with_points("duplicates", 6)
+    for point in item.observations:
+        point.timestamp = item.observations[0].timestamp
+        point.longitude = item.observations[0].longitude
+        point.latitude = item.observations[0].latitude
+    workbench = FlightWorkbench(SmallGraph(), [item])
+    key = _all_keys(workbench)[0]
+    ids = [row["observation_id"] for row in workbench.detail(key)["observations"]]
+    workbench.edit_observation(key, int(ids[5]), anchor_id=int(ids[0]), placement="after")
+    rows = workbench.detail(key)["observations"]
+    assert [row["observation_id"] for row in rows] == [ids[0], ids[5], *ids[1:5]]
+    assert [row["timestamp"] for row in rows] == sorted(row["timestamp"] for row in rows)
+    workbench.edit_observation(key, int(ids[2]))
+    detail = workbench.detail(key)
+    assert detail["observation_total"] == 5
+    assert detail["summary"]["effective_point_count"] == 1
+    assert [row["observation_id"] for row in detail["observations"]] == [ids[0], ids[5], ids[1], *ids[3:5]]
+    workbench.close()
+
+
+def test_observation_failure_rolls_back_edit_summary_and_results(monkeypatch) -> None:
+    from flight.observations import FlightObservationRepository
+
+    workbench = FlightWorkbench(SmallGraph(), [flight_with_points("rollback", 6)])
+    key = _all_keys(workbench)[0]
+    _seed_match_result(workbench, key)
+    original = workbench.detail(key)
+    edit = FlightObservationRepository.edit
+
+    def fail_after_edit(repository, *args, **kwargs):
+        edit(repository, *args, **kwargs)
+        raise RuntimeError("rollback probe")
+
+    monkeypatch.setattr(FlightObservationRepository, "edit", fail_after_edit)
+    with pytest.raises(RuntimeError, match="rollback probe"):
+        workbench.edit_observation(key, int(original["observations"][0]["observation_id"]))
+    assert workbench.detail(key) == original
+    workbench.close()

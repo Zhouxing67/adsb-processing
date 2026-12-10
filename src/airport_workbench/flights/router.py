@@ -24,6 +24,7 @@ from .schemas import (
     FlightSelectionResponse,
     MatchStatusResponse,
     MatchSubmissionResponse,
+    MoveObservationRequest,
     ODCandidate,
     ODReviewRequest,
     ODReviewResult,
@@ -169,18 +170,61 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
         except RuntimeError as error:
             raise HTTPException(503, str(error)) from error
 
+    def edit_observation(
+        flight_key: str,
+        observation_id: int,
+        *,
+        move: MoveObservationRequest | None = None,
+    ) -> None:
+        try:
+            flight_workbench.edit_observation(
+                flight_key,
+                observation_id,
+                anchor_id=int(move.anchor_id) if move else None,
+                placement=move.placement if move else "before",
+            )
+        except KeyError as error:
+            raise HTTPException(404, str(error)) from error
+        except ActiveMatchConflict as error:
+            raise HTTPException(
+                409, {"code": "active_match_conflict", "message": str(error)}
+            ) from error
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        except RuntimeError as error:
+            raise HTTPException(503, str(error)) from error
+
+    @router.delete(
+        "/api/flights/{flight_key}/observations/{observation_id}",
+        status_code=204,
+        response_class=Response,
+        responses={409: {"model": ErrorResponse, "description": "Flight matching in progress"}},
+    )
+    def delete_observation(
+        flight_key: str,
+        observation_id: int,
+    ) -> None:
+        edit_observation(flight_key, observation_id)
+
+    @router.post(
+        "/api/flights/{flight_key}/observations/{observation_id}/move",
+        status_code=204,
+        response_class=Response,
+        responses={409: {"model": ErrorResponse, "description": "Flight matching in progress"}},
+    )
+    def move_observation(
+        flight_key: str, observation_id: int, item: MoveObservationRequest
+    ) -> None:
+        edit_observation(flight_key, observation_id, move=item)
+
     @router.get("/api/flights/{flight_key}")
     def flight_detail(
         flight_key: str,
-        observation_page: int = 1,
-        observation_page_size: int = 100,
         all_fields: bool = False,
     ) -> FlightDetailResponse:
         try:
             value = flight_workbench.detail(
                 flight_key,
-                observation_page=observation_page,
-                observation_page_size=observation_page_size,
                 all_fields=all_fields,
             )
             return FlightDetailResponse.model_validate(value)
