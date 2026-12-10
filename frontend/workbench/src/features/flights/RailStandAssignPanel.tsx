@@ -1,4 +1,5 @@
-import { invalidateAfterStandUpdate, updateStandsInBatches } from '@/api/flightQueries';
+import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
+import { standFieldUpdate } from './flightFieldUpdates';
 import type { WorkbenchState } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,8 +15,6 @@ import { standAssignActions, useStandAssignStore } from '@/state/flights/useStan
 import { standPreviewActions } from '@/state/flights/useStandPreviewStore';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { useQueryClient } from '@tanstack/react-query';
 import { Selection as BoxSelect, Check, Crosshair, LockSimple as Lock, LockSimpleOpen as Unlock, X } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -26,7 +25,6 @@ interface RailStandAssignPanelProps {
 }
 
 export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPanelProps) {
-  const queryClient = useQueryClient();
   const { targetStand, boxSelectActive, viewLockedOnStand, scopedKeys, queuedKeys } = useStandAssignStore(
     useShallow(store => ({
       targetStand: store.targetStand,
@@ -38,7 +36,7 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
   );
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+
 
   const standOptions = useMemo(() => {
     const refs = new Set<string>();
@@ -70,39 +68,28 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
     if (edge) editorActions.focusFeature(edge);
   };
 
+  const process = useFlightFieldUpdateProcess(standFieldUpdate, {
+    prepare: request => {
+      const removed = new Set(request.keys);
+      const previous = useMapLayerStore.getState().flightsLayer.isolatedKey;
+      const index = previous ? displayedKeys.indexOf(previous) : -1;
+      const next = displayedKeys.slice(index + 1).find(key => !removed.has(key))
+        ?? displayedKeys.find(key => !removed.has(key));
+      return result => {
+        mapActions.removeFlights({ flightKeys: result.completedKeys });
+        standAssignActions.pruneRemovedKeys(result.completedKeys);
+        if (next && previous && result.completedKeys.includes(previous)) {
+          mapActions.isolateFlight({ key: next });
+        }
+      };
+    },
+    successMessage: (result, request) => `已将 ${result.updated} 条航班机位修改为 ${request.value ?? '空机位'}`,
+  });
+  const submitting = process.isPending;
   const handleCommit = async () => {
     if (targetStand === null || queuedKeys.size === 0 || submitting) return;
-    const flightKeys = [...queuedKeys];
-    const removedSet = new Set(flightKeys);
-    const resolvedStand = targetStand.trim() || null;
-    const prevIsolatedKey = useMapLayerStore.getState().flightsLayer.isolatedKey;
-    let nextIsolatedKey: string | null = null;
-    if (prevIsolatedKey && removedSet.has(prevIsolatedKey)) {
-      const prevIdx = displayedKeys.indexOf(prevIsolatedKey);
-      const remainingAfter = prevIdx >= 0 ? displayedKeys.slice(prevIdx + 1).find(k => !removedSet.has(k)) : undefined;
-      const remainingFirst = displayedKeys.find(k => !removedSet.has(k));
-      nextIsolatedKey = remainingAfter ?? remainingFirst ?? null;
-    }
-    setSubmitting(true);
-    try {
-      const { updated, completedKeys, failedError } = await updateStandsInBatches(flightKeys, resolvedStand);
-      if (completedKeys.length > 0) {
-        mapActions.removeFlights({ flightKeys: completedKeys });
-        standAssignActions.pruneRemovedKeys(completedKeys);
-        if (nextIsolatedKey && completedKeys.includes(prevIsolatedKey ?? '')) {
-          mapActions.isolateFlight({ key: nextIsolatedKey });
-        }
-        await invalidateAfterStandUpdate(queryClient, completedKeys);
-      }
-      if (failedError !== null) {
-        const message = failedError instanceof Error ? failedError.message : '批量修改机位失败';
-        showError(updated > 0 ? `已更新 ${updated} 条航班机位，剩余批次失败：${message}` : message);
-        return;
-      }
-      showStatus(`已将 ${updated} 条航班机位修改为 ${resolvedStand ?? '空机位'}`);
-    } finally {
-      setSubmitting(false);
-    }
+    try { await process.saveMany([...queuedKeys], targetStand); }
+    catch { /* The process reports failure and preserves uncommitted queue entries. */ }
   };
 
   const targetLabel = targetStand === null ? '选择目标机位' : targetStand || '空机位';

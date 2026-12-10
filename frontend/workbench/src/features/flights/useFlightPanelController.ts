@@ -1,8 +1,10 @@
+import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
+import { standFieldUpdate } from './flightFieldUpdates';
 import { useRetainedFlightRows } from './useRetainedFlightRows';
 import { useTableMemory } from '@/features/shared/useTableMemory';
 import { api } from '@/api/client';
 import type { FlightItem } from '@/api/types';
-import { useMatchIssues, useStandClusters, useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { useMatchIssues, useStandClusters, useWorkbenchGraph } from '@/api/useWorkbenchQueries';
 import { isAborted } from '@/features/map/mapEntries';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
@@ -29,8 +31,6 @@ import {
 } from './flightFilterHelpers';
 import {
   flightQueryKeys,
-  invalidateAfterStandUpdate,
-  updateStandsInBatches,
 } from '@/api/flightQueries';
 
 import type { FlightPanelProps } from './flightPanelTypes';
@@ -47,7 +47,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const queryClient = useQueryClient();
   const { loadFlight, loadFlightsBatch } = useMapEntries();
 
-  const graph = useWorkbenchState()?.graph_id;
+  const { graphId: graph, error: graphError } = useWorkbenchGraph();
   const { filters, setFilters, page, setPage: setStoredPage, pageSize, setPageSize, sort, setSort } = useTableMemory(
     'flights', graph, defaultFlightFilters, FLIGHT_SORT_COLUMNS,
   );
@@ -70,9 +70,9 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const catalogue = catalogueQuery.data ?? null;
   const loading = catalogueQuery.isFetching;
   const pageError = usePageRecovery(catalogueQuery.error, setStoredPage);
-  const catalogueError = catalogueQuery.error && !pageError
+  const catalogueError = graphError?.message || (catalogueQuery.error && !pageError
     ? catalogueQuery.error instanceof Error ? catalogueQuery.error.message : '航班目录加载失败'
-    : '';
+    : '');
   const retentionScope = JSON.stringify([graph, paramsFor(filters, standClusters), pageSize, sort]);
   const retained = useRetainedFlightRows(retentionScope, catalogue?.items ?? [], paramsFor(filters, standClusters));
   const clearRetained = retained.clear;
@@ -220,34 +220,19 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     mapLoader.addItems(pending);
   };
 
-  const saveStand = useCallback(async (flightKey: string, standValue: string | null) => {
-    try {
-      const retain = captureRetained(flightKey);
-      await api.updateStand(flightKey, standValue);
-      retain();
-      await invalidateAfterStandUpdate(queryClient, [flightKey]);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '机位保存失败');
-      throw failure;
-    }
-  }, [queryClient, captureRetained]);
-
+  const standUpdate = useFlightFieldUpdateProcess(standFieldUpdate, {
+    onError: setError,
+    clearError: () => setError(''),
+    prepare: request => request.mode === 'single' ? captureRetained(request.keys[0]) : undefined,
+    onPartialFailure: result => matchSelectionActions.removeSelection(result.completedKeys),
+  });
+  const saveStand = standUpdate.saveOne;
+  const saveManyStands = standUpdate.saveMany;
   const batchSaveStand = useCallback(async (standValue: string | null) => {
     const keys = getSelected();
     if (!keys) throw new Error('选择尚未校验');
-    if (!keys.length) return;
-    const { updated, completedKeys, failedError } = await updateStandsInBatches(keys, standValue);
-    if (completedKeys.length > 0) {
-      await invalidateAfterStandUpdate(queryClient, completedKeys);
-    }
-    if (failedError !== null) {
-      const message = failedError instanceof Error ? failedError.message : '批量修改机位失败';
-      matchSelectionActions.removeSelection(completedKeys);
-      setError(updated > 0 ? `已更新 ${updated} 条航班机位，剩余批次失败：${message}` : message);
-      throw new Error(message);
-    }
-    showStatus(`已更新 ${updated} 条航班机位`);
-  }, [queryClient, getSelected]);
+    if (keys.length) await saveManyStands(keys, standValue);
+  }, [getSelected, saveManyStands]);
 
   const requestSubmit = useCallback((requestedKeys?: string[], force = false) => {
     const keys = requestedKeys ?? getSelected();

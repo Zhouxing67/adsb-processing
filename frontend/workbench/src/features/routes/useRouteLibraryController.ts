@@ -1,7 +1,7 @@
 import { useTableMemory } from '@/features/shared/useTableMemory';
 import { api } from '@/api/client';
 import type { RouteItem } from '@/api/types';
-import { useStandClusters, useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { useStandClusters, useWorkbenchGraph } from '@/api/useWorkbenchQueries';
 import { isAborted } from '@/features/map/mapEntries';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
@@ -36,7 +36,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const queryClient = useQueryClient();
   const { loadRoute } = useMapEntries();
   const standClusters = useMemo(() => clusters ?? [], [clusters]);
-  const graph = useWorkbenchState()?.graph_id;
+  const { graphId: graph, error: graphError } = useWorkbenchGraph();
   const { filters, setFilters, page, setPage, pageSize, setPageSize, sort, setSort } = useTableMemory(
     'routes', graph, defaultRouteFilters, ROUTE_SORT_COLUMNS,
   );
@@ -56,9 +56,9 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const data = routesQuery.data ?? null;
   const loading = routesQuery.isFetching;
   const pageError = usePageRecovery(routesQuery.error, setPage);
-  const error = routesQuery.error && !pageError
+  const error = graphError?.message || (routesQuery.error && !pageError
     ? routesQuery.error instanceof Error ? routesQuery.error.message : '路径库加载失败'
-    : '';
+    : '');
 
   const invalidateRoutes = useCallback(() => invalidateRouteCaches(queryClient), [queryClient]);
 

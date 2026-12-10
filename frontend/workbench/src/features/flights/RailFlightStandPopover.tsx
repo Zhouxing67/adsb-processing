@@ -1,5 +1,6 @@
 import { api } from '@/api/client';
-import { invalidateAfterStandUpdate } from '@/api/flightQueries';
+import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
+import { standFieldUpdate } from './flightFieldUpdates';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,8 +10,6 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { IconActionButton, PopoverFooter } from '@/components/ui/workbench-shell';
 import { standPreviewActions } from '@/state/flights/useStandPreviewStore';
-import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { useQueryClient } from '@tanstack/react-query';
 import { PencilSimple as Pencil } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -25,7 +24,6 @@ export function RailFlightStandPopover({
   label,
   standOptions,
 }: RailFlightStandPopoverProps) {
-  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   /** null = not yet chosen; '' = empty stand; non-empty = stand ref */
   const [value, setValue] = useState<string | null>(null);
@@ -33,7 +31,10 @@ export function RailFlightStandPopover({
   const [showRecommendations, setShowRecommendations] = useState(false);
   const [recommendations, setRecommendations] = useState<Awaited<ReturnType<typeof api.recommendStands>> | null>(null);
   const [recommendationError, setRecommendationError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const process = useFlightFieldUpdateProcess(standFieldUpdate, {
+    successMessage: (_result, request) => `已将 ${label} 机位修改为 ${request.value ?? '空机位'}`,
+  });
+  const saving = process.isPending;
 
   useEffect(() => {
     if (!open) return;
@@ -69,16 +70,11 @@ export function RailFlightStandPopover({
   const handleSave = async () => {
     if (value === null || saving) return;
     const resolved = value.trim() || null;
-    setSaving(true);
     try {
-      await api.updateStand(flightKey, resolved);
-      await invalidateAfterStandUpdate(queryClient, [flightKey]);
-      showStatus(`已将 ${label} 机位修改为 ${resolved ?? '空机位'}`);
+      await process.saveOne(flightKey, resolved);
       setOpen(false);
-    } catch (failure) {
-      showError(failure instanceof Error ? failure.message : '机位保存失败');
-    } finally {
-      setSaving(false);
+    } catch {
+      // The process reports failure; retain this draft for retry.
     }
   };
 

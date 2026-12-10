@@ -21,6 +21,7 @@ test('stand edits retain the updated excluded row without selection and refresh 
   } }));
   await page.route('**/api/flight-selection?**', route => route.fulfill({ json: { flight_keys: stand === '009' ? ['A', 'B'] : ['B', 'C'], count: 2 } }));
   await page.route('**/api/flights/A?**', route => route.fulfill({ json: { summary: flight('A'), match: flight('A').match } }));
+  await page.route('**/api/flights/A/geometry', route => route.fulfill({ json: { flight_key: 'A', flight_id: 'A', flight: { type: 'FeatureCollection', features: [] }, path: null, match: flight('A').match } }));
   await page.route('**/api/flights/A/stand', route => {
     stand = route.request().postDataJSON().stand_position;
     count = stand === '009' ? 1 : 0;
@@ -35,6 +36,8 @@ test('stand edits retain the updated excluded row without selection and refresh 
     for (const key of ['map-support', 'panel-support', 'list-support']) await expect(page.getByTestId(key)).toHaveText(value);
   };
   await counts('1');
+  await page.getByRole('button', { name: '巡检航班', exact: true }).click();
+  await expect(page.getByTestId('retained-inspection-key')).toHaveText('A');
   await row().getByRole('checkbox').check();
   const edit = async (value: string) => {
     await row().getByRole('button', { name: stand, exact: true }).click();
@@ -45,6 +48,8 @@ test('stand edits retain the updated excluded row without selection and refresh 
   await expect(row()).toContainText('已不符合筛选');
   await expect(row()).toContainText('010');
   await expect(row()).toContainText('未匹配');
+  await expect(page.getByTestId('retained-inspection-key')).toHaveText('A');
+  await expect(page.getByTestId('retained-inspection-rail').locator('[data-flight-key="A"]')).toHaveAttribute('data-current', 'true');
   await expect(row().getByRole('checkbox')).toBeDisabled();
   await expect(row().getByRole('checkbox')).not.toBeChecked();
   await expect(row().getByRole('button', { name: '匹配', exact: true })).toBeEnabled();

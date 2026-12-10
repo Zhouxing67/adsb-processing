@@ -1,4 +1,6 @@
-import { memo } from 'react';
+import type { FlightInspection } from './useFlightInspection';
+import { Button } from '@/components/ui/button';
+import { memo, useEffect, useRef } from 'react';
 
 import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -20,17 +22,11 @@ import { FlightFilterBar } from './FlightFilterBar';
 import type { FlightPanelProps } from './flightPanelTypes';
 import { ODBulk } from './ODReview';
 import { FlightRow } from './FlightRow';
-import { useFlightPanelController } from './useFlightPanelController';
+import type { useFlightPanelController } from './useFlightPanelController';
 
 export const FlightPanel = memo(function FlightPanel({
-  tracking,
-  progress,
-  submitMatches,
-  onOpenDetail,
-  active = true,
-  splitView = false,
-  activeDetailKey = null,
-}: FlightPanelProps) {
+  tracking, progress, active = true, activeDetailKey = null, controller, inspection,
+}: FlightPanelProps & { controller: ReturnType<typeof useFlightPanelController>; inspection?: FlightInspection }) {
   const {
     standClusters, catalogue, displayRows, refreshCatalogue, filters, error, setError, catalogueError,
     issueKeys, issuesLoaded, advancedActiveCount, activeChips,
@@ -41,8 +37,15 @@ export const FlightPanel = memo(function FlightPanel({
     handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
     pageSize, setPage, setPageSize, confirmDialog, setConfirmDialog,
     executeConfirm, selectionBlocked, getSelected,
-  } = useFlightPanelController({ active, splitView, onOpenDetail, submitMatches });
+  } = controller;
 
+  const tableRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!inspection?.active || !inspection.currentKey) return;
+    const row = Array.from(tableRef.current?.querySelectorAll<HTMLTableRowElement>('tr[data-flight-key]') ?? [])
+      .find(row => row.dataset.flightKey === inspection.currentKey);
+    row?.scrollIntoView({ block: 'nearest' });
+  }, [inspection?.active, inspection?.currentKey]);
   const isolatedMapFlightKey = useMapLayerStore(store => store.flightsLayer.isolatedKey);
   const editableStandOptions = catalogue?.graph_stand_options?.length
     ? catalogue.graph_stand_options
@@ -50,6 +53,7 @@ export const FlightPanel = memo(function FlightPanel({
 
   return (
     <section
+      ref={tableRef}
       id="flight-sheet"
       className={cn(
         'main-view flight-sheet absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background',
@@ -58,6 +62,9 @@ export const FlightPanel = memo(function FlightPanel({
     >
       <ViewHeader>
         <h2 className="m-0 text-[15px] font-semibold text-foreground">航班</h2>
+        {inspection && <Button size="sm" variant={inspection.active ? 'secondary' : 'outline'} onClick={() => inspection.active ? inspection.stop() : inspection.start()}>
+          {inspection.active ? '退出巡检' : '巡检航班'}
+        </Button>}
       </ViewHeader>
 
       <FlightFilterBar
@@ -158,7 +165,9 @@ export const FlightPanel = memo(function FlightPanel({
                 retentionLabel={retentionLabel}
                 onMap={mapFlights.has(item.flight_key)}
                 isIssue={issuesLoaded ? issueKeys.has(item.flight_key) : Boolean(item.is_issue)}
-                isInspecting={activeDetailKey === item.flight_key || isolatedMapFlightKey === item.flight_key}
+                isInspecting={inspection?.active ? inspection.currentKey === item.flight_key : activeDetailKey === item.flight_key || isolatedMapFlightKey === item.flight_key}
+                onInspect={inspection ? key => inspection.active ? inspection.select(key) : inspection.start(key) : undefined}
+                inspectionActive={inspection?.active}
                 standOptions={editableStandOptions}
                 onToggleMatch={handleToggleMatch}
                 onSaveStand={saveStand}

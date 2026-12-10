@@ -1,3 +1,7 @@
+import { useCallback } from 'react';
+import { useFlightPanelController } from '@/features/flights/useFlightPanelController';
+import { useFlightInspection } from '@/features/flights/useFlightInspection';
+import { FlightInspectionRail } from '@/features/flights/FlightInspectionRail';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
@@ -6,7 +10,10 @@ import { useResolvedMapRoutes } from '@/state/map/useMapLayerStore';
 import { mapActions } from '@/state/map/mapActions';
 import { FlightPanel } from '@/features/flights/FlightPanel';
 
+const noop = async () => {};
 export function RetainedHarness() {
+  const controller = useFlightPanelController({ active: true, splitView: true, onOpenDetail: noop, submitMatches: noop });
+  const inspection = useFlightInspection(controller, useCallback(() => {}, []));
   useEffect(() => {
     mapActions.setRoute({ routeId: 'R', value: { label: 'R' } });
     return () => mapActions.clearRoutes();
@@ -18,8 +25,10 @@ export function RetainedHarness() {
     <output data-testid="map-support">{routes.get('R')?.geometry.route.flight_count}</output>
     <output data-testid="panel-support">{support.data?.total}</output>
     <output data-testid="list-support">{list.data?.items[0]?.flight_count}</output>
+    <output data-testid="retained-inspection-key">{inspection.currentKey}</output>
+    <aside data-testid="retained-inspection-rail">{inspection.active && <FlightInspectionRail inspection={inspection} />}</aside>
     <div style={{ position: 'relative', height: 700 }}>
-      <FlightPanel tracking={false} progress={null} submitMatches={async () => {}} onOpenDetail={async () => {}} />
+      <FlightPanel controller={controller} inspection={inspection} tracking={false} progress={null} submitMatches={noop} onOpenDetail={noop} />
     </div>
   </>;
 }

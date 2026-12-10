@@ -73,14 +73,12 @@ export function validateFlightDraft(
   if (
     !Number.isSafeInteger(minimum) ||
     minimum < 0 ||
-    maximum === null ||
-    !Number.isSafeInteger(maximum) ||
-    maximum < 0
+    (maximum !== null && (!Number.isSafeInteger(maximum) || maximum < 0))
   ) {
     return { error: '观测点数必须是非负整数' };
   }
-  if (minimum > maximum) return { error: '最小观测点数不得大于最大观测点数' };
-  if (catalogue && maximum > catalogue.dataset_max_points) {
+  if (maximum !== null && minimum > maximum) return { error: '最小观测点数不得大于最大观测点数' };
+  if (catalogue && maximum !== null && maximum > catalogue.dataset_max_points) {
     return { error: `最大观测点数不得超过 ${catalogue.dataset_max_points}` };
   }
   if (draft.start && draft.end && draft.start > draft.end) {

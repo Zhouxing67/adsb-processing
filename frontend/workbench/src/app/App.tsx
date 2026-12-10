@@ -1,3 +1,6 @@
+import { useFlightPanelController } from '@/features/flights/useFlightPanelController';
+import { useFlightInspection } from '@/features/flights/useFlightInspection';
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
@@ -75,6 +78,12 @@ function Workspace() {
     leftOpen, setLeftOpen, setRightOpen, layers, setLayers,
     workspaceRef, showRightRail, topologyLeft, graphLeft, flightLeft, shellLeft, gridTemplateColumns,
   } = layout;
+  const inspectingFlights = useFlightInspectionStore(store => store.active);
+  const flightController = useFlightPanelController({
+    active: flightMode && (inspectingFlights || (splitViews ? splitViews.includes('flights') : currentView === 'flights')),
+    splitView, onOpenDetail: session.openFlightDetail, submitMatches: session.submitMatches,
+  });
+  const flightInspection = useFlightInspection(flightController, layout.openFlightInspection);
   const routes = useRouteLibraryController(
     flightMode && (splitViews ? splitViews.includes('routes') : currentView === 'routes'),
     splitView,
@@ -157,6 +166,8 @@ function Workspace() {
 
   const renderFlightPanel = (active: boolean, split: boolean) => (
     <FlightPanel
+      controller={flightController}
+      inspection={flightInspection}
       tracking={session.tracking}
       progress={session.progress}
       submitMatches={session.submitMatches}
@@ -231,6 +242,7 @@ function Workspace() {
       ) : (
         flightLeft && (
           <MapSelectionRail
+            flightInspection={flightInspection}
             state={state}
             layers={layers}
             onLayers={setLayers}

@@ -38,7 +38,7 @@ export function flightGeometryOptions(key: string) {
 
 const BATCH_STAND_UPDATE_LIMIT = 5000;
 
-interface BatchStandUpdateResult {
+export interface FlightFieldBatchResult {
   updated: number;
   completedKeys: string[];
   failedError: unknown | null;
@@ -68,32 +68,32 @@ function invalidateCachedFlightMatches(queryClient: QueryClient, flightKeys: str
   }
 }
 
-/** Synchronize cached geometries, details, and catalogues after stand mutations. */
-export async function invalidateAfterStandUpdate(queryClient: QueryClient, flightKeys: string[]) {
+/** Synchronize cached geometries, details, and catalogues after flight field mutations. */
+export async function invalidateAfterFlightFieldUpdate(queryClient: QueryClient, flightKeys: string[]) {
   if (!flightKeys.length) return;
   invalidateCachedFlightMatches(queryClient, flightKeys);
-  const routeUpdates = Promise.all([
-    queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
-    queryClient.invalidateQueries({ queryKey: routeQueryKeys.flightsAll() }),
-    queryClient.invalidateQueries({ queryKey: routeQueryKeys.anomalies() }),
-    queryClient.invalidateQueries({ queryKey: routeQueryKeys.geometries() }),
-  ]);
+  const invalidations = [
+    queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }, { throwOnError: true }),
+    queryClient.invalidateQueries({ queryKey: routeQueryKeys.flightsAll() }, { throwOnError: true }),
+    queryClient.invalidateQueries({ queryKey: routeQueryKeys.anomalies() }, { throwOnError: true }),
+    queryClient.invalidateQueries({ queryKey: routeQueryKeys.geometries() }, { throwOnError: true }),
+    queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }, { throwOnError: true }),
+  ];
   if (flightKeys.length === 1) {
     const [flightKey] = flightKeys;
-    await Promise.all([
-      routeUpdates,
-      queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
-      queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.details(), flightKey] }),
-      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometry(flightKey) }),
-    ]);
-    return;
+    invalidations.push(
+      queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.details(), flightKey] }, { throwOnError: true }),
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometry(flightKey) }, { throwOnError: true }),
+    );
+  } else {
+    invalidations.push(
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }, { throwOnError: true }),
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }, { throwOnError: true }),
+    );
   }
-  await Promise.all([
-    routeUpdates,
-    queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
-    queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
-    queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }),
-  ]);
+  const results = await Promise.allSettled(invalidations);
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed?.status === 'rejected') throw failed.reason;
 }
 
 /** Submit stand updates in chunks respecting the backend batch size limit. */
@@ -102,7 +102,7 @@ export async function updateStandsInBatches(
   standPosition: string | null,
   chunkSize = BATCH_STAND_UPDATE_LIMIT,
   submitBatch: (keys: string[], stand: string | null) => Promise<{ updated: number }> = api.updateStandsBatch,
-): Promise<BatchStandUpdateResult> {
+): Promise<FlightFieldBatchResult> {
   const completedKeys: string[] = [];
   let updated = 0;
   for (let offset = 0; offset < flightKeys.length; offset += chunkSize) {

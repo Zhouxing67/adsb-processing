@@ -1,0 +1,34 @@
+# 航班字段修改流程
+
+`useFlightFieldUpdateProcess` 是手动修改航班字段的应用层入口。目前表格单条/批量机位编辑、地图侧栏单条编辑和机位巡检队列均使用它。候选采纳保持独立，因为其证据校验、撤销及保留匹配结果的语义不同。
+
+## 新增字段
+
+在 `frontend/workbench/src/features/flights/flightFieldUpdates.ts` 声明一个 `FlightFieldUpdateDefinition<Value>`，提供：
+
+- `label`：字段名称。
+- `normalize(value)`：标准化并校验输入；非法值直接抛出错误。
+- `updateOne(key, value)`：单条写入接口。
+- `updateMany(keys, value)`：分批写入，返回 `updated`、`completedKeys` 和 `failedError`。
+- `refresh(client, completedKeys)`：写入后的查询刷新策略。修改会使匹配失效的字段，可复用 `invalidateAfterFlightFieldUpdate`。
+
+编辑器通过 `saveOne(key, value)` 或 `saveMany(keys, value)` 调用，不自行串联请求与刷新。表格批量操作须先使用当前筛选的选择校验器获取 keys；地图巡检则传入其队列。
+
+## 生命周期
+
+1. 对目标去重，标准化输入。
+2. `prepare(request)` 捕获提交前的界面位置，返回成功写入后执行的回调。
+3. 执行单条写入或分批写入。
+4. 仅对已成功写入的 keys 执行界面回调；部分失败时调用 `onPartialFailure`，移出已完成的勾选项。
+5. 刷新成功写入的航班及关联查询。
+6. 成功 resolve；写入失败或部分失败 reject，编辑器保留输入。
+
+表格单条编辑的 `prepare` 使用暂留行捕获函数；地图队列的回调负责移除已处理航班及推进巡检位置。这些界面差异不进入字段接口。
+
+写入成功后的刷新或界面回调失败会返回 `refreshError`，提示已保存但需刷新，不把它当成数据库写入失败。`FlightFieldUpdateFailure.result` 提供成功和失败 keys，供部分失败重试使用。Hook 还会立即拦截同一实例的重复提交。
+
+## 后端与验证
+
+后端仍负责在事务内完成字段写入、审校清理和匹配失效；前端 process 不替代事务，也不新增跑道接口。
+
+公共流程单元测试位于 `frontend/workbench/tests/flight-field-update.test.mjs`。新增字段应补充自身校验、接口与事务测试，公共失败处理不需要再次复制实现。

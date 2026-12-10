@@ -1,3 +1,5 @@
+import { FlightInspectionRail } from './FlightInspectionRail';
+import type { FlightInspection } from './useFlightInspection';
 import type { WorkbenchState } from '@/api/types';
 import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { mapActions } from '@/state/map/mapActions';
@@ -30,6 +32,7 @@ import { RailStandAssignPanel } from './RailStandAssignPanel';
 type RailTab = 'flights' | 'routes' | 'layers';
 
 interface MapSelectionRailProps {
+  flightInspection?: FlightInspection;
   state: WorkbenchState;
   layers: LayerSettings;
   onLayers(value: LayerSettings): void;
@@ -42,6 +45,7 @@ interface MapSelectionRailProps {
 
 export function MapSelectionRail({
   state,
+  flightInspection,
   layers,
   onLayers,
   splitView,
@@ -181,7 +185,7 @@ export function MapSelectionRail({
     }
   };
 
-  const flightInspection = useRailInspection({
+  const mapFlightInspection = useRailInspection({
     kind: 'flights',
     sortedEntries: displayedFlights,
     isolatedKey: flightsLayer.isolatedKey,
@@ -205,26 +209,29 @@ export function MapSelectionRail({
     const total = displayedFlights.length;
     const limit = 80;
     if (total <= limit) return { start: 0, end: total };
-    if (flightInspection.currentIndex >= 0) {
-      const start = Math.max(0, Math.min(flightInspection.currentIndex - 20, total - limit));
+    if (mapFlightInspection.currentIndex >= 0) {
+      const start = Math.max(0, Math.min(mapFlightInspection.currentIndex - 20, total - limit));
       return { start, end: Math.min(total, start + limit) };
     }
     return { start: 0, end: limit };
-  }, [displayedFlights.length, flightInspection.currentIndex]);
+  }, [displayedFlights.length, mapFlightInspection.currentIndex]);
   const visibleFlights = useMemo(
     () => displayedFlights.slice(windowBounds.start, windowBounds.end),
     [displayedFlights, windowBounds],
   );
 
-  const tabTitle = tab === 'flights' ? '地图航班' : tab === 'routes' ? '地图路径' : '机场网络与图层';
+  useEffect(() => { if (flightInspection?.active) setTab('flights'); }, [flightInspection?.active]);
+
+  const tabTitle = tab === 'flights' ? flightInspection?.active ? '航班巡检' : '地图航班' : tab === 'routes' ? '地图路径' : '机场网络与图层';
 
   return (
     <aside className="map-selection relative z-[900] col-start-1 row-start-2 flex h-full min-h-0 min-w-0 flex-col border-r border-border bg-muted">
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
         <strong className="truncate text-[15px] font-semibold text-foreground">{tabTitle}</strong>
-        {tab === 'flights' && (
+        {tab === 'flights' && !flightInspection?.active && (
           <div className="flex items-center gap-1">
             <span className="text-[11px] text-muted-foreground tabular-nums">{flightsLayer.entries.size}</span>
+            {flightInspection && <Button size="xs" variant="outline" onClick={() => flightInspection.start()}>表格巡检</Button>}
             <IconActionButton
               variant={standAssign.active ? 'secondary' : 'ghost'}
               size="icon-xs"
@@ -264,7 +271,7 @@ export function MapSelectionRail({
         )}
       </div>
 
-      {tab === 'flights' && (
+      {tab === 'flights' && flightInspection?.active ? <FlightInspectionRail inspection={flightInspection} /> : tab === 'flights' && (
         <>
           <KeyboardShortcuts scope="inspection"
             enabled={
@@ -273,17 +280,17 @@ export function MapSelectionRail({
               flightsLayer.visible &&
               displayedFlights.length > 0
             }
-            bindings={flightInspection.bindings}
+            bindings={mapFlightInspection.bindings}
           />
           {standAssign.active && (
             <RailStandAssignPanel state={state} displayedKeys={displayedFlightKeys} />
           )}
           <InspectionStepper
             total={displayedFlights.length}
-            currentIndex={flightInspection.currentIndex}
-            onPrev={() => flightInspection.step(-1)}
-            onNext={() => flightInspection.step(1)}
-            onShowAll={flightInspection.showAll}
+            currentIndex={mapFlightInspection.currentIndex}
+            onPrev={() => mapFlightInspection.step(-1)}
+            onNext={() => mapFlightInspection.step(1)}
+            onShowAll={mapFlightInspection.showAll}
           />
           <ScrollArea className="min-h-0 flex-1 bg-background/60">
             <div className="divide-y divide-border/60 px-2 py-1">
@@ -303,7 +310,7 @@ export function MapSelectionRail({
                   flightKey={key}
                   entry={entry}
                   isolated={flightsLayer.isolatedKey === key}
-                  highlighted={flightInspection.flashingKey === key}
+                  highlighted={mapFlightInspection.flashingKey === key}
                   isIssue={issueKeys.has(key)}
                   togglingIssue={togglingIssue.has(key)}
                   submitting={submitting.has(key)}
@@ -312,7 +319,7 @@ export function MapSelectionRail({
                   standAssignActive={standAssign.active}
                   queuedForStand={standAssign.queuedKeys.has(key)}
                   standOptions={graphStandOptions}
-                  setItemRef={flightInspection.setItemRef}
+                  setItemRef={mapFlightInspection.setItemRef}
                   onUpdateEntry={updateMapEntry}
                   onMatchFlight={(flightKey, label) => void matchFlight(flightKey, label)}
                   onToggleIssue={(flightKey, label, reason) => void toggleIssue(flightKey, label, reason)}
@@ -359,7 +366,7 @@ export function MapSelectionRail({
       >
         {(
           [
-            { key: 'flights' as const, label: '航班', count: flightsLayer.entries.size, icon: Plane },
+            { key: 'flights' as const, label: '航班', count: flightInspection?.active ? flightInspection.rows.length : flightsLayer.entries.size, icon: Plane },
             { key: 'routes' as const, label: '路径', count: routesLayer.entries.size, icon: Route },
             { key: 'layers' as const, label: '图层', count: null, icon: Layers },
           ] as const

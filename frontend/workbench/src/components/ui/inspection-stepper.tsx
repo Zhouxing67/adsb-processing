@@ -7,7 +7,7 @@ interface InspectionStepperProps {
   currentIndex: number;
   onPrev(): void;
   onNext(): void;
-  onShowAll(): void;
+  onShowAll?(): void;
 }
 
 /** Compact sequential inspection bar for stepping through map flights or routes one by one. */
@@ -50,7 +50,7 @@ export function InspectionStepper({
           <ChevronRight className="h-3.5 w-3.5" />
         </IconActionButton>
       </div>
-      <Button
+      {onShowAll && <Button
         variant={isolated ? 'secondary' : 'ghost'}
         size="xs"
         disabled={!isolated}
@@ -60,7 +60,7 @@ export function InspectionStepper({
       >
         <Layers className="h-3 w-3" />
         <span>全部</span>
-      </Button>
+      </Button>}
     </div>
   );
 }

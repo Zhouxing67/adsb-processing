@@ -21,6 +21,8 @@ function statusBadgeVariant(status: string) {
 
 interface FlightRowProps {
   item: FlightItem;
+  onInspect?(key: string): void;
+  inspectionActive?: boolean;
   retained?: boolean;
   retentionLabel?: string;
   checked: boolean;
@@ -39,6 +41,8 @@ interface FlightRowProps {
 
 export const FlightRow = memo(function FlightRow({
   item,
+  onInspect,
+  inspectionActive = false,
   retained = false,
   retentionLabel = '已不符合筛选',
   checked,
@@ -62,6 +66,11 @@ export const FlightRow = memo(function FlightRow({
   };
   return (
     <TableRow
+      data-flight-key={item.flight_key}
+      data-current={inspectionActive && isInspecting}
+      onClick={event => {
+        if (inspectionActive && !(event.target as HTMLElement).closest('button, input, [role="checkbox"], [role="combobox"]')) onInspect?.(item.flight_key);
+      }}
       data-state={onMap ? 'selected' : undefined}
       className={cn('group', retained && 'bg-muted/30 [&>td:not(:last-child)]:text-muted-foreground [&>td:not(:last-child)]:opacity-60', isInspecting && 'bg-primary/5 shadow-[inset_3px_0_0_0_var(--primary)]')}
     >
@@ -131,6 +140,7 @@ export const FlightRow = memo(function FlightRow({
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-0.5">
+          {onInspect && <IconActionButton label="巡检此航班" reveal="table" onClick={() => onInspect(item.flight_key)}><Crosshair className="h-3.5 w-3.5" /></IconActionButton>}
           <ODRowActions flightKey={item.flight_key} candidates={item.od_candidates ?? []} />
           <IconActionButton
             reveal="table"

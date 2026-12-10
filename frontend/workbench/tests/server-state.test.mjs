@@ -9,7 +9,7 @@ const { workbenchQueryKeys } = await import('../src/api/workbenchQueries.ts');
 const {
   flightDetailOptions,
   flightQueryKeys,
-  invalidateAfterStandUpdate,
+  invalidateAfterFlightFieldUpdate,
   updateStandsInBatches,
 } = await import('../src/api/flightQueries.ts');
 
@@ -98,7 +98,7 @@ test('detail cache isolates flights, pages and expanded fields while sharing ide
 
 
 
-test('invalidateAfterStandUpdate clears stale matched path from cached geometry', async t => {
+test('invalidateAfterFlightFieldUpdate clears stale matched path from cached geometry', async t => {
   const { client } = setup(t);
   client.setQueryData(flightQueryKeys.geometry('arrival:F1'), {
     flight_key: 'arrival:F1',
@@ -107,7 +107,7 @@ test('invalidateAfterStandUpdate clears stale matched path from cached geometry'
     match: { status: 'success', has_path: true, error: null, error_kind: null, failure_type: null, task_id: null },
   });
 
-  await invalidateAfterStandUpdate(client, ['arrival:F1']);
+  await invalidateAfterFlightFieldUpdate(client, ['arrival:F1']);
   const updated = client.getQueryData(flightQueryKeys.geometry('arrival:F1'));
   assert.equal(updated.path, null);
   assert.equal(updated.match.status, 'unmatched');
@@ -144,7 +144,7 @@ test('stand updates invalidate route lists, supporting flights and map geometrie
   for (const key of [routeQueryKeys.library({}), routeQueryKeys.flights('R'), routeQueryKeys.geometry('R')]) {
     client.setQueryData(key, { marker: 'route-template' });
   }
-  await invalidateAfterStandUpdate(client, ['A']);
+  await invalidateAfterFlightFieldUpdate(client, ['A']);
   for (const key of [routeQueryKeys.library({}), routeQueryKeys.flights('R'), routeQueryKeys.geometry('R')]) {
     assert.equal(client.getQueryState(key).isInvalidated, true);
     assert.equal(client.getQueryData(key).marker, 'route-template');

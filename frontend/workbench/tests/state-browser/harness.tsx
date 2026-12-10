@@ -1,3 +1,5 @@
+import { FlightInspectionHarness } from './flight-inspection';
+import { FieldProcessHarness } from './field-process';
 import { RetainedHarness } from './retained';
 import { FilteringHarness } from './filtering';
 import { SelectionMemoryHarness } from './selection';
@@ -73,7 +75,9 @@ function Harness() {
 }
 createRoot(document.getElementById('root')!).render(<StrictMode>
   <QueryClientProvider client={client}><TooltipProvider><WorkbenchLifecycle>
-    {new URLSearchParams(location.search).has('retained') ? <RetainedHarness />
+    {new URLSearchParams(location.search).has('flight-inspection') ? <FlightInspectionHarness />
+      : new URLSearchParams(location.search).has('field-process') ? <FieldProcessHarness />
+      : new URLSearchParams(location.search).has('retained') ? <RetainedHarness />
       : new URLSearchParams(location.search).has('filtering') ? <FilteringHarness />
       : new URLSearchParams(location.search).has('route-selection') ? <SelectionMemoryHarness kind="route" />
       : new URLSearchParams(location.search).has('flight-selection') ? <SelectionMemoryHarness kind="flight" />

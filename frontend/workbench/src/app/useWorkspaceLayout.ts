@@ -1,7 +1,7 @@
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import type { MainView } from '@/state/workbench/types';
 import type { DragEvent } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 type SelectView = (view: MainView) => void;
 
@@ -163,13 +163,19 @@ export function useWorkspaceLayout({
     if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropSide(null);
   };
 
+  const openFlightInspection = useCallback(() => {
+    setSplitViews(['map', 'flights']);
+    setLeftOpen(true);
+    onSelectView('flights');
+  }, [onSelectView]);
+
   return {
     zoomLocked, setZoomLocked, graphEditing, setGraphEditing,
     splitViews, splitView,
     splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,
     leftOpen, setLeftOpen, rightOpen, setRightOpen, layers, setLayers,
     workspaceRef, showRightRail, topologyLeft, graphLeft, flightLeft, shellLeft, gridTemplateColumns,
-    startDrag, finishDrag, dropIntoWorkspace, returnToSingleView,
+    openFlightInspection, startDrag, finishDrag, dropIntoWorkspace, returnToSingleView,
     handleSplitLayoutChange, handleWorkspaceDragOver, handleWorkspaceDragLeave,
   };
 }
