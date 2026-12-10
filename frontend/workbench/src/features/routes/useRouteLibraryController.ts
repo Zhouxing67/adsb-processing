@@ -64,9 +64,8 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const invalidateRoutes = useCallback(() => invalidateRouteCaches(queryClient), [queryClient]);
 
   const selectionParams = useMemo(() => routeSelectionParams(filters, standClusters), [filters, standClusters]);
-  const retained = useRetainedRouteRows(JSON.stringify([graph, selectionParams, pageSize, sort, page]), data?.items ?? [], selectionParams);
+  const retained = useRetainedRouteRows(JSON.stringify([graph, selectionParams, pageSize, sort]), data?.items ?? [], routesQuery.isSuccess && !routesQuery.isPlaceholderData && !loading);
   const clearRetained = retained.clear;
-  const captureRetained = retained.capture;
   const setPage = useCallback((next: number) => { clearRetained(); setStoredPage(next); }, [clearRetained, setStoredPage]);
   const batch = useRouteBatchSelection({ items: data?.items ?? [], splitView, labelFor: formatRouteOd });
 
@@ -85,7 +84,6 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const getSelected = filteredSelection.getSelected;
 
   const reviewMutation = useUpdateRouteReview({
-    prepare: variables => captureRetained(variables.routeId),
     onSuccess: (updated, variables) => {
       showStatus(variables.note !== undefined
         ? variables.note === null ? '已清空路径备注' : '已更新路径备注'
@@ -231,7 +229,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const appendPageToMap = () => { if (canAppendPage) batch.appendPageToMap(retained.rows.map(({ item }) => item)); };
 
   return {
-    appendPageToMap, canAppendPage, captureRetained, displayRows: retained.rows, mapRoutes, standClusters, draft, setDraft, filters, page, setPage, pageSize, setPageSize,
+    appendPageToMap, canAppendPage, clearRetained, displayRows: retained.rows, mapRoutes, standClusters, draft, setDraft, filters, page, setPage, pageSize, setPageSize,
     sort, toggleSort, busyRouteId: mapMutation.isPending ? mapMutation.variables?.route_id : null, data, loading, error, batch,
     allResultsChecked: filteredSelection.checked, toggleAllResults: filteredSelection.toggle,
     detectingAnomalies: detection.isPending || anomaliesQuery.isFetching,

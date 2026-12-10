@@ -1,8 +1,11 @@
+import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
+import { selectMapCategory } from '@/state/map/useMapDisplayStore';
+import { useRouteTableInspection } from '@/features/routes/useRouteTableInspection';
+import { useCallback } from 'react';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { MapRouteList } from '@/features/flights/MapRouteList';
 import type { MapRouteEntry, RouteGeometry } from '@/api/types';
 import { routeQueryKeys } from '@/api/routeQueries';
-import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useState } from 'react';
 import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import { useRouteComparisonOverlay } from '@/features/routes/useRouteComparisonOverlay';
@@ -17,8 +20,9 @@ import { mapActions } from '@/state/map/mapActions';
 export function InspectionHarness() {
   const status = useStatusStore(store => store.status);
   const [railOpen, setRailOpen] = useState(false);
-  const isolated = useMapLayerStore(store => store.routesLayer.isolatedKey);
+  const isolated = useRouteTableInspectionStore(store => store.currentRouteId);
   const library = useRouteLibraryController(false, true);
+  const inspection = useRouteTableInspection(library, useCallback(() => {}, []));
   const anomalyIds = useRouteInspectionStore(store => store.anomalyRouteIds);
   const comparison = useRouteComparison();
   const [referenceSnapshot, setReferenceSnapshot] = useState<typeof comparison | null>(null);
@@ -31,7 +35,7 @@ export function InspectionHarness() {
     label: key, slot: index,
     geometry: client.getQueryData<RouteGeometry>(routeQueryKeys.geometry(key))!,
   }]);
-  return <>
+  return <div data-shortcut-context="map">
     <output data-testid="inspection-status">{status}</output>
     <button onClick={() => {
       for (const [key] of railEntries) {
@@ -42,10 +46,11 @@ export function InspectionHarness() {
         mapActions.setRoute({ routeId: key, value: { label: key } });
       }
       mapActions.isolateRoute({ routeId: 'R1' });
+      selectMapCategory('routes');
       setRailOpen(true);
     }}>open inspection rail</button>
     <output data-testid="isolated-route">{isolated}</output>
-    {railOpen && <MapRouteList sortedRoutes={railEntries} splitView />}
+    {railOpen && <MapRouteList tableInspection={inspection} splitView />}
 
     <button onClick={() => library.batch.mergeSelectedIds(['R1'])}>select anomaly route</button>
     <button onClick={() => library.detectSelectedAnomalies()}>run anomaly detection</button>
@@ -70,5 +75,5 @@ export function InspectionHarness() {
     <output data-testid="comparison-status">{[...comparison.trajectories.values()].map(entry => entry.geometry.match.status).join(',')}</output>
     <output data-testid="anomaly-status">{anomalies.data?.items[0]?.status ?? ''}</output>
     <output data-testid="anomaly-fetching">{String(anomalies.isFetching)}</output>
-  </>;
+  </div>;
 }

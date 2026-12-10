@@ -108,3 +108,30 @@ test('post-save refresh failures can retry reads without repeating the move', as
   expect(ui.writes).toHaveLength(1);
   expect(await ui.order()).toEqual(['1', '3', '2', '4']);
 });
+
+
+test('target position previews the final index and commits once, while input editing stays local', async ({ page }) => {
+  const ui = await observations(page);
+  await ui.table.locator('[data-observation-id="4"]').click();
+  const target = page.getByRole('spinbutton', { name: '目标位置', exact: true });
+  await expect(target).toHaveValue('4');
+  await target.fill('1');
+  expect(await ui.order()).toEqual(['4', '1', '2', '3']);
+  expect(ui.writes).toHaveLength(0);
+  await target.fill('0');
+  await target.press('Enter');
+  expect(ui.writes).toHaveLength(0);
+  await target.fill('3');
+  expect(await ui.order()).toEqual(['1', '2', '4', '3']);
+  await target.press('Escape');
+  expect(await ui.order()).toEqual(['1', '2', '3', '4']);
+  await expect(target).toHaveValue('4');
+  await target.fill('1');
+  await target.press('Delete');
+  expect(ui.writes).toHaveLength(0);
+  await target.fill('1');
+  await target.press('Enter');
+  await expect.poll(() => ui.writes.length).toBe(1);
+  expect(ui.writes[0].body).toEqual({ anchor_id: '1', placement: 'before' });
+  await expect(ui.table.locator('tbody tr').first()).toHaveAttribute('data-observation-id', '4');
+});

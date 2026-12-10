@@ -1,3 +1,4 @@
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
 import { standFieldUpdate } from './flightFieldUpdates';
 import { useRetainedFlightRows } from './useRetainedFlightRows';
@@ -73,18 +74,16 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const catalogueError = graphError?.message || (catalogueQuery.error && !pageError
     ? catalogueQuery.error instanceof Error ? catalogueQuery.error.message : '航班目录加载失败'
     : '');
-  const retentionScope = JSON.stringify([graph, paramsFor(filters, standClusters), pageSize, sort, page]);
-  const retained = useRetainedFlightRows(retentionScope, catalogue?.items ?? [], paramsFor(filters, standClusters));
+  const retentionScope = JSON.stringify([graph, paramsFor(filters, standClusters), pageSize, sort]);
+  const retained = useRetainedFlightRows(retentionScope, catalogue?.items ?? [], catalogueQuery.isSuccess && !catalogueQuery.isPlaceholderData && !loading);
   const clearRetained = retained.clear;
-  const captureRetained = retained.capture;
   const setPage = useCallback((next: number) => {
     clearRetained();
     setStoredPage(next);
   }, [clearRetained, setStoredPage]);
   const refreshCatalogue = useCallback(async () => {
-    clearRetained();
     await queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() });
-  }, [clearRetained, queryClient]);
+  }, [queryClient]);
   const allPageSelected = useMemo(
     () => Boolean(catalogue?.items.length) && catalogue!.items.every(item => matchSelection.has(item.flight_key)),
     [catalogue, matchSelection],
@@ -206,7 +205,6 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const standUpdate = useFlightFieldUpdateProcess(standFieldUpdate, {
     onError: setError,
     clearError: () => setError(''),
-    prepare: request => request.mode === 'single' ? captureRetained(request.keys[0]) : undefined,
     onPartialFailure: result => matchSelectionActions.removeSelection(result.completedKeys),
   });
   const saveStand = standUpdate.saveOne;
@@ -228,6 +226,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   }, []);
 
   const handleOpenDetailRow = useCallback((flightKey: string) => {
+    useFlightInspectionStore.getState().start(flightKey);
     void onOpenDetail(flightKey, setError);
   }, [onOpenDetail]);
 
@@ -277,7 +276,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   );
 
   return {
-    appendPageToMap, canAppendPage, captureRetained, standClusters, catalogue, displayRows: retained.rows, refreshCatalogue, filters, error: error || retained.error, setError, catalogueError,
+    appendPageToMap, canAppendPage, clearRetained, standClusters, catalogue, displayRows: retained.rows, refreshCatalogue, filters, error: error || retained.error, setError, catalogueError,
     issueKeys, issuesLoaded, advancedActiveCount, activeChips,
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked,
     mutatingIssues, mapLoader, toggleFiltered: filteredSelection.toggle,

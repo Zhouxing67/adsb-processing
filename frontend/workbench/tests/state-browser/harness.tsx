@@ -40,7 +40,8 @@ function Harness() {
   const session = useFlightSession(true);
   const progress = session.progress;
   const currentView = useNavigationStore(store => store.view);
-  const resolvedFlights = useResolvedMapFlights();
+  const metadata = useMapLayerStore(store => store.flightsLayer.entries);
+  const resolvedFlights = useResolvedMapFlights(metadata);
   const geometryStatus = resolvedFlights.get('A')?.geometry.match.status;
   const error = useStatusStore(store => store.error);
   return <>

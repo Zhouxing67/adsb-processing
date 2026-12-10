@@ -36,16 +36,14 @@ export function FlightInspectionHarness() {
   const state = useWorkbenchState();
   const controller = useFlightPanelController({ active: true, splitView: true, onOpenDetail: noop, submitMatches: noop });
   const inspection = useFlightInspection(controller, openLayout);
-  const isolated = useMapLayerStore(store => store.flightsLayer.isolatedKey);
   const background = useMapLayerStore(store => store.flightsLayer.entries.has('BACKGROUND'));
   return <>
     <CameraProbe projection={inspection.projection} />
     <button onClick={() => render(value => value + 1)}>unrelated render</button>
     <output data-testid="inspection-layout">{layout}</output>
     <output data-testid="inspection-current">{inspection.currentKey}</output>
-    <output data-testid="inspection-isolated">{inspection.active ? inspection.showAllPage ? 'all' : inspection.currentKey : isolated}</output>
+    <output data-testid="inspection-isolated">{inspection.showAllPage ? 'all' : inspection.currentKey}</output>
     <output data-testid="manual-keys">{[...useMapLayerStore(store => store.flightsLayer.entries).keys()].join(',')}</output>
-    <output data-testid="manual-isolated">{isolated}</output>
     <output data-testid="focus-seq">{inspection.projection?.focusRequest?.seq ?? 0}</output>
     <output data-testid="visible-keys">{[...inspection.projection?.visibleFlights.keys() ?? []].join(',')}</output>
     <output data-testid="inspection-background">{String(background)}</output>
@@ -53,8 +51,8 @@ export function FlightInspectionHarness() {
     <button onClick={() => controller.applyFilters({ ...controller.filters, query: 'B' })}>filter B</button>
     <div style={{ display: 'flex', height: 650 }}>
       <aside data-testid="inspection-rail" style={{ display: 'flex', flexDirection: 'column', width: 260 }}>
-        {inspection.active && <MapSelectionRail flightInspection={inspection} state={{ ...state!, edges: state?.edges ?? { type: 'FeatureCollection', features: [] } }}
-          layers={{} as never} onLayers={() => {}} submitMatches={noop} splitView onOpenDetail={noop} />}
+        {<MapSelectionRail flightInspection={inspection} state={{ ...state!, edges: state?.edges ?? { type: 'FeatureCollection', features: [] } }}
+          layers={{} as never} onLayers={() => {}} splitView onOpenDetail={noop} />}
       </aside>
       <div style={{ position: 'relative', flex: 1 }}>
         <FlightPanel tracking={false} progress={null} submitMatches={noop} onOpenDetail={noop}

@@ -77,7 +77,7 @@ export function RouteFlightsPanel({
   const routeOnMap = route ? mapRoutes.has(route.route_id) : false;
 
   const ensureRouteOnMap = async (target: RouteItem, focus = false) => {
-    if (focus && inspection?.active) {
+    if (focus && inspection?.keys.includes(target.route_id)) {
       inspection.select(target.route_id);
       inspection.focus(target.route_id);
       return true;
@@ -198,7 +198,7 @@ export function RouteFlightsPanel({
                   onClick={() => void ensureRouteOnMap(route, true)}
                 >
                   <Route className="h-3.5 w-3.5" />
-                  <span>{inspection?.active || routeOnMap ? '定位路径' : '路径上地图'}</span>
+                  <span>{inspection?.keys.includes(route.route_id) || routeOnMap ? '定位路径' : '路径上地图'}</span>
                 </Button>
               )}
             </div>

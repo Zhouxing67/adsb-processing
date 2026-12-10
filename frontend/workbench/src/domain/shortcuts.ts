@@ -10,6 +10,7 @@ export const shortcutActions = {
   toolCluster: { key: '6', label: '机位聚类', category: '图编辑' },
   toolDelete: { key: '7', label: '删除', category: '图编辑' },
   help: { key: '?', label: '快捷键', category: '通用' },
+  observationNumbers: { key: 'n', label: '切换观测点序号', category: '观测记录' },
   search: { key: '/', label: '搜索当前表格', category: '通用' },
   previous: { key: 'ArrowUp', label: '上一条', category: '巡检导航', repeat: true },
   previousAlt: { key: 'ArrowLeft', label: '上一条', category: '巡检导航', repeat: true },

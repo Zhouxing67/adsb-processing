@@ -6,30 +6,26 @@ import { Toggle } from '@/components/ui/toggle';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton, RAIL_ACTION_REVEAL } from '@/components/ui/workbench-shell';
 import { FLIGHT_COLORS as colors } from '@/domain/palette';
-import { copyToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { standAssignActions } from '@/state/flights/useStandAssignStore';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { Eye, FileText, Flag, CircleNotch as LoaderCircle, Path as Route, PushPin, X } from '@phosphor-icons/react';
+import { Eye, FileText, Flag, Path as Route, PushPin, X } from '@phosphor-icons/react';
 import { memo } from 'react';
 import { RailFlightStandPopover } from './RailFlightStandPopover';
 
 interface MapFlightRailItemProps {
-  captureRetained?(key: string): () => void;
   flightKey: string;
-  onPin?(): void;
-  onSelect?(): void;
-  onIsolate?(): void;
-  pin?: boolean;
-  pinned?: boolean;
+  onPin(): void;
+  onSelect(): void;
+  onIsolate(): void;
+  pin: boolean;
+  pinned: boolean;
   entry: MapFlightEntry;
   isolated: boolean;
   highlighted: boolean;
   isIssue: boolean;
   togglingIssue: boolean;
-  submitting: boolean;
   loadingDetail: boolean;
   denseMode: boolean;
   standAssignActive: boolean;
@@ -43,13 +39,12 @@ interface MapFlightRailItemProps {
 }
 
 export const MapFlightRailItem = memo(function MapFlightRailItem({
-  captureRetained, flightKey, onSelect, onIsolate, onPin, pin, pinned,
+  flightKey, onSelect, onIsolate, onPin, pin, pinned,
   entry,
   isolated,
   highlighted,
   isIssue,
   togglingIssue,
-  submitting,
   loadingDetail,
   denseMode,
   standAssignActive,
@@ -64,8 +59,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
   const slotColor = colors[entry.slot % colors.length];
   const hasPath = Boolean(entry.geometry.path);
   const match = entry.geometry.match;
-  const matching = submitting;
-  const matchLabel = matching ? '匹配中' : hasPath ? '重新匹配路径' : '匹配路径';
+  const matchLabel = hasPath ? '重新匹配路径' : '匹配路径';
   const labelParts = entry.label.split('_');
   const primaryLabel = labelParts[0] || entry.label;
   const rawSuffix = labelParts.slice(1).join('_');
@@ -126,15 +120,8 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
               variant="ghost"
               size="xs"
               className="h-auto min-w-0 flex-1 justify-start gap-1.5 px-0 py-0 font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
-              aria-label={onSelect ? `${entry.slot + 1} ${entry.label}` : undefined}
-              onClick={() => {
-                if (onSelect) { onSelect(); return; }
-                const flightId = entry.geometry.flight_id;
-                void copyToClipboard(flightId).then(
-                  () => showStatus(`已复制航班 ID：${flightId}`),
-                  () => showError('复制失败，请手动复制'),
-                );
-              }}
+              aria-label={`${entry.slot + 1} ${entry.label}`}
+              onClick={onSelect}
             >
               <span className="truncate">{primaryLabel}</span>
               {shortSuffix && (
@@ -145,7 +132,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             </Button>
           </TooltipTrigger>
           <TooltipContent side="right" className="font-mono text-[11px]">
-            {onSelect ? shortcutHint('focus') : `复制 ${entry.geometry.flight_id}`}
+            {shortcutHint('focus')}
           </TooltipContent>
         </Tooltip>
         <div className="flex shrink-0 items-center gap-0.5">
@@ -161,7 +148,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             label={isolated ? '恢复全部航班' : `仅显示 ${entry.label}`}
             aria-pressed={isolated}
             tooltip={isolated ? '恢复全部地图航班' : '仅显示此航班'}
-            onClick={() => onIsolate ? onIsolate() : mapActions.isolateFlight({ key: isolated ? null : flightKey })}
+            onClick={onIsolate}
           >
             <Eye className="h-3 w-3" />
           </IconActionButton>
@@ -172,16 +159,13 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
               'h-5 w-5',
               match.status === 'failed'
                 ? 'text-destructive opacity-100'
-                : matching
-                  ? 'text-primary opacity-100'
-                  : RAIL_ACTION_REVEAL,
+                : RAIL_ACTION_REVEAL,
             )}
             label={`${matchLabel} ${entry.label}`}
-            tooltip={pin ? shortcutHint('match') : matchLabel}
-            disabled={matching}
+            tooltip={match.error ? '匹配失败 (M)' : shortcutHint('match')}
             onClick={() => onMatchFlight(flightKey, entry.label)}
           >
-            {matching ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Route className="h-3 w-3" />}
+            <Route className="h-3 w-3" />
           </IconActionButton>
           <IconActionButton
             variant="ghost"
@@ -207,7 +191,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             label={pin ? `${pinned ? '已加入地图' : '加入地图'} ${entry.label}` : `移除 ${entry.label}`}
             tooltip={pin ? pinned ? '已加入地图' : shortcutHint('pin') : '移出地图'}
             disabled={pin && pinned}
-            onClick={() => pin ? onPin?.() : mapActions.setFlight({ key: flightKey, value: null })}
+            onClick={() => pin ? onPin() : mapActions.setFlight({ key: flightKey, value: null })}
           >
             {pin ? <PushPin className="h-3 w-3" /> : <X className="h-3 w-3" />}
           </IconActionButton>
@@ -222,7 +206,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             pressed={entry.trajectoryVisible}
             aria-checked={entry.trajectoryVisible}
             aria-label={`${entry.label} 轨迹`}
-            title={pin ? shortcutHint('trajectory') : '显示/隐藏原始轨迹'}
+            title={shortcutHint('trajectory')}
             className="h-5 gap-1 rounded-full px-2 text-[11px]"
             onClick={() => onUpdateEntry(flightKey, { trajectoryVisible: !entry.trajectoryVisible })}
           >
@@ -241,7 +225,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             pressed={hasPath && entry.pathVisible}
             aria-checked={entry.pathVisible}
             aria-label={`${entry.label} 路径`}
-            title={hasPath ? pin ? shortcutHint('path') : '显示/隐藏匹配路径' : '尚无匹配路径'}
+            title={hasPath ? shortcutHint('path') : '尚无匹配路径'}
             disabled={!hasPath}
             className="h-5 gap-1 rounded-full px-2 text-[11px]"
             onClick={() => hasPath && onUpdateEntry(flightKey, { pathVisible: !entry.pathVisible })}
@@ -260,7 +244,6 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
         <div className="flex items-center gap-0.5">
           <RailFlightStandPopover
             flightKey={flightKey}
-            captureRetained={captureRetained}
             label={entry.label}
             standOptions={standOptions}
           />

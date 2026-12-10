@@ -233,13 +233,13 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
           }}
           onFlightClick={key => {
             onOpenLeftRail();
-            if (useFlightInspectionStore.getState().active) useFlightInspectionStore.getState().select(key);
-            else mapActions.highlightFlight({ key });
+            useFlightInspectionStore.getState().select(key);
+            mapActions.highlightFlight({ key });
           }}
           onRouteClick={routeId => {
             onOpenLeftRail();
-            if (useRouteTableInspectionStore.getState().active) useRouteTableInspectionStore.getState().select(routeId);
-            else mapActions.highlightRoute({ routeId });
+            useRouteTableInspectionStore.getState().select(routeId);
+            mapActions.highlightRoute({ routeId });
           }}
         />
       </Suspense>}

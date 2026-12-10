@@ -139,7 +139,7 @@ test('review shortcuts keep the current route and inspection stops at both bound
   await expect.poll(() => reviews.length).toBe(1);
   await expect(page.getByTestId('isolated-route')).toHaveText('R1');
   // Wait for the completed review, rather than an enabled button from the preceding render.
-  await expect(page.getByTestId('inspection-status')).toContainText('已通过');
+  await expect(page.getByText('已通过', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '通过路径 R1' })).toBeEnabled();
   await page.keyboard.press('x');
   await expect.poll(() => reviews.length).toBe(2);

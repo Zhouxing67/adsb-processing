@@ -1,3 +1,4 @@
+import { useMapDisplayStore } from '@/state/map/useMapDisplayStore';
 import { useEffect, useRef, useState } from 'react';
 import type { MapFlightEntry } from '@/api/types';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
@@ -13,7 +14,7 @@ import type { useFlightPanelController } from './useFlightPanelController';
 
 type Controller = ReturnType<typeof useFlightPanelController>;
 interface Queue {
-  active: boolean; currentKey: string | null; showAllPage: boolean; entries: Map<string, MapFlightEntry>;
+  keys: string[]; tableSource: boolean; loading: boolean; active: boolean; currentKey: string | null; showAllPage: boolean; entries: Map<string, MapFlightEntry>;
   select(key: string): void; focus(key: string): void; showAll(): void; stop(): void;
   changePage(delta: -1 | 1): void;
   updateVisibility(key: string, patch: { trajectoryVisible?: boolean; pathVisible?: boolean }): void;
@@ -25,12 +26,13 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const { updateIssues } = useMatchIssueMutation();
   const busyIssue = useRef(false);
   const [editorKey, setEditorKey] = useState<string | null>(null);
-  const keys = controller.displayRows.map(({ item }) => item.flight_key);
+  const keys = queue.keys;
+  const category = useMapDisplayStore(store => store.category);
   const editorAvailable = queue.active && keys.includes(editorKey ?? '');
   useEffect(() => { if (!editorAvailable) setEditorKey(null); }, [editorAvailable]);
   const key = queue.showAllPage ? null : queue.currentKey;
   const entry = key ? queue.entries.get(key) : undefined;
-  const ready = Boolean(key) && !controller.loading;
+  const ready = Boolean(key) && !queue.loading;
   const pin = async () => {
     if (!key || useMapLayerStore.getState().flightsLayer.entries.has(key)) return;
     try {
@@ -51,8 +53,8 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
     if (advance) { const next = keys[keys.indexOf(key) + 1]; if (next) queue.select(next); }
   };
   useKeyboardShortcuts([
-    ...inspectionNavigation({ ...queue, keys, currentKey: key, loading: controller.loading,
-      page: controller.catalogue?.page, totalPages: controller.catalogue?.total_pages }),
+    ...inspectionNavigation({ ...queue, keys, currentKey: key, loading: queue.loading,
+      page: queue.tableSource ? controller.catalogue?.page : 0, totalPages: queue.tableSource ? controller.catalogue?.total_pages : 0 }),
     shortcut('pin', () => void pin(), ready && !useMapLayerStore.getState().flightsLayer.entries.has(key ?? '')),
     shortcut('issue', () => void issue(), ready),
     shortcut('stand', () => setEditorKey(key), ready),
@@ -60,6 +62,6 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
     shortcut('trajectory', () => { if (key && entry) queue.updateVisibility(key, { trajectoryVisible: !entry.trajectoryVisible }); }, ready && Boolean(entry)),
     shortcut('path', () => { if (key && entry) queue.updateVisibility(key, { pathVisible: !entry.pathVisible }); }, ready && Boolean(entry?.geometry.path)),
     shortcut('mark', () => mark(false), ready && standActive), shortcut('markNext', () => mark(true), ready && standActive),
-  ], { scope: 'inspection', contexts: ['flights', 'map'], enabled: queue.active && !topologyOpen });
+  ], { scope: 'inspection', contexts: ['flights', ...(category === 'flights' ? ['map'] : [])], enabled: queue.active && !topologyOpen });
   return { editorKey: editorAvailable ? editorKey : null, closeEditor: () => setEditorKey(null) };
 }

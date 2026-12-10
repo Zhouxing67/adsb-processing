@@ -1,3 +1,4 @@
+import { InspectionSourceSwitch } from '@/components/ui/inspection-stepper';
 import type { RouteTableInspection } from './useRouteTableInspection';
 import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import type { RouteItem } from '@/api/types';
@@ -103,10 +104,10 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
   const { mapRoutes, data, loading, batch, sort } = ctrl;
   const tableRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!inspection?.active || !inspection.currentRouteId) return;
+    if (!inspection?.currentRouteId) return;
     Array.from(tableRef.current?.querySelectorAll<HTMLElement>('tr[data-route-id]') ?? [])
       .find(row => row.dataset.routeId === inspection.currentRouteId)?.scrollIntoView({ block: 'nearest' });
-  }, [inspection?.active, inspection?.currentRouteId]);
+  }, [inspection?.currentRouteId]);
   const anomalyCount = routeAnomalyResult?.anomalous_count ?? 0;
 
   return (
@@ -120,7 +121,8 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
             <ClearGraphRoutesButton key={data.current_graph_id} graphId={data.current_graph_id}
               disabled={loading || Boolean(batch.addingProgress) || Boolean(batch.confirmDialog) || Boolean(ctrl.busyRouteId) || ctrl.savingReview || ctrl.batchSavingReview || ctrl.detectingAnomalies}
               onCleared={() => { batch.clearSelection(); ctrl.setPage(1); }} />
-            {inspection && <Button size="sm" variant="outline" onClick={() => inspection.active ? inspection.stop() : inspection.start()}>{inspection.active ? '退出巡检' : '巡检路径'}</Button>}
+            {inspection && <InspectionSourceSwitch source={inspection.source} label="路径数据源" onTable={() => inspection.start()} onManual={inspection.stop} />}
+            {ctrl.displayRows.some(row => row.retained) && <Button size="xs" variant="ghost" onClick={ctrl.clearRetained}>清除暂留</Button>}
             {anomalyCount > 0 && (
               <Button
                 variant={anomaliesOpen ? 'secondary' : 'outline'}
@@ -240,12 +242,14 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                   <TableRow
                     key={item.route_id}
                     data-route-id={item.route_id}
-                    data-current={inspection?.active && inspection.currentRouteId === item.route_id}
+                    data-current={inspection && inspection.currentRouteId === item.route_id}
                     onClick={event => {
-                      if (inspection?.active && !(event.target as HTMLElement).closest('button,input,a,[role="checkbox"],[role="combobox"]')) inspection.select(item.route_id);
+                      if (inspection && !(event.target as HTMLElement).closest('button,input,a,[role="checkbox"],[role="combobox"]')) {
+                        if (inspection.source === 'table') inspection.select(item.route_id); else inspection.start(item.route_id);
+                      }
                     }}
                     data-state={onMap || checked ? 'selected' : undefined}
-                    className={inspection?.active && inspection.currentRouteId === item.route_id ? "group bg-primary/10" : retained ? "group text-muted-foreground" : "group"}
+                    className={inspection && inspection.currentRouteId === item.route_id ? "group bg-primary/10" : retained ? "group text-muted-foreground" : "group"}
                   >
                     <TableCell>
                       <Checkbox

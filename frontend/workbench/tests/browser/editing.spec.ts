@@ -7,7 +7,7 @@ test('graph editor is a single React application and edits properties', async ({
   await expect(page.getByText('2 个节点，1 条边')).toBeVisible();
   await page.getByRole('button', { name: '编辑图', exact: true }).click();
   await expect(page.getByRole('navigation', { name: '编辑工具' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /删除 \/ 简化/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^删除/ })).toBeVisible();
   expect(requests).not.toContain('/api/flights');
   await page.getByRole('button', { name: /搜索/ }).click();
   await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1—2[0]');

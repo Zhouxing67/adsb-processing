@@ -6,8 +6,8 @@ import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { routeQueryKeys, routeFlightsOptions } from '@/api/routeQueries';
-import { useResolvedMapRoutes } from '@/state/map/useMapLayerStore';
+import { routeQueryKeys, routeFlightsOptions, routeGeometryOptions } from '@/api/routeQueries';
+import { useMapLayerStore, useResolvedMapRoutes } from '@/state/map/useMapLayerStore';
 import { mapActions } from '@/state/map/mapActions';
 import { FlightPanel } from '@/features/flights/FlightPanel';
 
@@ -20,7 +20,9 @@ export function RetainedHarness() {
     mapActions.setRoute({ routeId: 'R', value: { label: 'R' } });
     return () => mapActions.clearRoutes();
   }, []);
-  const routes = useResolvedMapRoutes();
+  const metadata = useMapLayerStore(store => store.routesLayer.entries);
+  useQuery(routeGeometryOptions('R'));
+  const routes = useResolvedMapRoutes(metadata);
   const support = useQuery(routeFlightsOptions('R'));
   const list = useQuery({ queryKey: routeQueryKeys.library({}), queryFn: () => api.routes({}) });
   return <>
@@ -29,8 +31,8 @@ export function RetainedHarness() {
     <output data-testid="list-support">{list.data?.items[0]?.flight_count}</output>
     <output data-testid="retained-focus-seq">{inspection.projection?.focusRequest?.seq ?? 0}</output>
     <output data-testid="retained-inspection-key">{inspection.currentKey}</output>
-    <aside data-testid="retained-inspection-rail">{inspection.active && <MapSelectionRail flightInspection={inspection} state={{ ...state!, edges: state?.edges ?? { type: 'FeatureCollection', features: [] } }}
-          layers={{} as never} onLayers={() => {}} submitMatches={noop} splitView onOpenDetail={noop} />}</aside>
+    <aside data-testid="retained-inspection-rail">{<MapSelectionRail flightInspection={inspection} state={{ ...state!, edges: state?.edges ?? { type: 'FeatureCollection', features: [] } }}
+          layers={{} as never} onLayers={() => {}} splitView onOpenDetail={noop} />}</aside>
     <div style={{ position: 'relative', height: 700 }}>
       <FlightPanel controller={controller} inspection={inspection} tracking={false} progress={null} submitMatches={noop} onOpenDetail={noop} />
     </div>

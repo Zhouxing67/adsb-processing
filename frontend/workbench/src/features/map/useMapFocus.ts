@@ -1,6 +1,6 @@
 import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
 import type { MutableRefObject } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   clampDeckZoom,
   createEmptyBounds,
@@ -17,6 +17,7 @@ interface MapFocusOptions
     MapViewProps,
     'focusRouteRequest' | 'focusFlightRequest' | 'focusFeatureRequest' | 'observationLocation'
   > {
+  restored?: boolean;
   flightFocusEntries?: Map<string, MapFlightEntry>;
   routeFocusEntries?: Map<string, MapRouteEntry>;
   routeFocusScope?: string; flightFocusScope?: string;
@@ -34,6 +35,7 @@ const routeGeometry = (entry: MapRouteEntry) => entry.geometry.path;
 const flightGeometry = (entry: MapFlightEntry) => entry.geometry.flight;
 
 export function useMapFocus({
+  restored = false,
   flightFocusEntries, routeFocusEntries,
   routeFocusScope = 'manual', flightFocusScope = 'manual',
   routeFocusEnabled = true, flightFocusEnabled = true,
@@ -50,13 +52,16 @@ export function useMapFocus({
   observationLocation,
 }: MapFocusOptions) {
   useTrafficFocus({ entries: routesRef.current, targetEntries: routeFocusEntries, request: focusRouteRequest, fitVersion: fitRoutesVersion,
-    scope: routeFocusScope, enabled: routeFocusEnabled, getGeometry: routeGeometry,
+    scope: routeFocusScope, enabled: routeFocusEnabled, getGeometry: routeGeometry, restored,
     zoomLocked: zoomLockedRef, getViewportSize, updateCamera, singleMaxZoom: 19, allMaxZoom: 18 });
   useTrafficFocus({ entries: flightsRef.current, targetEntries: flightFocusEntries, request: focusFlightRequest, fitVersion: fitMapVersion,
-    scope: flightFocusScope, enabled: flightFocusEnabled, getGeometry: flightGeometry,
+    scope: flightFocusScope, enabled: flightFocusEnabled, getGeometry: flightGeometry, restored,
     zoomLocked: zoomLockedRef, getViewportSize, updateCamera, singleMaxZoom: 20, allMaxZoom: 19 });
 
+  const previousFeature = useRef(restored ? focusFeatureRequest : undefined);
   useEffect(() => {
+    if (previousFeature.current === focusFeatureRequest) return;
+    previousFeature.current = focusFeatureRequest;
     if (!focusFeatureRequest) return;
     const { feature } = focusFeatureRequest;
     if (feature.geometry.type === 'Point') {
@@ -89,7 +94,10 @@ export function useMapFocus({
     updateCamera(() => next);
   }, [focusFeatureRequest, zoomLockedRef, getViewportSize, updateCamera]);
 
+  const previousLocation = useRef(restored ? observationLocation : undefined);
   useEffect(() => {
+    if (previousLocation.current === observationLocation) return;
+    previousLocation.current = observationLocation;
     if (!observationLocation) return;
     const [lat, lng] = observationLocation;
     updateCamera(current => ({

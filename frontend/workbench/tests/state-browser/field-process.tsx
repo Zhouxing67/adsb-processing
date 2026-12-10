@@ -1,3 +1,4 @@
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useState } from 'react';
 import { RailFlightStandPopover } from '@/features/flights/RailFlightStandPopover';
 import { RailStandAssignPanel } from '@/features/flights/RailStandAssignPanel';
@@ -19,7 +20,7 @@ export function FieldProcessHarness() {
   });
   const queued = useStandAssignStore(store => store.queuedKeys);
   const entries = useMapLayerStore(store => store.flightsLayer.entries);
-  const isolated = useMapLayerStore(store => store.flightsLayer.isolatedKey);
+  const isolated = useFlightInspectionStore(store => store.currentKey);
   const error = useStatusStore(store => store.error);
   return <>
     <RailFlightStandPopover flightKey="A" label="A" standOptions={['009', '010']} />

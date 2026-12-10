@@ -1,104 +1,104 @@
 import { selectMapCategory } from '@/state/map/useMapDisplayStore';
 import { useRouteInspectionShortcuts } from './useRouteInspectionShortcuts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { routeGeometryOptions, routeQueryKeys } from '@/api/routeQueries';
 import { formatRouteOd } from '@/domain/features';
 import { useMapEntries } from '@/features/map/useMapEntries';
-import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
-import { useResolvedMapRoutes, type MapRouteMeta } from '@/state/map/useMapLayerStore';
-import type { FocusRequest } from '@/state/map/mapLayerCollection';
+import { useMapLayerStore, useResolvedMapRoutes, type MapRouteMeta } from '@/state/map/useMapLayerStore';
 import { showError } from '@/state/notifications/useStatusStore';
 import type { useRouteLibraryController } from './useRouteLibraryController';
 
 export function useRouteTableInspection(controller: ReturnType<typeof useRouteLibraryController>, openLayout: () => void) {
   const visible = useRouteTableInspectionStore(store => store.visible);
-  const active = useRouteTableInspectionStore(store => store.active);
+  const tableSource = useRouteTableInspectionStore(store => store.active);
+  const source = tableSource ? 'table' : 'manual';
+  const manual = useMapLayerStore(store => store.routesLayer);
   const currentRouteId = useRouteTableInspectionStore(store => store.currentRouteId);
   const showAllPage = useRouteTableInspectionStore(store => store.showAllPage);
   const visibility = useRouteTableInspectionStore(store => store.visibility);
   const client = useQueryClient();
   const { loadRoutesBatch } = useMapEntries();
   const rows = controller.displayRows;
-  const ids = useMemo(() => rows.map(({ item }) => item.route_id), [rows]);
+  const ids = useMemo(() => tableSource ? rows.map(({ item }) => item.route_id)
+    : [...manual.entries].sort((a, b) => a[1].slot - b[1].slot).map(([key]) => key), [tableSource, rows, manual.entries]);
+  const loading = tableSource && controller.loading;
   const currentIndex = ids.indexOf(currentRouteId ?? '');
-  const latest = useRef({ rows, loading: controller.loading });
-  latest.current = { rows, loading: controller.loading };
+  const latest = useRef({ ids, loading });
+  latest.current = { ids, loading };
   const single = useQuery({ ...routeGeometryOptions(currentRouteId ?? ''),
-    enabled: active && !showAllPage && currentIndex >= 0 && !controller.loading });
+    enabled: !showAllPage && currentIndex >= 0 && !loading });
   const batch = useQuery({ queryKey: routeQueryKeys.inspectionPage(ids),
-    enabled: active && showAllPage && ids.length > 0 && !controller.loading,
+    enabled: showAllPage && ids.length > 0 && !loading,
     queryFn: async ({ signal }) => {
       const missing = ids.filter(id => !client.getQueryData(routeQueryKeys.geometry(id))
         || client.getQueryState(routeQueryKeys.geometry(id))?.isInvalidated);
       await loadRoutesBatch(missing.map(route_id => ({ route_id })), signal);
       return true;
     }, staleTime: 0 });
-  const metadata = useMemo(() => new Map(rows.map(({ item }, slot): [string, MapRouteMeta] => [item.route_id,
-    { label: formatRouteOd(item), slot, visible: visibility[item.route_id] ?? true }])), [rows, visibility]);
+  const metadata = useMemo(() => {
+    const base: Map<string, MapRouteMeta> = tableSource ? new Map(rows.map(({ item }, slot) => [item.route_id,
+      { label: formatRouteOd(item), slot, visible: true }])) : manual.entries;
+    return new Map([...base].map(([id, meta]) => [id, { ...meta, visible: visibility[id] ?? meta.visible }]));
+  }, [tableSource, rows, manual.entries, visibility]);
   const entries = useResolvedMapRoutes(metadata);
   const visibleRoutes = useMemo(() => new Map([...entries].filter(([id, entry]) => visible && entry.visible && (showAllPage || id === currentRouteId))),
     [entries, visible, showAllPage, currentRouteId]);
-  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
+  const focusRequest = useRouteTableInspectionStore(store => store.focusRequest);
+  const fitVersion = useRouteTableInspectionStore(store => store.fitVersion);
   const focus = useCallback((key: string, reveal = true) => {
     if (reveal) {
       focused.current = key;
       selectMapCategory('routes');
       useRouteTableInspectionStore.setState({ visible: true });
     }
-    setFocusRequest(previous => ({ key, seq: (previous?.seq ?? 0) + 1 }));
+    useRouteTableInspectionStore.getState().focus(key);
   }, []);
-  useEffect(() => { if (!active) setFocusRequest(null); }, [active]);
   const focused = useRef<string | null>(null);
-  useEffect(() => { if (!active) focused.current = null; }, [active]);
+  useEffect(() => { focused.current = null; }, [source]);
   useEffect(() => {
-    if (!active || !currentRouteId || !entries.has(currentRouteId) || focused.current === currentRouteId) return;
+    if (!currentRouteId || !entries.has(currentRouteId) || focused.current === currentRouteId) return;
     focused.current = currentRouteId;
     focus(currentRouteId, false);
-  }, [active, currentRouteId, entries, focus]);
+  }, [currentRouteId, entries, focus]);
   useEffect(() => {
-    if (!active) return;
-    const { inspectedRouteId, comparisonRouteId, comparisonFlightKeys, selectedComparisonKey } = useRouteInspectionStore.getState();
-    return () => useRouteInspectionStore.setState({ inspectedRouteId, comparisonRouteId, comparisonFlightKeys, selectedComparisonKey });
-  }, [active]);
-  useEffect(() => {
-    if (!active || !currentRouteId) return;
+    if (!currentRouteId) return;
     const state = useRouteInspectionStore.getState();
     if (state.inspectedRouteId !== null && state.inspectedRouteId !== currentRouteId) routeInspectionActions.inspectFlights(currentRouteId);
     if (state.autoOverlayOnStep) routeInspectionActions.selectComparison(currentRouteId, null);
     else if (state.comparisonRouteId && state.comparisonRouteId !== currentRouteId) routeInspectionActions.clearComparison();
-  }, [active, currentRouteId]);
+  }, [currentRouteId]);
   useEffect(() => {
-    if (!active || controller.loading || ids.includes(currentRouteId ?? '')) return;
+    if (loading || ids.includes(currentRouteId ?? '')) return;
     const next = ids[0] ?? null;
     if (next === currentRouteId) return;
     useRouteTableInspectionStore.getState().select(next);
     if (showAllPage) useRouteTableInspectionStore.getState().showAll();
-  }, [active, controller.loading, ids, currentRouteId, showAllPage]);
+  }, [loading, ids, currentRouteId, showAllPage]);
   const error = showAllPage ? batch.error : single.error;
-  useEffect(() => { if (active && error) showError(error.message); }, [active, error]);
+  useEffect(() => { if (error) showError(error.message); }, [error]);
   const start = useCallback((id?: string) => {
     selectMapCategory('routes');
-    useFlightInspectionStore.getState().stop();
     openLayout();
     useRouteTableInspectionStore.getState().start(id);
   }, [openLayout]);
   const select = useCallback((id: string) => {
-    if (!latest.current.loading && latest.current.rows.some(({ item }) => item.route_id === id)) useRouteTableInspectionStore.getState().select(id);
+    if (!latest.current.loading && latest.current.ids.includes(id)) useRouteTableInspectionStore.getState().select(id);
   }, []);
   const step = (delta: -1 | 1) => { const id = ids[currentIndex < 0 ? 0 : currentIndex + delta]; if (id) select(id); };
   const changePage = (delta: -1 | 1) => {
     const page = controller.page + delta;
-    if (!controller.loading && page >= 1 && page <= (controller.data?.total_pages ?? 0)) controller.setPage(page);
+    if (tableSource && !loading && page >= 1 && page <= (controller.data?.total_pages ?? 0)) controller.setPage(page);
   };
-  useRouteInspectionShortcuts({ active, currentRouteId, showAllPage, select, focus, changePage,
-    showAll: useRouteTableInspectionStore.getState().showAll, stop: useRouteTableInspectionStore.getState().stop }, controller);
-  const projection = useMemo(() => active ? { visibleRoutes, entries, visible, focusRequest } : undefined, [active, entries, visibleRoutes, visible, focusRequest]);
-  return { active, currentRouteId, currentIndex, showAllPage, rows, entries, projection, focus, start, select, step, changePage,
-    showAll: useRouteTableInspectionStore.getState().showAll, stop: useRouteTableInspectionStore.getState().stop,
-    page: controller.data?.page ?? 0, totalPages: controller.data?.total_pages ?? 0, loading: controller.loading,
+  useRouteInspectionShortcuts({ active: ids.length > 0, keys: ids, tableSource, loading, currentRouteId, showAllPage, select, focus, changePage,
+    showAll: useRouteTableInspectionStore.getState().showAll, stop: useRouteTableInspectionStore.getState().showAll }, controller);
+  const projection = useMemo(() => ({ visibleRoutes, entries, visible, focusRequest, fitVersion, source }), [entries, visibleRoutes, visible, focusRequest, fitVersion, source]);
+  return { source, keys: ids, currentRouteId, currentIndex, showAllPage, rows, entries, projection, focus, start, select, step, changePage,
+    showAll: useRouteTableInspectionStore.getState().showAll,
+    stop: () => { selectMapCategory('routes'); useRouteTableInspectionStore.getState().stop(); openLayout(); },
+    page: controller.data?.page ?? 0, totalPages: controller.data?.total_pages ?? 0, loading,
     review: controller.applyReview, savingReview: controller.savingReview,
     error, retry: () => void (showAllPage ? batch.refetch() : single.refetch()) };
 }

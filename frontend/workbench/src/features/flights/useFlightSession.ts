@@ -1,3 +1,9 @@
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
+import { mapActions } from '@/state/map/mapActions';
+import { selectMapCategory } from '@/state/map/useMapDisplayStore';
+import { useObservationStore } from '@/state/map/useObservationStore';
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { api } from '@/api/client';
 import { flightDetailOptions, flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
 import type { MatchStatus } from '@/api/types';
@@ -12,7 +18,16 @@ import { useMatchPolling } from './useMatchPolling';
 export function useFlightSession(enabled: boolean) {
   const queryClient = useQueryClient();
 
-  const [detailKey, setDetailKey] = useState<string | null>(null);
+  const currentKey = useFlightInspectionStore(store => store.currentKey);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const detailKey = detailOpen ? currentKey : null;
+  const observationFocus = useObservationStore(store => store.focusSequence);
+  useEffect(() => { if (observationFocus) setDetailOpen(true); }, [observationFocus]);
+  useKeyboardShortcuts([shortcut('observationNumbers', () => useObservationStore.setState(state => ({ showNumbers: !state.showNumbers })))],
+    { enabled: enabled && Boolean(currentKey), contexts: ['map', 'observations'] });
+  useEffect(() => {
+    useObservationStore.setState({ flightKey: enabled ? currentKey : null, selectedId: null, targetIndex: null, busy: false, focusSequence: 0 });
+  }, [currentKey, enabled]);
   const detailRequestRef = useRef(0);
   useEffect(() => () => { detailRequestRef.current += 1; }, []);
   const [progress, setProgress] = useState<MatchStatus['progress'] | null>(null);
@@ -27,13 +42,20 @@ export function useFlightSession(enabled: boolean) {
   const openFlightDetail = useCallback(
     async (flightKey: string, onError?: (message: string) => void) => {
       const request = ++detailRequestRef.current;
+      if (useFlightInspectionStore.getState().currentKey !== flightKey) {
+        const existing = useMapLayerStore.getState().flightsLayer.entries.get(flightKey);
+        mapActions.setFlight({ key: flightKey, value: existing ?? { label: flightKey, trajectoryVisible: true, pathVisible: true } });
+        useFlightInspectionStore.getState().stop();
+      }
+      selectMapCategory('flights');
+      useFlightInspectionStore.getState().select(flightKey);
       try {
         await queryClient.fetchQuery(flightDetailOptions(flightKey));
-        if (request !== detailRequestRef.current) return;
-        setDetailKey(flightKey);
+        if (request !== detailRequestRef.current || useFlightInspectionStore.getState().currentKey !== flightKey) return;
+        setDetailOpen(true);
         navigateTo('observations');
       } catch (failure) {
-        if (request !== detailRequestRef.current) return;
+        if (request !== detailRequestRef.current || useFlightInspectionStore.getState().currentKey !== flightKey) return;
         const message = failure instanceof Error ? failure.message : '详情加载失败';
         if (onError) onError(message);
         else showError(message);
@@ -43,7 +65,8 @@ export function useFlightSession(enabled: boolean) {
   );
 
   const handleComplete = useCallback(async () => {
-    const mappedKeys = [...useMapLayerStore.getState().flightsLayer.entries.keys()];
+    const current = useFlightInspectionStore.getState().currentKey;
+    const mappedKeys = [...new Set([...useMapLayerStore.getState().flightsLayer.entries.keys(), ...(current ? [current] : [])])];
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),

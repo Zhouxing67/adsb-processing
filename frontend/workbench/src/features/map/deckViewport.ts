@@ -4,15 +4,8 @@ import type { SelectedFeature, SourceEdgeFeature } from '@/api/types';
 export const DECK_MIN_ZOOM = 2;
 export const DECK_MAX_ZOOM = 25;
 
-export interface MapCameraState {
-  longitude: number;
-  latitude: number;
-  zoom: number;
-  pitch: number;
-  bearing: number;
-  minZoom: number;
-  maxZoom: number;
-}
+import type { MapCameraState } from '@/domain/mapCamera';
+export type { MapCameraState } from '@/domain/mapCamera';
 
 export interface GeoBounds2D {
   minLng: number;
@@ -21,7 +14,16 @@ export interface GeoBounds2D {
   maxLat: number;
 }
 
+export interface ObservationPick {
+  kind: 'observation';
+  hoverId: string;
+  observationId: string;
+  position: [number, number];
+  tooltip: string;
+}
+
 export type DeckPickItem =
+  | ObservationPick
   | { kind: 'graph-feature'; feature: SelectedFeature; tooltip: string; hoverId: string }
   | { kind: 'source-edge'; feature: SourceEdgeFeature; tooltip: string; hoverId: string }
   | { kind: 'flight'; key: string; tooltip: string; hoverId: string; comparison?: boolean }

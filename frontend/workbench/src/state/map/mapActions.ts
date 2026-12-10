@@ -1,3 +1,5 @@
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
+import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { selectMapCategory } from './useMapDisplayStore';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
@@ -40,7 +42,51 @@ function applyMapAction(action: MapLayerAction) {
   if (['focus-flight', 'fit-map-flights', 'highlight-flight'].includes(action.type)) selectMapCategory('flights');
   if (['focus-route', 'fit-map-routes', 'highlight-route'].includes(action.type)) selectMapCategory('routes');
   const before = useMapLayerStore.getState();
-  before.dispatchMapLayer(action);
+  switch (action.type) {
+    case 'map-flight': case 'map-flights-batch': case 'replace-map-flights-batch':
+    case 'remove-map-flights-batch': case 'clear-map-flights': case 'highlight-flight':
+    case 'map-route': case 'map-routes-batch': case 'replace-map-routes-batch':
+    case 'remove-map-routes-batch': case 'clear-map-routes': case 'highlight-route':
+      before.dispatchMapLayer(action);
+  }
+  const flights = useFlightInspectionStore.getState();
+  const routes = useRouteTableInspectionStore.getState();
+  switch (action.type) {
+    case 'map-flight':
+      if (action.value && !before.flightsLayer.entries.has(action.key)) { flights.stop(); flights.select(action.key); }
+      break;
+    case 'map-flights-batch':
+      if (action.entries.length) { flights.stop(); flights.showAll(); }
+      break;
+    case 'replace-map-flights-batch':
+      flights.stop();
+      if (action.isolateFirst && action.entries.length) flights.select(action.entries[0].key);
+      else flights.fit();
+      break;
+    case 'isolate-flight':
+      flights.stop(); if (action.key) flights.select(action.key); else flights.showAll(); break;
+    case 'focus-flight':
+      flights.stop(); flights.select(action.key); flights.focus(action.key); break;
+    case 'fit-map-flights': flights.fit(); break;
+    case 'toggle-map-flights-group': flights.toggleVisible(); break;
+    case 'map-route':
+      if (action.value && !before.routesLayer.entries.has(action.routeId)) { routes.stop(); routes.select(action.routeId); }
+      break;
+    case 'map-routes-batch':
+      if (action.entries.length) { routes.stop(); routes.showAll(); }
+      break;
+    case 'replace-map-routes-batch':
+      routes.stop();
+      if (action.isolateFirst && action.entries.length) routes.select(action.entries[0].routeId);
+      else routes.fit();
+      break;
+    case 'isolate-route':
+      routes.stop(); if (action.routeId) routes.select(action.routeId); else routes.showAll(); break;
+    case 'focus-route':
+      routes.stop(); routes.select(action.routeId); routes.focus(action.routeId); break;
+    case 'fit-map-routes': routes.fit(); break;
+    case 'toggle-map-routes-group': routes.toggleVisible(); break;
+  }
   clearComparisonForMapChange(action);
   const statusStore = useStatusStore.getState();
 
@@ -60,7 +106,7 @@ function applyMapAction(action: MapLayerAction) {
       statusStore.setStatus('已适配全部地图航班');
       break;
     case 'toggle-map-flights-group':
-      statusStore.setStatus(before.flightsLayer.visible ? '已隐藏地图航班图层' : '已显示地图航班图层');
+      statusStore.setStatus(flights.visible ? '已隐藏地图航班图层' : '已显示地图航班图层');
       break;
     case 'replace-map-routes-batch':
       if (!action.preserveView) navigateTo('map');
@@ -77,7 +123,7 @@ function applyMapAction(action: MapLayerAction) {
       statusStore.setStatus('已适配全部地图路径');
       break;
     case 'toggle-map-routes-group':
-      statusStore.setStatus(before.routesLayer.visible ? '已隐藏地图路径图层' : '已显示地图路径图层');
+      statusStore.setStatus(routes.visible ? '已隐藏地图路径图层' : '已显示地图路径图层');
       break;
     default:
       break;

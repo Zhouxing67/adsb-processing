@@ -11,7 +11,7 @@ import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { cn } from '@/lib/utils';
 
 function helpGroup(id: string | undefined, category: string | undefined) {
-  if (['all', 'restore', 'focus', 'pin', 'pinPage', 'trajectory', 'path', 'compare', 'related'].includes(id ?? '')) return '地图查看';
+  if (['all', 'restore', 'focus', 'pin', 'pinPage', 'trajectory', 'path', 'compare', 'related', 'observationNumbers'].includes(id ?? '')) return '地图查看';
   if (['verify', 'reject', 'verifyNext', 'rejectNext', 'issue', 'stand', 'match'].includes(id ?? '')) return '审校处理';
   if (category === '机位修改') return '机位标记';
   if (category === '图编辑' || category === '编辑工具') return '图编辑';

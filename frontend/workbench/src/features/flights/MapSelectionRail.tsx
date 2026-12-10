@@ -2,7 +2,6 @@ import { useMapDisplayStore, selectMapCategory as setTab } from '@/state/map/use
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { shortcutHint } from '@/domain/shortcuts';
-import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { useRouteWorkspaceInspection } from '@/features/routes/RouteWorkspace';
 import { useMapEntries } from '@/features/map/useMapEntries';
@@ -12,15 +11,13 @@ import type { MapFlightEntry, WorkbenchState } from '@/api/types';
 import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { useNavigationStore } from '@/state/workbench/useNavigationStore';
 import { Eye, EyeSlash as EyeOff, Stack as Layers, Airplane as Plane, Path as Route, Tag } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
 
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
-import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-stepper';
-import { KeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { InspectionStepper, InspectionSourceSwitch, MapRailFooter } from '@/components/ui/inspection-stepper';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { isParkingEdgeFeature } from '@/domain/features';
@@ -31,18 +28,17 @@ import { useRailInspection } from '@/features/map/useRailInspection';
 import { cn } from '@/lib/utils';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import type { MapFlightMeta } from '@/state/map/useMapLayerStore';
-import { useMapLayerStore, useResolvedMapFlights, useResolvedMapRoutes } from '@/state/map/useMapLayerStore';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { MapFlightRailItem } from './MapFlightRailItem';
 import { MapRouteList } from './MapRouteList';
 import { RailStandAssignPanel } from './RailStandAssignPanel';
 
 interface MapSelectionRailProps {
-  flightInspection?: FlightInspection;
+  flightInspection: FlightInspection;
   state: WorkbenchState;
   layers: LayerSettings;
   onLayers(value: LayerSettings): void;
-  submitMatches(keys: string[], force: boolean): Promise<void>;
   splitView: boolean;
   activeClusterId?: number | null;
   onOpenDetail(flightKey: string): Promise<void>;
@@ -58,19 +54,14 @@ export function MapSelectionRail({
   activeClusterId,
   onOpenDetail,
   onFocusCluster,
-  submitMatches,
 }: MapSelectionRailProps) {
   const inspectionFlightsVisible = useFlightInspectionStore(store => store.visible);
   const inspectionRoutesVisible = useRouteTableInspectionStore(store => store.visible);
-  const inspectingFlights = useFlightInspectionStore(store => store.active);
-  const inspectingRoutes = useRouteTableInspectionStore(store => store.active);
   const routeInspection = useRouteWorkspaceInspection();
   const { issueKeys } = useMatchIssues();
   const { loadFlight } = useMapEntries();
-  const currentView = useNavigationStore(store => store.view);
   const { updateIssues } = useMatchIssueMutation();
   const flightsLayer = useMapLayerStore(store => store.flightsLayer);
-  const routesLayer = useMapLayerStore(store => store.routesLayer);
   const standAssign = useStandAssignStore(
     useShallow(store => ({
       active: store.active,
@@ -82,7 +73,6 @@ export function MapSelectionRail({
   const tab = useMapDisplayStore(store => store.category);
   const onlyCurrentCategory = useMapDisplayStore(store => store.onlyCurrentCategory);
   const [loadingDetailKey, setLoadingDetailKey] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState<Set<string>>(new Set());
   const [togglingIssue, setTogglingIssue] = useState<Set<string>>(new Set());
 
   const toggleIssue = async (key: string, label: string, reason?: string | null) => {
@@ -100,34 +90,9 @@ export function MapSelectionRail({
     }
   };
 
-  const matchFlight = async (key: string, label: string) => {
-    setSubmitting(current => new Set(current).add(key));
-    try {
-      await submitMatches([key], true);
-      showStatus(`已提交 ${label} 的路径匹配`);
-    } catch (failure) {
-      showError(failure instanceof Error ? failure.message : '匹配提交失败');
-    } finally {
-      setSubmitting(current => {
-        const next = new Set(current);
-        next.delete(key);
-        return next;
-      });
-    }
-  };
-
-  const resolvedFlights = useResolvedMapFlights();
-  const resolvedRoutes = useResolvedMapRoutes();
-
   const updateMapEntry = (key: string, patch: Partial<MapFlightMeta>) => {
-    if (flightInspection?.active) {
-      useFlightInspectionStore.getState().updateVisibility(key, patch);
-      return;
-    }
-    const entry = flightsLayer.entries.get(key);
-    if (entry) mapActions.setFlight({ key, value: { ...entry, ...patch } });
+    useFlightInspectionStore.getState().updateVisibility(key, patch);
   };
-
   const pinFlight = async (key: string, label: string) => {
     try {
       const value = await loadFlight({ flight_key: key, label });
@@ -138,6 +103,7 @@ export function MapSelectionRail({
   const openDetail = async (key: string) => {
     setLoadingDetailKey(key);
     try {
+      inspection.select(key);
       await onOpenDetail(key);
     } finally {
       setLoadingDetailKey(current => (current === key ? null : current));
@@ -154,99 +120,29 @@ export function MapSelectionRail({
     return [...refs].sort();
   }, [state.edges.features]);
 
-  const inspection = flightInspection?.active ? flightInspection : undefined;
-  const isolatedKey = inspection ? inspection.showAllPage ? null : inspection.currentKey : flightsLayer.isolatedKey;
-  const isolate = (key: string | null) => {
-    if (inspection) { if (key) inspection.select(key); else inspection.showAll(); }
-    else mapActions.isolateFlight({ key });
-  };
-  const sortedFlights = useMemo<Array<[string, MapFlightEntry]>>(() => inspection
+  const inspection = flightInspection;
+  const isolatedKey = inspection.showAllPage ? null : inspection.currentKey;
+  const isolate = (key: string | null) => { if (key) inspection.select(key); else inspection.showAll(); };
+  const sortedFlights = useMemo<Array<[string, MapFlightEntry]>>(() => inspection.source === 'table'
     ? inspection.rows.map(({ item }, slot) => [item.flight_key, inspection.entries.get(item.flight_key) ?? {
       label: String(item.flight_number || item.flight_id), slot, trajectoryVisible: true, pathVisible: true,
       geometry: { flight_key: item.flight_key, flight_id: item.flight_id,
         flight: { type: 'FeatureCollection', features: [] }, path: null, match: item.match },
     }])
-    : [...resolvedFlights].sort((a, b) => a[1].slot - b[1].slot), [inspection, resolvedFlights]);
+    : [...inspection.entries].sort((a, b) => a[1].slot - b[1].slot), [inspection]);
   const displayedFlights = useMemo(() => {
     if (!standAssign.active || standAssign.scopedKeys === null) return sortedFlights;
     const allowed = new Set(standAssign.scopedKeys);
     return sortedFlights.filter(([key]) => allowed.has(key));
   }, [sortedFlights, standAssign.active, standAssign.scopedKeys]);
   const displayedFlightKeys = useMemo(() => displayedFlights.map(([key]) => key), [displayedFlights]);
-  const sortedRoutes = useMemo(
-    () => [...resolvedRoutes].sort((a, b) => a[1].slot - b[1].slot),
-    [resolvedRoutes],
-  );
-
-  const toggleIsolatedFlightIssue = async () => {
-    const currentIndex = isolatedKey
-      ? displayedFlights.findIndex(([key]) => key === isolatedKey)
-      : -1;
-    if (currentIndex < 0) {
-      if (displayedFlights.length > 0) {
-        showStatus('请先单独显示一条航班，再按 I 切换异常归档');
-      }
-      return;
-    }
-    const [key, entry] = displayedFlights[currentIndex];
-    if (togglingIssue.has(key)) return;
-    await toggleIssue(key, entry.label, entry.geometry.match.error);
-  };
-
-  const toggleIsolatedStandQueue = (advance = false) => {
-    if (!standAssign.active || displayedFlights.length === 0) return;
-    const currentIndex = isolatedKey
-      ? displayedFlights.findIndex(([key]) => key === isolatedKey)
-      : -1;
-    if (currentIndex < 0) {
-      isolate(displayedFlights[0][0]);
-      return;
-    }
-    const [key] = displayedFlights[currentIndex];
-    if (advance) standAssignActions.setQueued(new Set([...useStandAssignStore.getState().queuedKeys, key]));
-    else standAssignActions.toggleQueued(key);
-    const nextIndex = currentIndex + 1;
-    if (advance && nextIndex < displayedFlights.length) {
-      isolate(displayedFlights[nextIndex][0]);
-    }
-  };
-
   const mapFlightInspection = useRailInspection({
     sortedEntries: displayedFlights,
     isolatedKey: isolatedKey,
     highlighted: flightsLayer.highlighted,
-    onIsolate: isolate,
-    onFocus: key => {
-      if (inspection) return;
-      if (standAssign.active && standAssign.viewLockedOnStand) return;
-      mapActions.focusFlight({ key, preserveView: splitView });
-    },
-    onFitAll: () => { if (!inspection) mapActions.fitFlights({ preserveView: splitView }); },
-    extraBindings: [
-      shortcut('issue', () => void toggleIsolatedFlightIssue()),
-      ...(standAssign.active
-        ? [shortcut('mark', () => toggleIsolatedStandQueue()), shortcut('markNext', () => toggleIsolatedStandQueue(true))]
-        : []),
-    ],
   });
 
-  const windowBounds = useMemo(() => {
-    const total = displayedFlights.length;
-    const limit = inspection ? total : 80;
-    if (total <= limit) return { start: 0, end: total };
-    if (mapFlightInspection.currentIndex >= 0) {
-      const start = Math.max(0, Math.min(mapFlightInspection.currentIndex - 20, total - limit));
-      return { start, end: Math.min(total, start + limit) };
-    }
-    return { start: 0, end: limit };
-  }, [inspection, displayedFlights.length, mapFlightInspection.currentIndex]);
-  const visibleFlights = useMemo(
-    () => displayedFlights.slice(windowBounds.start, windowBounds.end),
-    [displayedFlights, windowBounds],
-  );
-
-
-  const tabTitle = tab === 'flights' ? flightInspection?.active ? '航班巡检' : '地图航班' : tab === 'routes' ? routeInspection?.active ? '路径巡检' : '地图路径' : '机场网络与图层';
+  const tabTitle = tab === 'flights' ? '地图航班' : tab === 'routes' ? '地图路径' : '机场网络与图层';
 
   return (
     <aside data-shortcut-context="map" className="map-selection relative z-[900] col-start-1 row-start-2 flex h-full min-h-0 min-w-0 flex-col border-r border-border bg-muted">
@@ -254,9 +150,8 @@ export function MapSelectionRail({
         <strong className="truncate text-[15px] font-semibold text-foreground">{tabTitle}</strong>
         {tab === 'flights' && (
           <div className="flex items-center gap-1">
-            <span className="text-[11px] text-muted-foreground tabular-nums">{inspection ? displayedFlights.length : flightsLayer.entries.size}</span>
-            {inspection && <Button size="xs" variant="outline" onClick={inspection.stop}>退出巡检</Button>}
-            {flightInspection && !inspection && <Button size="xs" variant="outline" onClick={() => flightInspection.start()}>表格巡检</Button>}
+            <span className="text-[11px] text-muted-foreground tabular-nums">{displayedFlights.length}</span>
+            <InspectionSourceSwitch source={inspection.source} label="地图航班数据源" onTable={() => inspection.start()} onManual={inspection.stop} />
             <IconActionButton
               variant={standAssign.active ? 'secondary' : 'ghost'}
               size="icon-xs"
@@ -270,28 +165,28 @@ export function MapSelectionRail({
             <IconActionButton
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
-              label={(inspection ? inspectionFlightsVisible : flightsLayer.visible) ? '隐藏地图航班图层' : '显示地图航班图层'}
-              tooltip={(inspection ? inspectionFlightsVisible : flightsLayer.visible) ? '隐藏全部地图航班图层' : '显示全部地图航班图层'}
-              aria-pressed={inspection ? inspectionFlightsVisible : flightsLayer.visible}
-              onClick={() => inspection ? useFlightInspectionStore.getState().toggleVisible() : mapActions.toggleFlights()}
+              label={inspectionFlightsVisible ? '隐藏地图航班图层' : '显示地图航班图层'}
+              tooltip={inspectionFlightsVisible ? '隐藏全部地图航班图层' : '显示全部地图航班图层'}
+              aria-pressed={inspectionFlightsVisible}
+              onClick={() => useFlightInspectionStore.getState().toggleVisible()}
             >
-              {(inspection ? inspectionFlightsVisible : flightsLayer.visible) ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
+              {inspectionFlightsVisible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
             </IconActionButton>
           </div>
         )}
         {tab === 'routes' && (
           <div className="flex items-center gap-1">
-            <span className="text-[11px] text-muted-foreground tabular-nums">{routeInspection?.active ? routeInspection.rows.length : routesLayer.entries.size}</span>
-            {routeInspection && <Button size="xs" variant="outline" onClick={() => routeInspection.active ? routeInspection.stop() : routeInspection.start()}>{routeInspection.active ? '退出巡检' : '表格巡检'}</Button>}
+            <span className="text-[11px] text-muted-foreground tabular-nums">{routeInspection?.keys.length ?? 0}</span>
+            {routeInspection && <InspectionSourceSwitch source={routeInspection.source} label="地图路径数据源" onTable={() => routeInspection.start()} onManual={routeInspection.stop} />}
             <IconActionButton
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
-              label={(routeInspection?.active ? inspectionRoutesVisible : routesLayer.visible) ? '隐藏地图路径图层' : '显示地图路径图层'}
-              tooltip={(routeInspection?.active ? inspectionRoutesVisible : routesLayer.visible) ? '隐藏全部地图路径图层' : '显示全部地图路径图层'}
-              aria-pressed={routeInspection?.active ? inspectionRoutesVisible : routesLayer.visible}
-              onClick={() => routeInspection?.active ? useRouteTableInspectionStore.getState().toggleVisible() : mapActions.toggleRoutes()}
+              label={inspectionRoutesVisible ? '隐藏地图路径图层' : '显示地图路径图层'}
+              tooltip={inspectionRoutesVisible ? '隐藏全部地图路径图层' : '显示全部地图路径图层'}
+              aria-pressed={inspectionRoutesVisible}
+              onClick={() => useRouteTableInspectionStore.getState().toggleVisible()}
             >
-              {(routeInspection?.active ? inspectionRoutesVisible : routesLayer.visible) ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
+              {inspectionRoutesVisible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
             </IconActionButton>
           </div>
         )}
@@ -299,27 +194,17 @@ export function MapSelectionRail({
 
       {tab === 'flights' && (
         <>
-          <KeyboardShortcuts scope="inspection"
-            enabled={
-              !inspectingFlights && !inspectingRoutes && tab === 'flights' &&
-              (splitView || currentView === 'map') &&
-              (Boolean(inspection) || flightsLayer.visible) &&
-              (Boolean(inspection) || displayedFlights.length > 0)
-            }
-            contexts={['map']}
-            bindings={mapFlightInspection.bindings}
-          />
           {standAssign.active && (
-            <RailStandAssignPanel state={state} captureRetained={inspection?.captureRetained} displayedKeys={displayedFlightKeys} />
+            <RailStandAssignPanel state={state} displayedKeys={displayedFlightKeys} />
           )}
           <InspectionStepper
             total={displayedFlights.length}
             currentIndex={mapFlightInspection.currentIndex}
-            onPrev={() => mapFlightInspection.step(-1)}
-            onNext={() => mapFlightInspection.step(1)}
+            onPrev={() => inspection.step(-1)}
+            onNext={() => inspection.step(1)}
             showAllHint={shortcutHint('all')}
-            showAllShortcut={inspection ? null : 'Esc'}
-            onShowAll={mapFlightInspection.showAll}
+            showAllShortcut="Esc"
+            onShowAll={inspection.showAll}
           />
           {inspection?.error && <Button variant="outline" size="sm" onClick={inspection.retry}>重新加载航班</Button>}
           <ScrollArea className="min-h-0 flex-1 bg-background/60">
@@ -329,27 +214,20 @@ export function MapSelectionRail({
                   <EmptyDescription>尚无地图展示航班</EmptyDescription>
                 </Empty>
               )}
-              {windowBounds.start > 0 && (
-                <div className="px-2 py-1 text-center text-[11px] text-muted-foreground tabular-nums">
-                  上方已折叠 {windowBounds.start} 条
-                </div>
-              )}
-              {visibleFlights.map(([key, entry]) => (
+              {displayedFlights.map(([key, entry]) => (
                 <MapFlightRailItem
                   key={key}
-                  captureRetained={inspection?.captureRetained}
                   flightKey={key}
-                  onSelect={inspection ? () => { if (inspection.currentKey === key) inspection.focus(key); inspection.select(key); } : undefined}
+                  onSelect={() => { if (inspection.currentKey === key) inspection.focus(key); inspection.select(key); }}
                   onIsolate={() => isolate(isolatedKey === key ? null : key)}
                   onPin={() => void pinFlight(key, entry.label)}
-                  pin={Boolean(inspection)}
+                  pin={inspection.source === 'table'}
                   pinned={flightsLayer.entries.has(key)}
                   entry={entry}
                   isolated={isolatedKey === key}
                   highlighted={mapFlightInspection.flashingKey === key}
                   isIssue={issueKeys.has(key)}
                   togglingIssue={togglingIssue.has(key)}
-                  submitting={submitting.has(key)}
                   loadingDetail={loadingDetailKey === key}
                   denseMode={displayedFlights.length >= FLOW_CORRIDOR_THRESHOLD}
                   standAssignActive={standAssign.active}
@@ -357,20 +235,16 @@ export function MapSelectionRail({
                   standOptions={graphStandOptions}
                   setItemRef={mapFlightInspection.setItemRef}
                   onUpdateEntry={updateMapEntry}
-                  onMatchFlight={(flightKey, label) => void matchFlight(flightKey, label)}
+                  onMatchFlight={flightKey => inspection.match(flightKey)}
                   onToggleIssue={(flightKey, label, reason) => void toggleIssue(flightKey, label, reason)}
                   onOpenDetail={flightKey => void openDetail(flightKey)}
                 />
               ))}
-              {windowBounds.end < displayedFlights.length && (
-                <div className="px-2 py-1 text-center text-[11px] text-muted-foreground tabular-nums">
-                  其余 {displayedFlights.length - windowBounds.end} 条
-                </div>
-              )}
+
             </div>
           </ScrollArea>
 
-          {inspection ? <div className="flex justify-between border-t border-border p-2">
+          {inspection.source === 'table' ? <div className="flex justify-between border-t border-border p-2">
             <Button size="sm" variant="outline" disabled={inspection.loading || inspection.page <= 1} onClick={() => inspection.changePage(-1)}>上一页</Button>
             <Button size="sm" variant="outline" disabled={inspection.loading || inspection.page >= inspection.totalPages} onClick={() => inspection.changePage(1)}>下一页</Button>
           </div> : <MapRailFooter
@@ -383,7 +257,7 @@ export function MapSelectionRail({
         </>
       )}
 
-      {tab === 'routes' && <MapRouteList sortedRoutes={sortedRoutes} splitView={splitView} tableInspection={routeInspection?.active ? routeInspection : undefined} />}
+      {tab === 'routes' && routeInspection && <MapRouteList splitView={splitView} tableInspection={routeInspection} />}
 
       {tab === 'layers' && (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background/60">
@@ -425,8 +299,8 @@ export function MapSelectionRail({
       >
         {(
           [
-            { key: 'flights' as const, label: '航班', count: flightInspection?.active ? flightInspection.rows.length : flightsLayer.entries.size, icon: Plane },
-            { key: 'routes' as const, label: '路径', count: routeInspection?.active ? routeInspection.rows.length : routesLayer.entries.size, icon: Route },
+            { key: 'flights' as const, label: '航班', count: flightInspection.keys.length, icon: Plane },
+            { key: 'routes' as const, label: '路径', count: routeInspection?.keys.length ?? 0, icon: Route },
             { key: 'layers' as const, label: '图层', count: null, icon: Layers },
           ] as const
         ).map(item => {

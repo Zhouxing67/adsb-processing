@@ -2,6 +2,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 import { Deck, MapView as DeckMapView } from '@deck.gl/core';
 import type { MapRouteEntry } from '@/api/types';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
+import { useMapCameraStore } from '@/state/map/useMapCameraStore';
 import type { RouteComparisonTrajectory } from '@/api/types';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -24,6 +25,8 @@ import { useMapBoxSelect } from './useMapBoxSelect';
 import { useMapFocus } from './useMapFocus';
 import { useMapPreviewLayers } from './useMapPreviewLayers';
 import { useStandLabelRenderer } from './useStandLabelLayer';
+import { useObservationLayers } from './useObservationLayers';
+import { selectObservation } from '@/state/map/useObservationStore';
 
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
@@ -48,14 +51,15 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const labelCanvasRef = useRef<HTMLCanvasElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const deckRef = useRef<Deck<DeckMapView> | null>(null);
-  const cameraRef = useRef<MapCameraState>({ ...DEFAULT_CAMERA });
+  const restoredCamera = useRef(useMapCameraStore.getState().camera);
+  const cameraRef = useRef<MapCameraState>(restoredCamera.current ?? { ...DEFAULT_CAMERA });
   const sizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const initialBoundsRef = useRef<GeoBounds2D | null>(null);
-  const fittedRef = useRef(false);
+  const fittedRef = useRef(Boolean(restoredCamera.current));
   const layersRef = useRef<Layer[]>([]);
   const boxSelectDraggingRef = useRef(false);
 
-  const [deckZoom, setDeckZoom] = useState(DEFAULT_CAMERA.zoom);
+  const [deckZoom, setDeckZoom] = useState(cameraRef.current.zoom);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoveredTraffic, setHoveredTraffic] = useState<{ kind: 'route' | 'flight'; key: string } | null>(null);
   const [clickedTraffic, setClickedTraffic] = useState<{ kind: 'route' | 'flight'; key: string } | null>(null);
@@ -99,8 +103,12 @@ export const MapView = memo(function MapView(props: MapViewProps) {
 
   const syncDeckCamera = useCallback((next: MapCameraState) => {
     cameraRef.current = next;
+    useMapCameraStore.setState({ camera: next });
     const container = containerRef.current;
-    if (container) container.dataset.zoom = next.zoom.toFixed(2);
+    if (container) {
+      container.dataset.zoom = next.zoom.toFixed(2);
+      container.dataset.camera = JSON.stringify(next);
+    }
     const quantized = Math.round(next.zoom * 2) / 2;
     setDeckZoom(current => (current === quantized ? current : quantized));
     const deck = deckRef.current;
@@ -188,6 +196,10 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     (info: PickingInfo) => {
       const item = info.object as DeckPickItem | undefined;
       const coord = info.coordinate as [number, number] | undefined;
+      if (item?.kind === 'observation') {
+        selectObservation(item.observationId, true);
+        return;
+      }
       if (item?.kind === 'graph-feature') {
         featureHandler.current(item.feature, coord);
         return;
@@ -234,6 +246,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     const initialH = Math.max(1, container.clientHeight);
     sizeRef.current = { width: container.clientWidth, height: container.clientHeight };
     container.dataset.zoom = cameraRef.current.zoom.toFixed(2);
+    container.dataset.camera = JSON.stringify(cameraRef.current);
 
     const deck = new Deck({
       canvas,
@@ -275,10 +288,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       if (width <= 0 || height <= 0) return;
       if (!fittedRef.current && isValidBounds(initialBoundsRef.current)) {
         const fitted = fitBoundsToCamera(initialBoundsRef.current, width, height, { padding: 24 });
-        cameraRef.current = fitted;
-        container.dataset.zoom = fitted.zoom.toFixed(2);
-        const quantized = Math.round(fitted.zoom * 2) / 2;
-        setDeckZoom(current => (current === quantized ? current : quantized));
+        syncDeckCamera(fitted);
         fittedRef.current = true;
       }
       deck.setProps({
@@ -365,8 +375,9 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   }, [flights, routes]);
 
   const railHoveredTarget = useMapLayerStore(store => store.hoveredTarget);
+  const observation = useObservationLayers(flights);
   const traffic = useDeckTrafficLayers({
-    flights,
+    flights: observation.flights,
     routes,
     comparisonTrajectories,
     spreadRoutes,
@@ -394,8 +405,9 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       ...graphLayers.nodeLayers,
       ...traffic.layers,
       ...previewLayers,
+      ...observation.layers,
     ];
-  }, [graphLayers, traffic.layers, previewLayers]);
+  }, [graphLayers, traffic.layers, previewLayers, observation.layers]);
 
   useEffect(() => {
     layersRef.current = allLayers;
@@ -403,6 +415,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   }, [allLayers]);
 
   useMapFocus({
+    restored: Boolean(restoredCamera.current),
     routeFocusScope, flightFocusScope, routeFocusEnabled, flightFocusEnabled, flightFocusEntries, routeFocusEntries,
     routesRef,
     flightsRef,
@@ -429,10 +442,18 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   return (
     <div
       ref={containerRef}
+      tabIndex={0}
+      data-shortcut-context="map"
+      onPointerDown={event => {
+        if (!(event.target as HTMLElement).closest('button,input,select,textarea')) event.currentTarget.focus({ preventScroll: true });
+      }}
       id={mapId}
       className="map-canvas-container relative h-full w-full overflow-hidden select-none"
       aria-label="机场工作台地图"
       data-map-engine="deckgl"
+      data-selected-observation={observation.selectedId ?? undefined}
+      data-observation-numbers={observation.showNumbers}
+      data-observation-number-count={observation.numberCount}
       data-bulk-flights={traffic.isBulkFlights ? 'true' : 'false'}
       data-bulk-routes={traffic.isBulkRoutes ? 'true' : 'false'}
       data-origin-badges={String(traffic.originBadgeCount)}

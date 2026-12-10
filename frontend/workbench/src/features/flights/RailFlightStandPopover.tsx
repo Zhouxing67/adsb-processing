@@ -1,4 +1,3 @@
-import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { shortcutHint } from '@/domain/shortcuts';
 import { api } from '@/api/client';
 import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
@@ -18,7 +17,6 @@ import { useEffect, useMemo, useState } from 'react';
 interface RailFlightStandPopoverProps {
   defaultOpen?: boolean;
   onOpenChange?(open: boolean): void;
-  captureRetained?(key: string): () => void;
   flightKey: string;
   label: string;
   standOptions: string[];
@@ -27,11 +25,9 @@ interface RailFlightStandPopoverProps {
 export function RailFlightStandPopover({
   defaultOpen = false, onOpenChange,
   flightKey,
-  captureRetained,
   label,
   standOptions,
 }: RailFlightStandPopoverProps) {
-  const inspecting = useFlightInspectionStore(store => store.active);
   const [open, setOpen] = useState(defaultOpen);
   /** null = not yet chosen; '' = empty stand; non-empty = stand ref */
   const [value, setValue] = useState<string | null>(null);
@@ -40,7 +36,6 @@ export function RailFlightStandPopover({
   const [recommendations, setRecommendations] = useState<Awaited<ReturnType<typeof api.recommendStands>> | null>(null);
   const [recommendationError, setRecommendationError] = useState('');
   const process = useFlightFieldUpdateProcess(standFieldUpdate, {
-    prepare: () => captureRetained?.(flightKey),
     successMessage: (_result, request) => `已将 ${label} 机位修改为 ${request.value ?? '空机位'}`,
   });
   const saving = process.isPending;
@@ -106,7 +101,7 @@ export function RailFlightStandPopover({
           reveal="rail"
           className="h-5 w-5 [&_svg]:size-3"
           label={`修改 ${label} 机位`}
-          tooltip={inspecting ? shortcutHint('stand') : '修改机位'}
+          tooltip={shortcutHint('stand')}
         >
           <Pencil />
         </IconActionButton>

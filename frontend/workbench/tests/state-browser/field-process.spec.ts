@@ -38,8 +38,8 @@ test('shared process retains failed rail drafts, blocks duplicate writes and com
   await page.getByRole('button', { name: 'prepare map queue' }).click();
   await page.getByRole('button', { name: '提交', exact: true }).click();
   await expect(page.getByTestId('process-queue')).toBeEmpty();
-  await expect(page.getByTestId('process-map')).toHaveText('C');
-  await expect(page.getByTestId('process-isolated')).toHaveText('C');
+  await expect(page.getByTestId('process-map')).toHaveText('A,B,C');
+  await expect(page.getByTestId('process-isolated')).toHaveText('A');
   await page.getByRole('button', { name: 'partial and refresh failure' }).click();
   await expect(page.getByTestId('process-error')).toContainText('剩余批次失败：写入失败');
   await expect(page.getByTestId('process-error')).toContainText('已保存部分刷新失败');

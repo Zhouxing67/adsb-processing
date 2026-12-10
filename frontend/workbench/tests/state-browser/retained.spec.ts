@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 test('stand edits retain the updated excluded row without selection and refresh all route support counts', async ({ page }) => {
   let stand = '009';
   let count = 1;
+  let externalRefresh = false;
   const flight = (key: string) => ({
     flight_key: key, flight_id: key, flight_number: key, movement_type: 'departure',
     stand_position: key === 'A' ? stand : '009', effective_stand: key === 'A' ? stand : '009',
@@ -15,7 +16,7 @@ test('stand edits retain the updated excluded row without selection and refresh 
   await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1, stand_clusters: [], edges: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { aeroway: 'parking_position', ref: '010' }, geometry: { type: 'LineString', coordinates: [] } }] } } }));
   await page.route('**/api/match-issues', route => route.fulfill({ json: { flight_keys: [], count: 0 } }));
   await page.route('**/api/flights?**', route => route.fulfill({ json: {
-    items: (stand === '009' ? ['A', 'B'] : ['B', 'C']).map(flight),
+    items: (stand === '009' && !externalRefresh ? ['A', 'B'] : ['B', 'C']).map(flight),
     total: 2, total_pages: 1, page: 1, page_size: 20, graph_id: 'graph',
     stand_options: ['009', '010'], graph_stand_options: ['009', '010'], runway_options: ['01'], dataset_max_points: 100,
   } }));
@@ -39,8 +40,15 @@ test('stand edits retain the updated excluded row without selection and refresh 
     for (const key of ['map-support', 'panel-support', 'list-support']) await expect(page.getByTestId(key)).toHaveText(value);
   };
   await counts('1');
-  await page.getByRole('button', { name: '巡检航班', exact: true }).click();
+  await page.getByRole('group', { name: '航班数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
   await expect(page.getByTestId('retained-inspection-key')).toHaveText('A');
+  externalRefresh = true;
+  await page.getByRole('button', { name: '刷新航班列表', exact: true }).click();
+  await expect(row()).toContainText('暂留');
+  await expect(page.getByTestId('retained-inspection-key')).toHaveText('A');
+  externalRefresh = false;
+  await page.getByRole('button', { name: '刷新航班列表', exact: true }).click();
+  await expect(row()).not.toContainText('暂留');
   await row().getByRole('checkbox').check();
   const edit = async (value: string) => {
     await row().getByRole('button', { name: stand, exact: true }).click();
@@ -52,7 +60,7 @@ test('stand edits retain the updated excluded row without selection and refresh 
   await page.getByRole('radio', { name: '010', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByTestId('retained-focus-seq')).toHaveText('1');
-  await expect(row()).toContainText('已不符合筛选');
+  await expect(row()).toContainText('暂留');
   await expect(row()).toContainText('010');
   await expect(row()).toContainText('未匹配');
   await expect(page.getByTestId('retained-inspection-key')).toHaveText('A');
@@ -67,11 +75,13 @@ test('stand edits retain the updated excluded row without selection and refresh 
   await expect(row().getByRole('checkbox')).not.toBeChecked();
   // Editing back restores ordinary membership and checkbox behavior.
   await edit('009');
-  await expect(row()).not.toContainText('已不符合筛选');
+  await expect(row()).not.toContainText('暂留');
   await expect(row().getByRole('checkbox')).toBeEnabled();
   await counts('1');
   await edit('010');
-  await expect(row()).toContainText('已不符合筛选');
+  await expect(row()).toContainText('暂留');
   await page.getByRole('button', { name: '刷新航班列表', exact: true }).click();
+  await expect(row()).toHaveCount(1);
+  await page.getByRole('button', { name: '清除暂留', exact: true }).click();
   await expect(row()).toHaveCount(0);
 });

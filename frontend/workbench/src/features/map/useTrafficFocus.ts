@@ -4,16 +4,16 @@ import { computeGeoJsonEntriesBounds } from './pathOverlay';
 import { fitBoundsToCamera, type MapCameraState } from './deckViewport';
 
 /** Consume commands once, retry missing geometry, and baseline restored sources. */
-export function useTrafficFocus<T>({ entries, targetEntries, request, fitVersion, scope, enabled, getGeometry,
+export function useTrafficFocus<T>({ entries, targetEntries, request, fitVersion, scope, enabled, getGeometry, restored = false,
   zoomLocked, getViewportSize, updateCamera, singleMaxZoom, allMaxZoom }: {
   entries: Map<string, T>; targetEntries?: Map<string, T>; request?: FocusRequest | null; fitVersion: number;
-  scope: string; enabled: boolean; getGeometry(entry: T): unknown;
+  scope: string; enabled: boolean; getGeometry(entry: T): unknown; restored?: boolean;
   zoomLocked: { current: boolean }; getViewportSize(): { width: number; height: number };
   updateCamera(updater: (current: MapCameraState) => MapCameraState): void;
   singleMaxZoom: number; allMaxZoom: number;
 }) {
   const state = useRef<{ scope: string; request?: FocusRequest | null; fitVersion: number;
-    pending: { key?: string } | null } | null>(null);
+    pending: { key?: string } | null } | null>(restored ? { scope, request, fitVersion, pending: null } : null);
   useEffect(() => {
     const previous = state.current;
     const changedSource = previous !== null && previous.scope !== scope;

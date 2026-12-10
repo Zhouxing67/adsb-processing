@@ -2,6 +2,7 @@ import type { LayerSettings } from '@/features/graph-editor/Inspector';
 import type { MainView } from '@/state/workbench/types';
 import type { DragEvent } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useObservationStore } from '@/state/map/useObservationStore';
 
 type SelectView = (view: MainView) => void;
 
@@ -32,6 +33,13 @@ export function useWorkspaceLayout({
   const [zoomLocked, setZoomLocked] = useState(false);
   const [graphEditing, setGraphEditing] = useState(false);
   const [splitViews, setSplitViews] = useState<[MainView, MainView] | null>(null);
+  const observationFocus = useObservationStore(store => store.focusSequence);
+  useEffect(() => {
+    if (!observationFocus) return;
+    setSplitViews(current => current?.includes('observations') ? current
+      : current?.[1] === 'map' ? ['observations', 'map'] : ['map', 'observations']);
+    onSelectView('observations');
+  }, [observationFocus, onSelectView]);
   const [splitLeftSize, setSplitLeftSize] = useState(readSplitLeftSize);
   const [draggedView, setDraggedView] = useState<MainView | null>(null);
   const [dropSide, setDropSide] = useState<'left' | 'right' | null>(null);

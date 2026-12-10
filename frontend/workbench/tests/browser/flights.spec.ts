@@ -39,15 +39,14 @@ test('filter draft is committed explicitly and reset restores catalogue', async 
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
 });
 
-test('flight session restores saved filters and pagination across reload', async ({ page }) => {
-  await page.addInitScript(() => {
-    sessionStorage.setItem('airport-flight-workbench', JSON.stringify({
-      filters: { query: 'F01' },
-      page: 1,
-      pageSize: 20,
-    }));
-  });
+test('flight session restores committed filters across reload', async ({ page }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
+  await page.getByPlaceholder('航班号 / ID').fill('F01');
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
+  await page.reload();
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await expect(page.getByText('搜索: F01')).toBeVisible();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
@@ -82,6 +81,7 @@ test('dense map traffic switches to bulk mode and hides origin badges', async ({
       },
     });
   });
+  await page.route('**/api/flight-selection?**', route => route.fulfill({ json: { flight_keys: denseItems.map(item => item.flight_key), count: denseItems.length } }));
   await page.route('**/api/flights/geometry-batch', route => {
     const { flight_keys } = route.request().postDataJSON() as { flight_keys: string[] };
     return route.fulfill({
@@ -199,13 +199,14 @@ test('match one flight directly from the map sidebar', async ({ page }) => {
   const match = chip.getByRole('button', { name: /^匹配路径 / });
   const submitted = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/matches');
   await match.click();
+  await page.getByRole('alertdialog', { name: '提交航班匹配' }).getByRole('button', { name: '确认提交', exact: true }).click();
   expect((await submitted).postDataJSON().flight_keys).toHaveLength(1);
   // The fixture has no runway. The failed result must reach the map and allow retry.
   await expect(match).toBeEnabled();
   await expect(match).toHaveClass(/text-destructive/);
   await chip.hover({ position: { x: 3, y: 3 } });
   await match.hover();
-  await expect(page.getByRole('tooltip')).toContainText('上次匹配失败');
+  await expect(page.getByRole('tooltip')).toContainText('匹配失败');
   await expect(page.locator('.map-view')).toBeVisible();
 });
 
@@ -227,7 +228,8 @@ test('all filtered flights can be displayed without a ten-flight cap', async ({ 
   await expect(page.getByText('已选 23 条')).toBeVisible();
   await page.getByRole('button', { name: '所选加入地图', exact: true }).click();
   await expect(page.locator('.map-selection .selected-chip')).toHaveCount(23);
-  expect(detailRequests).toHaveLength(0);
+  // Only the current flight loads observations for direct map editing.
+  await expect.poll(() => detailRequests.length).toBe(1);
   expect(batchRequests).toHaveLength(1);
   expect(batchRequests[0]).toHaveLength(23);
 });
@@ -240,6 +242,7 @@ test('cross-page select all excludes flights outside the filter', async ({ page 
   });
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(5);
   // Select one flight outside the upcoming q=F0 filter
   await page.getByPlaceholder('航班号 / ID').fill('F17');
   await page.getByRole('button', { name: '过滤', exact: true }).click();
@@ -276,7 +279,11 @@ test('cross-page select all excludes flights outside the filter', async ({ page 
   await nextPage;
   await expect(page.getByRole('button', { name: '上一页', exact: true })).toBeEnabled();
   releaseSelection();
-  await expect(page.getByText('已选 11 条')).toBeVisible();
+  // Paging replaces the validation snapshot; its late select-all result must not merge stale keys.
+  await expect(page.getByText('已选 5 条')).toBeVisible();
+  await expect(selectAll).not.toBeChecked();
+  await selectAll.click();
+  await expect(page.getByText('已选 10 条')).toBeVisible();
   await expect(selectAll).toBeChecked();
 });
 
@@ -293,7 +300,7 @@ test('selection and map display survive paging and filters survive reload', asyn
   await page.reload();
   await expect(page.getByRole('button', { name: '航班', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '航班', exact: true }).click();
-  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(3);
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
 });
 
 test('stand and date range filters default to dataset bounds and validate before committing', async ({ page }) => {
@@ -432,6 +439,8 @@ test('clicking a flight on map highlights sidebar item, switches left rail tabs,
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await page.getByRole('button', { name: '加入地图', exact: true }).first().click();
   await page.getByRole('button', { name: '地图', exact: true }).click();
+  await page.getByRole('tab', { name: '图层' }).click();
+  await page.getByRole('checkbox', { name: '仅显示当前分类' }).uncheck();
   await page.getByRole('tab', { name: '路径' }).click();
   await expect(page.getByText('尚无地图展示路径')).toBeVisible();
   const mapEl = page.locator('#map[data-map-engine="deckgl"]');
@@ -459,7 +468,7 @@ test('OD bulk adoption confirms field-specific evidence before submitting', asyn
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await page.getByRole('checkbox', { name: '选择航班 F00', exact: true }).click();
-  await page.getByRole('button', { name: '采纳跑道', exact: true }).click();
+  await page.getByRole('button', { name: '批量采纳跑道', exact: true }).click();
   await expect(page.getByRole('alertdialog')).toContainText('1 班符合条件');
   expect(reviewed).toBeNull();
   await page.getByRole('button', { name: '确认采纳' }).click();
@@ -497,6 +506,7 @@ test('observation editing persists one anchored move and a hard deletion', async
   await page.keyboard.press('Enter');
   await expect(page.getByText('待保存', { exact: true })).toHaveCount(0);
   expect(moves).toBe(1);
+  await expect(rows.first()).toHaveAttribute('data-observation-id', ids[2]!);
   expect(await rows.evaluateAll(elements => elements.map(row => row.getAttribute('data-observation-id')))).toEqual([ids[2], ids[0], ids[1]]);
   await page.reload();
   await page.getByRole('button', { name: '航班', exact: true }).click();
@@ -528,4 +538,150 @@ test('route action column stays pinned at a stable width while scrolling', async
   expect((await action.boundingBox())!.width).toBeCloseTo(original, 0);
   await action.evaluate(cell => { cell.closest('.overflow-auto')!.scrollLeft = 10000; });
   await expect(action).toBeInViewport();
+});
+
+
+test('map observation picks select table rows and hand off shortcuts without moving the camera', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
+  await page.getByPlaceholder('航班号 / ID').fill('F20');
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
+  await page.getByRole('button', { name: '详情', exact: true }).click();
+  await page.getByRole('button', { name: '观测记录', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
+  const table = page.getByRole('region', { name: '观测记录', exact: true });
+  const rows = table.locator('tbody tr');
+  await expect(rows).toHaveCount(3);
+  const ids = await rows.evaluateAll(elements => elements.map(row => row.getAttribute('data-observation-id')));
+  await rows.nth(1).getByRole('button', { name: '在地图中定位', exact: true }).click();
+  const map = page.locator('#map[data-map-engine="deckgl"]');
+  await expect(map).toHaveAttribute('data-selected-observation', ids[1]!);
+  const bounds = (await map.boundingBox())!;
+  const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  await page.mouse.move(center.x, center.y);
+  await expect(map.locator('.map-tooltip')).toHaveText(/^2/);
+  // Move the viewport away from the selected point's center, then retain that pan.
+  await page.mouse.down();
+  await page.mouse.move(center.x + 45, center.y + 25, { steps: 5 });
+  await page.mouse.up();
+  // Drag recognition consumes a few initial pixels; locate the rendered point after the pan.
+  const hits: { x: number; y: number }[] = [];
+  for (const dx of [0, 9, 18, 27, 36, 45, 54]) {
+    for (const dy of [0, 5, 10, 15, 20, 25, 30]) {
+      const candidate = { x: center.x + dx, y: center.y + dy };
+      await page.mouse.move(candidate.x, candidate.y);
+      const tooltip = map.locator('.map-tooltip');
+      if (await tooltip.isVisible() && /^2/.test(await tooltip.textContent() ?? '')) hits.push(candidate);
+    }
+  }
+  expect(hits.length).toBeGreaterThan(0);
+  const point = {
+    x: hits.reduce((sum, hit) => sum + hit.x, 0) / hits.length,
+    y: hits.reduce((sum, hit) => sum + hit.y, 0) / hits.length,
+  };
+  const zoom = await map.getAttribute('data-zoom');
+  await rows.first().click();
+  await expect(map).toHaveAttribute('data-selected-observation', ids[0]!);
+  await page.mouse.move(point.x, point.y);
+  await expect(map.locator('.map-tooltip')).toHaveText(/^2/);
+  await page.mouse.click(point.x, point.y);
+  await expect(rows.nth(1)).toHaveAttribute('data-state', 'selected');
+  await expect(table).toBeFocused();
+  await expect(map).toHaveAttribute('data-zoom', zoom!);
+  await page.keyboard.press('ArrowUp');
+  await expect(rows.first()).toHaveAttribute('data-observation-id', ids[1]!);
+  await page.keyboard.press('Escape');
+  await expect(rows.nth(1)).toHaveAttribute('data-observation-id', ids[1]!);
+  // Picking the same point again must also return focus from the map to the table.
+  await page.mouse.click(point.x, point.y);
+  await expect(table).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect(rows).toHaveCount(2);
+  await expect(map).not.toHaveAttribute('data-selected-observation');
+});
+
+
+test('overlapping map observations select by identity and scroll the table to the picked row', async ({ page }) => {
+  await page.route('**/api/flights/*?all_fields=*', async route => {
+    const response = await route.fetch();
+    const detail = await response.json();
+    const base = detail.observations[1];
+    detail.observations = Array.from({ length: 120 }, (_, index) => ({
+      ...base, observation_id: String(9000 + index), record_index: index + 1,
+    }));
+    detail.observation_total = 120;
+    await route.fulfill({ json: detail });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
+  await page.getByRole('button', { name: '详情', exact: true }).first().click();
+  await page.getByRole('button', { name: '观测记录', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
+  const table = page.getByRole('region', { name: '观测记录', exact: true });
+  await expect(table.locator('tbody tr')).toHaveCount(120);
+  await table.locator('tbody tr').first().getByRole('button', { name: '在地图中定位' }).click();
+  const map = page.locator('#map');
+  const box = (await map.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(map.locator('.map-tooltip')).toHaveText(/^120/);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const picked = table.locator('[data-observation-id="9119"]');
+  await expect(picked).toHaveAttribute('data-state', 'selected');
+  await expect(picked).toBeInViewport();
+  await expect(table).toBeFocused();
+  await expect(map).toHaveAttribute('data-selected-observation', '9119');
+  await expect(table.locator('[data-observation-id="9000"]')).not.toHaveAttribute('data-state', 'selected');
+  await expect.poll(() => page.locator('.observations-content').evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+});
+
+
+test('N toggles observation numbers and a map point opens its table without changing zoom', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
+  await page.getByPlaceholder('航班号 / ID').fill('F18');
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
+  await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
+  await page.getByRole('button', { name: '加入地图', exact: true }).click();
+  await page.getByRole('button', { name: '地图', exact: true }).click();
+  const map = page.locator('#map');
+  await expect(map).toHaveAttribute('data-observation-numbers', 'false');
+  await expect(map).toHaveAttribute('data-observation-number-count', '0');
+  await expect(page.getByRole('button', { name: /显示序号/ })).toHaveCount(0);
+  const box = (await map.boundingBox())!;
+  await map.focus();
+  await expect(map).toBeFocused();
+  await page.keyboard.press('n');
+  await expect(map).toHaveAttribute('data-observation-number-count', '3');
+  const zoom = await map.getAttribute('data-zoom');
+  const camera = await map.getAttribute('data-camera');
+  let point: { x: number; y: number } | null = null;
+  for (let x = box.x + 20; x < box.x + box.width - 20; x += 10) {
+    const candidate = { x, y: box.y + box.height / 2 };
+    await page.mouse.move(candidate.x, candidate.y);
+    if (await map.locator('.map-tooltip').isVisible() && /^2/.test(await map.locator('.map-tooltip').textContent() ?? '')) { point = candidate; break; }
+  }
+  expect(point).not.toBeNull();
+  await page.mouse.click(point!.x, point!.y);
+  const table = page.getByRole('region', { name: '观测记录', exact: true });
+  await expect(table).toBeVisible();
+  await expect(table).toBeFocused();
+  await expect(table.locator('tbody tr').nth(1)).toHaveAttribute('data-state', 'selected');
+  await expect(map).toHaveAttribute('data-zoom', zoom!);
+  await expect(map).toHaveAttribute('data-camera', camera!);
+  await page.keyboard.press('n');
+  await expect(map).toHaveAttribute('data-observation-numbers', 'false');
+  await expect(map).toHaveAttribute('data-observation-number-count', '1');
+  const target = page.getByRole('spinbutton', { name: '目标位置', exact: true });
+  await target.press('n');
+  await expect(map).toHaveAttribute('data-observation-numbers', 'false');
+  await target.fill('1');
+  await expect(table.locator('tbody tr').first()).toHaveAttribute('data-state', 'selected');
+  await expect(table.locator('tbody tr').first()).toContainText('待保存');
+  await expect(map).toHaveAttribute('data-zoom', zoom!);
+  await expect(map).toHaveAttribute('data-camera', camera!);
+  await target.press('Escape');
+  await expect(table.locator('tbody tr').nth(1)).toHaveAttribute('data-state', 'selected');
+  await page.screenshot({ path: test.info().outputPath('observation-selection.png') });
 });

@@ -71,17 +71,14 @@ function syncBatchRouteReview(
 }
 
 export function useUpdateRouteReview(options?: {
-  prepare?: (variables: UpdateRouteReviewVariables) => (() => void) | undefined;
   onSuccess?: (updated: RouteItem, variables: UpdateRouteReviewVariables) => void;
   errorMessage?: string;
 }) {
   const queryClient = useQueryClient();
   return useMutation({
-    onMutate: (variables: UpdateRouteReviewVariables) => options?.prepare?.(variables),
     mutationFn: ({ routeId, status, note }: UpdateRouteReviewVariables) =>
       api.updateRouteReview(routeId, { status, note, clear_note: note === null }),
-    onSuccess: async (updated, variables, retain) => {
-      retain?.();
+    onSuccess: async (updated, variables) => {
       syncSingleRouteReview(queryClient, updated);
       options?.onSuccess?.(updated, variables);
       await invalidateRouteCaches(queryClient);

@@ -43,7 +43,6 @@ function Content({ layout }: { layout: string }) {
   const flightKey = useFlightInspectionStore(store => store.currentKey);
   const flightLayer = useMapLayerStore(store => store.flightsLayer);
   const flightManual = useMapLayerStore(store => store.flightsLayer.entries);
-  const flightIsolated = useMapLayerStore(store => store.flightsLayer.isolatedKey);
   const queued = useStandAssignStore(store => store.queuedKeys);
   const error = useStatusStore(store => store.error);
   const state = useWorkbenchState();
@@ -62,8 +61,7 @@ function Content({ layout }: { layout: string }) {
   const inspected = useRouteInspectionStore(store => store.inspectedRouteId);
   const comparison = useRouteInspectionStore(store => store.comparisonRouteId);
   const canvasSnapshot = (layer: typeof manual | ReturnType<typeof useMapLayerStore.getState>['flightsLayer']) => JSON.stringify({
-    entries: [...layer.entries], visible: layer.visible, isolatedKey: layer.isolatedKey,
-    focusRequest: layer.focusRequest, fitVersion: layer.fitVersion,
+    entries: [...layer.entries],
   });
   return <>
     <button onClick={async () => {
@@ -90,7 +88,6 @@ function Content({ layout }: { layout: string }) {
     <output data-testid="shortcut-error">{error}</output>
     <output data-testid="flight-current">{flightKey}</output>
     <output data-testid="flight-manual">{[...flightManual.keys()].join(',')}</output>
-    <output data-testid="flight-manual-isolated">{flightIsolated}</output>
     <output data-testid="route-existing-meta">{JSON.stringify(manual.entries.get('R2'))}</output>
     <output data-testid="flight-existing-meta">{JSON.stringify(flightManual.get('F1'))}</output>
     <output data-testid="flight-queued">{[...queued].join(',')}</output>
@@ -100,7 +97,7 @@ function Content({ layout }: { layout: string }) {
     <Camera />
     <output data-testid="route-current">{current}</output><output data-testid="route-active">{String(active)}</output>
     <output data-testid="flight-active">{String(flightActive)}</output><output data-testid="route-layout">{layout}</output>
-    <output data-testid="route-manual">{[...manual.entries.keys()].join(',')}</output><output data-testid="route-manual-isolated">{manual.isolatedKey}</output>
+    <output data-testid="route-manual">{[...manual.entries.keys()].join(',')}</output>
     <output data-testid="route-visible">{[...projection?.visibleRoutes.keys() ?? manual.entries.keys()].join(',')}</output>
     <output data-testid="route-focus">{projection?.focusRequest?.seq ?? 0}</output>
     <output data-testid="route-inspected">{inspected}</output><output data-testid="route-comparison">{comparison}</output>
@@ -117,7 +114,7 @@ function Content({ layout }: { layout: string }) {
     <button onClick={() => routeInspectionActions.setAutoOverlayOnStep(true)}>auto overlay routes</button>
     <div style={{ display: 'flex', height: 700 }}>
       <aside data-testid="route-rail" style={{ width: 330, display: 'flex', flexDirection: 'column' }}>
-        {state && railOpen && <WorkspaceMapSelectionRail state={state} layers={{} as LayerSettings} onLayers={() => {}} submitMatches={noop} splitView onOpenDetail={noop} />}
+        {state && railOpen && <WorkspaceMapSelectionRail state={state} layers={{} as LayerSettings} onLayers={() => {}} splitView onOpenDetail={noop} />}
       </aside>
       <div data-testid="route-table" style={{ width: 950, position: 'relative' }}><WorkspaceRouteLibraryPanel /></div>
     </div>

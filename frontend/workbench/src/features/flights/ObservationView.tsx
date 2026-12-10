@@ -15,6 +15,8 @@ import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, View
 
 import { ODDetail } from './ODReview';
 import { useObservationEditor } from './useObservationEditor';
+import { ObservationMoveTarget } from './ObservationMoveTarget';
+import { isEditableTarget } from '@/components/ui/keyboard-shortcuts-core';
 
 interface ObservationViewProps {
   flightKey: string | null;
@@ -51,6 +53,7 @@ function formatObservationCell(column: string, value: unknown): string {
 
 export function ObservationView({ flightKey, splitView }: ObservationViewProps) {
   const observationLocation = useObservationStore(store => store.location);
+  const focusSequence = useObservationStore(store => store.focusSequence);
   const [allFields, setAllFields] = useState(false);
   const tableRef = useRef<HTMLDivElement>(null);
   const detailQuery = useQuery({
@@ -67,6 +70,9 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
       tableRef.current?.querySelector(`[data-observation-id="${editor.selected}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   }, [editor.selected, editor.rows]);
+  useEffect(() => {
+    if (focusSequence) tableRef.current?.focus({ preventScroll: true });
+  }, [focusSequence]);
   const focusTable = () => tableRef.current?.focus({ preventScroll: true });
 
   if (!flightKey) {
@@ -140,10 +146,14 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
       )}
 
       <FilterBar className="py-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Button variant="outline" size="sm" disabled={disabled || editor.dirty} onClick={() => setAllFields(!allFields)}>
             {current.all_fields ? '显示默认字段' : '显示全部字段'}
           </Button>
+          {editor.selected && editor.originalIndex >= 0 && <ObservationMoveTarget
+            selected={editor.selected} originalIndex={editor.originalIndex} targetIndex={editor.targetIndex}
+            count={editor.rows.length} disabled={disabled} onPreview={editor.moveTo}
+            onCommit={() => { editor.commit(); focusTable(); }} onCancel={() => { editor.cancel(); focusTable(); }} />}
         </div>
         {error && (
           <Alert variant="destructive">
@@ -156,7 +166,7 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
       <DataTableContainer loading={loading || editor.pending} className="observations-content">
         <div ref={tableRef} tabIndex={0} role="region" data-shortcut-context="observations" aria-label="观测记录" className="min-h-full outline-none"
           onKeyDown={event => {
-            if (disabled || !editor.selected || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (isEditableTarget(event.target) || disabled || !editor.selected || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
             if (!['ArrowUp', 'ArrowDown', 'Delete', 'Enter', 'Escape'].includes(event.key)) return;
             event.preventDefault();
             event.stopPropagation();
@@ -184,7 +194,7 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
           </TableHeader>
           <TableBody>
             {editor.rows.map((row, index) => (
-              <TableRow key={String(row.observation_id)} className="group"
+              <TableRow key={String(row.observation_id)} className="group data-[state=selected]:bg-primary/15 data-[state=selected]:hover:bg-primary/20"
                 data-observation-id={String(row.observation_id)}
                 data-state={editor.selected === row.observation_id ? 'selected' : undefined}
                 onClick={() => { editor.select(String(row.observation_id)); focusTable(); }}>
@@ -194,11 +204,12 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
                     key={column}
                     className={
                       columnIndex === 0
-                        ? 'sticky left-0 z-[1] border-r border-border/60 bg-background tabular-nums group-hover:bg-muted group-data-[state=selected]:bg-accent'
+                        ? 'sticky left-0 z-[1] border-r border-border/60 bg-background tabular-nums group-hover:bg-muted group-data-[state=selected]:bg-primary/15 group-data-[state=selected]:font-bold group-data-[state=selected]:text-primary group-data-[state=selected]:shadow-[inset_3px_0_0_var(--primary)]'
                         : 'tabular-nums'
                     }
                   >
                     {formatObservationCell(column, column === 'record_index' ? index + 1 : row[column])}
+                    {columnIndex === 0 && editor.dirty && editor.selected === row.observation_id && <Badge variant="warning" className="ml-2">待保存</Badge>}
                   </TableCell>
                 ))}
                 <TableActionCell>
@@ -236,7 +247,6 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
       <PaginationFooter>
         <span className="text-xs text-muted-foreground tabular-nums">共 {current.observation_total} 条</span>
         {editor.dirty && <div className="flex items-center gap-2">
-          <Badge variant="warning">待保存</Badge>
           <Button size="sm" disabled={disabled} onClick={editor.commit}>保存 (Enter)</Button>
           <Button variant="outline" size="sm" disabled={editor.pending} onClick={editor.cancel}>取消 (Esc)</Button>
         </div>}

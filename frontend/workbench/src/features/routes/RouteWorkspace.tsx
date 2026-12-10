@@ -8,7 +8,7 @@ import { RouteLibraryPanel } from './RouteLibraryPanel';
 const WorkspaceContext = createContext<{
   controller: ReturnType<typeof useRouteLibraryController>; inspection: RouteTableInspection;
 } | null>(null);
-const ProjectionContext = createContext<RouteTableInspection['projection']>(undefined);
+const ProjectionContext = createContext<RouteTableInspection['projection'] | undefined>(undefined);
 export const useRouteMapProjection = () => useContext(ProjectionContext);
 export const useRouteWorkspaceInspection = () => useContext(WorkspaceContext)?.inspection;
 
@@ -17,8 +17,8 @@ export function RouteWorkspaceProvider({ active, splitView, openLayout, children
 }) {
   const controller = useRouteLibraryController(active, splitView);
   const inspection = useRouteTableInspection(controller, openLayout);
-  useTableSearchShortcut('routes', active, inspection.active);
-  useTablePageShortcut('routes', active, inspection.active, controller.canAppendPage, controller.appendPageToMap);
+  useTableSearchShortcut('routes', active, inspection.source === 'table');
+  useTablePageShortcut('routes', active, inspection.source === 'table', controller.canAppendPage, controller.appendPageToMap);
   return <WorkspaceContext.Provider value={{ controller, inspection }}>
     <ProjectionContext.Provider value={inspection.projection}>{children}</ProjectionContext.Provider>
   </WorkspaceContext.Provider>;

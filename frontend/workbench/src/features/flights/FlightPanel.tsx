@@ -1,3 +1,4 @@
+import { InspectionSourceSwitch } from '@/components/ui/inspection-stepper';
 import type { FlightInspection } from './useFlightInspection';
 import { Button } from '@/components/ui/button';
 import { memo, useEffect, useRef } from 'react';
@@ -14,7 +15,6 @@ import {
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
 import { cn } from '@/lib/utils';
 import { matchSelectionActions } from '@/state/flights/useMatchSelectionStore';
-import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { FlightBulkBar } from './FlightBulkBar';
 import { FlightConfirmDialog } from './FlightConfirmDialog';
 import { FlightFilterBar } from './FlightFilterBar';
@@ -41,12 +41,11 @@ export const FlightPanel = memo(function FlightPanel({
 
   const tableRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!inspection?.active || !inspection.currentKey) return;
+    if (!inspection?.currentKey) return;
     const row = Array.from(tableRef.current?.querySelectorAll<HTMLTableRowElement>('tr[data-flight-key]') ?? [])
       .find(row => row.dataset.flightKey === inspection.currentKey);
     row?.scrollIntoView({ block: 'nearest' });
-  }, [inspection?.active, inspection?.currentKey]);
-  const isolatedMapFlightKey = useMapLayerStore(store => store.flightsLayer.isolatedKey);
+  }, [inspection?.currentKey]);
   const editableStandOptions = catalogue?.graph_stand_options?.length
     ? catalogue.graph_stand_options
     : (catalogue?.stand_options ?? []);
@@ -62,9 +61,9 @@ export const FlightPanel = memo(function FlightPanel({
     >
       <ViewHeader>
         <h2 className="m-0 text-[15px] font-semibold text-foreground">航班</h2>
-        {inspection && <Button size="sm" variant={inspection.active ? 'secondary' : 'outline'} onClick={() => inspection.active ? inspection.stop() : inspection.start()}>
-          {inspection.active ? '退出巡检' : '巡检航班'}
-        </Button>}
+        {inspection && <InspectionSourceSwitch source={inspection.source} label="航班数据源" onTable={() => inspection.start()} onManual={inspection.stop} />}
+        {displayRows.some(row => row.retained) && <Button size="xs" variant="ghost" onClick={controller.clearRetained}>清除暂留</Button>}
+
       </ViewHeader>
 
       <FlightFilterBar
@@ -158,9 +157,9 @@ export const FlightPanel = memo(function FlightPanel({
                 retentionLabel={retentionLabel}
                 onMap={mapFlights.has(item.flight_key)}
                 isIssue={issuesLoaded ? issueKeys.has(item.flight_key) : Boolean(item.is_issue)}
-                isInspecting={inspection?.active ? inspection.currentKey === item.flight_key : activeDetailKey === item.flight_key || isolatedMapFlightKey === item.flight_key}
-                onInspect={inspection ? key => inspection.active ? inspection.select(key) : inspection.start(key) : undefined}
-                inspectionActive={inspection?.active}
+                isInspecting={inspection ? inspection.currentKey === item.flight_key : activeDetailKey === item.flight_key}
+                onInspect={inspection ? key => inspection.source === 'table' ? inspection.select(key) : inspection.start(key) : undefined}
+                inspectionActive={Boolean(inspection)}
                 standOptions={editableStandOptions}
                 onToggleMatch={handleToggleMatch}
                 onSaveStand={saveStand}

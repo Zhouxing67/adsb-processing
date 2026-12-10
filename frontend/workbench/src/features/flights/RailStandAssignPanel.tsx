@@ -14,19 +14,16 @@ import { isParkingEdgeFeature } from '@/domain/features';
 import { editorActions } from '@/state/editor/useEditorStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { standPreviewActions } from '@/state/flights/useStandPreviewStore';
-import { mapActions } from '@/state/map/mapActions';
-import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { Selection as BoxSelect, Check, Crosshair, LockSimple as Lock, LockSimpleOpen as Unlock, X } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 interface RailStandAssignPanelProps {
-  captureRetained?(key: string): () => void;
   state: WorkbenchState;
   displayedKeys: string[];
 }
 
-export function RailStandAssignPanel({ state, displayedKeys, captureRetained }: RailStandAssignPanelProps) {
+export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPanelProps) {
   const { targetStand, boxSelectActive, viewLockedOnStand, scopedKeys, queuedKeys } = useStandAssignStore(
     useShallow(store => ({
       targetStand: store.targetStand,
@@ -71,27 +68,7 @@ export function RailStandAssignPanel({ state, displayedKeys, captureRetained }: 
   };
 
   const process = useFlightFieldUpdateProcess(standFieldUpdate, {
-    prepare: request => {
-      if (useFlightInspectionStore.getState().active) {
-        const retain = new Map(request.keys.map(key => [key, captureRetained?.(key)]));
-        return result => {
-          for (const key of result.completedKeys) retain.get(key)?.();
-          standAssignActions.pruneRemovedKeys(result.completedKeys);
-        };
-      }
-      const removed = new Set(request.keys);
-      const previous = useMapLayerStore.getState().flightsLayer.isolatedKey;
-      const index = previous ? displayedKeys.indexOf(previous) : -1;
-      const next = displayedKeys.slice(index + 1).find(key => !removed.has(key))
-        ?? displayedKeys.find(key => !removed.has(key));
-      return result => {
-        mapActions.removeFlights({ flightKeys: result.completedKeys });
-        standAssignActions.pruneRemovedKeys(result.completedKeys);
-        if (next && previous && result.completedKeys.includes(previous)) {
-          mapActions.isolateFlight({ key: next });
-        }
-      };
-    },
+    prepare: () => result => standAssignActions.pruneRemovedKeys(result.completedKeys),
     successMessage: (result, request) => `已将 ${result.updated} 条航班机位修改为 ${request.value ?? '空机位'}`,
   });
   const submitting = process.isPending;
@@ -211,7 +188,7 @@ export function RailStandAssignPanel({ state, displayedKeys, captureRetained }: 
               className="h-3.5 w-3.5 [&_svg]:size-2.5"
               onClick={() => {
                 standAssignActions.setScopedKeys(null);
-                if (!useFlightInspectionStore.getState().active) mapActions.isolateFlight({ key: null });
+                useFlightInspectionStore.getState().showAll();
               }}
             >
               <X />

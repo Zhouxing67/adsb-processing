@@ -9,8 +9,11 @@ const { useMapLayerStore } = await import('../src/state/map/useMapLayerStore.ts'
 const { mapActions } = await import('../src/state/map/mapActions.ts');
 const { useStatusStore } = await import('../src/state/notifications/useStatusStore.ts');
 
+const { useFlightInspectionStore } = await import('../src/state/flights/useFlightInspectionStore.ts');
+const { useRouteTableInspectionStore } = await import('../src/state/routes/useRouteTableInspectionStore.ts');
+
 function reset(t) {
-  for (const store of [useEditorStore, useRouteInspectionStore, useNavigationStore, useMapLayerStore, useStatusStore]) {
+  for (const store of [useEditorStore, useRouteInspectionStore, useNavigationStore, useMapLayerStore, useStatusStore, useFlightInspectionStore, useRouteTableInspectionStore]) {
     store.setState(store.getInitialState(), true);
     t.after(() => store.setState(store.getInitialState(), true));
   }
@@ -48,19 +51,19 @@ test('coverage, anomalies and route-flight inspection remain mutually exclusive'
   assert.equal(useRouteInspectionStore.getState().anomaliesOpen, false);
 });
 
-test('map focus preserves split-view navigation and reuses collection focus transitions', t => {
+test('map focus preserves split-view navigation and uses the shared inspection focus', t => {
   reset(t);
   mapActions.setFlight({ key: 'A', value: { label: 'A', trajectoryVisible: true, pathVisible: true } });
   mapActions.setRoute({ routeId: 'R', value: { label: 'R', visible: true } });
   navigateTo('flights');
   mapActions.focusRoute({ routeId: 'R', preserveView: true });
   assert.equal(useNavigationStore.getState().view, 'flights');
-  assert.equal(useMapLayerStore.getState().routesLayer.focusRequest.key, 'R');
+  assert.equal(useRouteTableInspectionStore.getState().focusRequest.key, 'R');
   mapActions.focusRoute({ routeId: 'R' });
   assert.equal(useNavigationStore.getState().view, 'map');
   mapActions.focusFlight({ key: 'A' });
   assert.equal(useNavigationStore.getState().view, 'map');
-  assert.equal(useMapLayerStore.getState().flightsLayer.focusRequest.key, 'A');
+  assert.equal(useFlightInspectionStore.getState().focusRequest.key, 'A');
 });
 
 test('route comparison trajectories stay isolated from flightsLayer and clear on route switch', t => {

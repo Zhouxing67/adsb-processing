@@ -247,7 +247,6 @@ function Workspace() {
             activeClusterId={topology.reviewedClusterId}
             onOpenDetail={session.openFlightDetail}
             onFocusCluster={handleInspectCluster}
-            submitMatches={session.submitMatches}
           />
         )
       )}

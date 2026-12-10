@@ -10,7 +10,7 @@ import { MapSelectionRail } from './MapSelectionRail';
 const FlightWorkspaceContext = createContext<{
   controller: ReturnType<typeof useFlightPanelController>; inspection: FlightInspection;
 } | null>(null);
-const ProjectionContext = createContext<FlightInspection['projection']>(undefined);
+const ProjectionContext = createContext<FlightInspection['projection'] | undefined>(undefined);
 export const useFlightMapProjection = () => useContext(ProjectionContext);
 
 /** Own table interactions below Workspace, so filter drafts and dialogs cannot render the map shell. */
@@ -18,15 +18,15 @@ export function FlightWorkspaceProvider({ children, openLayout, ...options }:
   Parameters<typeof useFlightPanelController>[0] & { openLayout(): void; children: ReactNode }) {
   const controller = useFlightPanelController(options);
   const inspection = useFlightInspection(controller, openLayout);
-  useTableSearchShortcut('flights', options.active, inspection.active);
-  useTablePageShortcut('flights', options.active, inspection.active, controller.canAppendPage, controller.appendPageToMap);
+  useTableSearchShortcut('flights', options.active, inspection.source === 'table');
+  useTablePageShortcut('flights', options.active, inspection.source === 'table', controller.canAppendPage, controller.appendPageToMap);
   return <FlightWorkspaceContext.Provider value={{ controller, inspection }}>
     <ProjectionContext.Provider value={inspection.projection}>
       {children}
       {inspection.editorKey && <div className="fixed left-1/2 top-20 z-[2100]">
         <RailFlightStandPopover key={inspection.editorKey} flightKey={inspection.editorKey}
-          label={String(controller.displayRows.find(({ item }) => item.flight_key === inspection.editorKey)?.item.flight_number || inspection.editorKey)}
-          standOptions={controller.catalogue?.graph_stand_options ?? []} captureRetained={controller.captureRetained}
+          label={String(inspection.entries.get(inspection.editorKey)?.label || inspection.editorKey)}
+          standOptions={controller.catalogue?.graph_stand_options ?? []}
           defaultOpen onOpenChange={open => { if (!open) inspection.closeEditor(); }} />
       </div>}
     </ProjectionContext.Provider>
