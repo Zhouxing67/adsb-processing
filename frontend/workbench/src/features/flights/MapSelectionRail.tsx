@@ -14,7 +14,7 @@ import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
 import { Eye, EyeSlash as EyeOff, Stack as Layers, Airplane as Plane, Path as Route, Tag } from '@phosphor-icons/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
 
 import { Button } from '@/components/ui/button';
@@ -60,6 +60,8 @@ export function MapSelectionRail({
   onFocusCluster,
   submitMatches,
 }: MapSelectionRailProps) {
+  const inspectionFlightsVisible = useFlightInspectionStore(store => store.visible);
+  const inspectionRoutesVisible = useRouteTableInspectionStore(store => store.visible);
   const inspectingFlights = useFlightInspectionStore(store => store.active);
   const inspectingRoutes = useRouteTableInspectionStore(store => store.active);
   const routeInspection = useRouteWorkspaceInspection();
@@ -113,14 +115,6 @@ export function MapSelectionRail({
       });
     }
   };
-
-  useEffect(() => {
-    if (routesLayer.highlighted || routesLayer.focusRequest) setTab('routes');
-  }, [routesLayer.highlighted, routesLayer.focusRequest]);
-
-  useEffect(() => {
-    if (flightsLayer.focusRequest) setTab('flights');
-  }, [flightsLayer.focusRequest]);
 
   const resolvedFlights = useResolvedMapFlights();
   const resolvedRoutes = useResolvedMapRoutes();
@@ -228,7 +222,6 @@ export function MapSelectionRail({
       mapActions.focusFlight({ key, preserveView: splitView });
     },
     onFitAll: () => { if (!inspection) mapActions.fitFlights({ preserveView: splitView }); },
-    onHighlightMatch: () => setTab('flights'),
     extraBindings: [
       shortcut('issue', () => void toggleIsolatedFlightIssue()),
       ...(standAssign.active
@@ -252,9 +245,6 @@ export function MapSelectionRail({
     [displayedFlights, windowBounds],
   );
 
-  useEffect(() => { if (flightInspection?.active) setTab('flights'); }, [flightInspection?.active]);
-
-  useEffect(() => { if (routeInspection?.active) setTab('routes'); }, [routeInspection?.active]);
 
   const tabTitle = tab === 'flights' ? flightInspection?.active ? '航班巡检' : '地图航班' : tab === 'routes' ? routeInspection?.active ? '路径巡检' : '地图路径' : '机场网络与图层';
 
@@ -280,12 +270,12 @@ export function MapSelectionRail({
             <IconActionButton
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
-              label={flightsLayer.visible ? '隐藏地图航班图层' : '显示地图航班图层'}
-              tooltip={flightsLayer.visible ? '隐藏全部地图航班图层' : '显示全部地图航班图层'}
-              aria-pressed={flightsLayer.visible}
-              onClick={() => mapActions.toggleFlights()}
+              label={(inspection ? inspectionFlightsVisible : flightsLayer.visible) ? '隐藏地图航班图层' : '显示地图航班图层'}
+              tooltip={(inspection ? inspectionFlightsVisible : flightsLayer.visible) ? '隐藏全部地图航班图层' : '显示全部地图航班图层'}
+              aria-pressed={inspection ? inspectionFlightsVisible : flightsLayer.visible}
+              onClick={() => inspection ? useFlightInspectionStore.getState().toggleVisible() : mapActions.toggleFlights()}
             >
-              {flightsLayer.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
+              {(inspection ? inspectionFlightsVisible : flightsLayer.visible) ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
             </IconActionButton>
           </div>
         )}
@@ -296,12 +286,12 @@ export function MapSelectionRail({
             <IconActionButton
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
-              label={routesLayer.visible ? '隐藏地图路径图层' : '显示地图路径图层'}
-              tooltip={routesLayer.visible ? '隐藏全部地图路径图层' : '显示全部地图路径图层'}
-              aria-pressed={routesLayer.visible}
-              onClick={() => mapActions.toggleRoutes()}
+              label={(routeInspection?.active ? inspectionRoutesVisible : routesLayer.visible) ? '隐藏地图路径图层' : '显示地图路径图层'}
+              tooltip={(routeInspection?.active ? inspectionRoutesVisible : routesLayer.visible) ? '隐藏全部地图路径图层' : '显示全部地图路径图层'}
+              aria-pressed={routeInspection?.active ? inspectionRoutesVisible : routesLayer.visible}
+              onClick={() => routeInspection?.active ? useRouteTableInspectionStore.getState().toggleVisible() : mapActions.toggleRoutes()}
             >
-              {routesLayer.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
+              {(routeInspection?.active ? inspectionRoutesVisible : routesLayer.visible) ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
             </IconActionButton>
           </div>
         )}

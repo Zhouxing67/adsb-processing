@@ -1,3 +1,4 @@
+import { selectMapCategory } from '@/state/map/useMapDisplayStore';
 import { useFlightInspectionShortcuts } from './useFlightInspectionShortcuts';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -12,6 +13,7 @@ import { useMapEntries } from '@/features/map/useMapEntries';
 import type { useFlightPanelController } from './useFlightPanelController';
 
 export function useFlightInspection(controller: ReturnType<typeof useFlightPanelController>, openLayout: () => void) {
+  const visible = useFlightInspectionStore(store => store.visible);
   const active = useFlightInspectionStore(store => store.active);
   const currentKey = useFlightInspectionStore(store => store.currentKey);
   const showAllPage = useFlightInspectionStore(store => store.showAllPage);
@@ -43,20 +45,26 @@ export function useFlightInspection(controller: ReturnType<typeof useFlightPanel
     trajectoryVisible: true, pathVisible: true, ...visibility[item.flight_key],
   }])), [rows, visibility]);
   const entries = useResolvedMapFlights(metadata);
-  const visibleFlights = useMemo(() => !active ? undefined : showAllPage ? entries
-    : new Map([...entries].filter(([key]) => key === currentKey)), [active, showAllPage, entries, currentKey]);
+  const visibleFlights = useMemo(() => !active ? undefined : !visible ? new Map<string, import('@/api/types').MapFlightEntry>() : showAllPage ? entries
+    : new Map([...entries].filter(([key]) => key === currentKey)), [active, visible, showAllPage, entries, currentKey]);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
+  useEffect(() => { if (!active) setFocusRequest(null); }, [active]);
   const focused = useRef<string | null>(null);
-  const focus = useCallback((key: string) => {
+  const focus = useCallback((key: string, reveal = true) => {
+    if (reveal) {
+      focused.current = key;
+      selectMapCategory('flights');
+      useFlightInspectionStore.setState({ visible: true });
+    }
     if (useStandAssignStore.getState().active && useStandAssignStore.getState().viewLockedOnStand) return;
     setFocusRequest(previous => ({ key, seq: (previous?.seq ?? 0) + 1 }));
   }, []);
-  useEffect(() => { focused.current = null; }, [active, currentKey]);
+  useEffect(() => { if (!active) focused.current = null; }, [active]);
   useEffect(() => {
     if (!active) return;
     if (!currentKey || !entries.has(currentKey) || focused.current === currentKey) return;
     focused.current = currentKey;
-    focus(currentKey);
+    focus(currentKey, false);
   }, [active, currentKey, entries, focus]);
   useEffect(() => {
     if (!active || controller.loading) return;
@@ -71,6 +79,7 @@ export function useFlightInspection(controller: ReturnType<typeof useFlightPanel
   const error = showAllPage ? batch.error : geometry.error;
   useEffect(() => { if (error && active) showError(error.message); }, [error, active]);
   const start = useCallback((key?: string) => {
+    selectMapCategory('flights');
     useRouteTableInspectionStore.getState().stop();
     openLayout();
     useFlightInspectionStore.getState().start(key);
@@ -93,8 +102,8 @@ export function useFlightInspection(controller: ReturnType<typeof useFlightPanel
   const editor = useFlightInspectionShortcuts({ active, currentKey, showAllPage, entries, select, focus, changePage,
     showAll: useFlightInspectionStore.getState().showAll, stop: useFlightInspectionStore.getState().stop,
     updateVisibility: useFlightInspectionStore.getState().updateVisibility }, controller);
-  const projection = useMemo(() => active ? { visibleFlights: visibleFlights!, focusRequest } : undefined,
-    [active, visibleFlights, focusRequest]);
+  const projection = useMemo(() => active ? { visibleFlights: visibleFlights!, entries, visible, focusRequest } : undefined,
+    [active, entries, visibleFlights, visible, focusRequest]);
   return { ...editor, captureRetained: controller.captureRetained, active, currentKey, currentIndex, rows, entries, showAllPage, projection, focus,
     showAll: useFlightInspectionStore.getState().showAll,
     loading: controller.loading, page: controller.catalogue?.page ?? 0,

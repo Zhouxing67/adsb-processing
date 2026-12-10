@@ -1,7 +1,5 @@
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
-import { useMapCategoryProjection } from '@/features/map/useMapCategoryProjection';
-import { useRouteMapProjection } from '@/features/routes/RouteWorkspace';
-import type { RouteTableInspection } from '@/features/routes/useRouteTableInspection';
+import { useWorkspaceMapProjection } from './useWorkspaceMapProjection';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { useFlightMapProjection } from '@/features/flights/FlightWorkspace';
 import type { MapFlightEntry, SelectedFeature, SourceEdgeFeatureCollection, WorkbenchState } from '@/api/types';
@@ -25,19 +23,13 @@ import { cn } from '@/lib/utils';
 import { useEditorStore } from '@/state/editor/useEditorStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { mapActions } from '@/state/map/mapActions';
-import { resolveMapFlights, useWorkspaceMapLayers, useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useObservationStore } from '@/state/map/useObservationStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
-import type { RouteComparisonTrajectory } from '@/api/types';
-import { useRouteComparison } from '@/state/routes/useRouteComparison';
-import { useQueryClient } from '@tanstack/react-query';
 import type { FocusRequest } from '@/state/map/mapLayerCollection';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { lazy, memo, Suspense, useMemo, useState } from 'react';
 
 const MapView = lazy(async () => ({ default: (await import('@/features/map/MapView')).MapView }));
-
-const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
 
 interface MapWorkspacePaneProps {
   active: boolean;
@@ -61,12 +53,11 @@ interface MapWorkspacePaneProps {
 
 export const MapWorkspacePane = memo(function MapWorkspacePane(props: MapWorkspacePaneProps) {
   const inspectionProjection = useFlightMapProjection();
-  const routeProjection = useRouteMapProjection();
-  return <MapWorkspaceContent {...props} inspectionProjection={inspectionProjection} routeProjection={routeProjection} />;
+  return <MapWorkspaceContent {...props} inspectionProjection={inspectionProjection} />;
 });
 
 const MapWorkspaceContent = memo(function MapWorkspaceContent({
-  inspectionProjection, routeProjection,
+  inspectionProjection,
   active,
   state,
   layers,
@@ -84,39 +75,21 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
   onToggleSpreadRoutes,
   onPickAngleEdge,
   onOpenLeftRail,
-}: MapWorkspacePaneProps & { routeProjection?: RouteTableInspection['projection']; inspectionProjection?: { visibleFlights: Map<string, MapFlightEntry>; focusRequest: FocusRequest | null } }) {
+}: MapWorkspacePaneProps & { inspectionProjection?: { visibleFlights: Map<string, MapFlightEntry>; visible: boolean; focusRequest: FocusRequest | null } }) {
   const selectedFeature = useEditorStore(store => store.selected);
   const topologyOpen = useEditorStore(store => store.topologyOpen);
   const editorTool = useEditorStore(store => store.tool);
   const focusFeatureRequest = useEditorStore(store => store.focusFeatureRequest);
   const observationLocation = useObservationStore(store => store.location);
-  const routesVisible = useMapLayerStore(store => store.routesLayer.visible);
   const standAssignActive = useStandAssignStore(store => store.active);
   const standBoxSelectActive = useStandAssignStore(store => store.boxSelectActive);
-  const { trajectories: comparisonTrajectories } = useRouteComparison();
-
-  const {
-    visibleMapFlights: manualFlights,
-    visibleMapRoutes: manualRoutes,
-    flightFocusRequest: manualFocus,
-    flightFitVersion,
-    routeFocusRequest: manualRouteFocus,
-    routeFitVersion,
-  } = useWorkspaceMapLayers();
-
-  const { flights: visibleMapFlights, routes: visibleMapRoutes, comparisons: visibleComparisonTrajectories } = useMapCategoryProjection(
-    inspectionProjection?.visibleFlights ?? manualFlights,
-    routeProjection?.visibleRoutes ?? manualRoutes,
-    (routeProjection || routesVisible) ? comparisonTrajectories : EMPTY_COMPARISONS,
-  );
-  const routeFocusRequest = routeProjection ? routeProjection.focusRequest : manualRouteFocus;
-  const flightFocusRequest = inspectionProjection ? inspectionProjection.focusRequest : manualFocus;
+  const mapProjection = useWorkspaceMapProjection();
+  const { flights: visibleMapFlights, routes: visibleMapRoutes, comparisonTrajectories: visibleComparisonTrajectories } = mapProjection;
   const selectedFeatures = useMemo(() => {
     const base = selectedFeature ? [...editor.selection, selectedFeature] : [...editor.selection];
     return angleEdges.length ? [...base, ...angleEdges] : base;
   }, [editor.selection, selectedFeature, angleEdges]);
 
-  const queryClient = useQueryClient();
   const handleMapFeature = (feature: SelectedFeature, clickPoint?: [number, number]) => {
     derive.clearInspectedSource();
     if (onPickAngleEdge(feature)) return;
@@ -131,7 +104,7 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
   const handleBoxSelect = (bounds: GeoBounds) => {
     if (state.flight_mode && standAssignActive && standBoxSelectActive) {
       const matchedKeys = findFlightsByEndpointBounds(
-        inspectionProjection?.visibleFlights ?? resolveMapFlights(queryClient, useMapLayerStore.getState().flightsLayer.entries),
+        visibleMapFlights,
         bounds,
       );
       standAssignActions.setBoxSelectActive(false);
@@ -213,9 +186,6 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
         <MapView
           mapId="map"
           state={state}
-          flights={visibleMapFlights}
-          routes={visibleMapRoutes}
-          comparisonTrajectories={visibleComparisonTrajectories}
           baseLayer={layers.base}
           showTaxiways={effectiveShowTaxiways}
           showRunways={effectiveShowRunways}
@@ -247,11 +217,8 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
           suppressIncidentHighlight={editor.dialog?.kind === 'collapse' || suppressIncidentHighlight}
           drawPoints={editor.drawPoints}
           previewOverlays={derive.preview ? derive.previewOverlays : editor.previewOverlays}
-          focusFlightRequest={flightFocusRequest}
-          focusRouteRequest={routeFocusRequest}
+          {...mapProjection}
           focusFeatureRequest={focusFeatureRequest}
-          fitMapVersion={flightFitVersion}
-          fitRoutesVersion={routeFitVersion}
           observationLocation={observationLocation}
           onFeature={handleMapFeature}
           onSourceEdgeClick={derive.handleSourceEdgeClick}

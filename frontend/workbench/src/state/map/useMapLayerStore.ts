@@ -243,6 +243,7 @@ export function useWorkspaceMapLayers() {
   }, [routeVisible, isolatedRouteId, routeEntries]);
 
   return {
+    flightEntries, routeEntries, flightVisible, routeVisible,
     visibleMapFlights,
     visibleMapRoutes,
     flightFocusRequest,

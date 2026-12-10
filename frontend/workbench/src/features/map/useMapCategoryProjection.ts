@@ -14,6 +14,7 @@ export function useMapCategoryProjection(
   const onlyCurrentCategory = useMapDisplayStore(store => store.onlyCurrentCategory);
   const visible = mapCategoryVisibility(category, onlyCurrentCategory);
   return {
+    flightFocusEnabled: visible.flights, routeFocusEnabled: visible.routes,
     flights: visible.flights ? flights : EMPTY_FLIGHTS,
     routes: visible.routes ? routes : EMPTY_ROUTES,
     comparisons: visible.routes ? comparisons : EMPTY_COMPARISONS,

@@ -1,6 +1,7 @@
-import { useMapCategoryProjection } from '@/features/map/useMapCategoryProjection';
-import { useRouteComparison } from '@/state/routes/useRouteComparison';
-import { useWorkspaceMapLayers } from '@/state/map/useMapLayerStore';
+import { useWorkspaceMapProjection } from '@/app/useWorkspaceMapProjection';
+import { routeQueryKeys } from '@/api/routeQueries';
+import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
+import { useQueryClient } from '@tanstack/react-query';
 import { useDeckTrafficLayers } from '@/features/map/useDeckTrafficLayer';
 import { ShortcutHelp } from '@/features/layout/ShortcutHelp';
 import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
@@ -16,27 +17,31 @@ import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionSto
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import type { LayerSettings } from '@/features/graph-editor/Inspector';
-import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
 import { useMapFocus } from '@/features/map/useMapFocus';
 import { DEFAULT_CAMERA } from '@/features/map/deckViewport';
 
 const noop = async () => {};
 const viewport = () => ({ width: 800, height: 600 });
-const Camera = memo(function Camera({ projection }: { projection: ReturnType<typeof useRouteMapProjection> }) {
+const Camera = memo(function Camera() {
+  const projection = useWorkspaceMapProjection();
   const renders = useRef(0); renders.current++;
-  const routesRef = useRef(new Map<string, MapRouteEntry>()); routesRef.current = projection?.visibleRoutes ?? new Map();
-  const flightsRef = useRef(new Map<string, MapFlightEntry>());
+  const routesRef = useRef(projection.routes); routesRef.current = projection.routes;
+  const flightsRef = useRef(projection.flights); flightsRef.current = projection.flights;
   const zoomLockedRef = useRef(false);
   const [camera, updateCamera] = useState(DEFAULT_CAMERA);
-  useMapFocus({ routesRef, flightsRef, zoomLockedRef, getViewportSize: viewport, updateCamera,
-    focusRouteRequest: projection?.focusRequest, fitRoutesVersion: 0, fitMapVersion: 0 });
+  useMapFocus({ ...projection, routesRef, flightsRef, zoomLockedRef, getViewportSize: viewport, updateCamera });
   return <><output data-testid="route-camera">{JSON.stringify(camera)}</output>
     <output data-testid="route-map-renders">{renders.current}</output>
+    <output data-testid="map-focus-flight">{projection.focusFlightRequest?.seq ?? 0}</output>
+    <output data-testid="map-focus-route">{projection.focusRouteRequest?.seq ?? 0}</output>
     <button onClick={() => updateCamera(current => ({ ...current, longitude: 110, zoom: 12 }))}>pan route camera</button></>;
 });
 function Content({ layout }: { layout: string }) {
+  const client = useQueryClient();
+  const [refreshed, setRefreshed] = useState(0);
   const [railOpen, setRailOpen] = useState(true);
   const flightKey = useFlightInspectionStore(store => store.currentKey);
+  const flightLayer = useMapLayerStore(store => store.flightsLayer);
   const flightManual = useMapLayerStore(store => store.flightsLayer.entries);
   const flightIsolated = useMapLayerStore(store => store.flightsLayer.isolatedKey);
   const queued = useStandAssignStore(store => store.queuedKeys);
@@ -44,10 +49,8 @@ function Content({ layout }: { layout: string }) {
   const state = useWorkbenchState();
   const projection = useRouteMapProjection();
   const flightProjection = useFlightMapProjection();
-  const manualProjection = useWorkspaceMapLayers();
-  const comparisonProjection = useRouteComparison();
-  const categoryProjection = useMapCategoryProjection(flightProjection?.visibleFlights ?? manualProjection.visibleMapFlights,
-    projection?.visibleRoutes ?? manualProjection.visibleMapRoutes, comparisonProjection.trajectories);
+  const workspaceProjection = useWorkspaceMapProjection();
+  const categoryProjection = { ...workspaceProjection, comparisons: workspaceProjection.comparisonTrajectories };
   const deck = useDeckTrafficLayers({ flights: categoryProjection.flights, routes: categoryProjection.routes,
     comparisonTrajectories: categoryProjection.comparisons, spreadRoutes: false, deckZoom: 16,
     hoveredTarget: null, clickedTarget: null });
@@ -58,7 +61,25 @@ function Content({ layout }: { layout: string }) {
   const manual = useMapLayerStore(store => store.routesLayer);
   const inspected = useRouteInspectionStore(store => store.inspectedRouteId);
   const comparison = useRouteInspectionStore(store => store.comparisonRouteId);
+  const canvasSnapshot = (layer: typeof manual | ReturnType<typeof useMapLayerStore.getState>['flightsLayer']) => JSON.stringify({
+    entries: [...layer.entries], visible: layer.visible, isolatedKey: layer.isolatedKey,
+    focusRequest: layer.focusRequest, fitVersion: layer.fitVersion,
+  });
   return <>
+    <button onClick={async () => {
+      await Promise.all([client.invalidateQueries({ queryKey: routeQueryKeys.geometries() }),
+        client.invalidateQueries({ queryKey: flightQueryKeys.geometries() })]);
+      setRefreshed(value => value + 1);
+    }}>refresh map geometries</button>
+    <output data-testid="map-refreshed">{refreshed}</output>
+    <output data-testid="route-canvas-snapshot">{canvasSnapshot(manual)}</output>
+    <output data-testid="flight-canvas-snapshot">{canvasSnapshot(flightLayer)}</output>
+    <button onClick={() => { mapActions.fitRoutes({ preserveView: true }); mapActions.focusRoute({ routeId: 'BACKGROUND', preserveView: true }); }}>seed route focus history</button>
+    <button onClick={async () => {
+      await client.fetchQuery(flightGeometryOptions('BACKGROUND'));
+      mapActions.fitFlights({ preserveView: true }); mapActions.focusFlight({ key: 'BACKGROUND', preserveView: true });
+    }}>seed flight focus history</button>
+    <button onClick={() => mapActions.focusRoute({ routeId: 'R2', preserveView: true })}>locate manual R2</button>
     <output data-testid="category-flights">{[...categoryProjection.flights.keys()].join(',')}</output>
     <output data-testid="category-routes">{[...categoryProjection.routes.keys()].join(',')}</output>
     <output data-testid="category-comparisons">{[...categoryProjection.comparisons.keys()].join(',')}</output>
@@ -76,7 +97,7 @@ function Content({ layout }: { layout: string }) {
     <output data-testid="flight-focus">{flightProjection?.focusRequest?.seq ?? 0}</output>
     <output data-testid="flight-trajectory">{String(flightProjection?.visibleFlights.get(flightKey ?? '')?.trajectoryVisible)}</output>
     <output data-testid="flight-path">{String(flightProjection?.visibleFlights.get(flightKey ?? '')?.pathVisible)}</output>
-    <Camera projection={projection} />
+    <Camera />
     <output data-testid="route-current">{current}</output><output data-testid="route-active">{String(active)}</output>
     <output data-testid="flight-active">{String(flightActive)}</output><output data-testid="route-layout">{layout}</output>
     <output data-testid="route-manual">{[...manual.entries.keys()].join(',')}</output><output data-testid="route-manual-isolated">{manual.isolatedKey}</output>

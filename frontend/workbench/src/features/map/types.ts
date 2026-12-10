@@ -53,6 +53,12 @@ export interface MapViewProps {
   suppressIncidentHighlight?: boolean;
   drawPoints?: Array<[number, number]>;
   previewOverlays?: MapPreviewLine[];
+  flightFocusEntries?: Map<string, MapFlightEntry>;
+  routeFocusEntries?: Map<string, MapRouteEntry>;
+  routeFocusScope?: string;
+  flightFocusScope?: string;
+  routeFocusEnabled?: boolean;
+  flightFocusEnabled?: boolean;
   focusFlightRequest?: FocusFlightRequest | null;
   focusRouteRequest?: FocusFlightRequest | null;
   focusFeatureRequest?: FocusFeatureRequest | null;

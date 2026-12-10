@@ -1,3 +1,4 @@
+import { selectMapCategory } from '@/state/map/useMapDisplayStore';
 import { useRouteInspectionShortcuts } from './useRouteInspectionShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,6 +14,7 @@ import { showError } from '@/state/notifications/useStatusStore';
 import type { useRouteLibraryController } from './useRouteLibraryController';
 
 export function useRouteTableInspection(controller: ReturnType<typeof useRouteLibraryController>, openLayout: () => void) {
+  const visible = useRouteTableInspectionStore(store => store.visible);
   const active = useRouteTableInspectionStore(store => store.active);
   const currentRouteId = useRouteTableInspectionStore(store => store.currentRouteId);
   const showAllPage = useRouteTableInspectionStore(store => store.showAllPage);
@@ -37,16 +39,24 @@ export function useRouteTableInspection(controller: ReturnType<typeof useRouteLi
   const metadata = useMemo(() => new Map(rows.map(({ item }, slot): [string, MapRouteMeta] => [item.route_id,
     { label: formatRouteOd(item), slot, visible: visibility[item.route_id] ?? true }])), [rows, visibility]);
   const entries = useResolvedMapRoutes(metadata);
-  const visibleRoutes = useMemo(() => new Map([...entries].filter(([id, entry]) => entry.visible && (showAllPage || id === currentRouteId))),
-    [entries, showAllPage, currentRouteId]);
+  const visibleRoutes = useMemo(() => new Map([...entries].filter(([id, entry]) => visible && entry.visible && (showAllPage || id === currentRouteId))),
+    [entries, visible, showAllPage, currentRouteId]);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
-  const focus = useCallback((key: string) => setFocusRequest(previous => ({ key, seq: (previous?.seq ?? 0) + 1 })), []);
+  const focus = useCallback((key: string, reveal = true) => {
+    if (reveal) {
+      focused.current = key;
+      selectMapCategory('routes');
+      useRouteTableInspectionStore.setState({ visible: true });
+    }
+    setFocusRequest(previous => ({ key, seq: (previous?.seq ?? 0) + 1 }));
+  }, []);
+  useEffect(() => { if (!active) setFocusRequest(null); }, [active]);
   const focused = useRef<string | null>(null);
-  useEffect(() => { focused.current = null; }, [active, currentRouteId]);
+  useEffect(() => { if (!active) focused.current = null; }, [active]);
   useEffect(() => {
     if (!active || !currentRouteId || !entries.has(currentRouteId) || focused.current === currentRouteId) return;
     focused.current = currentRouteId;
-    focus(currentRouteId);
+    focus(currentRouteId, false);
   }, [active, currentRouteId, entries, focus]);
   useEffect(() => {
     if (!active) return;
@@ -70,6 +80,7 @@ export function useRouteTableInspection(controller: ReturnType<typeof useRouteLi
   const error = showAllPage ? batch.error : single.error;
   useEffect(() => { if (active && error) showError(error.message); }, [active, error]);
   const start = useCallback((id?: string) => {
+    selectMapCategory('routes');
     useFlightInspectionStore.getState().stop();
     openLayout();
     useRouteTableInspectionStore.getState().start(id);
@@ -84,7 +95,7 @@ export function useRouteTableInspection(controller: ReturnType<typeof useRouteLi
   };
   useRouteInspectionShortcuts({ active, currentRouteId, showAllPage, select, focus, changePage,
     showAll: useRouteTableInspectionStore.getState().showAll, stop: useRouteTableInspectionStore.getState().stop }, controller);
-  const projection = useMemo(() => active ? { visibleRoutes, focusRequest } : undefined, [active, visibleRoutes, focusRequest]);
+  const projection = useMemo(() => active ? { visibleRoutes, entries, visible, focusRequest } : undefined, [active, entries, visibleRoutes, visible, focusRequest]);
   return { active, currentRouteId, currentIndex, showAllPage, rows, entries, projection, focus, start, select, step, changePage,
     showAll: useRouteTableInspectionStore.getState().showAll, stop: useRouteTableInspectionStore.getState().stop,
     page: controller.data?.page ?? 0, totalPages: controller.data?.total_pages ?? 0, loading: controller.loading,

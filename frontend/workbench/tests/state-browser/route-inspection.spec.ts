@@ -463,3 +463,149 @@ test('support-flight selection is temporary and Pin explicitly appends without c
   await expect(page.getByTestId('flight-manual')).toHaveText('BACKGROUND,F1,F2');
   await expect(panel).toContainText('仅展示最近 2 / 共 555 架次');
 });
+
+
+for (const kind of ['route', 'flight'] as const) {
+  test(`${kind} inspection group visibility and exit never mutate or replay the manual canvas`, async ({ page }) => {
+    await setup(page);
+    await page.getByRole('button', { name: 'seed page pins' }).click();
+    await page.getByRole('button', { name: `seed ${kind} focus history` }).click();
+    await expect(page.getByTestId(kind === 'route' ? 'map-focus-route' : 'map-focus-flight')).toHaveText('1');
+    const manualRail = page.getByTestId('route-rail');
+    const manualTitle = kind === 'route' ? '路径' : '航班';
+    await manualRail.getByRole('button', { name: `隐藏地图${manualTitle}图层`, exact: true }).click();
+    const before = await page.getByTestId(`${kind}-canvas-snapshot`).textContent();
+    const table = page.getByTestId(`${kind}-table`);
+    const rail = page.getByTestId('route-rail');
+    const title = kind === 'route' ? '路径' : '航班';
+    await table.getByRole('button', { name: `巡检${title}`, exact: true }).click();
+    await expect(page.getByTestId(`${kind}-current`)).toHaveText(kind === 'route' ? 'R1' : 'F1');
+    await expect(page.getByTestId(`category-${kind === 'route' ? 'routes' : 'flights'}`)).not.toBeEmpty();
+    await expect(page.getByTestId('route-camera')).toContainText('"longitude":116.0005');
+    await page.getByRole('button', { name: 'pan route camera' }).click();
+    const camera = await page.getByTestId('route-camera').textContent();
+    await page.getByRole('button', { name: 'refresh map geometries' }).click();
+    await expect(page.getByTestId('map-refreshed')).toHaveText('1');
+    await expect(page.getByTestId('route-camera')).toHaveText(camera!);
+    await rail.getByRole('button', { name: `隐藏地图${title}图层`, exact: true }).click();
+    await expect(page.getByTestId(`category-${kind === 'route' ? 'routes' : 'flights'}`)).toBeEmpty();
+    await expect(page.getByTestId(`${kind}-canvas-snapshot`)).toHaveText(before!);
+    await rail.getByRole('button', { name: `显示地图${title}图层`, exact: true }).click();
+    await expect(page.getByTestId('route-camera')).toHaveText(camera!);
+    await rail.getByRole('tab', { name: '图层' }).click();
+    await page.getByRole('button', { name: 'toggle test rail' }).click();
+    await page.getByRole('button', { name: 'toggle test rail' }).click();
+    await expect(rail.getByRole('tab', { name: '图层' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('category-routes')).toBeEmpty();
+    await expect(page.getByTestId('category-flights')).toBeEmpty();
+    await rail.getByRole('tab', { name: title }).click();
+    await table.getByRole('button', { name: '退出巡检', exact: true }).click();
+    await expect(page.getByTestId(`${kind}-active`)).toHaveText('false');
+    await expect(page.getByTestId(`${kind}-canvas-snapshot`)).toHaveText(before!);
+    await expect(page.getByTestId('route-camera')).toHaveText(camera!);
+    // A second session must focus its own current item, and never replay on exit.
+    await table.getByRole('button', { name: `巡检${title}`, exact: true }).click();
+    await expect(page.getByTestId('route-camera')).toContainText('"longitude":116.0005');
+    await page.getByRole('button', { name: 'pan route camera' }).click();
+    await table.getByRole('button', { name: '退出巡检', exact: true }).click();
+    await expect(page.getByTestId('route-camera')).toHaveText(camera!);
+    await expect(page.getByTestId(`${kind}-canvas-snapshot`)).toHaveText(before!);
+  });
+}
+
+test('support panel locate uses inspection focus and reveals the category without pinning or changing manual focus', async ({ page }) => {
+  const { item } = await setup(page);
+  await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'), items: [], total: 0 } }));
+  await page.getByRole('button', { name: 'seed route focus history' }).click();
+  const before = await page.getByTestId('route-canvas-snapshot').textContent();
+  await page.getByTestId('route-table').getByRole('button', { name: '巡检路径', exact: true }).click();
+  await page.keyboard.press('l');
+  const panel = page.getByTestId('related-panel');
+  const rail = page.getByTestId('route-rail');
+  await expect(panel.getByRole('button', { name: '定位路径', exact: true })).toBeEnabled();
+  await rail.getByRole('button', { name: '隐藏地图路径图层', exact: true }).click();
+  await rail.getByRole('tab', { name: '航班' }).click();
+  await page.getByRole('button', { name: 'pan route camera' }).click();
+  await panel.getByRole('button', { name: '定位路径', exact: true }).click();
+  await expect(rail.getByRole('tab', { name: '路径' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('category-routes')).toHaveText('R1');
+  await expect(page.getByTestId('route-camera')).toContainText('"longitude":116.0005');
+  await expect(page.getByTestId('route-canvas-snapshot')).toHaveText(before!);
+  await page.getByRole('button', { name: 'pan route camera' }).click();
+  await page.getByTestId('route-table').getByRole('button', { name: '退出巡检', exact: true }).click();
+  await expect(page.getByTestId('route-camera')).toContainText('"longitude":110');
+});
+
+test('hidden-category locate waits for its exact geometry and consumes it once without changing isolation', async ({ page }) => {
+  const { item } = await setup(page);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/routes/R2/geometry', async route => {
+    await wait;
+    await route.fulfill({ json: { route: item('R2'), path: { ...line, features: [{ ...line.features[0],
+      geometry: { type: 'LineString', coordinates: [[117, 41], [117.002, 41]] } }] } } });
+  });
+  await page.getByRole('button', { name: 'seed page pins' }).click();
+  const rail = page.getByTestId('route-rail');
+  await page.getByRole('button', { name: 'pan route camera' }).click();
+  await page.getByRole('button', { name: 'locate manual R2' }).click();
+  await expect(rail.getByRole('tab', { name: '路径' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('route-camera')).toContainText('"longitude":110');
+  release();
+  await expect.poll(async () => JSON.parse((await page.getByTestId('route-camera').textContent())!).longitude).toBeCloseTo(117.001, 6);
+  const before = await page.getByTestId('route-canvas-snapshot').textContent();
+  await expect(page.getByTestId('route-manual-isolated')).toHaveText('BACKGROUND');
+  await page.getByRole('button', { name: 'pan route camera' }).click();
+  await rail.getByRole('tab', { name: '图层' }).click();
+  await page.getByRole('button', { name: 'toggle test rail' }).click();
+  await page.getByRole('button', { name: 'toggle test rail' }).click();
+  await expect(rail.getByRole('tab', { name: '图层' })).toHaveAttribute('aria-selected', 'true');
+  await rail.getByRole('tab', { name: '路径' }).click();
+  await expect(page.getByTestId('route-camera')).toContainText('"longitude":110');
+  await expect(page.getByTestId('route-canvas-snapshot')).toHaveText(before!);
+});
+
+
+test('leaving a category cancels delayed focus and later geometry never steals the camera', async ({ page }) => {
+  const { item } = await setup(page);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let requested = false;
+  await page.route('**/api/routes/R2/geometry', async route => {
+    requested = true;
+    await wait;
+    await route.fulfill({ json: { route: item('R2'), path: line } });
+  });
+  await page.getByRole('button', { name: 'seed page pins' }).click();
+  await expect.poll(() => requested).toBe(true);
+  await page.getByRole('button', { name: 'pan route camera' }).click();
+  await page.getByRole('button', { name: 'locate manual R2' }).click();
+  const rail = page.getByTestId('route-rail');
+  await rail.getByRole('tab', { name: '图层' }).click();
+  release();
+  await expect(rail.getByRole('tab', { name: '图层' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('route-camera')).toContainText('"longitude":110');
+  await rail.getByRole('tab', { name: '路径' }).click();
+  await expect(page.getByTestId('route-camera')).toContainText('"longitude":110');
+  // The same target can still be explicitly located again after cancellation.
+  await page.getByRole('button', { name: 'locate manual R2' }).click();
+  await expect(page.getByTestId('route-camera')).toContainText('"longitude":116.0005');
+});
+
+test('hiding the route inspection also hides support comparisons and restoring it does not refocus', async ({ page }) => {
+  const { item, flight } = await setup(page);
+  await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'), items: [flight], total: 1 } }));
+  const before = await page.getByTestId('route-canvas-snapshot').textContent();
+  await page.getByTestId('route-table').getByRole('button', { name: '巡检路径', exact: true }).click();
+  await page.keyboard.press('f');
+  await expect(page.getByTestId('category-comparisons')).toHaveText('F1');
+  await page.getByRole('button', { name: 'pan route camera' }).click();
+  const rail = page.getByTestId('route-rail');
+  await rail.getByRole('button', { name: '隐藏地图路径图层', exact: true }).click();
+  await expect(page.getByTestId('category-routes')).toBeEmpty();
+  await expect(page.getByTestId('category-comparisons')).toBeEmpty();
+  await rail.getByRole('button', { name: '显示地图路径图层', exact: true }).click();
+  await expect(page.getByTestId('category-comparisons')).toHaveText('F1');
+  await expect(page.getByTestId('route-camera')).toContainText('"longitude":110');
+  await expect(page.getByTestId('route-canvas-snapshot')).toHaveText(before!);
+});

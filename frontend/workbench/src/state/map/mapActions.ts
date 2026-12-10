@@ -1,3 +1,4 @@
+import { selectMapCategory } from './useMapDisplayStore';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
@@ -36,6 +37,8 @@ function clearComparisonForMapChange(action: MapLayerAction) {
 
 // Map collection transitions stay in mapLayerCollection; this layer coordinates navigation and notifications.
 function applyMapAction(action: MapLayerAction) {
+  if (['focus-flight', 'fit-map-flights', 'highlight-flight'].includes(action.type)) selectMapCategory('flights');
+  if (['focus-route', 'fit-map-routes', 'highlight-route'].includes(action.type)) selectMapCategory('routes');
   const before = useMapLayerStore.getState();
   before.dispatchMapLayer(action);
   clearComparisonForMapChange(action);

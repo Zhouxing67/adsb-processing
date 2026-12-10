@@ -1,3 +1,4 @@
+import { useRouteWorkspaceInspection } from './RouteWorkspace';
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeSlash, PushPin } from '@phosphor-icons/react';
 import { showError } from '@/state/notifications/useStatusStore';
@@ -43,6 +44,7 @@ export function RouteFlightsPanel({
   onOpenDetail,
   onClose,
 }: RouteFlightsPanelProps) {
+  const inspection = useRouteWorkspaceInspection();
   const { issueKeys, issuesLoaded } = useMatchIssues();
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const comparisonRouteId = useRouteInspectionStore(store => store.comparisonRouteId);
@@ -75,6 +77,11 @@ export function RouteFlightsPanel({
   const routeOnMap = route ? mapRoutes.has(route.route_id) : false;
 
   const ensureRouteOnMap = async (target: RouteItem, focus = false) => {
+    if (focus && inspection?.active) {
+      inspection.select(target.route_id);
+      inspection.focus(target.route_id);
+      return true;
+    }
     const ready = await ensureRoute({ ...target, label: formatRouteOd(target) });
     if (ready && focus) mapActions.focusRoute({ routeId: target.route_id, preserveView: splitView });
     return ready;
@@ -191,7 +198,7 @@ export function RouteFlightsPanel({
                   onClick={() => void ensureRouteOnMap(route, true)}
                 >
                   <Route className="h-3.5 w-3.5" />
-                  <span>{routeOnMap ? '定位路径' : '路径上地图'}</span>
+                  <span>{inspection?.active || routeOnMap ? '定位路径' : '路径上地图'}</span>
                 </Button>
               )}
             </div>
