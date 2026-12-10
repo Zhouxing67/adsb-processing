@@ -1,3 +1,7 @@
+import { useMapCategoryProjection } from '@/features/map/useMapCategoryProjection';
+import { useRouteComparison } from '@/state/routes/useRouteComparison';
+import { useWorkspaceMapLayers } from '@/state/map/useMapLayerStore';
+import { useDeckTrafficLayers } from '@/features/map/useDeckTrafficLayer';
 import { ShortcutHelp } from '@/features/layout/ShortcutHelp';
 import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
@@ -40,6 +44,14 @@ function Content({ layout }: { layout: string }) {
   const state = useWorkbenchState();
   const projection = useRouteMapProjection();
   const flightProjection = useFlightMapProjection();
+  const manualProjection = useWorkspaceMapLayers();
+  const comparisonProjection = useRouteComparison();
+  const categoryProjection = useMapCategoryProjection(flightProjection?.visibleFlights ?? manualProjection.visibleMapFlights,
+    projection?.visibleRoutes ?? manualProjection.visibleMapRoutes, comparisonProjection.trajectories);
+  const deck = useDeckTrafficLayers({ flights: categoryProjection.flights, routes: categoryProjection.routes,
+    comparisonTrajectories: categoryProjection.comparisons, spreadRoutes: false, deckZoom: 16,
+    hoveredTarget: null, clickedTarget: null });
+  const selectedComparisonKey = useRouteInspectionStore(store => store.selectedComparisonKey);
   const current = useRouteTableInspectionStore(store => store.currentRouteId);
   const active = useRouteTableInspectionStore(store => store.active);
   const flightActive = useFlightInspectionStore(store => store.active);
@@ -47,6 +59,11 @@ function Content({ layout }: { layout: string }) {
   const inspected = useRouteInspectionStore(store => store.inspectedRouteId);
   const comparison = useRouteInspectionStore(store => store.comparisonRouteId);
   return <>
+    <output data-testid="category-flights">{[...categoryProjection.flights.keys()].join(',')}</output>
+    <output data-testid="category-routes">{[...categoryProjection.routes.keys()].join(',')}</output>
+    <output data-testid="category-comparisons">{[...categoryProjection.comparisons.keys()].join(',')}</output>
+    <output data-testid="traffic-layer-order">{deck.layers.map(layer => layer.id).join(',')}</output>
+    <output data-testid="comparison-selected">{selectedComparisonKey}</output>
     <ShortcutHelp />
     <button onClick={() => setRailOpen(value => !value)}>toggle test rail</button>
     <output data-testid="shortcut-error">{error}</output>

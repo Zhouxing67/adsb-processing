@@ -17,7 +17,7 @@ async function setup(page: Page, count = 4, flightCount = 2) {
     localStorage.setItem('airport-workbench:table:v1:routes:graph', JSON.stringify({ pageSize: 100, filters: { status: 'candidate' } }));
     localStorage.setItem('airport-workbench:table:v1:flights:graph', JSON.stringify({ pageSize: 100 }));
   });
-  await page.route('**/api/state', route => route.fulfill({ json: { graph_id: 'graph', revision: 1, flight_mode: true, edges: empty, nodes: empty, stand_clusters: [] } }));
+  await page.route('**/api/state', route => route.fulfill({ json: { graph_id: 'graph', revision: 1, flight_mode: true, node_count: 0, edge_count: 0, flight_count: flightCount, capabilities: { can_edit_graph: false }, edges: empty, nodes: empty, stand_clusters: [] } }));
   await page.route('**/api/routes?**', route => {
     const params = new URL(route.request().url()).searchParams;
     const ids = filtered(params.get('status'));
@@ -398,3 +398,68 @@ for (const table of ['route', 'flight'] as const) {
     await expect(page.getByTestId(`${table}-manual-isolated`)).toHaveText('BACKGROUND');
   });
 }
+
+
+test('category display preserves canvas metadata, isolation, comparison and camera', async ({ page }) => {
+  const { item, flight } = await setup(page);
+  await page.route('**/api/routes/R2/flights?**', route => route.fulfill({ json: { route: item('R2'), items: [flight], total: 1 } }));
+  await page.getByRole('button', { name: 'seed page pins' }).click();
+  const rail = page.getByTestId('route-rail');
+  await page.getByTestId('route-table').getByRole('button', { name: '巡检路径', exact: true }).click();
+  await page.getByRole('button', { name: 'auto overlay routes' }).click();
+  await page.getByRole('button', { name: 'pan route camera' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('category-comparisons')).not.toBeEmpty();
+  await page.getByRole('button', { name: 'pan route camera' }).click();
+  const camera = await page.getByTestId('route-camera').textContent();
+  const routeMeta = await page.getByTestId('route-existing-meta').textContent();
+  const flightMeta = await page.getByTestId('flight-existing-meta').textContent();
+  const routes = await page.getByTestId('category-routes').textContent();
+  await expect(page.getByTestId('category-flights')).toBeEmpty();
+  const order = (await page.getByTestId('traffic-layer-order').textContent())!.split(',');
+  expect(order.indexOf('traffic-comparison-trajectories')).toBeGreaterThan(order.indexOf('traffic-routes-solid'));
+  await rail.getByRole('tab', { name: '航班' }).click();
+  await expect(page.getByTestId('category-routes')).toBeEmpty();
+  await expect(page.getByTestId('category-comparisons')).toBeEmpty();
+  await expect(page.getByTestId('category-flights')).toHaveText('F1');
+  await rail.getByRole('tab', { name: '图层' }).click();
+  await expect(page.getByTestId('category-flights')).toBeEmpty();
+  await expect(rail.getByRole('checkbox', { name: '仅显示当前分类' })).toBeChecked();
+  await rail.getByRole('checkbox', { name: '仅显示当前分类' }).uncheck();
+  await expect(page.getByTestId('category-flights')).toHaveText('F1');
+  await expect(page.getByTestId('category-routes')).toHaveText(routes!);
+  await expect(page.getByTestId('category-comparisons')).not.toBeEmpty();
+  await rail.getByRole('checkbox', { name: '仅显示当前分类' }).check();
+  await rail.getByRole('tab', { name: '路径' }).click();
+  await expect(page.getByTestId('category-routes')).toHaveText(routes!);
+  await expect(page.getByTestId('route-existing-meta')).toHaveText(routeMeta!);
+  await expect(page.getByTestId('flight-existing-meta')).toHaveText(flightMeta!);
+  await expect(page.getByTestId('flight-manual-isolated')).toHaveText('BACKGROUND');
+  await expect(page.getByTestId('route-manual-isolated')).toHaveText('BACKGROUND');
+  await expect(page.getByTestId('route-camera')).toHaveText(camera!);
+});
+
+
+test('support-flight selection is temporary and Pin explicitly appends without changing isolation', async ({ page }) => {
+  const { item, flight } = await setup(page);
+  await page.getByRole('button', { name: 'seed page pins' }).click();
+  await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'),
+    items: [flight, { ...flight, flight_key: 'F2', flight_id: 'F2', flight_number: 'TEST2' }], total: 555 } }));
+  await page.getByTestId('route-table').getByRole('button', { name: '巡检路径', exact: true }).click();
+  await page.keyboard.press('l');
+  const panel = page.getByTestId('related-panel');
+  await panel.getByRole('button', { name: 'TEST2', exact: true }).click();
+  await expect(page.getByTestId('comparison-selected')).toHaveText('F2');
+  await expect(panel.locator('[data-selected="true"]')).toContainText('TEST2');
+  await expect(page.getByTestId('category-comparisons')).toHaveText('F2');
+  await expect(page.getByTestId('flight-manual')).toHaveText('BACKGROUND,F1');
+  await expect(panel.getByRole('button', { name: '已加入地图', exact: true })).toBeDisabled();
+  await panel.getByRole('button', { name: '加入地图', exact: true }).click();
+  await expect(page.getByTestId('flight-manual')).toHaveText('BACKGROUND,F1,F2');
+  await expect(page.getByTestId('flight-manual-isolated')).toHaveText('BACKGROUND');
+  await panel.screenshot({ path: 'test-results/support-flight-panel.png' });
+  await panel.getByRole('button', { name: '取消比对', exact: true }).click();
+  await expect(page.getByTestId('category-comparisons')).toBeEmpty();
+  await expect(page.getByTestId('flight-manual')).toHaveText('BACKGROUND,F1,F2');
+  await expect(panel).toContainText('仅展示最近 2 / 共 555 架次');
+});

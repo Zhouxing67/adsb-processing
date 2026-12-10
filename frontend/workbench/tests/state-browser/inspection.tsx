@@ -1,3 +1,4 @@
+import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { MapRouteList } from '@/features/flights/MapRouteList';
 import type { MapRouteEntry, RouteGeometry } from '@/api/types';
 import { routeQueryKeys } from '@/api/routeQueries';
@@ -14,6 +15,7 @@ import { flightQueryKeys } from '@/api/flightQueries';
 import { mapActions } from '@/state/map/mapActions';
 
 export function InspectionHarness() {
+  const status = useStatusStore(store => store.status);
   const [railOpen, setRailOpen] = useState(false);
   const isolated = useMapLayerStore(store => store.routesLayer.isolatedKey);
   const library = useRouteLibraryController(false, true);
@@ -30,6 +32,7 @@ export function InspectionHarness() {
     geometry: client.getQueryData<RouteGeometry>(routeQueryKeys.geometry(key))!,
   }]);
   return <>
+    <output data-testid="inspection-status">{status}</output>
     <button onClick={() => {
       for (const [key] of railEntries) {
         client.setQueryData(routeQueryKeys.geometry(key), {

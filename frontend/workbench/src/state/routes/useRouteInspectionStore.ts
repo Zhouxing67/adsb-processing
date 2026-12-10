@@ -11,6 +11,7 @@ function readAutoOverlayPreference(): boolean {
 }
 
 interface RouteInspectionState {
+  selectedComparisonKey: string | null;
   coverageOpen: boolean;
   anomaliesOpen: boolean;
   inspectedRouteId: string | null;
@@ -22,6 +23,7 @@ interface RouteInspectionState {
 }
 
 export const useRouteInspectionStore = create<RouteInspectionState>(() => ({
+  selectedComparisonKey: null,
   coverageOpen: false,
   anomaliesOpen: false,
   inspectedRouteId: null,
@@ -38,7 +40,7 @@ export const routeInspectionActions = {
       coverageOpen: routeId ? false : state.coverageOpen,
       anomaliesOpen: routeId ? false : state.anomaliesOpen,
       ...(routeId && state.comparisonRouteId !== routeId
-        ? { comparisonRouteId: null, comparisonFlightKeys: [] } : {}),
+        ? { comparisonRouteId: null, comparisonFlightKeys: [], selectedComparisonKey: null } : {}),
     }));
   },
   selectAnomalies(routeIds: string[]) {
@@ -54,11 +56,11 @@ export const routeInspectionActions = {
   },
   toggleTopComparison(routeId: string) {
     useRouteInspectionStore.setState(state => state.comparisonRouteId === routeId
-      ? { comparisonRouteId: null, comparisonFlightKeys: [] }
+      ? { comparisonRouteId: null, comparisonFlightKeys: [], selectedComparisonKey: null }
       : { comparisonRouteId: routeId, comparisonFlightKeys: null });
   },
   selectComparison(routeId: string, flightKeys: string[] | null = null) {
-    useRouteInspectionStore.setState({ comparisonRouteId: routeId, comparisonFlightKeys: flightKeys });
+    useRouteInspectionStore.setState({ comparisonRouteId: routeId, comparisonFlightKeys: flightKeys, selectedComparisonKey: null });
   },
   toggleComparisonFlight(routeId: string, flightKey: string, resolvedKeys: readonly string[]) {
     useRouteInspectionStore.setState(state => {
@@ -66,11 +68,15 @@ export const routeInspectionActions = {
         ? (state.comparisonFlightKeys ?? resolvedKeys) : [];
       const next = current.includes(flightKey)
         ? current.filter(key => key !== flightKey) : [...current, flightKey];
-      return { comparisonRouteId: next.length ? routeId : null, comparisonFlightKeys: next };
+      return { comparisonRouteId: next.length ? routeId : null, comparisonFlightKeys: next,
+        selectedComparisonKey: state.selectedComparisonKey && next.includes(state.selectedComparisonKey) ? state.selectedComparisonKey : null };
     });
   },
+  selectComparisonFlight(key: string | null) {
+    useRouteInspectionStore.setState({ selectedComparisonKey: key });
+  },
   clearComparison() {
-    useRouteInspectionStore.setState({ comparisonRouteId: null, comparisonFlightKeys: [] });
+    useRouteInspectionStore.setState({ comparisonRouteId: null, comparisonFlightKeys: [], selectedComparisonKey: null });
   },
   setAutoOverlayOnStep(value: boolean) {
     try {

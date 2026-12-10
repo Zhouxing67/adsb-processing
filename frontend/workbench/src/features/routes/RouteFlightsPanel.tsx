@@ -1,3 +1,6 @@
+import { useEffect, useRef, useState } from 'react';
+import { Eye, EyeSlash, PushPin } from '@phosphor-icons/react';
+import { showError } from '@/state/notifications/useStatusStore';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { shortcutHint } from '@/domain/shortcuts';
@@ -8,7 +11,7 @@ import { mapActions } from '@/state/map/mapActions';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, Stack as Layers, MinusCircle as MapPinOff, MapPinPlus, ArrowsClockwise as RefreshCw, Path as Route, X } from '@phosphor-icons/react';
+import { FileText, Stack as Layers, ArrowsClockwise as RefreshCw, Path as Route, X } from '@phosphor-icons/react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -46,7 +49,12 @@ export function RouteFlightsPanel({
   const { trajectories: comparisonTrajectories, flightKeys: comparisonFlightKeys, pendingFlightKeys } = useRouteComparison();
   const autoOverlayOnStep = useRouteInspectionStore(store => store.autoOverlayOnStep);
   const queryClient = useQueryClient();
-  const { ensureRoute } = useMapEntries(routeId);
+  const selectedKey = useRouteInspectionStore(store => store.selectedComparisonKey);
+  const selectedRow = useRef<HTMLDivElement>(null);
+  const [pinning, setPinning] = useState<string | null>(null);
+  const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
+  useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'nearest' }); }, [selectedKey]);
+  const { loadFlight, ensureRoute } = useMapEntries(routeId);
   const {
     loadingRouteId,
     toggleTopFlights,
@@ -77,6 +85,18 @@ export function RouteFlightsPanel({
     await toggleTopFlights(routeId);
   };
 
+  const selectFlight = async (item: FlightItem) => {
+    routeInspectionActions.selectComparisonFlight(item.flight_key);
+    if (!comparisonFlightKeys.includes(item.flight_key)) await toggleSingleFlight(routeId, item);
+  };
+  const pinFlight = async (item: FlightItem) => {
+    setPinning(item.flight_key);
+    try {
+      const value = await loadFlight({ ...item, label: String(item.flight_number || item.flight_id) });
+      if (!useMapLayerStore.getState().flightsLayer.entries.has(item.flight_key)) mapActions.setFlight({ key: item.flight_key, value });
+    } catch (error) { showError(error instanceof Error ? error.message : String(error)); }
+    finally { setPinning(null); }
+  };
   const handleToggleFlight = async (item: FlightItem) => {
     await toggleSingleFlight(routeId, item);
   };
@@ -159,7 +179,7 @@ export function RouteFlightsPanel({
                     ? `清除比对（${overlaidCount}）`
                     : items.length <= ROUTE_COMPARISON_LIMIT
                       ? `比对全部（${items.length}）`
-                      : `比对前 ${ROUTE_COMPARISON_LIMIT} 条`}
+                      : `比对最近 ${ROUTE_COMPARISON_LIMIT} 条`}
                 </span>
               </Button>
               {route.matches_current_graph && (
@@ -189,7 +209,7 @@ export function RouteFlightsPanel({
                 checked={autoOverlayOnStep}
                 onCheckedChange={checked => routeInspectionActions.setAutoOverlayOnStep(checked === true)}
               />
-              <span>巡检自动叠加前 {ROUTE_COMPARISON_LIMIT} 条</span>
+              <span>巡检叠加最近 {ROUTE_COMPARISON_LIMIT} 条</span>
             </Label>
             {overlaidCount > 0 && (
               <Button
@@ -228,9 +248,17 @@ export function RouteFlightsPanel({
               return (
                 <div
                   key={item.flight_key}
+                  ref={selectedKey === item.flight_key ? selectedRow : undefined}
+                  data-selected={selectedKey === item.flight_key}
+                  onClick={event => {
+                    if (!(event.target as HTMLElement).closest('button')) void selectFlight(item);
+                  }}
+                  onMouseEnter={() => useMapLayerStore.getState().setHoveredTarget({ kind: 'flight', key: item.flight_key })}
+                  onMouseLeave={() => useMapLayerStore.getState().setHoveredTarget(null)}
                   className={cn(
-                    'group relative flex flex-col gap-1 rounded-md py-2 pr-2 transition-colors hover:bg-muted/50',
+                    'group relative flex cursor-pointer flex-col gap-1 rounded-md py-2 pr-2 transition-colors hover:bg-muted/50',
                     overlaid ? 'bg-muted/40 pl-3.5' : 'pl-2',
+                    selectedKey === item.flight_key && 'ring-1 ring-inset ring-primary bg-primary/5',
                   )}
                 >
                   {slotColor && (
@@ -244,9 +272,9 @@ export function RouteFlightsPanel({
                     <div className="flex min-w-0 items-center gap-1.5">
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <strong className="truncate text-xs font-medium text-foreground">
+                          <Button variant="ghost" size="xs" className="h-auto truncate px-0 text-xs font-medium" onClick={() => void selectFlight(item)}>
                             {item.flight_number || item.flight_id}
-                          </strong>
+                          </Button>
                         </TooltipTrigger>
                         <TooltipContent side="left" className="font-mono text-[11px]">
                           {item.flight_id}
@@ -267,21 +295,23 @@ export function RouteFlightsPanel({
                         size="icon-xs"
                         variant={overlaid ? 'secondary' : 'ghost'}
                         disabled={batchLoading}
-                        label={overlaid ? '取消叠加比对轨迹' : '叠加比对轨迹'}
-                        tooltip={pending ? '加载中（点击取消叠加）' : overlaid ? '取消叠加比对轨迹' : '叠加比对轨迹'}
+                        label={overlaid ? '取消比对' : '参与比对'}
+                        tooltip={pending ? '加载中（点击取消叠加）' : overlaid ? '取消比对' : '参与比对'}
                         onClick={() => void handleToggleFlight(item)}
                       >
                         {pending ? (
                           <Spinner className="h-3 w-3" />
                         ) : overlaid ? (
-                          <MapPinOff className="h-3 w-3" />
+                          <Eye className="h-3 w-3" />
                         ) : (
-                          <MapPinPlus className="h-3 w-3" />
+                          <EyeSlash className="h-3 w-3" />
                         )}
+                      </IconActionButton>
+                      <IconActionButton size="icon-xs" label={mapFlights.has(item.flight_key) ? '已加入地图' : '加入地图'} disabled={mapFlights.has(item.flight_key) || pinning === item.flight_key} onClick={() => void pinFlight(item)}>
+                        {pinning === item.flight_key ? <Spinner className="h-3 w-3" /> : <PushPin className="h-3 w-3" />}
                       </IconActionButton>
                       <IconActionButton
                         size="icon-xs"
-                        reveal="rail"
                         label="查看观测记录"
                         tooltip="查看观测记录"
                         onClick={() => void onOpenDetail(item.flight_key)}

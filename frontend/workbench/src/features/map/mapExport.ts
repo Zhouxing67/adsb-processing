@@ -511,7 +511,11 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
     `<rect width="${width}" height="${height}" fill="#ffffff"/>`,
-    ...layers,
+    ...layers.sort((a, b) => {
+      const rank = (svg: string) => svg.startsWith('<g id="layer-comparisons"') ? 2
+        : svg.startsWith('<g id="layer-flights"') ? 1 : 0;
+      return rank(a) - rank(b);
+    }),
     `</svg>`,
   ].join('');
 

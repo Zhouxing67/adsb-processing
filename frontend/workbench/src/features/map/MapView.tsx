@@ -39,7 +39,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     selected = [], highlightOverlays = EMPTY_PREVIEWS, suppressIncidentHighlight = false,
     drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest,
     focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation,
-    onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick,
+    onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick, onComparisonFlightClick,
   } = props;
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -69,6 +69,8 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const sourceEdgeClickHandler = useRef(onSourceEdgeClick);
   const mapClickHandler = useRef(onMapClick);
   const boxSelectHandler = useRef(onBoxSelect);
+  const comparisonClickHandler = useRef(onComparisonFlightClick);
+  comparisonClickHandler.current = onComparisonFlightClick;
   const flightClickHandler = useRef(onFlightClick);
   const routeClickHandler = useRef(onRouteClick);
   flightsRef.current = flights;
@@ -197,6 +199,10 @@ export const MapView = memo(function MapView(props: MapViewProps) {
             ? findOverlappingSourceEdges(viewport, features, [info.x, info.y])
             : [item.feature];
         sourceEdgeClickHandler.current?.(matches.length ? matches : [item.feature], coord ?? [0, 0]);
+        return;
+      }
+      if (item?.kind === 'flight' && item.comparison) {
+        comparisonClickHandler.current?.(item.key);
         return;
       }
       if (item?.kind === 'flight') {

@@ -24,7 +24,7 @@ export interface GeoBounds2D {
 export type DeckPickItem =
   | { kind: 'graph-feature'; feature: SelectedFeature; tooltip: string; hoverId: string }
   | { kind: 'source-edge'; feature: SourceEdgeFeature; tooltip: string; hoverId: string }
-  | { kind: 'flight'; key: string; tooltip: string; hoverId: string }
+  | { kind: 'flight'; key: string; tooltip: string; hoverId: string; comparison?: boolean }
   | { kind: 'route'; key: string; tooltip: string; hoverId: string };
 
 export const DEFAULT_CAMERA: MapCameraState = {

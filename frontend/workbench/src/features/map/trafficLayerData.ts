@@ -23,6 +23,7 @@ export interface TrafficPickBase {
   key: string;
   tooltip: string;
   hoverId: string;
+  comparison?: boolean;
 }
 
 export interface DeckPathDatum extends TrafficPickBase {
@@ -46,12 +47,12 @@ export interface DeckObservationDotDatum extends TrafficPickBase {
   radius: number;
 }
 
-export interface ComparisonPathDatum {
+export interface ComparisonPathDatum extends TrafficPickBase {
   path: Array<[number, number]>;
   color: RgbaColor;
 }
 
-export interface ComparisonPointDatum {
+export interface ComparisonPointDatum extends TrafficPickBase {
   position: [number, number];
   color: RgbaColor;
   label?: string;
@@ -450,18 +451,20 @@ export function buildComparisonTrafficData(comparisonTrajectories: Map<string, R
   const comparisonOrigins: ComparisonPointDatum[] = [];
 
   for (const entry of comparisonTrajectories.values()) {
+    const pick: TrafficPickBase = { kind: 'flight', key: entry.flightKey, comparison: true,
+      hoverId: `comparison-${entry.flightKey}`, tooltip: escapeHtml(entry.label) };
     const hex = flightColors[entry.slot % flightColors.length];
     const lineColor = hexToRgba(hex, 200);
     const dotColor = hexToRgba(hex, 242);
     for (const feature of entry.geometry.flight.features) {
       if (feature.geometry.type === 'LineString') {
         const coords = feature.geometry.coordinates as Array<[number, number]>;
-        if (coords.length >= 2) comparisonPaths.push({ path: coords, color: lineColor });
+        if (coords.length >= 2) comparisonPaths.push({ ...pick, path: coords, color: lineColor });
       }
     }
     const obsCoords = extractFlightObservationCoords(entry.geometry.flight);
     for (const coord of obsCoords) {
-      comparisonDots.push({ position: coord, color: dotColor });
+      comparisonDots.push({ ...pick, position: coord, color: dotColor });
     }
     const point = entry.geometry.flight.features.find(feature => feature.geometry.type === 'Point');
     const originPos =
@@ -469,7 +472,7 @@ export function buildComparisonTrafficData(comparisonTrajectories: Map<string, R
         ? (point.geometry.coordinates as [number, number])
         : obsCoords[0] ?? null;
     if (originPos) {
-      comparisonOrigins.push({
+      comparisonOrigins.push({ ...pick,
         position: originPos,
         color: hexToRgba(hex, 230),
         label: String(entry.slot + 1),

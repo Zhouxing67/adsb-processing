@@ -63,6 +63,7 @@ export interface MapViewProps {
   onSourceEdgeClick?(matches: SourceEdgeFeature[], clickPoint: [number, number]): void;
   onMapClick(longitude: number, latitude: number): void;
   onBoxSelect?(bounds: GeoBounds): void;
+  onComparisonFlightClick?(flightKey: string): void;
   onFlightClick?(flightKey: string): void;
   onRouteClick?(routeId: string): void;
 }

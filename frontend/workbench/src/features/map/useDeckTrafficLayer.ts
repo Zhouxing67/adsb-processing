@@ -1,3 +1,4 @@
+import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import type { Layer } from '@deck.gl/core';
 import type { PathStyleExtensionProps } from '@deck.gl/extensions';
 import { PathStyleExtension } from '@deck.gl/extensions';
@@ -180,9 +181,19 @@ export function useDeckTrafficLayers({
     [flights, isBulkFlights, spreadRoutes, useFlightCorridor, flightEdgeOccupants, spreadZoom],
   );
 
+  const selectedComparisonKey = useRouteInspectionStore(store => store.selectedComparisonKey);
   const { comparisonPaths, comparisonDots, comparisonOrigins } = useMemo(
-    () => buildComparisonTrafficData(comparisonTrajectories),
-    [comparisonTrajectories],
+    () => {
+      const data = buildComparisonTrafficData(comparisonTrajectories);
+      const activeKey = hoveredTarget?.kind === 'flight' && comparisonTrajectories.has(hoveredTarget.key)
+        ? hoveredTarget.key : selectedComparisonKey && comparisonTrajectories.has(selectedComparisonKey) ? selectedComparisonKey : null;
+      const emphasize = <T extends ComparisonPathDatum | ComparisonPointDatum>(items: T[]): T[] => items
+        .map(item => activeKey && item.key !== activeKey
+          ? { ...item, color: [...item.color.slice(0, 3), 55] as RgbaColor } : item)
+        .sort((a, b) => Number(a.key === activeKey) - Number(b.key === activeKey));
+      return { comparisonPaths: emphasize(data.comparisonPaths), comparisonDots: emphasize(data.comparisonDots), comparisonOrigins: emphasize(data.comparisonOrigins) };
+    },
+    [comparisonTrajectories, selectedComparisonKey, hoveredTarget],
   );
 
   const { highlightData, highlightPoints, highlightArrows } = useMemo(
@@ -200,14 +211,15 @@ export function useDeckTrafficLayers({
           data: comparisonPaths,
           getPath: d => d.path,
           getColor: d => d.color,
-          getWidth: 2.5,
+          getWidth: d => selectedComparisonKey === d.key ? 4 : 2.5,
+          updateTriggers: { getColor: [selectedComparisonKey], getWidth: [selectedComparisonKey] },
           getDashArray: [6 / 2.5, 5 / 2.5],
           dashJustified: true,
           extensions: [DASH_EXTENSION],
           widthUnits: 'pixels',
           capRounded: true,
           jointRounded: true,
-          pickable: false,
+          pickable: true,
         }),
       );
     }
@@ -224,7 +236,7 @@ export function useDeckTrafficLayers({
           stroked: true,
           lineWidthUnits: 'pixels',
           getLineWidth: 1.5,
-          pickable: false,
+          pickable: true,
         }),
       );
     }
@@ -241,7 +253,7 @@ export function useDeckTrafficLayers({
           getLineColor: [255, 255, 255, 240],
           lineWidthUnits: 'pixels',
           getLineWidth: 1.5,
-          pickable: false,
+          pickable: true,
         }),
         new TextLayer<ComparisonPointDatum>({
           id: 'traffic-comparison-origin-labels',
@@ -255,7 +267,7 @@ export function useDeckTrafficLayers({
           fontFamily: 'ui-sans-serif, system-ui, sans-serif',
           getTextAnchor: 'middle',
           getAlignmentBaseline: 'center',
-          pickable: false,
+          pickable: true,
         }),
       );
     }
@@ -539,8 +551,11 @@ export function useDeckTrafficLayers({
       );
     }
 
-    return result;
+    const rank = (id: string) => id.startsWith('traffic-comparison') ? 3
+      : id.startsWith('traffic-highlight') ? 2 : id.startsWith('traffic-flight-path') ? 0.5 : id.startsWith('traffic-flight') ? 1 : 0;
+    return result.sort((a, b) => rank(a.id) - rank(b.id));
   }, [
+    selectedComparisonKey,
     comparisonPaths,
     comparisonDots,
     comparisonOrigins,

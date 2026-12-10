@@ -1,3 +1,5 @@
+import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+import { useMapCategoryProjection } from '@/features/map/useMapCategoryProjection';
 import { useRouteMapProjection } from '@/features/routes/RouteWorkspace';
 import type { RouteTableInspection } from '@/features/routes/useRouteTableInspection';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
@@ -92,7 +94,7 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
   const standAssignActive = useStandAssignStore(store => store.active);
   const standBoxSelectActive = useStandAssignStore(store => store.boxSelectActive);
   const { trajectories: comparisonTrajectories } = useRouteComparison();
-  const visibleComparisonTrajectories = (routeProjection || routesVisible) ? comparisonTrajectories : EMPTY_COMPARISONS;
+
   const {
     visibleMapFlights: manualFlights,
     visibleMapRoutes: manualRoutes,
@@ -102,9 +104,12 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
     routeFitVersion,
   } = useWorkspaceMapLayers();
 
-  const visibleMapRoutes = routeProjection?.visibleRoutes ?? manualRoutes;
+  const { flights: visibleMapFlights, routes: visibleMapRoutes, comparisons: visibleComparisonTrajectories } = useMapCategoryProjection(
+    inspectionProjection?.visibleFlights ?? manualFlights,
+    routeProjection?.visibleRoutes ?? manualRoutes,
+    (routeProjection || routesVisible) ? comparisonTrajectories : EMPTY_COMPARISONS,
+  );
   const routeFocusRequest = routeProjection ? routeProjection.focusRequest : manualRouteFocus;
-  const visibleMapFlights = inspectionProjection?.visibleFlights ?? manualFlights;
   const flightFocusRequest = inspectionProjection ? inspectionProjection.focusRequest : manualFocus;
   const selectedFeatures = useMemo(() => {
     const base = selectedFeature ? [...editor.selection, selectedFeature] : [...editor.selection];
@@ -254,6 +259,11 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
             if (!derive.handleMapClick(lng, lat)) void editor.handleMapClick(lng, lat);
           }}
           onBoxSelect={handleBoxSelect}
+          onComparisonFlightClick={key => {
+            routeInspectionActions.selectComparisonFlight(key);
+            const routeId = useRouteInspectionStore.getState().comparisonRouteId;
+            if (routeId) routeInspectionActions.inspectFlights(routeId);
+          }}
           onFlightClick={key => {
             onOpenLeftRail();
             if (useFlightInspectionStore.getState().active) useFlightInspectionStore.getState().select(key);

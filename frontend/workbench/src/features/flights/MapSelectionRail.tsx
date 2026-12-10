@@ -1,3 +1,6 @@
+import { useMapDisplayStore, selectMapCategory as setTab } from '@/state/map/useMapDisplayStore';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { shortcutHint } from '@/domain/shortcuts';
 import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
@@ -33,8 +36,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { MapFlightRailItem } from './MapFlightRailItem';
 import { MapRouteList } from './MapRouteList';
 import { RailStandAssignPanel } from './RailStandAssignPanel';
-
-type RailTab = 'flights' | 'routes' | 'layers';
 
 interface MapSelectionRailProps {
   flightInspection?: FlightInspection;
@@ -76,7 +77,8 @@ export function MapSelectionRail({
       queuedKeys: store.queuedKeys,
     })),
   );
-  const [tab, setTab] = useState<RailTab>('flights');
+  const tab = useMapDisplayStore(store => store.category);
+  const onlyCurrentCategory = useMapDisplayStore(store => store.onlyCurrentCategory);
   const [loadingDetailKey, setLoadingDetailKey] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<Set<string>>(new Set());
   const [togglingIssue, setTogglingIssue] = useState<Set<string>>(new Set());
@@ -394,7 +396,14 @@ export function MapSelectionRail({
       {tab === 'routes' && <MapRouteList sortedRoutes={sortedRoutes} splitView={splitView} tableInspection={routeInspection?.active ? routeInspection : undefined} />}
 
       {tab === 'layers' && (
-        <div className="min-h-0 flex-1 overflow-hidden bg-background/60">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background/60">
+          <div className="shrink-0 border-b border-border p-3">
+            <Label className="flex items-center gap-2 text-xs">
+              <Checkbox checked={onlyCurrentCategory} onCheckedChange={value => useMapDisplayStore.setState({ onlyCurrentCategory: value === true })} />
+              仅显示当前分类
+            </Label>
+          </div>
+          <div className="min-h-0 flex-1">
           <Inspector
             state={state}
             layers={layers}
@@ -403,6 +412,7 @@ export function MapSelectionRail({
             onFocusCluster={onFocusCluster}
             embedded
           />
+          </div>
         </div>
       )}
 

@@ -50,8 +50,8 @@ export function useRouteTableInspection(controller: ReturnType<typeof useRouteLi
   }, [active, currentRouteId, entries, focus]);
   useEffect(() => {
     if (!active) return;
-    const { inspectedRouteId, comparisonRouteId, comparisonFlightKeys } = useRouteInspectionStore.getState();
-    return () => useRouteInspectionStore.setState({ inspectedRouteId, comparisonRouteId, comparisonFlightKeys });
+    const { inspectedRouteId, comparisonRouteId, comparisonFlightKeys, selectedComparisonKey } = useRouteInspectionStore.getState();
+    return () => useRouteInspectionStore.setState({ inspectedRouteId, comparisonRouteId, comparisonFlightKeys, selectedComparisonKey });
   }, [active]);
   useEffect(() => {
     if (!active || !currentRouteId) return;
