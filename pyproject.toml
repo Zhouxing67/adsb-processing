@@ -5,19 +5,13 @@ description = "ADS-B airport surface trajectory processing and HMM map matching"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "pandas<3",
     "numpy",
     "scipy",
-    "pyarrow",
-    "matplotlib",
-    "geopandas>=1.1.4",
     "networkx>=3.6.1",
     "shapely>=2.1",
     "pyproj>=3.7",
-    "osm2geojson==0.3.2",
     "fastapi>=0.141.1",
     "uvicorn>=0.53.0",
-    "ipyleaflet>=0.20.0",
     "pydantic-settings>=2.16.3",
     "psycopg[binary]>=3.2",
     "sqlalchemy>=2.0,<3",
@@ -35,8 +29,10 @@ dev = [
     "ty",
     "jupyterlab",
     "pytest-timeout>=2.4.0",
+    "pandas<3",
 ]
 graph-build = ["traffic>=2.13"]
+scripts = ["pandas<3", "geopandas>=1.1.4"]
 
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -58,8 +57,7 @@ def _parse_record_edges(record: FlightMatchResultRecord) -> list[tuple[str, str,
     if record.status != "success" or not record.edges_json:
         return None
     try:
-        raw = json.loads(record.edges_json)
-        return [(str(e[0]), str(e[1]), int(e[2])) for e in raw]
+        return [edge.id for edge in deserialize_edges(record.edges_json)]
     except (ValueError, TypeError, IndexError):
         return None
 

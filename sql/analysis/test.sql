@@ -1,1 +1,0 @@
-SELECT count(*) FROM public.flight_match_results fmr join

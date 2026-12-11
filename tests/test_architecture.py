@@ -18,7 +18,7 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
     "airport_surface": {"utils"},
     "flight": {"db", "utils"},
     "path_map": {"airport_surface", "flight"},
-    "route_library": {"airport_surface", "config", "db", "path_map"},
+    "route_library": {"airport_surface", "db", "path_map"},
     "match_pipeline": {"airport_surface", "flight", "path_map", "route_library"},
     "airport_workbench": {
         "airport_surface",

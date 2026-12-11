@@ -63,15 +63,8 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
                 page_size=filters.page_size,
             )
             return RouteListResponse.model_validate(value)
-        except CataloguePageOutOfRange as error:
-            raise HTTPException(
-                400,
-                {
-                    "code": "page_out_of_range",
-                    "message": str(error),
-                    "total_pages": error.total_pages,
-                },
-            ) from error
+        except CataloguePageOutOfRange:
+            raise  # handled by the app-level exception handler
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 

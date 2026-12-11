@@ -26,6 +26,7 @@ from .routes.router import build_route_library_router
 from .shared.errors import (
     ERROR_RESPONSES,
     ApiErrorCode,
+    CataloguePageOutOfRange,
     ErrorResponse,
     error_detail,
     normalize_error_detail,
@@ -98,6 +99,21 @@ def create_app(
             status_code=404,
             content=ErrorResponse(
                 detail=error_detail(ApiErrorCode.OBJECT_NOT_FOUND, str(error))
+            ).model_dump(mode="json"),
+        )
+
+    @app.exception_handler(CataloguePageOutOfRange)
+    async def page_out_of_range_handler(
+        _request: Request, error: CataloguePageOutOfRange
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=400,
+            content=ErrorResponse(
+                detail=error_detail(
+                    ApiErrorCode.PAGE_OUT_OF_RANGE,
+                    str(error),
+                    {"total_pages": error.total_pages},
+                )
             ).model_dump(mode="json"),
         )
 

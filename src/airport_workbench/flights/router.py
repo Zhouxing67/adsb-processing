@@ -109,15 +109,8 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
                 sort_dir=filters.sort_dir,
             )
             return FlightCatalogueResponse.model_validate(value)
-        except CataloguePageOutOfRange as error:
-            raise HTTPException(
-                400,
-                {
-                    "code": "page_out_of_range",
-                    "message": str(error),
-                    "total_pages": error.total_pages,
-                },
-            ) from error
+        except CataloguePageOutOfRange:
+            raise  # handled by the app-level exception handler
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 
@@ -230,7 +223,7 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
             return FlightDetailResponse.model_validate(value)
         except KeyError as error:
             raise HTTPException(404, str(error)) from error
-        except (ValueError, CataloguePageOutOfRange) as error:
+        except ValueError as error:
             raise HTTPException(400, str(error)) from error
 
     @router.get("/api/flight-selection")
