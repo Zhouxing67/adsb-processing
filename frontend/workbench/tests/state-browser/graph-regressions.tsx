@@ -5,6 +5,9 @@ import { workbenchQueryKeys } from '../../src/api/workbenchQueries';
 import type { WorkbenchState } from '../../src/api/types';
 import { Button } from '../../src/components/ui/button';
 import { TooltipProvider } from '../../src/components/ui/tooltip';
+import { useGraphBusy } from '../../src/features/graph-editor/useGraphCommands';
+import { useEditorStore } from '../../src/state/editor/useEditorStore';
+import { useStatusStore } from '../../src/state/notifications/useStatusStore';
 import { useDeriveSourceController } from '../../src/features/graph-editor/useDeriveSourceController';
 import { TopologyDiagnosticsSection } from '../../src/features/surface/TopologyDiagnosticsSection';
 import { editorActions } from '../../src/state/editor/useEditorStore';
@@ -26,6 +29,10 @@ client.setQueryData(workbenchQueryKeys.state(), state);
 surfaceBrowseActions.setPanel({ panel: 'topologyOpen', value: true });
 function Preview() {
   const controller = useDeriveSourceController();
+  const busy = useGraphBusy();
+  const conflict = useEditorStore(store => store.graphConflictVersion);
+  const error = useStatusStore(store => store.error);
+  const status = useStatusStore(store => store.status);
   const [settled, setSettled] = useState(0);
   const [confirmed, setConfirmed] = useState(0);
   const start = (id: string) => {
@@ -33,6 +40,9 @@ function Preview() {
     void controller.selectSourceEdge(id).then(() => setSettled(count => count + 1));
   };
   return <>
+    {busy && <div data-testid="busy-overlay">busy</div>}
+    <output data-testid="conflict">{conflict}</output>
+    <output data-testid="global-error">{error}</output><output data-testid="global-status">{status}</output>
     <Button onClick={() => start('A')}>preview A</Button><Button onClick={() => start('B')}>preview B</Button>
     <Button onClick={controller.cancel}>cancel</Button>
     <Button onClick={() => editorActions.setTool('inspect')}>switch tool</Button>

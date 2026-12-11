@@ -35,7 +35,7 @@ export function FlightWorkspace() {
   const currentView = useNavigationStore(store => store.view);
   const layout = useFlightWorkspaceLayout({ topologyOpen: surface.topologyOpen, hasRightContext: surface.hasRightContext,
     currentView, onSelectView: navigateTo });
-  const { focus, highlightOverlays: baseHighlightOverlays } = useSurfaceFocus(surface, () => { if (!layout.splitView) navigateTo('map'); }, layout.setRightOpen, () => {
+  const { focus, highlightOverlays: baseHighlightOverlays } = useSurfaceFocus(surface, () => { if (!layout.splitViews?.includes('map')) navigateTo('map'); }, layout.setRightOpen, () => {
     routeInspectionActions.inspectFlights(null);
     routeInspectionActions.setPanel({ panel: 'coverageOpen', value: false });
     routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false });

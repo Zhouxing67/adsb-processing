@@ -1,19 +1,20 @@
 import { useEffect, useRef } from 'react';
+import type { TrafficFocusState } from '@/state/map/useMapCameraStore';
 import type { FocusRequest } from '@/state/map/mapLayerCollection';
 import { computeGeoJsonEntriesBounds } from './pathOverlay';
 import { fitBoundsToCamera, type MapCameraState } from './deckViewport';
 
-/** Consume commands once, retry missing geometry, and baseline restored sources. */
-export function useTrafficFocus<T>({ entries, targetEntries, request, fitVersion, scope, enabled, getGeometry, restored = false,
+/** Consume commands once, retaining pending focus across geometry loading and canvas remounts. */
+export function useTrafficFocus<T>({ entries, targetEntries, request, fitVersion, scope, enabled, getGeometry, memory, viewportSize,
   zoomLocked, getViewportSize, updateCamera, singleMaxZoom, allMaxZoom }: {
   entries: Map<string, T>; targetEntries?: Map<string, T>; request?: FocusRequest | null; fitVersion: number;
-  scope: string; enabled: boolean; getGeometry(entry: T): unknown; restored?: boolean;
+  scope: string; enabled: boolean; getGeometry(entry: T): unknown; memory?: { current: TrafficFocusState | null }; viewportSize?: { width: number; height: number };
   zoomLocked: { current: boolean }; getViewportSize(): { width: number; height: number };
   updateCamera(updater: (current: MapCameraState) => MapCameraState): void;
   singleMaxZoom: number; allMaxZoom: number;
 }) {
-  const state = useRef<{ scope: string; request?: FocusRequest | null; fitVersion: number;
-    pending: { key?: string } | null } | null>(restored ? { scope, request, fitVersion, pending: null } : null);
+  const local = useRef<TrafficFocusState | null>(null);
+  const state = memory ?? local;
   useEffect(() => {
     const previous = state.current;
     const changedSource = previous !== null && previous.scope !== scope;
@@ -39,6 +40,6 @@ export function useTrafficFocus<T>({ entries, targetEntries, request, fitVersion
         maxZoom: pending.key ? singleMaxZoom : allMaxZoom });
       updateCamera(() => next);
     }
-  }, [entries, targetEntries, request, fitVersion, scope, enabled, getGeometry, zoomLocked,
+  }, [entries, targetEntries, request, fitVersion, scope, enabled, getGeometry, state, viewportSize, zoomLocked,
     getViewportSize, updateCamera, singleMaxZoom, allMaxZoom]);
 }

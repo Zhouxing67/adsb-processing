@@ -117,6 +117,6 @@ export const api = {
     );
   },
   sourceEdges: (signal?: AbortSignal) => request<Api['schemas']['SourceEdgesResponse']>('/api/source-edges', { signal }),
-  graphCommand: <P extends GraphPostPath>(path: P, body: GraphPostRequest<P>) =>
-    request<GraphPostResponse<P>>(path, json('POST', body)),
+  graphCommand: <P extends GraphPostPath>(path: P, body: GraphPostRequest<P>, signal?: AbortSignal) =>
+    request<GraphPostResponse<P>>(path, { ...json('POST', body), signal }),
 };

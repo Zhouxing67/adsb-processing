@@ -90,3 +90,35 @@ test('flight workflow neither renders nor requests unsupported diagnostics', asy
   await expect(page.getByRole('heading', { name: '路径匹配诊断（130°）', exact: true })).toHaveCount(0);
   expect(requests).toBe(0);
 });
+
+
+for (const status of [409, 500]) test(`cancelled pending preview releases busy state and ignores late ${status}`, async ({ page }) => {
+  let release!: () => void;
+  let finished!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const completed = new Promise<void>(resolve => { finished = resolve; });
+  await page.route('**/api/derive-source-preview', async route => {
+    if (route.request().postDataJSON().source_id === 'A') {
+      await pending;
+      try { await route.fulfill({ status, json: { detail: { code: 'REVISION_CONFLICT', message: 'expired', context: { current_revision: 2 } } } }); }
+      finally { finished(); }
+    } else await route.fulfill({ json: preview('B') });
+  });
+  await page.goto('/tests/state-browser/graph-regressions.html');
+  const request = page.waitForRequest('**/api/derive-source-preview');
+  await page.getByRole('button', { name: 'preview A', exact: true }).click();
+  await request;
+  await expect(page.getByTestId('busy-overlay')).toBeVisible();
+  await page.getByRole('button', { name: 'cancel', exact: true }).click();
+  // The server response remains blocked; cancellation must already unblock the workspace.
+  await expect(page.getByTestId('busy-overlay')).toHaveCount(0);
+  await expect(page.getByTestId('settled')).toHaveText('1');
+  await page.getByRole('button', { name: 'preview B', exact: true }).click();
+  await expect(page.getByTestId('preview')).toHaveText('B');
+  release();
+  await completed;
+  await expect(page.getByTestId('preview')).toHaveText('B');
+  await expect(page.getByTestId('global-error')).toBeEmpty();
+  await expect(page.getByTestId('conflict')).toHaveText('0');
+  await expect(page.getByTestId('global-status')).toContainText('来源线 B');
+});

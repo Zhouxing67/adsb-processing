@@ -45,7 +45,7 @@ export function useSourceEdgesLayer(
 
 export function useDeriveSourceController() {
   const editorTool = useEditorStore(store => store.tool);
-  const { runGraphCommand, previewGraphCommand } = useGraphCommands();
+  const { runGraphCommand, previewGraphCommand, cancelGraphPreview } = useGraphCommands();
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [inspectedSourceId, setInspectedSourceId] = useState<string | null>(null);
   const [startSpec, setStartSpec] = useState<DeriveEndpointSpec | null>(null);
@@ -57,13 +57,14 @@ export function useDeriveSourceController() {
   const previewRequest = useRef(0);
   const clear = useCallback(() => {
     previewRequest.current += 1;
+    cancelGraphPreview();
     setSourceId(null);
     setStartSpec(null);
     setEndSpec(null);
     setPickMode('source');
     setPreview(null);
     setOverlapCandidates([]);
-  }, []);
+  }, [cancelGraphPreview]);
 
   useEffect(() => {
     if (editorTool === 'derive') setInspectedSourceId(null);

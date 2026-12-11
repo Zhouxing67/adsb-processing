@@ -731,3 +731,34 @@ test('actual flight root restores and changes its split layout without loading g
   await expect(page.getByRole('button', { name: '编辑图', exact: true })).toHaveCount(0);
   expect(scripts.some(url => /\/GraphWorkspace[-.]/.test(url))).toBe(false);
 });
+
+
+test('stand locate reveals the map from a flight-route split and consumes the new focus after remount', async ({ page }) => {
+  await page.route('**/api/routes/coverage', route => route.fulfill({ json: {
+    fine_od_rate: 0, effective_od_rate: 0, fine_covered_ods: 0, effective_covered_ods: 0, total_ods: 2,
+    effective_covered_stands: 0, total_stands: 1, clustered_stands: 0, cluster_count: 0,
+    covered_runways: 0, total_runways: 0, uncovered_runways: [], by_movement: [],
+    uncovered_clusters: [], uncovered_unclustered_stands: ['A01'],
+  } }));
+  await page.goto('/');
+  const map = page.locator('#map');
+  await expect(map).toBeVisible();
+  const box = await map.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width / 2 + 180, box!.y + box!.height / 2 + 100, { steps: 8 });
+  await page.mouse.up();
+  const cameraBefore = await map.getAttribute('data-camera');
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  await page.getByRole('button', { name: '路径库', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
+  await expect(page.getByTestId('workspace-split-handle')).toBeVisible();
+  await expect(map).toHaveCount(0);
+  await page.getByRole('button', { name: '覆盖率', exact: true }).click();
+  await page.getByRole('button', { name: /未归类未覆盖机位/ }).click();
+  await page.locator('.right-rail').getByRole('button', { name: 'A01', exact: true }).click();
+  await expect(map).toBeVisible();
+  await expect(map).not.toHaveAttribute('data-camera', cameraBefore!);
+  await expect.poll(async () => JSON.parse((await map.getAttribute('data-camera'))!).longitude).toBeCloseTo(116.5925, 3);
+  await expect.poll(async () => JSON.parse((await map.getAttribute('data-camera'))!).latitude).toBeCloseTo(40.07, 3);
+});

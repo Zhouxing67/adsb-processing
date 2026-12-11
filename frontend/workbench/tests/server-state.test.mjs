@@ -149,3 +149,52 @@ test('stand updates invalidate route lists, supporting flights and map geometrie
     assert.equal(client.getQueryData(key).marker, 'route-template');
   }
 });
+
+
+for (const status of [409, 500]) test(`cancelled preview ignores late ${status} without global effects`, async t => {
+  const { client, effects, events } = setup(t);
+  const pending = deferred();
+  const controller = new AbortController();
+  const stateRead = t.mock.method(api, 'state', async () => ({ revision: 5 }));
+  t.mock.method(api, 'graphCommand', async () => {
+    await pending.promise;
+    throw new ApiError('expired preview', status);
+  });
+  const request = executeGraphCommand(client, '/api/derive-source-preview', { source_id: 'A' }, false, effects, controller.signal);
+  await new Promise(resolve => setImmediate(resolve));
+  controller.abort();
+  pending.resolve();
+  assert.equal(await request, null);
+  assert.deepEqual(events, []);
+  assert.equal(stateRead.mock.callCount(), 0);
+  assert.equal(client.getQueryData(workbenchQueryKeys.state()).revision, 4);
+});
+
+test('an active preview conflict still invalidates editing state and refreshes revision', async t => {
+  const { client, effects, events } = setup(t);
+  t.mock.method(api, 'state', async () => ({ revision: 5 }));
+  t.mock.method(api, 'graphCommand', async () => { throw new ApiError('changed graph', 409); });
+  await executeGraphCommand(client, '/api/derive-source-preview', { source_id: 'A' }, false, effects, new AbortController().signal);
+  assert.ok(events.some(([kind]) => kind === 'conflict'));
+  assert.equal(client.getQueryData(workbenchQueryKeys.state()).revision, 5);
+});
+
+
+test('cancelling a preview waiting on shared state settles without cancelling that query', { timeout: 2000 }, async t => {
+  const { client, effects, events } = setup(t);
+  await client.invalidateQueries({ queryKey: workbenchQueryKeys.state(), refetchType: 'none' });
+  const read = deferred();
+  const started = deferred();
+  t.mock.method(api, 'state', () => { started.resolve(); return read.promise; });
+  const post = t.mock.method(api, 'graphCommand', async () => ({}));
+  const controller = new AbortController();
+  const request = executeGraphCommand(client, '/api/derive-source-preview', { source_id: 'A' }, false, effects, controller.signal);
+  await started.promise;
+  controller.abort();
+  assert.equal(await request, null);
+  assert.deepEqual(events, []);
+  assert.equal(post.mock.callCount(), 0);
+  read.resolve({ revision: 5 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(client.getQueryData(workbenchQueryKeys.state()).revision, 5);
+});

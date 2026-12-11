@@ -54,7 +54,7 @@ export function useGraphEditorMachine() {
   const editorTool = useEditorStore(store => store.tool);
   const workbenchState = useWorkbenchState();
   const graphConflictVersion = useEditorStore(store => store.graphConflictVersion);
-  const { runGraphCommand, previewGraphCommand } = useGraphCommands();
+  const { runGraphCommand, previewGraphCommand, cancelGraphPreview } = useGraphCommands();
 
   const [machine, send] = useReducer(graphEditorReducer, editorTool, idle);
   const [drawAeroway, setDrawAeroway] = useState<Aeroway>('taxiway');
@@ -121,10 +121,11 @@ export function useGraphEditorMachine() {
   }, [editorTool, graphConflictVersion]);
 
   const reset = useCallback(() => {
+    cancelGraphPreview();
     setCollapsePickingHub(false);
     send({ type: 'RESET', tool: editorTool });
     surfaceBrowseActions.selectFeature({ value: null });
-  }, [editorTool]);
+  }, [editorTool, cancelGraphPreview]);
   const confirmDialog = useCallback(async <P extends GraphPostPath,>(path: P, body: GraphPostInput<P>) => {
     if (await runGraphCommand(path, body) !== null) reset();
   }, [runGraphCommand, reset]);

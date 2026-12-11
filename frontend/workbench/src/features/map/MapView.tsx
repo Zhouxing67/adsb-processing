@@ -53,6 +53,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const restoredCamera = useRef(useMapCameraStore.getState().camera);
   const cameraRef = useRef<MapCameraState>(restoredCamera.current ?? { ...DEFAULT_CAMERA });
   const sizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const initialBoundsRef = useRef<GeoBounds2D | null>(null);
   const fittedRef = useRef(Boolean(restoredCamera.current));
   const layersRef = useRef<Layer[]>([]);
@@ -292,6 +293,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
 
     const applySize = (width: number, height: number) => {
       sizeRef.current = { width, height };
+      setViewportSize(current => current.width === width && current.height === height ? current : { width, height });
       if (width <= 0 || height <= 0) return;
       if (!fittedRef.current && isValidBounds(initialBoundsRef.current)) {
         const fitted = fitBoundsToCamera(initialBoundsRef.current, width, height, { padding: 24 });
@@ -421,7 +423,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   }, [allLayers]);
 
   useMapFocus({
-    restored: Boolean(restoredCamera.current),
+    history: useMapCameraStore.getState().focusHistory, viewportSize,
     routeFocusScope, flightFocusScope, routeFocusEnabled, flightFocusEnabled, flightFocusEntries, routeFocusEntries,
     routesRef,
     flightsRef,
