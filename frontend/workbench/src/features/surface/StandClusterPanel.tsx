@@ -1,3 +1,4 @@
+import { isComposingKey } from '@/lib/keyboard';
 import type { StandCluster } from '@/api/types';
 import { useSurfaceEditing } from './SurfaceEditing';
 import { Check, Crosshair, PencilSimple as Pencil, Trash as Trash2, X } from '@phosphor-icons/react';
@@ -152,11 +153,14 @@ export function StandClusterPanel({
                 >
                   {editing ? (
                     <Input
+                      autoFocus
+                      onFocus={event => event.currentTarget.select()}
                       aria-label={`编辑类别 #${cluster.c_id} 名称`}
                       className="h-6 text-xs"
                       value={draftName}
                       onChange={event => setDraftName(event.target.value)}
                       onKeyDown={event => {
+                        if (isComposingKey(event.nativeEvent)) return;
                         if (event.key === 'Enter') void commitRename(cluster.c_id);
                         if (event.key === 'Escape') setEditingId(null);
                       }}

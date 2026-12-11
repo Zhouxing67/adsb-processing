@@ -27,6 +27,7 @@ export function FlightWorkspaceProvider({ children, openLayout, ...options }:
         <RailFlightStandPopover key={inspection.editorKey} flightKey={inspection.editorKey}
           label={String(inspection.entries.get(inspection.editorKey)?.label || inspection.editorKey)}
           standOptions={controller.catalogue?.graph_stand_options ?? []}
+          onRestoreFocus={inspection.restoreEditorFocus}
           defaultOpen onOpenChange={open => { if (!open) inspection.closeEditor(); }} />
       </div>}
     </ProjectionContext.Provider>

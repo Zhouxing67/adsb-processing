@@ -71,6 +71,7 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
         </div>
         {!showRecommendations && (
           <Input
+            autoFocus
             type="search"
             aria-label="搜索可选机位"
             placeholder="搜索机位"

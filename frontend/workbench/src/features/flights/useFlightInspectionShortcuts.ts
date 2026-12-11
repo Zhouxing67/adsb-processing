@@ -26,6 +26,7 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const { updateIssues } = useMatchIssueMutation();
   const busyIssue = useRef(false);
   const [editorKey, setEditorKey] = useState<string | null>(null);
+  const editorTrigger = useRef<HTMLElement | null>(null);
   const keys = queue.keys;
   const category = useMapViewStore(store => store.category);
   const editorAvailable = queue.active && keys.includes(editorKey ?? '');
@@ -57,11 +58,18 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
       page: queue.tableSource ? controller.catalogue?.page : 0, totalPages: queue.tableSource ? controller.catalogue?.total_pages : 0 }),
     shortcut('pin', () => void pin(), ready && !useMapLayerStore.getState().flightsLayer.entries.has(key ?? '')),
     shortcut('issue', () => void issue(), ready),
-    shortcut('stand', () => setEditorKey(key), ready),
+    shortcut('stand', () => {
+      editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setEditorKey(key);
+    }, ready),
     shortcut('match', () => { if (key) controller.handleRetryMatchRow(key); }, ready && !controller.confirmDialog),
     shortcut('trajectory', () => { if (key && entry) queue.updateVisibility(key, { trajectoryVisible: !entry.trajectoryVisible }); }, ready && Boolean(entry)),
     shortcut('path', () => { if (key && entry) queue.updateVisibility(key, { pathVisible: !entry.pathVisible }); }, ready && Boolean(entry?.geometry.path)),
     shortcut('mark', () => mark(false), ready && standActive), shortcut('markNext', () => mark(true), ready && standActive),
   ], { scope: 'inspection', contexts: ['flights', ...(category === 'flights' ? ['map'] : [])], enabled: queue.active && !topologyOpen });
-  return { editorKey: editorAvailable ? editorKey : null, closeEditor: () => setEditorKey(null) };
+  return {
+    editorKey: editorAvailable ? editorKey : null,
+    closeEditor: () => setEditorKey(null),
+    restoreEditorFocus: () => { if (editorTrigger.current?.isConnected) editorTrigger.current.focus({ preventScroll: true }); },
+  };
 }

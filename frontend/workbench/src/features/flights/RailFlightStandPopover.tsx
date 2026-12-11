@@ -13,13 +13,14 @@ import { useState } from 'react';
 interface RailFlightStandPopoverProps {
   defaultOpen?: boolean;
   onOpenChange?(open: boolean): void;
+  onRestoreFocus?(): void;
   flightKey: string;
   label: string;
   standOptions: string[];
 }
 
 export function RailFlightStandPopover({
-  defaultOpen = false, onOpenChange,
+  defaultOpen = false, onOpenChange, onRestoreFocus,
   flightKey,
   label,
   standOptions,
@@ -71,6 +72,7 @@ export function RailFlightStandPopover({
       </PopoverTrigger>
       {open && (
         <PopoverContent
+          onCloseAutoFocus={onRestoreFocus ? event => { event.preventDefault(); onRestoreFocus(); } : undefined}
           side="right"
           align="start"
           role="dialog"
@@ -85,6 +87,7 @@ export function RailFlightStandPopover({
           </div>
           {!showRecommendations && (
             <Input
+              autoFocus
               type="search"
               aria-label="搜索可选机位"
               placeholder="搜索机位"

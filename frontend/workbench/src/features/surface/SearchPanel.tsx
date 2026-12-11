@@ -1,3 +1,4 @@
+import { isComposingKey } from '@/lib/keyboard';
 import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import type { EdgeProperties, GeoFeature, LineGeometry, SelectedFeature } from '@/api/types';
@@ -163,6 +164,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
             value={query}
             onChange={event => setQuery(event.target.value)}
             onKeyDown={event => {
+              if (isComposingKey(event.nativeEvent)) return;
               if (event.key === 'Enter') search();
             }}
             placeholder="节点 ID 或完整边 ID"
@@ -180,6 +182,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
             value={stand}
             onChange={event => setStand(event.target.value)}
             onKeyDown={event => {
+              if (isComposingKey(event.nativeEvent)) return;
               if (event.key === 'Enter') searchStand();
             }}
             placeholder="例如 A01"
@@ -197,6 +200,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
             value={edgeU}
             onChange={event => setEdgeU(event.target.value)}
             onKeyDown={event => {
+              if (isComposingKey(event.nativeEvent)) return;
               if (event.key === 'Enter') searchEdge();
             }}
             placeholder="端点 A"
@@ -206,6 +210,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
             value={edgeV}
             onChange={event => setEdgeV(event.target.value)}
             onKeyDown={event => {
+              if (isComposingKey(event.nativeEvent)) return;
               if (event.key === 'Enter') searchEdge();
             }}
             placeholder="端点 B"

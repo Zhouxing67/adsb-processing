@@ -43,6 +43,8 @@
 
 标签页获得焦点后仍允许工作区业务快捷键（如 L、F、M）；方向键、Home/End、空格和回车保留标签自身的导航与激活行为。输入框和其他输入控件继续阻止业务快捷键，避免编辑时误触。
 
+编辑弹层打开后聚焦主要输入框；重命名选中原文字，返回搜索时恢复搜索焦点。普通匹配确认聚焦提交按钮，破坏性确认保留取消焦点。中文输入法组词期间的 Enter 不提交；快捷键打开的编辑关闭后恢复原操作位置的焦点。
+
 ## 状态标签与行内操作
 
 - 状态使用 `StatusBadge`；主状态保留圆点，补充事实使用 `dot={false}`，紧凑卡片可用 `compact`。
@@ -59,9 +61,9 @@
 - `Table` 显式声明 `actionSlots`，无操作列时为 `0`。操作列使用 `TableActionHead`、`TableActionCell`、`TableActions`，不手算列宽。
 - 通过 `kind` 区分 `text`、`identifier`、`numeric`、`time`、`selection`、`sequence`、`note`；数字和序号默认右对齐，选择列居中，可用 `align` 明确覆盖。
 - 表格正文、表头、辅助内容分别使用公共字体层级。标识符、数值与时间使用公共等宽字体规则。
+- `DataTableContainer` 根据面板宽度适配操作列：不超过 640px 时操作列随内容横向滚动，避免遮挡主要数据；较宽时保持右侧固定。表头继续纵向固定，所有操作仍可通过滚动和键盘访问。
 - 行高是内容基线，不是裁剪上限；多行内容用 `TableCellStack`、`TableSecondary`，保留自然增长。
 - 编辑单元格用 `InlineEditTrigger`，辅助标识符操作用 `TableSecondaryLink`，不在业务组件重写字号、行高、padding 或操作列背景。
-- `DataTableContainer` 根据面板宽度适配操作列：不超过 640px 时操作列随内容横向滚动，避免遮挡主要数据；较宽时保持右侧固定。表头继续纵向固定，所有操作仍可通过滚动和键盘访问。
 
 ## 控件、容器和侧栏
 
@@ -69,9 +71,9 @@
 - 筛选使用 `FilterBar`、`FilterRow`，操作分组使用 `ControlGroup`；过滤、重置与刷新使用 `wrap={false}` 作为整体换行，避免图标单独落行；分段选择使用 `SegmentedFilter`、`SegmentedFilterItem`。
 - 地图浮动栏使用 `FloatingToolbar`、`ToolbarSeparator`；辅助侧栏使用 `ViewHeader`、`PanelSection`、`MetricGrid` 和 `Card`。
 - 弹层使用 `PopoverContent padding="form|menu|none"`；静态容器与浮动容器通过公共 surface 区分。
+- 垂直 `ScrollArea` 内容按视口宽度收缩；卡片信息与操作可分组换行，不以横向裁切隐藏动作。
 - 页面可控制布局宽度、flex/grid、滚动、响应式排列、截断和必要的外间距。不要把合理布局差异作为规范违规处理。
 
-- 垂直 `ScrollArea` 内容按视口宽度收缩；卡片信息与操作可分组换行，不以横向裁切隐藏动作。
 ## 地图标注
 
 观测点编号使用 `--map-number-*`，机位标注使用 `--map-stand-*`，徽标使用 `--map-badge-size`。编号按屏幕像素保持可读，机位文字保留现有缩放和旋转规则，始终绘制全部视口内机位编号，不因标签碰撞隐藏。机位编号与观测点序号共用等宽字体，采用 `--map-stand-background` 浅色衬底及独立的紧凑 padding，不再使用文字描边。

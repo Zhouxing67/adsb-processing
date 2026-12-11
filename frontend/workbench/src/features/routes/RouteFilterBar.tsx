@@ -1,3 +1,4 @@
+import { isComposingKey } from '@/lib/keyboard';
 import { ControlGroup, FilterRow, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
 import { useMemo } from 'react';
 import { ArrowsClockwise as RefreshCw, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search } from '@phosphor-icons/react';
@@ -102,6 +103,7 @@ export function RouteFilterBar({
             value={draft.query}
             onChange={event => onDraftChange(current => ({ ...current, query: event.target.value }))}
             onKeyDown={event => {
+              if (isComposingKey(event.nativeEvent)) return;
               if (event.key === 'Enter') onApply();
             }}
           />

@@ -1,3 +1,4 @@
+import { isComposingKey } from '@/lib/keyboard';
 import { BulkActionBar, ControlGroup } from '@/components/ui/control-layout';
 import { useState } from 'react';
 import { Checks as CheckCheck, MinusCircle as MapPinOff, MapPinPlus, ShieldWarning as ShieldAlert, X } from '@phosphor-icons/react';
@@ -178,6 +179,7 @@ export function RouteBulkBar({
                 value={draftNote}
                 onChange={event => setDraftNote(event.target.value)}
                 onKeyDown={event => {
+                  if (isComposingKey(event.nativeEvent)) return;
                   if (event.key === 'Enter') void handleCommitBatchReview();
                 }}
               />

@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
+import { useRef } from 'react';
 
 export type ConfirmDialogState = { kind: 'match'; keys: string[]; force: boolean; selectionBased?: boolean } | null;
 
@@ -28,9 +29,25 @@ export function FlightConfirmDialog({
   onConfirm,
   onForceChange,
 }: FlightConfirmDialogProps) {
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
   return (
     <AlertDialog open={dialog !== null} onOpenChange={open => { if (!open) onClose(); }}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        onOpenAutoFocus={event => {
+          returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          if (!disabled) {
+            event.preventDefault();
+            confirmRef.current?.focus();
+          }
+        }}
+        onCloseAutoFocus={event => {
+          if (returnFocus.current?.isConnected) {
+            event.preventDefault();
+            returnFocus.current.focus({ preventScroll: true });
+          }
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>提交航班匹配</AlertDialogTitle>
           <AlertDialogDescription>
@@ -47,7 +64,7 @@ export function FlightConfirmDialog({
         </Label>
         <AlertDialogFooter>
           <AlertDialogCancel>取消</AlertDialogCancel>
-          <AlertDialogAction disabled={disabled} onClick={onConfirm}>确认提交</AlertDialogAction>
+          <AlertDialogAction ref={confirmRef} disabled={disabled} onClick={onConfirm}>确认提交</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

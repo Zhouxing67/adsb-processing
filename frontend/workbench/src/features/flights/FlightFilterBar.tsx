@@ -1,3 +1,4 @@
+import { isComposingKey } from '@/lib/keyboard';
 import { ControlGroup, FilterRow } from '@/components/ui/control-layout';
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
 import { CalendarBlank as CalendarIcon, Funnel as Filter, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
@@ -172,6 +173,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
             className="pl-8"
             onChange={event => setDraft(current => ({ ...current, query: event.target.value }))}
             onKeyDown={event => {
+              if (isComposingKey(event.nativeEvent)) return;
               if (event.key === 'Enter') handleValidateAndApply();
             }}
           />
@@ -184,6 +186,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
           className="w-[140px] shrink-0 font-mono tabular-nums"
           onChange={event => setDraft(current => ({ ...current, routeId: event.target.value }))}
           onKeyDown={event => {
+            if (isComposingKey(event.nativeEvent)) return;
             if (event.key === 'Enter') handleValidateAndApply();
           }}
         />
@@ -328,6 +331,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
                   value={draft.minimum}
                   onChange={event => setDraft(current => ({ ...current, minimum: event.target.value }))}
                   onKeyDown={event => {
+                    if (isComposingKey(event.nativeEvent)) return;
                     if (event.key === 'Enter' && handleValidateAndApply()) setAdvancedOpen(false);
                   }}
                 />
@@ -342,6 +346,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
                   value={draft.maximum}
                   onChange={event => setDraft(current => ({ ...current, maximum: event.target.value }))}
                   onKeyDown={event => {
+                    if (isComposingKey(event.nativeEvent)) return;
                     if (event.key === 'Enter' && handleValidateAndApply()) setAdvancedOpen(false);
                   }}
                 />

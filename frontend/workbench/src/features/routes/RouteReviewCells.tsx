@@ -1,3 +1,4 @@
+import { isComposingKey } from '@/lib/keyboard';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { routeStatusPresentation } from '@/domain/statusPresentation';
 import { useState } from 'react';
@@ -127,6 +128,7 @@ export function RouteNoteCell({ item, saving, onSave }: RouteReviewCellProps) {
             value={draft}
             onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
+              if (isComposingKey(event.nativeEvent)) return;
               if (event.key === 'Enter') void commit();
             }}
           />

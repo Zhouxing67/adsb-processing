@@ -87,6 +87,39 @@ test('focused rail tabs keep route and flight action shortcuts available', async
   await expect(page.getByRole('alertdialog')).toBeVisible();
 });
 
+test('M confirms with Enter and S returns focus to the inspection item after closing', async ({ page }) => {
+  const { flight } = await setup(page);
+  await page.route('**/api/flights/F1/stand', route => route.fulfill({ status: 204 }));
+  await page.route('**/api/flights/F1?**', route => route.fulfill({ json: { summary: flight, match: flight.match } }));
+  await chooseMapSource(page, '航班', '表格投影');
+  const trigger = page.getByTestId('route-rail').locator('[data-flight-key="F1"]').getByRole('button').first();
+  await trigger.click();
+  await page.keyboard.press('m');
+  const confirm = page.getByRole('alertdialog', { name: '提交航班匹配' });
+  await expect(confirm.getByRole('button', { name: '确认提交', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('m');
+  await expect(confirm.getByRole('button', { name: '确认提交', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(confirm).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('s');
+  const editor = page.getByRole('dialog', { name: '编辑 F1 机位' });
+  await expect(editor.getByRole('searchbox')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('s');
+  await expect(editor.getByRole('searchbox')).toBeFocused();
+  await editor.getByRole('radio', { name: '空机位', exact: true }).click();
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('flight-current')).toHaveText('F2');
+});
+
 test('route table review retains the current row and camera while manual canvas stays unchanged', async ({ page }) => {
   await setup(page);
   const table = page.getByTestId('route-table');
