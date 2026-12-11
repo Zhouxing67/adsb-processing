@@ -1,3 +1,4 @@
+import { FilterRow } from '@/components/ui/control-layout';
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
 import { CalendarBlank as CalendarIcon, Funnel as Filter, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
 import { format, isValid, parseISO } from 'date-fns';
@@ -162,7 +163,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
 
   return (
     <FilterBar>
-      <div className="flex flex-wrap items-center gap-2">
+      <FilterRow>
         <div className="relative min-w-[140px] max-w-[200px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input data-table-search
@@ -315,7 +316,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
               )}
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="start" className="w-80 space-y-3 p-3">
+          <PopoverContent align="start" className="w-80 space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <Label className="grid gap-1 font-normal">
                 <span className="text-muted-foreground">最小观测点数</span>
@@ -369,7 +370,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
                     </span>
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent align="start" className="w-auto p-0">
+                <PopoverContent align="start" padding="none" className="w-auto">
                   <Suspense fallback={<div className="grid h-64 w-64 place-items-center"><Spinner /></div>}>
                     <Calendar
                       mode="range"
@@ -465,7 +466,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
           过滤
         </Button>
         {onRefresh && <IconActionButton label="刷新航班列表" onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /></IconActionButton>}
-      </div>
+      </FilterRow>
 
       {activeChips.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">

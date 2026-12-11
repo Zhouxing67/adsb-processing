@@ -1,3 +1,4 @@
+import { ControlGroup, PanelSection } from '@/components/ui/control-layout';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
 import { standFieldUpdate } from './flightFieldUpdates';
@@ -81,8 +82,8 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
   const targetLabel = targetStand === null ? '选择目标机位' : targetStand || '空机位';
 
   return (
-    <div className="shrink-0 space-y-2 border-b border-border bg-background/80 px-3 py-2">
-      <div className="flex items-center justify-between gap-1.5">
+    <PanelSection tone="plain">
+      <ControlGroup className="justify-between">
         <span className="text-xs font-medium text-foreground">机位巡检修改</span>
         <IconActionButton
           size="icon-xs"
@@ -91,9 +92,9 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
         >
           <X className="h-3.5 w-3.5" />
         </IconActionButton>
-      </div>
+      </ControlGroup>
 
-      <div className="flex items-center gap-1">
+      <ControlGroup>
         <Popover
           open={pickerOpen}
           onOpenChange={nextOpen => {
@@ -106,7 +107,7 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
               <span className="truncate">{targetLabel}</span>
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="start" className="w-60 space-y-2 p-2.5">
+          <PopoverContent align="start" className="w-60 space-y-2 ">
             <Input
               type="search"
               aria-label="搜索目标机位"
@@ -155,9 +156,9 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
         </IconActionButton>
 
         <IconActionButton
-          variant={boxSelectActive ? 'secondary' : 'outline'}
+          variant="outline"
+          active={boxSelectActive}
           size="icon-xs"
-          className={boxSelectActive ? 'text-primary' : undefined}
           label="框选地图航班"
           aria-pressed={boxSelectActive}
           onClick={() => standAssignActions.setBoxSelectActive(!boxSelectActive)}
@@ -166,16 +167,16 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
         </IconActionButton>
 
         <IconActionButton
-          variant={viewLockedOnStand ? 'secondary' : 'outline'}
+          variant="outline"
+          active={viewLockedOnStand}
           size="icon-xs"
-          className={viewLockedOnStand ? 'text-primary' : undefined}
           label="锁定巡检视角"
           aria-pressed={viewLockedOnStand}
           onClick={() => standAssignActions.setViewLockedOnStand(!viewLockedOnStand)}
         >
           {viewLockedOnStand ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
         </IconActionButton>
-      </div>
+      </ControlGroup>
 
       {scopedKeys !== null && (
         <div className="flex items-center justify-between gap-1">
@@ -197,8 +198,8 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-1.5 pt-0.5">
-        <div className="flex items-center gap-1">
+      <ControlGroup className="justify-between">
+        <ControlGroup>
           <Button
             variant="ghost"
             size="xs"
@@ -218,7 +219,7 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
           <span className="text-[11px] text-muted-foreground tabular-nums">
             已标 {queuedKeys.size}
           </span>
-        </div>
+        </ControlGroup>
 
         <Button
           variant="default"
@@ -229,7 +230,7 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
           <Check className="h-3 w-3" />
           <span>{submitting ? '提交中…' : '提交'}</span>
         </Button>
-      </div>
-    </div>
+      </ControlGroup>
+    </PanelSection>
   );
 }

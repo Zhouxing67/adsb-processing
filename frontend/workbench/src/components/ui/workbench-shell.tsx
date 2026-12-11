@@ -6,7 +6,7 @@ import type { ButtonProps } from './button';
 import { Input } from './input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select';
 import { Spinner } from './spinner';
-import { TableHead } from './table';
+import { TableHead, type TableHeadProps } from './table';
 import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
 
 /** Standard 56px (h-14) top header shared by center views and rails to keep horizontal hairlines aligned. */
@@ -37,7 +37,7 @@ export function FilterBar({
   return (
     <div
       className={cn(
-        'shrink-0 space-y-2 border-b border-border bg-muted/60 px-4 py-2.5',
+        'workbench-filter-bar shrink-0 border-b border-border bg-muted/60',
         className,
       )}
       {...props}
@@ -257,7 +257,7 @@ export const InlineEditTrigger = React.forwardRef<HTMLButtonElement, ButtonProps
       variant={variant}
       size={size}
       className={cn(
-        'h-auto rounded-none border-b border-dashed border-muted-foreground/60 px-0 py-0.5 text-[13px] font-normal text-foreground hover:border-foreground hover:bg-transparent',
+        'table-inline-edit h-auto rounded-none border-b border-dashed border-muted-foreground/60 px-0 py-0.5 text-[13px] font-normal text-foreground hover:border-foreground hover:bg-transparent',
         className,
       )}
       {...props}
@@ -266,40 +266,36 @@ export const InlineEditTrigger = React.forwardRef<HTMLButtonElement, ButtonProps
 );
 InlineEditTrigger.displayName = 'InlineEditTrigger';
 
-export const TABLE_ACTION_REVEAL =
-  'text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100';
-
-export const RAIL_ACTION_REVEAL =
-  'text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100';
-
 export interface IconActionButtonProps extends Omit<ButtonProps, 'aria-label'> {
   label: string;
   tooltip?: React.ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
   reveal?: 'table' | 'rail';
+  inline?: boolean;
+  active?: boolean;
+  tone?: 'neutral' | 'success' | 'danger';
+  busy?: boolean;
+  disabledReason?: string;
 }
 
-/** Standard icon-only action button paired with a shadcn Tooltip and mandatory aria-label. */
+/** State presentation only: callers retain availability and cancellation rules. */
 export const IconActionButton = React.forwardRef<HTMLButtonElement, IconActionButtonProps>(
-  ({ label, tooltip, tooltipSide = 'bottom', reveal, variant = 'ghost', size = 'icon-sm', className, ...props }, ref) => (
-    <Tooltip>
+  ({ label, tooltip, tooltipSide = 'bottom', reveal, variant = 'ghost', size = 'icon-sm',
+    inline = false, active = false, tone = 'neutral', busy = false, disabledReason,
+    disabled, children, className, ...props }, ref) => {
+    const button = <Button ref={ref} variant={variant} size={size} aria-label={label}
+      aria-busy={busy || undefined} disabled={disabled}
+      data-active={active} data-tone={tone} data-reveal={reveal ? 'hover' : undefined}
+      className={cn('workbench-icon-action', inline && 'workbench-inline-action', className)} {...props}>
+      {busy ? <Spinner /> : children}
+    </Button>;
+    return <Tooltip>
       <TooltipTrigger asChild>
-        <Button
-          ref={ref}
-          variant={variant}
-          size={size}
-          aria-label={label}
-          className={cn(
-            reveal === 'table' && TABLE_ACTION_REVEAL,
-            reveal === 'rail' && RAIL_ACTION_REVEAL,
-            className,
-          )}
-          {...props}
-        />
+        {disabled ? <span className="inline-flex" tabIndex={0} aria-label={disabledReason ?? label}>{button}</span> : button}
       </TooltipTrigger>
-      <TooltipContent side={tooltipSide}>{tooltip ?? label}</TooltipContent>
-    </Tooltip>
-  ),
+      <TooltipContent side={tooltipSide}>{disabled && disabledReason ? disabledReason : tooltip ?? label}</TooltipContent>
+    </Tooltip>;
+  },
 );
 IconActionButton.displayName = 'IconActionButton';
 
@@ -353,7 +349,7 @@ export function cycleTableSort<T extends string>(
   return { sortBy: null, sortDir: 'desc' };
 }
 
-interface SortableTableHeadProps {
+interface SortableTableHeadProps extends Pick<TableHeadProps, 'kind' | 'align'> {
   label: string;
   active: boolean;
   direction: SortDirection;
@@ -370,11 +366,13 @@ export function SortableTableHead({
   disabled = false,
   className,
   onToggle,
+  kind,
+  align,
 }: SortableTableHeadProps) {
   const ariaSort = active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none';
   const nextHint = !active ? '降序排列' : direction === 'desc' ? '升序排列' : '恢复默认排序';
   return (
-    <TableHead aria-sort={ariaSort} className={className}>
+    <TableHead aria-sort={ariaSort} className={className} kind={kind} align={align}>
       <Button
         variant="ghost"
         size="xs"
@@ -382,7 +380,7 @@ export function SortableTableHead({
         title={`按${label}${nextHint}`}
         aria-label={`按${label}排序`}
         className={cn(
-          '-ml-1.5 h-6 gap-1 px-1.5 text-xs font-medium',
+          'table-sort-trigger',
           active ? 'text-primary hover:text-primary' : 'text-muted-foreground hover:text-foreground',
         )}
         onClick={onToggle}

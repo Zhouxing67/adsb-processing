@@ -22,6 +22,8 @@ export interface ObservationPick {
   tooltip: string;
 }
 
+export interface NumberedObservationPick extends ObservationPick { sequence: number }
+
 export type DeckPickItem =
   | ObservationPick
   | { kind: 'graph-feature'; feature: SelectedFeature; tooltip: string; hoverId: string }

@@ -15,7 +15,7 @@ export const TooltipContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'z-[2150] overflow-hidden rounded-md bg-primary px-2.5 py-1 text-xs text-primary-foreground shadow-md',
+        'z-[2150] overflow-hidden workbench-tooltip bg-primary px-2.5 py-1 text-xs text-primary-foreground',
         className,
       )}
       {...props}

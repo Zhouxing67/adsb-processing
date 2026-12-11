@@ -37,10 +37,11 @@ export interface BadgeProps
   dot?: boolean;
 }
 
-export function Badge({ className, variant, dot = false, children, ...props }: BadgeProps) {
+export const Badge = React.forwardRef<HTMLSpanElement, BadgeProps>(({ className, variant, dot = false, children, ...props }, ref) => {
   const tone = variant ?? 'secondary';
   return (
     <span
+      ref={ref}
       className={cn(
         badgeVariants({ variant: dot ? 'outline' : variant }),
         dot && 'bg-background text-foreground',
@@ -52,4 +53,5 @@ export function Badge({ className, variant, dot = false, children, ...props }: B
       {children}
     </span>
   );
-}
+});
+Badge.displayName = 'Badge';

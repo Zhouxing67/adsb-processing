@@ -89,7 +89,7 @@ export function MultiSelectFilter({
           aria-label={ariaLabel ?? placeholder}
           title={selectedLabels.length > 0 ? selectedLabels.join('、') : undefined}
           className={cn(
-            'h-8 justify-between gap-1.5 px-2.5 font-normal text-foreground shadow-xs',
+            'justify-between font-normal text-foreground',
             className,
           )}
         >
@@ -107,7 +107,7 @@ export function MultiSelectFilter({
         </Button>
       </PopoverTrigger>
       {open && (
-        <PopoverContent align="start" className={cn('w-60 space-y-2 p-2.5', contentClassName)}>
+        <PopoverContent align="start" className={cn('w-60 space-y-2', contentClassName)}>
         <Input
           type="search"
           aria-label={searchPlaceholder}
@@ -115,7 +115,7 @@ export function MultiSelectFilter({
           value={search}
           onChange={event => setSearch(event.target.value)}
         />
-        <ScrollArea className="h-48 rounded-md border border-border bg-muted/40 p-1">
+        <ScrollArea className="workbench-inset-list h-48 bg-muted/40">
           {visibleOptions.length > 0 ? (
             <div className="space-y-0.5">
               {visibleOptions.map(option => {

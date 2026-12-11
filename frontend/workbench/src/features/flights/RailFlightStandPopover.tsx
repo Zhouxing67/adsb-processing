@@ -96,10 +96,10 @@ export function RailFlightStandPopover({
       }}
     >
       <PopoverTrigger asChild>
-        <IconActionButton
+        <IconActionButton inline
           size="icon-xs"
           reveal="rail"
-          className="h-5 w-5 [&_svg]:size-3"
+
           label={`修改 ${label} 机位`}
           tooltip={shortcutHint('stand')}
         >
@@ -112,7 +112,7 @@ export function RailFlightStandPopover({
           align="start"
           role="dialog"
           aria-label={`编辑 ${label} 机位`}
-          className="w-64 space-y-2.5 p-3"
+          className="w-64 space-y-3 "
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-foreground">修改机位</span>

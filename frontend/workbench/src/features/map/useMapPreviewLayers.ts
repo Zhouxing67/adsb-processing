@@ -1,3 +1,4 @@
+import { getMapLabelStyle } from './mapLabelStyle';
 import type { Layer } from '@deck.gl/core';
 import type { PathStyleExtensionProps } from '@deck.gl/extensions';
 import { PathStyleExtension } from '@deck.gl/extensions';
@@ -5,7 +6,7 @@ import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 import type { PointGeometry, SelectedFeature, WorkbenchState } from '@/api/types';
 import { formatEdgeId } from '@/domain/features';
 import { outwardAzimuthRadians } from '@/domain/geometry';
-import { hexToRgba, INCIDENT_EDGE_COLORS, MAP_SELECTION_COLOR, type RgbaColor } from '@/domain/palette';
+import { hexToRgba, INCIDENT_EDGE_COLORS, type RgbaColor } from '@/domain/palette';
 import { useMemo } from 'react';
 import type { MapPreviewLine } from './types';
 
@@ -127,6 +128,7 @@ export function useMapPreviewLayers({
   previewOverlays,
   state,
 }: PreviewLayerOptions): Layer[] {
+  const selectionColor = getMapLabelStyle().selectionColor;
   return useMemo(() => {
     const layers: Layer[] = [];
 
@@ -177,7 +179,6 @@ export function useMapPreviewLayers({
     // 3. Standard selected features.
     const selectedLines: PreviewLineDatum[] = [];
     const selectedPoints: PreviewPointDatum[] = [];
-    const selectionColor = hexToRgba(MAP_SELECTION_COLOR, 255);
     for (const feature of selected) {
       if (feature.geometry.type === 'Point') {
         selectedPoints.push({
@@ -261,5 +262,5 @@ export function useMapPreviewLayers({
     }
 
     return layers;
-  }, [selected, highlightOverlays, suppressIncidentHighlight, drawPoints, previewOverlays, state]);
+  }, [selected, highlightOverlays, suppressIncidentHighlight, drawPoints, previewOverlays, state, selectionColor]);
 }

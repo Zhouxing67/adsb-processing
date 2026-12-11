@@ -14,7 +14,7 @@ export const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex h-8 w-full items-center justify-between gap-1 rounded-md border border-input bg-background px-2.5 py-1 text-[13px] text-foreground shadow-xs transition-colors placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate cursor-pointer',
+      'workbench-control workbench-size-default workbench-state-control flex w-full items-center justify-between border border-border bg-background py-1 text-[13px] text-foreground transition-colors placeholder:text-muted-foreground disabled:cursor-not-allowed [&>span]:truncate cursor-pointer',
       className,
     )}
     {...props}
@@ -35,8 +35,9 @@ export const SelectContent = React.forwardRef<
     <SelectPrimitive.Content
       ref={ref}
       position={position}
+      data-surface="floating"
       className={cn(
-        'relative z-[2100] max-h-72 min-w-[8rem] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md',
+        'relative z-[2100] max-h-72 min-w-[8rem] overflow-hidden workbench-surface bg-popover text-popover-foreground',
         position === 'popper' && 'translate-y-1',
         className,
       )}
@@ -44,7 +45,7 @@ export const SelectContent = React.forwardRef<
     >
       <SelectPrimitive.Viewport
         className={cn(
-          'p-1',
+          'workbench-menu-viewport',
           position === 'popper' && 'w-full min-w-[var(--radix-select-trigger-width)]',
         )}
       >
@@ -62,7 +63,7 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-7 pr-2.5 text-[13px] outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+      'relative flex w-full cursor-pointer select-none items-center workbench-menu-item py-1.5 pl-7 pr-2.5 text-[13px] outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       className,
     )}
     {...props}

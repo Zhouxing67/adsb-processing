@@ -1,3 +1,4 @@
+import { useMapLabelStyle } from './useMapLabelStyle';
 import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import type { Layer } from '@deck.gl/core';
 import type { PathStyleExtensionProps } from '@deck.gl/extensions';
@@ -106,6 +107,7 @@ export function useDeckTrafficLayers({
   hoveredTarget,
   clickedTarget,
 }: TrafficDeckLayersOptions): TrafficDeckLayersResult {
+  const labelStyle = useMapLabelStyle();
   const spreadZoom = deckZoom + 1;
 
   const { visibleFlightPathCount, isBulkFlights } = useMemo(() => {
@@ -261,10 +263,10 @@ export function useDeckTrafficLayers({
           getPosition: d => d.position,
           getText: d => d.label ?? '',
           getColor: [255, 255, 255, 255],
-          getSize: 10,
+          getSize: labelStyle.badgeSize,
           sizeUnits: 'pixels',
           fontWeight: 700,
-          fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+          fontFamily: labelStyle.uiFont,
           getTextAnchor: 'middle',
           getAlignmentBaseline: 'center',
           pickable: true,
@@ -540,10 +542,10 @@ export function useDeckTrafficLayers({
           getPosition: d => d.position,
           getText: d => d.label,
           getColor: [255, 255, 255, 255],
-          getSize: 10.5,
+          getSize: labelStyle.badgeSize,
           sizeUnits: 'pixels',
           fontWeight: 700,
-          fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+          fontFamily: labelStyle.uiFont,
           getTextAnchor: 'middle',
           getAlignmentBaseline: 'center',
           pickable: false,
@@ -555,6 +557,7 @@ export function useDeckTrafficLayers({
       : id.startsWith('traffic-highlight') ? 2 : id.startsWith('traffic-flight-path') ? 0.5 : id.startsWith('traffic-flight') ? 1 : 0;
     return result.sort((a, b) => rank(a.id) - rank(b.id));
   }, [
+    labelStyle,
     selectedComparisonKey,
     comparisonPaths,
     comparisonDots,

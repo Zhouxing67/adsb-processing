@@ -86,8 +86,8 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
         <InlineEditTrigger
           className={
             item.stand_position
-              ? 'stand-edit-trigger font-mono text-xs'
-              : 'stand-edit-trigger text-xs text-muted-foreground hover:text-foreground'
+              ? 'stand-edit-trigger'
+              : 'stand-edit-trigger text-muted-foreground hover:text-foreground'
           }
           title="点击编辑机位"
         >
@@ -98,7 +98,7 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
         <PopoverContent
           role="dialog"
           aria-label={`编辑 ${item.flight_id} 机位`}
-          className="w-64 space-y-2.5 p-3"
+          className="w-64 space-y-3 "
         >
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-foreground">编辑机位</span>

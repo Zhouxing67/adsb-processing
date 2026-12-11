@@ -1,16 +1,18 @@
+import { StatusBadge } from '@/components/ui/status-badge';
+import { matchStatusPresentation, SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
 import { shortcutHint } from '@/domain/shortcuts';
 import type { MapFlightEntry } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Toggle } from '@/components/ui/toggle';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { IconActionButton, RAIL_ACTION_REVEAL } from '@/components/ui/workbench-shell';
+import { IconActionButton } from '@/components/ui/workbench-shell';
 import { FLIGHT_COLORS as colors } from '@/domain/palette';
 import { cn } from '@/lib/utils';
 import { standAssignActions } from '@/state/flights/useStandAssignStore';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { Eye, FileText, Flag, Path as Route, PushPin, X } from '@phosphor-icons/react';
+import { Eye, FileText, Flag, ArrowClockwise as Route, PushPin, PushPinSlash } from '@phosphor-icons/react';
 import { memo } from 'react';
 import { RailFlightStandPopover } from './RailFlightStandPopover';
 
@@ -23,6 +25,8 @@ interface MapFlightRailItemProps {
   pinned: boolean;
   entry: MapFlightEntry;
   isolated: boolean;
+  current: boolean;
+  retentionLabel?: string;
   highlighted: boolean;
   isIssue: boolean;
   togglingIssue: boolean;
@@ -42,6 +46,8 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
   flightKey, onSelect, onIsolate, onPin, pin, pinned,
   entry,
   isolated,
+  current,
+  retentionLabel,
   highlighted,
   isIssue,
   togglingIssue,
@@ -69,19 +75,15 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
       ? rawSuffix.slice(-6)
       : rawSuffix;
 
-  const useNeutralBadge = denseMode && !isolated && !highlighted;
+  const useNeutralBadge = denseMode && !current;
 
   return (
     <div
       data-flight-key={flightKey}
-      data-current={isolated}
+      data-current={current}
       ref={element => setItemRef(flightKey, element)}
       data-highlighted={highlighted ? 'true' : undefined}
-      className={cn(
-        'selected-chip group relative flex flex-col gap-1.5 rounded-md px-2 py-2 transition-colors hover:bg-background',
-        isolated && 'bg-background ring-1 ring-inset ring-primary/30 shadow-2xs',
-        highlighted && 'bg-primary/5 ring-2 ring-inset ring-primary/45',
-      )}
+      className="selected-chip workbench-list-item workbench-state-item group relative flex flex-col gap-1.5 px-2 py-2 transition-colors"
       onMouseEnter={() => useMapLayerStore.getState().setHoveredTarget({ kind: 'flight', key: flightKey })}
       onMouseLeave={() => {
         const current = useMapLayerStore.getState().hoveredTarget;
@@ -104,12 +106,12 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             'grid h-5 w-5 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold leading-none tabular-nums transition-colors',
             useNeutralBadge
               ? 'border border-border bg-background text-muted-foreground group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground'
-              : 'text-white shadow-2xs',
+              : 'text-white',
           )}
           style={
             useNeutralBadge
               ? undefined
-              : { backgroundColor: isolated || highlighted ? 'var(--primary)' : slotColor }
+              : { backgroundColor: slotColor }
           }
         >
           {entry.slot + 1}
@@ -131,20 +133,18 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
               )}
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="right" className="font-mono text-[11px]">
+          <TooltipContent side="right">
             {shortcutHint('focus')}
           </TooltipContent>
         </Tooltip>
+        {retentionLabel && <StatusBadge dot={false}>{retentionLabel}</StatusBadge>}
         <div className="flex shrink-0 items-center gap-0.5">
-          <IconActionButton
+          <IconActionButton inline
             variant="ghost"
             size="icon-xs"
-            className={cn(
-              'flight-isolate-action h-5 w-5',
-              isolated
-                ? 'bg-primary text-primary-foreground opacity-100 hover:bg-primary/90 hover:text-primary-foreground'
-                : RAIL_ACTION_REVEAL,
-            )}
+            className="flight-isolate-action"
+            active={isolated}
+            reveal="rail"
             label={isolated ? '恢复全部航班' : `仅显示 ${entry.label}`}
             aria-pressed={isolated}
             tooltip={isolated ? '恢复全部地图航班' : '仅显示此航班'}
@@ -152,30 +152,37 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
           >
             <Eye className="h-3 w-3" />
           </IconActionButton>
-          <IconActionButton
+          <IconActionButton inline
             variant="ghost"
             size="icon-xs"
-            className={cn(
-              'h-5 w-5',
-              match.status === 'failed'
-                ? 'text-destructive opacity-100'
-                : RAIL_ACTION_REVEAL,
-            )}
+            className="flight-remove-action"
+            active={pin && pinned}
+            reveal="rail"
+            disabledReason={pin && pinned ? '已加入地图' : undefined}
+            label={pin ? `${pinned ? '已加入地图' : '加入地图'} ${entry.label}` : `移出地图 ${entry.label}`}
+            tooltip={pin ? pinned ? '已加入地图' : shortcutHint('pin') : '移出地图'}
+            disabled={pin && pinned}
+            onClick={() => pin ? onPin() : mapActions.setFlight({ key: flightKey, value: null })}
+          >
+            {pin ? <PushPin className="h-3 w-3" /> : <PushPinSlash />}
+          </IconActionButton>
+          <IconActionButton inline
+            variant="ghost"
+            size="icon-xs"
+            reveal="rail"
             label={`${matchLabel} ${entry.label}`}
-            tooltip={match.error ? '匹配失败 (M)' : shortcutHint('match')}
+            tooltip={shortcutHint('match')}
             onClick={() => onMatchFlight(flightKey, entry.label)}
           >
             <Route className="h-3 w-3" />
           </IconActionButton>
-          <IconActionButton
+          <IconActionButton inline
             variant="ghost"
             size="icon-xs"
-            className={cn(
-              'h-5 w-5',
-              isIssue
-                ? 'text-destructive opacity-100 hover:text-destructive/80'
-                : cn(RAIL_ACTION_REVEAL, 'hover:text-destructive'),
-            )}
+            tone="danger"
+            active={isIssue}
+            reveal="rail"
+            busy={togglingIssue}
             label={isIssue ? `将 ${entry.label} 移出异常归档` : `将 ${entry.label} 加入异常归档`}
             aria-pressed={isIssue}
             tooltip={shortcutHint('issue')}
@@ -184,22 +191,13 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
           >
             <Flag weight={isIssue ? 'fill' : 'regular'} className="h-3 w-3" />
           </IconActionButton>
-          <IconActionButton
-            variant="ghost"
-            size="icon-xs"
-            className={cn('flight-remove-action h-5 w-5', RAIL_ACTION_REVEAL, 'hover:text-destructive')}
-            label={pin ? `${pinned ? '已加入地图' : '加入地图'} ${entry.label}` : `移除 ${entry.label}`}
-            tooltip={pin ? pinned ? '已加入地图' : shortcutHint('pin') : '移出地图'}
-            disabled={pin && pinned}
-            onClick={() => pin ? onPin() : mapActions.setFlight({ key: flightKey, value: null })}
-          >
-            {pin ? <PushPin className="h-3 w-3" /> : <X className="h-3 w-3" />}
-          </IconActionButton>
         </div>
       </div>
 
       <div className="flex items-center justify-between gap-1 pl-7">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
+          <StatusBadge compact tone={matchStatusPresentation(match.status).tone}>{matchStatusPresentation(match.status).label}</StatusBadge>
+          {isIssue && <StatusBadge compact dot={false} tone={SUPPLEMENTARY_STATUS.issue.tone}>{SUPPLEMENTARY_STATUS.issue.label}</StatusBadge>}
           <Toggle
             size="xs"
             role="switch"
@@ -247,12 +245,11 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             label={entry.label}
             standOptions={standOptions}
           />
-          <IconActionButton
+          <IconActionButton inline
             size="icon-xs"
             reveal="rail"
             disabled={loadingDetail}
-            className="h-5 w-5 [&_svg]:size-3"
-            label="详情"
+            label="查看观测记录"
             tooltip="查看观测记录"
             onClick={() => onOpenDetail(flightKey)}
           >

@@ -1,3 +1,4 @@
+import { BulkActionBar, ControlGroup } from '@/components/ui/control-layout';
 import type { ReactNode } from 'react';
 import { Flag, Prohibit as FlagOff, MapPinPlus, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
@@ -87,13 +88,8 @@ export function FlightBulkBar({
 }: FlightBulkBarProps) {
   return (
     <>
-      <div
-        className={cn(
-          'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 transition-colors',
-          selectedCount > 0 ? 'border-primary/20 bg-primary/5' : 'border-border bg-background',
-        )}
-      >
-        <div className="flex flex-wrap items-center gap-3">
+      <BulkActionBar active={selectedCount > 0}>
+        <ControlGroup spacing="groups">
           <Label className="inline-flex cursor-pointer items-center gap-1.5 font-normal text-foreground">
             <Checkbox
               aria-label="选择本页航班"
@@ -128,9 +124,9 @@ export function FlightBulkBar({
           >
             已选 {selectedCount} 条
           </span>
-        </div>
+        </ControlGroup>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <ControlGroup>
           <BatchStandPopover
             selectedCount={selectedCount}
             disabled={tracking || selectionBlocked}
@@ -183,8 +179,8 @@ export function FlightBulkBar({
           >
             {tracking ? '匹配中…' : '匹配所选航班'}
           </Button>
-        </div>
-      </div>
+        </ControlGroup>
+      </BulkActionBar>
 
       {tracking && <MatchProgressStrip progress={progress} />}
     </>

@@ -1,9 +1,7 @@
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { FloatingToolbar, ToolbarSeparator } from '@/components/ui/control-layout';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Separator } from '@/components/ui/separator';
-import { Spinner } from '@/components/ui/spinner';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import type { MapExportFormat } from '@/features/map/mapExport';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
@@ -41,9 +39,9 @@ export function MapToolbar({
     onExportImage?.(format);
   };
   return (
-    <Card className="map-tools absolute left-3.5 top-3.5 z-[800] flex items-center gap-1 bg-background/95 p-1 shadow-sm backdrop-blur-xs">
+    <FloatingToolbar className="map-tools z-[800]">
       <IconActionButton
-        variant={searchOpen ? 'secondary' : 'ghost'}
+        active={searchOpen}
         size="icon"
         label="搜索"
         tooltip="搜索图要素"
@@ -52,7 +50,7 @@ export function MapToolbar({
         <Search className="h-4 w-4" />
       </IconActionButton>
       <IconActionButton
-        variant={topologyOpen ? 'secondary' : 'ghost'}
+        active={topologyOpen}
         size="icon"
         label="拓扑检查"
         tooltip="拓扑检查"
@@ -62,9 +60,8 @@ export function MapToolbar({
       </IconActionButton>
       {onToggleZoomLocked && (
         <IconActionButton
-          variant={zoomLocked ? 'secondary' : 'ghost'}
+          active={zoomLocked}
           size="icon"
-          className={zoomLocked ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}
           aria-pressed={zoomLocked}
           label={zoomLocked ? '解除缩放锁' : '锁定缩放'}
           tooltip={zoomLocked ? '解除缩放锁' : '锁定缩放'}
@@ -75,11 +72,10 @@ export function MapToolbar({
       )}
       {workbenchState?.flight_mode && onToggleSpreadRoutes && (
         <>
-          <Separator orientation="vertical" className="mx-0.5 h-5" />
+          <ToolbarSeparator />
           <IconActionButton
-            variant={spreadRoutes ? 'secondary' : 'ghost'}
+            active={spreadRoutes}
             size="icon"
-            className={spreadRoutes ? 'text-accent-teal' : 'text-muted-foreground hover:text-foreground'}
             aria-pressed={spreadRoutes}
             label="路径分束"
             tooltip={spreadRoutes ? '关闭路径分束' : '路径分束'}
@@ -91,25 +87,25 @@ export function MapToolbar({
       )}
       {onExportImage && (
         <>
-          <Separator orientation="vertical" className="mx-0.5 h-5" />
+          <ToolbarSeparator />
           <Popover open={exportOpen} onOpenChange={setExportOpen}>
             <PopoverTrigger asChild>
               <IconActionButton
-                variant={exportOpen ? 'secondary' : 'ghost'}
+                active={exportOpen}
                 size="icon"
                 disabled={exporting}
+                busy={exporting}
                 label="导出图片"
                 tooltip="导出图片"
               >
-                {exporting ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />}
+                <Download className="h-4 w-4" />
               </IconActionButton>
             </PopoverTrigger>
-            <PopoverContent align="start" className="w-36 p-1">
-              <div className="grid gap-0.5">
+            <PopoverContent align="start" padding="menu" className="w-36">
+              <div className="workbench-menu-list">
                 <Button
                   variant="ghost"
-                  size="sm"
-                  className="h-8 justify-start gap-2 px-2 text-xs"
+                  className="workbench-menu-item justify-start text-xs"
                   disabled={exporting}
                   onClick={() => handleExport('png')}
                 >
@@ -118,8 +114,7 @@ export function MapToolbar({
                 </Button>
                 <Button
                   variant="ghost"
-                  size="sm"
-                  className="h-8 justify-start gap-2 px-2 text-xs"
+                  className="workbench-menu-item justify-start text-xs"
                   disabled={exporting}
                   onClick={() => handleExport('svg')}
                 >
@@ -134,8 +129,7 @@ export function MapToolbar({
       {workbenchState?.capabilities.can_edit_graph && (
         <Button
           variant={editing ? 'default' : 'ghost'}
-          size="sm"
-          className="h-8 px-2.5"
+          size="default"
           aria-pressed={editing}
           onClick={onEditing}
         >
@@ -143,6 +137,6 @@ export function MapToolbar({
           {editing ? '退出编辑' : '编辑图'}
         </Button>
       )}
-    </Card>
+    </FloatingToolbar>
   );
 }

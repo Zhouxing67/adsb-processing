@@ -1,3 +1,4 @@
+import { useMapLabelStyle } from './useMapLabelStyle';
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import { Deck, MapView as DeckMapView } from '@deck.gl/core';
 import type { MapRouteEntry } from '@/api/types';
@@ -25,6 +26,7 @@ import { useMapBoxSelect } from './useMapBoxSelect';
 import { useMapFocus } from './useMapFocus';
 import { useMapPreviewLayers } from './useMapPreviewLayers';
 import { useStandLabelRenderer } from './useStandLabelLayer';
+import { useObservationLabelRenderer } from './useObservationLabelRenderer';
 import { useObservationLayers } from './useObservationLayers';
 import { selectObservation } from '@/state/map/useObservationStore';
 
@@ -90,11 +92,15 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   flightClickHandler.current = onFlightClick;
   routeClickHandler.current = onRouteClick;
 
+  const observation = useObservationLayers(flights);
+  const renderObservationLabels = useObservationLabelRenderer(observation.points, observation.selectedId, hoveredId, observation.showNumbers);
   const renderStandLabels = useStandLabelRenderer({
     state,
     visible: showParking && showStandLabels,
+    annotations: renderObservationLabels,
   });
 
+  const mapLabelStyle = useMapLabelStyle();
   const drawStandLabels = useCallback(() => {
     const { width, height } = sizeRef.current;
     const viewport = width > 0 && height > 0 ? createViewport(cameraRef.current, width, height) : null;
@@ -363,7 +369,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
 
   useEffect(() => {
     drawStandLabels();
-  }, [drawStandLabels, state, showParking, showStandLabels]);
+  }, [mapLabelStyle, drawStandLabels, state, showParking, showStandLabels, observation.points, observation.selectedId, observation.showNumbers, hoveredId]);
 
   useEffect(() => {
     setClickedTraffic(current => {
@@ -375,7 +381,6 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   }, [flights, routes]);
 
   const railHoveredTarget = useMapLayerStore(store => store.hoveredTarget);
-  const observation = useObservationLayers(flights);
   const traffic = useDeckTrafficLayers({
     flights: observation.flights,
     routes,

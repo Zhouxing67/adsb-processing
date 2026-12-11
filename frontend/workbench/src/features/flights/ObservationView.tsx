@@ -7,10 +7,11 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { MATCH_CONFLICT_LABELS, MATCH_FALLBACK_LABELS, MATCH_STAGE_LABELS } from '@/domain/palette';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
-import { TableActionHead, TableActionCell, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { TableActionHead, TableActionCell, TableActions, type TableCellKind, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, ViewHeader } from '@/components/ui/workbench-shell';
 
 import { ODDetail } from './ODReview';
@@ -34,6 +35,16 @@ const COLUMN_LABELS: Record<string, string> = {
   vertical_rate: '垂直速度',
   source_month: '来源月份',
 };
+
+// Expanded fields are classified by their actual values, without changing formats.
+function observationColumnKind(column: string, rows: Record<string, unknown>[]): TableCellKind {
+  const key = column.toLowerCase();
+  if (key === 'record_index') return 'sequence';
+  if (key.includes('time')) return 'time';
+  if (['longitude', 'latitude', 'altitude', 'groundspeed', 'track', 'vertical_rate'].includes(key)) return 'numeric';
+  const sample = rows.find(row => row[column] !== null && row[column] !== undefined && row[column] !== '')?.[column];
+  return typeof sample === 'number' ? 'numeric' : 'text';
+}
 
 function formatObservationCell(column: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
@@ -92,6 +103,7 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
   );
 
   const diagnostics = current.match.diagnostics;
+  const columnKinds = current.observation_columns.map(column => observationColumnKind(column, editor.rows));
 
   return (
     <section data-shortcut-context="observations" className="main-view observations-view absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
@@ -118,7 +130,7 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
           )}
           {diagnostics.conflicts.map(field => (
             <span key={field} className="inline-flex items-center gap-2">
-              <Badge variant="warning">{MATCH_CONFLICT_LABELS[field]}</Badge>
+              <StatusBadge dot={false} tone="warning">{MATCH_CONFLICT_LABELS[field]}</StatusBadge>
               <span>轨迹 {field === 'stand' ? diagnostics.stand : diagnostics.runways.join('/') || '—'}
               </span>
               <span>上报 {field === 'stand' ? diagnostics.reported_stand : diagnostics.reported_runway}</span>
@@ -158,13 +170,14 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
             focusTable();
           }}>
 
-        <Table className="min-w-[680px] [--table-actions-width:52px]">
+        <Table actionSlots={1} className="min-w-[680px]">
           <TableHeader>
-            <TableRow className="bg-muted hover:bg-muted">
+            <TableRow>
               {current.observation_columns.map((column, columnIndex) => (
                 <TableHead
                   key={column}
-                  className={columnIndex === 0 ? 'left-0 z-[3] border-r border-border/70' : undefined}
+                  kind={columnKinds[columnIndex]}
+                  sticky={columnIndex === 0 ? 'start' : undefined}
                 >
                   {COLUMN_LABELS[column.toLowerCase()] ?? column}
                 </TableHead>
@@ -174,31 +187,29 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
           </TableHeader>
           <TableBody>
             {editor.rows.map((row, index) => (
-              <TableRow key={String(row.observation_id)} className="group data-[state=selected]:bg-primary/15 data-[state=selected]:hover:bg-primary/20"
+              <TableRow key={String(row.observation_id)} className="group workbench-state-item"
                 data-observation-id={String(row.observation_id)}
-                data-state={editor.selected === row.observation_id ? 'selected' : undefined}
+                data-current={editor.selected === row.observation_id}
                 onClick={() => { editor.select(String(row.observation_id)); focusTable(); }}>
 
                 {current.observation_columns.map((column, columnIndex) => (
                   <TableCell
                     key={column}
-                    className={
-                      columnIndex === 0
-                        ? 'sticky left-0 z-[1] border-r border-border/60 bg-background tabular-nums group-hover:bg-muted group-data-[state=selected]:bg-primary/15 group-data-[state=selected]:font-bold group-data-[state=selected]:text-primary group-data-[state=selected]:shadow-[inset_3px_0_0_var(--primary)]'
-                        : 'tabular-nums'
-                    }
+                    kind={columnKinds[columnIndex]}
+                    sticky={columnIndex === 0 ? 'start' : undefined}
+                    className={columnIndex === 0 ? 'workbench-state-leading' : undefined}
                   >
                     {formatObservationCell(column, column === 'record_index' ? index + 1 : row[column])}
-                    {columnIndex === 0 && editor.dirty && editor.selected === row.observation_id && <Badge variant="warning" className="ml-2">待保存</Badge>}
+                    {columnIndex === 0 && editor.dirty && editor.selected === row.observation_id && <StatusBadge dot={false} tone="warning" className="ml-2">待保存</StatusBadge>}
                   </TableCell>
                 ))}
                 <TableActionCell>
-                  <div className="flex flex-nowrap items-center gap-0.5" onClick={event => event.stopPropagation()}>
-                    <IconActionButton label="删除 (Delete)" disabled={disabled}
+                  <TableActions onClick={event => event.stopPropagation()}>
+                    <IconActionButton inline tone="danger" label="删除 (Delete)" disabled={disabled}
                       onClick={() => { editor.remove(String(row.observation_id)); focusTable(); }}>
                       <Trash className="h-3.5 w-3.5" />
                     </IconActionButton>
-                  </div>
+                  </TableActions>
                 </TableActionCell>
               </TableRow>
             ))}

@@ -1,14 +1,15 @@
+import { getMapLabelStyle, OBSERVATION_POINT_STYLE } from './mapLabelStyle';
 import { flightDetailOptions } from '@/api/flightQueries';
 import type { MapFlightEntry } from '@/api/types';
-import { FLIGHT_COLORS, MAP_SELECTION_COLOR, hexToRgba } from '@/domain/palette';
+import { FLIGHT_COLORS, hexToRgba } from '@/domain/palette';
 import { useObservationStore } from '@/state/map/useObservationStore';
-import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
+import { ScatterplotLayer } from '@deck.gl/layers';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { escapeHtml } from './mapFormatting';
 import { previewObservationOrder } from '@/domain/observations';
 
-import type { ObservationPick } from './deckViewport';
+import type { ObservationPick, NumberedObservationPick } from './deckViewport';
 
 /** Editing points come from the same detail query as the table, including stable identities. */
 export function useObservationLayers(flights: Map<string, MapFlightEntry>) {
@@ -27,35 +28,31 @@ export function useObservationLayers(flights: Map<string, MapFlightEntry>) {
     return new Map(flights).set(flightKey!, { ...entry, geometry: { ...entry.geometry, flight } });
   }, [flights, flightKey, rows, targetIndex]);
   const color = FLIGHT_COLORS[(flights.get(flightKey ?? '')?.slot ?? 0) % FLIGHT_COLORS.length];
-  const layers = useMemo(() => {
+  const points = useMemo<NumberedObservationPick[]>(() => {
     if (!flightKey || !detail.data || !flights.has(flightKey)) return [];
-    const points = rows.map((row, index): ObservationPick & { sequence: number } => ({
+    return rows.map((row, index) => ({
       sequence: index + 1,
       kind: 'observation', observationId: String(row.observation_id),
       hoverId: `observation:${flightKey}:${row.observation_id}`,
       position: [Number(row.longitude), Number(row.latitude)],
       tooltip: `${index + 1}<br>${escapeHtml(row.timestamp)}`,
     }));
+  }, [flightKey, detail.data, flights, rows]);
+  const selectionColor = getMapLabelStyle().selectionColor;
+  const layers = useMemo(() => {
+    if (!points.length) return [];
     return [new ScatterplotLayer<ObservationPick>({
       id: 'observation-edit-points', data: points,
       getPosition: point => point.position,
-      getRadius: point => point.observationId === selectedId ? 8 : 4,
+      getRadius: point => point.observationId === selectedId ? OBSERVATION_POINT_STYLE.current.radius : OBSERVATION_POINT_STYLE.normal.radius,
       getFillColor: [255, 255, 255, 255],
-      getLineColor: point => hexToRgba(point.observationId === selectedId ? MAP_SELECTION_COLOR : color, 255),
-      getLineWidth: point => point.observationId === selectedId ? 3 : 2,
+      getLineColor: point => point.observationId === selectedId ? selectionColor : hexToRgba(color, 255),
+      getLineWidth: point => point.observationId === selectedId ? OBSERVATION_POINT_STYLE.current.strokeWidth : OBSERVATION_POINT_STYLE.normal.strokeWidth,
       radiusUnits: 'pixels', lineWidthUnits: 'pixels', stroked: true,
       pickable: !busy && !detail.isFetching,
-      updateTriggers: { getRadius: selectedId, getLineColor: [selectedId, color], getLineWidth: selectedId },
-    }), new TextLayer<ObservationPick & { sequence: number }>({
-      id: 'observation-edit-numbers', data: showNumbers ? points : points.filter(point => point.observationId === selectedId),
-      getPosition: point => point.position, getText: point => String(point.sequence),
-      getColor: point => hexToRgba(point.observationId === selectedId ? MAP_SELECTION_COLOR : color, 255),
-      getSize: 12, getPixelOffset: [9, -9], getTextAnchor: 'start', getAlignmentBaseline: 'bottom',
-      fontFamily: 'monospace', fontWeight: 600, characterSet: 'auto',
-      background: true, getBackgroundColor: [255, 255, 255, 230], backgroundPadding: [3, 1],
-      pickable: false, updateTriggers: { getColor: [selectedId, color] },
+      updateTriggers: { getRadius: selectedId, getLineColor: [selectedId, color, selectionColor], getLineWidth: selectedId },
     })];
-  }, [flightKey, flights, detail.data, rows, detail.isFetching, selectedId, busy, color, showNumbers]);
-  return { layers, selectedId, flights: previewFlights, showNumbers,
+  }, [points, detail.isFetching, selectedId, busy, color, selectionColor]);
+  return { layers, points, selectedId, flights: previewFlights, showNumbers,
     numberCount: showNumbers ? rows.length : Number(rows.some(row => String(row.observation_id) === selectedId)) };
 }

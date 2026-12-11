@@ -2,7 +2,6 @@ import type { WebMercatorViewport } from '@deck.gl/core';
 import type { MutableRefObject, RefObject } from 'react';
 import { useEffect } from 'react';
 import type { GeoBounds } from '@/domain/geometry';
-import { MAP_SELECTION_COLOR } from '@/domain/palette';
 
 interface UseMapBoxSelectOptions {
   containerRef: RefObject<HTMLDivElement | null>;
@@ -66,8 +65,8 @@ export function useMapBoxSelect({
           position: 'absolute',
           pointerEvents: 'none',
           zIndex: '650',
-          border: `2px dashed ${MAP_SELECTION_COLOR}`,
-          background: `${MAP_SELECTION_COLOR}24`,
+          border: '2px dashed var(--state-current-color)',
+          background: 'color-mix(in srgb, var(--state-current-color) 14%, transparent)',
         });
         container.appendChild(boxEl);
       }

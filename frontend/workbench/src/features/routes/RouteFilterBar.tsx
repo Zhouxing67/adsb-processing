@@ -1,3 +1,4 @@
+import { FilterRow, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
 import { useMemo } from 'react';
 import { ArrowsClockwise as RefreshCw, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search } from '@phosphor-icons/react';
 import type { RouteList, StandCluster } from '@/api/types';
@@ -7,9 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { MultiSelectFilter } from '@/components/ui/multi-select-filter';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Toggle } from '@/components/ui/toggle';
 import { IconActionButton, FilterBar } from '@/components/ui/workbench-shell';
-import { ROUTE_STATUS_LABELS as statusLabels } from '@/domain/palette';
+import { routeStatusPresentation } from '@/domain/statusPresentation';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/utils';
 
 export const ALL_VALUE = '__all__';
@@ -91,7 +92,7 @@ export function RouteFilterBar({
 
   return (
     <FilterBar>
-      <div className="flex flex-wrap items-center gap-2">
+      <FilterRow>
         <div className="relative min-w-[160px] max-w-[280px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input data-table-search
@@ -178,60 +179,38 @@ export function RouteFilterBar({
         >
           <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
         </IconActionButton>
-      </div>
+      </FilterRow>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-md border border-border/80 bg-background/70 p-0.5">
-          <Toggle
-            size="sm"
+      <FilterRow className="justify-between text-xs">
+        <SegmentedFilter>
+          <SegmentedFilterItem
             pressed={filters.status === ''}
-            className={cn(
-              'h-6 gap-1.5 rounded-sm px-2 text-xs font-normal',
-              filters.status === ''
-                ? 'bg-primary font-medium text-primary-foreground shadow-2xs hover:bg-primary hover:text-primary-foreground'
-                : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground',
-            )}
+            className="workbench-status-filter"
             onClick={() => onImmediatePatch({ status: '' })}
           >
             <span>全部</span>
             <span className="font-mono text-[11px] tabular-nums opacity-80">{totalAllStatuses}</span>
-          </Toggle>
+          </SegmentedFilterItem>
           {STATUS_ORDER.map(status => {
             const active = filters.status === status;
-            const dotClass =
-              status === 'verified' || status === 'manual'
-                ? 'bg-status-success'
-                : status === 'rejected'
-                  ? 'bg-status-danger'
-                  : 'bg-muted-foreground/50';
             return (
-              <Toggle
+              <SegmentedFilterItem
                 key={status}
-                size="sm"
                 pressed={active}
-                className={cn(
-                  'h-6 gap-1.5 rounded-sm px-2 text-xs font-normal',
-                  active
-                    ? 'bg-primary font-medium text-primary-foreground shadow-2xs hover:bg-primary hover:text-primary-foreground'
-                    : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground',
-                )}
+                className="workbench-status-filter"
                 onClick={() => onImmediatePatch({ status })}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn('h-1.5 w-1.5 rounded-full', active ? 'bg-primary-foreground' : dotClass)}
-                />
-                <span>{statusLabels[status]}</span>
+                <StatusBadge compact tone={routeStatusPresentation(status).tone}>{routeStatusPresentation(status).label}</StatusBadge>
                 <span className="font-mono text-[11px] tabular-nums opacity-80">
                   {data?.status_counts[status] ?? 0}
                 </span>
-              </Toggle>
+              </SegmentedFilterItem>
             );
           })}
-        </div>
+        </SegmentedFilter>
 
 
-      </div>
+      </FilterRow>
 
       {error && (
         <Alert variant="destructive">

@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@import "./states.css";
+@import "./tables.css";
+@import "./controls.css";
 
 @theme inline {
   --color-background: var(--background);
@@ -36,14 +39,43 @@
   --color-status-danger-border: var(--status-danger-border);
   --font-sans: var(--font-family-ui);
   --font-mono: var(--font-family-mono);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
+  --radius-sm: var(--radius-small);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-surface);
   --radius-xl: calc(var(--radius) + 4px);
 }
 
 :root {
   --radius: 0.5rem;
+  --radius-small: 4px;
+  --radius-control: 6px;
+  --radius-item: 6px;
+  --radius-surface: 8px;
+  --control-height: 32px;
+  --control-height-compact: 28px;
+  --control-height-inline: 24px;
+  --control-height-switch: 20px;
+  --control-padding-x: 12px;
+  --control-padding-x-compact: 10px;
+  --control-padding-x-inline: 8px;
+  --control-content-gap: 6px;
+  --layout-gap: 8px;
+  --layout-group-gap: 12px;
+  --layout-inset: 16px;
+  --filter-padding-y: 12px;
+  --bulk-padding-y: 8px;
+  --surface-padding: 12px;
+  --menu-padding: 4px;
+  --menu-item-gap: 2px;
+  --floating-toolbar-offset: 12px;
+  --floating-toolbar-padding: 4px;
+  --floating-toolbar-gap: 4px;
+  --floating-toolbar-separator-height: 20px;
+  --floating-toolbar-separator-gap: 2px;
+  --floating-toolbar-background: rgb(255 255 255 / 95%);
+  --floating-toolbar-blur: 2px;
+  --shadow-floating: 0 4px 12px rgb(15 23 42 / 10%);
+  --shadow-tooltip: 0 2px 6px rgb(15 23 42 / 8%);
   --background: #ffffff;
   --foreground: #0f172a;
   --card: #ffffff;
@@ -58,7 +90,7 @@
   --muted-foreground: #64748b;
   --accent: #f1f5f9;
   --accent-foreground: #0f172a;
-  --accent-amber: #d97706;
+  --accent-amber: #c86428;
   --accent-teal: #147a6e;
   --destructive: #b91c1c;
   --destructive-foreground: #ffffff;
@@ -66,7 +98,7 @@
   --border-strong: #cbd5e1;
   --surface-hover: #e2e8f0;
   --input: #e2e8f0;
-  --ring: #1d5fa7;
+  --ring: var(--primary);
   --canvas: #eef2f6;
   --brand-red: #b91c1c;
   --status-success: var(--accent-teal);
@@ -78,6 +110,77 @@
   --status-danger: var(--destructive);
   --status-danger-soft: #f8f1f1;
   --status-danger-border: #e6d0d0;
+
+  /* Interaction-state tokens: shared by cards, rows and UI controls. */
+  --state-hover-bg: color-mix(in srgb, var(--muted) 50%, var(--background));
+  --state-current-bg: color-mix(in srgb, var(--primary) 8%, var(--background));
+  --state-current-color: var(--primary);
+  --state-current-width: 3px;
+  --state-current-weight: 600;
+  --state-highlight-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  --state-highlight-width: 2px;
+  --state-focus-color: color-mix(in srgb, var(--ring) 30%, transparent);
+  --state-focus-width: 2px;
+  --state-disabled-opacity: 0.45;
+  --status-label-height: 20px;
+  --status-label-font-size: 11px;
+  --status-label-gap: 6px;
+  --inline-action-size: var(--control-height-inline);
+  --inline-action-icon-size: 14px;
+  --inline-action-gap: 2px;
+  --action-active-bg: color-mix(in srgb, var(--primary) 10%, var(--background));
+
+  /* Table geometry and typography; pages declare column roles and action slots. */
+  --table-font-size: 13px;
+  --table-line-height: 20px;
+  --table-header-font-size: 12px;
+  --table-secondary-font-size: 12px;
+  --table-header-height: 40px;
+  --table-row-height: 40px;
+  --table-cell-padding-x: 12px;
+  --table-cell-padding-y: 8px;
+  --table-content-gap: 6px;
+  --table-secondary-action-height: 20px;
+  --table-secondary-gap: 4px;
+  --table-action-gap: var(--inline-action-gap);
+  --table-actions-min-width: 56px;
+  --table-actions-default-width: 148px;
+  --table-selection-width: 40px;
+  --table-sequence-width: 64px;
+  --table-number-width: 96px;
+  --table-time-width: 208px;
+  --table-note-width: 220px;
+  --table-header-layer: 2;
+  --table-sticky-layer: 1;
+  --table-sticky-header-layer: 3;
+  --table-action-layer: 2;
+  --table-action-header-layer: 4;
+
+  /* Screen-space map annotation tokens; independent of map zoom. */
+  --map-number-size: 12px;
+  --map-number-line-height: 16px;
+  --map-number-weight: 500;
+  --map-number-current-weight: 600;
+  --map-number-padding-x: 4px;
+  --map-number-padding-y: 2px;
+  --map-number-gap: 4px;
+  --map-number-point-gap: 4px;
+  --map-number-text: var(--foreground);
+  --map-number-background: rgb(255 255 255 / 95%);
+  --map-number-current-text: var(--state-current-color);
+  --map-number-current-background: var(--state-current-bg);
+  --map-badge-size: 10.5px;
+  --map-stand-min-size: 6px;
+  --map-stand-max-size: 13.5px;
+  --map-stand-base-size: 6px;
+  --map-stand-reference-zoom: 13;
+  --map-stand-zoom-bias: 1;
+  --map-stand-zoom-step: 1.25;
+  --map-stand-weight: 600;
+  --map-stand-tip-gap: 7px;
+  --map-stand-halo-width: 2.6px;
+  --map-stand-halo-color: rgb(248 250 252 / 92%);
+  --map-stand-text: #334155;
 
   --sidebar-width: 304px;
   --left-sidebar-width: 304px;
@@ -143,19 +246,3 @@
 .splitter-resizing .workspace-pane > .main-view {
   pointer-events: none;
 }
-
-
-/* Reserve the complete action strip, independent of each row's available actions. */
-.sheet-table .table-actions {
-  position: sticky;
-  right: 0;
-  width: var(--table-actions-width, 148px);
-  min-width: var(--table-actions-width, 148px);
-  max-width: var(--table-actions-width, 148px);
-  white-space: nowrap;
-  box-shadow: -1px 0 0 var(--border);
-}
-.sheet-table th.table-actions { z-index: 4; background: var(--muted); }
-.sheet-table td.table-actions { z-index: 2; background: var(--background); }
-.sheet-table tr:hover td.table-actions { background: var(--muted); }
-.sheet-table tr[data-state="selected"] td.table-actions { background: var(--accent); }

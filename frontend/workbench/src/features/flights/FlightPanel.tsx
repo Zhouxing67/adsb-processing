@@ -108,10 +108,10 @@ export const FlightPanel = memo(function FlightPanel({
       />
 
       <DataTableContainer loading={loading}>
-        <Table style={{ '--table-actions-width': '224px' } as React.CSSProperties} className="min-w-[800px]">
+        <Table actionSlots={6} className="min-w-[800px]">
           <TableHeader>
-            <TableRow className="bg-muted hover:bg-muted">
-              <TableHead className="w-9">
+            <TableRow>
+              <TableHead kind="selection">
                 <Checkbox
                   aria-label="全选本页航班"
                   disabled={!catalogue?.items.length}
@@ -125,10 +125,11 @@ export const FlightPanel = memo(function FlightPanel({
               </TableHead>
               <TableHead>航班</TableHead>
               <TableHead>进出港</TableHead>
-              <TableHead>机位</TableHead>
-              <TableHead>跑道</TableHead>
+              <TableHead kind="identifier">机位</TableHead>
+              <TableHead kind="identifier">跑道</TableHead>
               <TableHead>状态</TableHead>
               <SortableTableHead
+                kind="numeric"
                 label="观测点"
                 active={sort.sortBy === 'point_count'}
                 direction={sort.sortDir}
@@ -136,6 +137,7 @@ export const FlightPanel = memo(function FlightPanel({
                 onToggle={() => toggleSort('point_count')}
               />
               <SortableTableHead
+                kind="time"
                 label="开始时间"
                 active={sort.sortBy === 'start_time'}
                 direction={sort.sortDir}

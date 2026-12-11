@@ -75,7 +75,7 @@ export const MATCH_FAILURE_TYPE_LABELS: Record<string, string> = {
 export const ROUTE_STATUS_LABELS: Record<string, string> = {
   candidate: '待审校',
   verified: '已通过',
-  rejected: '异常',
+  rejected: '已驳回',
   manual: '手动',
 };
 
@@ -130,7 +130,6 @@ export const STAND_CLUSTER_COLORS = [
 ] as const;
 
 export const UNCLUSTERED_STAND_COLOR = '#94a3b8';
-export const MAP_SELECTION_COLOR = '#1d5fa7';
 
 export const MAP_OVERLAY_COLORS = {
   blockedTurn: '#dc2626',

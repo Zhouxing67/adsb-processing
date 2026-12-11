@@ -159,3 +159,18 @@ ports 8891 and 8892, with headless Edge on Windows. They cover mode separation,
 editing and undo, flight filters, selection, matching, and map/detail navigation.
 Failed runs retain traces in the ignored
 `frontend/workbench/test-results` directory.
+
+## Design-system governance
+
+UI changes follow [the design specification](../../docs/workbench-design-system.md)
+and [frontend agent rules](AGENTS.md). Public tokens, primitives and state contracts
+are the default implementation path; temporary deviations belong in
+[the checked exception registry](design-exceptions.json).
+
+Run `pnpm --dir frontend/workbench design:check` and
+`pnpm --dir frontend/workbench test:design` from the repository root alongside
+lint, unit tests, build and architecture checks. The
+[Design system gate](../../.github/workflows/design-system.yml) runs these checks
+on PRs and pushes. Repository administrators must mark this job as required in
+branch protection to block merges; committing the workflow does not set that
+remote policy.

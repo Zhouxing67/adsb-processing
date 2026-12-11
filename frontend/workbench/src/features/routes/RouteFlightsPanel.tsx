@@ -1,3 +1,7 @@
+import { ControlGroup, PanelSection, MetricGrid } from '@/components/ui/control-layout';
+import { Card } from '@/components/ui/card';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { routeStatusPresentation, SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
 import { useRouteWorkspaceInspection } from './RouteWorkspace';
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeSlash, PushPin } from '@phosphor-icons/react';
@@ -14,7 +18,6 @@ import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Stack as Layers, ArrowsClockwise as RefreshCw, Path as Route, X } from '@phosphor-icons/react';
 
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
@@ -22,9 +25,9 @@ import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { IconActionButton } from '@/components/ui/workbench-shell';
+import { IconActionButton, ViewHeader } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
-import { FLIGHT_COLORS as colors, ROUTE_STATUS_LABELS as routeStatusLabels } from '@/domain/palette';
+import { FLIGHT_COLORS as colors } from '@/domain/palette';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { routeFlightsOptions, routeQueryKeys } from '@/api/routeQueries';
@@ -121,7 +124,7 @@ export function RouteFlightsPanel({
 
   return (
     <aside data-shortcut-context="route-flights" className="relative flex h-full min-h-0 w-full flex-col bg-background">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4">
+      <ViewHeader>
         <div className="min-w-0">
           <h2 className="m-0 truncate text-[15px] leading-tight font-semibold text-foreground">支撑航班</h2>
           {route && (
@@ -130,7 +133,7 @@ export function RouteFlightsPanel({
             </p>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <ControlGroup>
           <IconActionButton
             variant="ghost"
             size="icon-xs"
@@ -144,38 +147,37 @@ export function RouteFlightsPanel({
           <IconActionButton variant="ghost" size="icon-xs" label="关闭支撑航班" onClick={onClose}>
             <X className="h-4 w-4" />
           </IconActionButton>
-        </div>
-      </div>
+        </ControlGroup>
+      </ViewHeader>
 
       {route && (
-        <div className="shrink-0 space-y-2.5 border-b border-border bg-muted/40 px-4 py-3 text-xs">
-          <div className="grid grid-cols-3 gap-1.5 tabular-nums">
-            <div className="rounded-md border border-border/70 bg-background px-2 py-1.5">
+        <PanelSection className="text-xs">
+          <MetricGrid>
+            <Card className="p-2">
               <strong className="block text-sm leading-tight font-semibold text-foreground">
                 {Math.round(route.total_length_m)} m
               </strong>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">路径长度</span>
-            </div>
-            <div className="rounded-md border border-border/70 bg-background px-2 py-1.5">
+            </Card>
+            <Card className="p-2">
               <strong className="block text-sm leading-tight font-semibold text-foreground">
                 {route.edge_count}
               </strong>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">边数</span>
-            </div>
-            <div className="rounded-md border border-border/70 bg-background px-2 py-1.5">
+            </Card>
+            <Card className="p-2">
               <strong className="block text-sm leading-tight font-semibold text-primary">
                 {data?.total ?? 0}
               </strong>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">支撑架次</span>
-            </div>
-          </div>
+            </Card>
+          </MetricGrid>
 
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <ControlGroup className="justify-between">
+            <ControlGroup>
               <Button
                 variant={overlaidCount > 0 ? 'secondary' : 'default'}
-                size="xs"
-                className="h-7 gap-1 px-2 text-xs"
+                size="sm"
                 disabled={batchLoading || items.length === 0}
                 title={shortcutHint('compare')}
                 onClick={() => void handleOverlayTop()}
@@ -192,8 +194,7 @@ export function RouteFlightsPanel({
               {route.matches_current_graph && (
                 <Button
                   variant="outline"
-                  size="xs"
-                  className="h-7 gap-1 px-2 text-xs"
+                  size="sm"
                   disabled={batchLoading}
                   onClick={() => void ensureRouteOnMap(route, true)}
                 >
@@ -201,11 +202,9 @@ export function RouteFlightsPanel({
                   <span>{inspection?.keys.includes(route.route_id) || routeOnMap ? '定位路径' : '路径上地图'}</span>
                 </Button>
               )}
-            </div>
-            <Badge variant="secondary" className="h-5 px-1.5 text-[11px] font-normal">
-              {routeStatusLabels[route.status] ?? route.status}
-            </Badge>
-          </div>
+            </ControlGroup>
+            <StatusBadge tone={routeStatusPresentation(route.status).tone}>{routeStatusPresentation(route.status).label}</StatusBadge>
+          </ControlGroup>
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <Label
@@ -222,14 +221,14 @@ export function RouteFlightsPanel({
               <Button
                 variant="ghost"
                 size="xs"
-                className="h-5 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground"
                 onClick={handleClearComparison}
               >
                 清除
               </Button>
             )}
           </div>
-        </div>
+        </PanelSection>
       )}
 
       <ScrollArea className="min-h-0 flex-1 bg-background">
@@ -256,27 +255,17 @@ export function RouteFlightsPanel({
                 <div
                   key={item.flight_key}
                   ref={selectedKey === item.flight_key ? selectedRow : undefined}
-                  data-selected={selectedKey === item.flight_key}
+                  data-current={selectedKey === item.flight_key}
                   onClick={event => {
                     if (!(event.target as HTMLElement).closest('button')) void selectFlight(item);
                   }}
                   onMouseEnter={() => useMapLayerStore.getState().setHoveredTarget({ kind: 'flight', key: item.flight_key })}
                   onMouseLeave={() => useMapLayerStore.getState().setHoveredTarget(null)}
-                  className={cn(
-                    'group relative flex cursor-pointer flex-col gap-1 rounded-md py-2 pr-2 transition-colors hover:bg-muted/50',
-                    overlaid ? 'bg-muted/40 pl-3.5' : 'pl-2',
-                    selectedKey === item.flight_key && 'ring-1 ring-inset ring-primary bg-primary/5',
-                  )}
+                  className="workbench-list-item workbench-state-item group relative flex cursor-pointer flex-col gap-1 px-2 py-2 transition-colors"
                 >
-                  {slotColor && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute bottom-2 left-1 top-2 w-[3px] rounded-full"
-                      style={{ backgroundColor: slotColor }}
-                    />
-                  )}
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex min-w-0 items-center gap-1.5">
+                      {slotColor && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: slotColor }} />}
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button variant="ghost" size="xs" className="h-auto truncate px-0 text-xs font-medium" onClick={() => void selectFlight(item)}>
@@ -288,42 +277,35 @@ export function RouteFlightsPanel({
                         </TooltipContent>
                       </Tooltip>
                       {isIssue && (
-                        <Badge
-                          variant="destructive"
-                          className="h-4 px-1 text-[11px]"
-                          title={item.issue_reason || '已归档到 match_issues'}
-                        >
-                          异常
-                        </Badge>
+                        <StatusBadge dot={false} tone={SUPPLEMENTARY_STATUS.issue.tone} title={item.issue_reason || undefined}>{SUPPLEMENTARY_STATUS.issue.label}</StatusBadge>
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
-                      <IconActionButton
-                        size="icon-xs"
-                        variant={overlaid ? 'secondary' : 'ghost'}
-                        disabled={batchLoading}
-                        label={overlaid ? '取消比对' : '参与比对'}
-                        tooltip={pending ? '加载中（点击取消叠加）' : overlaid ? '取消比对' : '参与比对'}
-                        onClick={() => void handleToggleFlight(item)}
-                      >
-                        {pending ? (
-                          <Spinner className="h-3 w-3" />
-                        ) : overlaid ? (
-                          <Eye className="h-3 w-3" />
-                        ) : (
-                          <EyeSlash className="h-3 w-3" />
-                        )}
-                      </IconActionButton>
-                      <IconActionButton size="icon-xs" label={mapFlights.has(item.flight_key) ? '已加入地图' : '加入地图'} disabled={mapFlights.has(item.flight_key) || pinning === item.flight_key} onClick={() => void pinFlight(item)}>
-                        {pinning === item.flight_key ? <Spinner className="h-3 w-3" /> : <PushPin className="h-3 w-3" />}
-                      </IconActionButton>
-                      <IconActionButton
+                      <IconActionButton inline
                         size="icon-xs"
                         label="查看观测记录"
                         tooltip="查看观测记录"
                         onClick={() => void onOpenDetail(item.flight_key)}
                       >
                         <FileText className="h-3 w-3" />
+                      </IconActionButton>
+                      <IconActionButton inline
+                        size="icon-xs"
+                        active={overlaid}
+                        disabled={batchLoading}
+                        label={overlaid ? '取消比对' : '参与比对'}
+                        tooltip={overlaid ? '取消比对' : '参与比对'}
+                        busy={pending}
+                        onClick={() => void handleToggleFlight(item)}
+                      >
+                        {overlaid ? (
+                          <Eye className="h-3 w-3" />
+                        ) : (
+                          <EyeSlash className="h-3 w-3" />
+                        )}
+                      </IconActionButton>
+                      <IconActionButton inline size="icon-xs" active={mapFlights.has(item.flight_key)} disabledReason={mapFlights.has(item.flight_key) ? '已加入地图' : undefined} busy={pinning === item.flight_key} label={mapFlights.has(item.flight_key) ? '已加入地图' : '加入地图'} disabled={mapFlights.has(item.flight_key) || pinning === item.flight_key} onClick={() => void pinFlight(item)}>
+                        <PushPin />
                       </IconActionButton>
                     </div>
                   </div>

@@ -1,4 +1,5 @@
-import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, Stack as Layers, ArrowsOutSimple as Maximize2, Trash as Trash2 } from '@phosphor-icons/react';
+import { CaretLeft as ChevronLeft, CaretRight as ChevronRight, Stack as Layers, ArrowsOutSimple as Maximize2, PushPinSlash } from '@phosphor-icons/react';
+import { ControlGroup, SegmentedFilter, SegmentedFilterItem } from './control-layout';
 import { Button } from './button';
 import { IconActionButton } from './workbench-shell';
 
@@ -26,11 +27,11 @@ export function InspectionStepper({
 
   return (
     <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-border bg-background px-2.5 py-1.5">
-      <div className="flex items-center gap-0.5">
+      <ControlGroup spacing="inline" className="flex-nowrap">
         <IconActionButton
           variant="outline"
           size="icon-xs"
-          className="h-6 w-6"
+          inline
           label="上一条"
           tooltip="上一条（↑ / ←）"
           disabled={isolated && currentIndex === 0}
@@ -44,7 +45,7 @@ export function InspectionStepper({
         <IconActionButton
           variant="outline"
           size="icon-xs"
-          className="h-6 w-6"
+          inline
           label="下一条"
           tooltip="下一条（↓ / →）"
           disabled={isolated && currentIndex === total - 1}
@@ -52,12 +53,12 @@ export function InspectionStepper({
         >
           <ChevronRight className="h-3.5 w-3.5" />
         </IconActionButton>
-      </div>
+      </ControlGroup>
       {onShowAll && <Button
         variant={isolated ? 'secondary' : 'ghost'}
         size="xs"
         disabled={!isolated}
-        className="h-6 gap-1 px-2 text-[11px]"
+
         title={showAllHint ?? (showAllShortcut ? `全部 (${showAllShortcut})` : '全部')}
         onClick={onShowAll}
       >
@@ -82,7 +83,7 @@ export function MapRailFooter({ disabled, fitLabel, clearLabel, onFitAll, onClea
     <div className="flex shrink-0 items-center justify-end gap-1 border-t border-border bg-muted/70 px-3 py-1.5">
       <IconActionButton
         size="icon-xs"
-        className="text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+        inline
         label={fitLabel}
         tooltipSide="top"
         disabled={disabled}
@@ -92,13 +93,13 @@ export function MapRailFooter({ disabled, fitLabel, clearLabel, onFitAll, onClea
       </IconActionButton>
       <IconActionButton
         size="icon-xs"
-        className="text-muted-foreground hover:text-destructive [&_svg]:size-3.5"
+        inline
         label={clearLabel}
         tooltipSide="top"
         disabled={disabled}
         onClick={onClear}
       >
-        <Trash2 />
+        <PushPinSlash />
       </IconActionButton>
     </div>
   );
@@ -108,8 +109,8 @@ export function MapRailFooter({ disabled, fitLabel, clearLabel, onFitAll, onClea
 export function InspectionSourceSwitch({ source, label, onTable, onManual }: {
   source: string; label: string; onTable(): void; onManual(): void;
 }) {
-  return <div role="group" aria-label={label} className="flex shrink-0 items-center gap-1">
-    <Button size="xs" variant={source === 'table' ? 'secondary' : 'ghost'} aria-pressed={source === 'table'} onClick={onTable}>表格投影</Button>
-    <Button size="xs" variant={source === 'manual' ? 'secondary' : 'ghost'} aria-pressed={source === 'manual'} onClick={onManual}>手动维护</Button>
-  </div>;
+  return <SegmentedFilter role="group" aria-label={label}>
+    <SegmentedFilterItem pressed={source === 'table'} aria-pressed={source === 'table'} onClick={onTable}>表格投影</SegmentedFilterItem>
+    <SegmentedFilterItem pressed={source === 'manual'} aria-pressed={source === 'manual'} onClick={onManual}>手动维护</SegmentedFilterItem>
+  </SegmentedFilter>;
 }

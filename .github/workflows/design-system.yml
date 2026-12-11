@@ -1,0 +1,60 @@
+name: Workbench design system
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: design-system-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  design-system:
+    name: Design system gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/workbench/pnpm-lock.yaml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install frontend dependencies
+        run: pnpm --dir frontend/workbench install --frozen-lockfile
+      - name: Install architecture test runner
+        run: python -m pip install pytest pytest-timeout
+      - name: Check design contracts and temporary exceptions
+        run: pnpm --dir frontend/workbench design:check
+      - name: Lint
+        run: pnpm --dir frontend/workbench lint
+      - name: Unit tests
+        run: pnpm --dir frontend/workbench test:unit
+      - name: Type check and production build
+        run: pnpm --dir frontend/workbench build
+      - name: Architecture boundaries
+        run: python -m pytest --noconftest -q tests/test_architecture.py
+      - name: Install browser
+        run: pnpm --dir frontend/workbench exec playwright install --with-deps chromium
+      - name: Design browser regression
+        run: pnpm --dir frontend/workbench test:design
+      - name: Retain browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: design-browser-failure
+          path: |
+            frontend/workbench/test-results/
+            frontend/workbench/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -4,7 +4,7 @@ import type { VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const toggleVariants = cva(
-  'inline-flex cursor-pointer items-center justify-center gap-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-45',
+  'inline-flex cursor-pointer items-center justify-center workbench-control text-xs font-medium transition-colors workbench-state-control disabled:pointer-events-none',
   {
     variants: {
       variant: {
@@ -14,9 +14,9 @@ const toggleVariants = cva(
           'border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground',
       },
       size: {
-        default: 'h-7 px-2.5 text-xs',
-        sm: 'h-6 px-2 text-[11px]',
-        xs: 'h-5 px-1.5 text-[11px]',
+        default: 'workbench-size-compact text-xs',
+        sm: 'workbench-size-inline text-[11px]',
+        xs: 'workbench-size-switch text-[11px]',
       },
     },
     defaultVariants: {

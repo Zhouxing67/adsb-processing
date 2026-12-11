@@ -1,3 +1,5 @@
+import { ControlGroup, MetricGrid } from '@/components/ui/control-layout';
+import { Card } from '@/components/ui/card';
 import { useState } from 'react';
 import { CaretDown as ChevronDown, Crosshair, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
-import { IconActionButton } from '@/components/ui/workbench-shell';
+import { IconActionButton, ViewHeader } from '@/components/ui/workbench-shell';
 import { formatClusterLabel } from '@/domain/features';
 import { MOVEMENT_LABELS } from '@/domain/palette';
 import { cn } from '@/lib/utils';
@@ -83,9 +85,9 @@ export function RouteCoveragePanel({
 
   return (
     <aside className="relative flex h-full min-h-0 w-full flex-col bg-background">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4">
+      <ViewHeader>
         <h2 className="m-0 text-[15px] font-semibold text-foreground">覆盖率概览</h2>
-        <div className="flex items-center gap-0.5">
+        <ControlGroup>
           <IconActionButton
             variant="ghost"
             size="icon-xs"
@@ -99,8 +101,8 @@ export function RouteCoveragePanel({
           <IconActionButton variant="ghost" size="icon-xs" label="关闭覆盖率概览" onClick={onClose}>
             <X className="h-4 w-4" />
           </IconActionButton>
-        </div>
-      </div>
+        </ControlGroup>
+      </ViewHeader>
 
       <ScrollArea className="min-h-0 flex-1 bg-background">
         {loading && !coverage ? (
@@ -111,12 +113,9 @@ export function RouteCoveragePanel({
           <div className="p-4 text-xs text-destructive">{error}</div>
         ) : coverage ? (
           <div className="divide-y divide-border px-4">
-            <div className="grid grid-cols-2 gap-2 py-4 tabular-nums">
+            <MetricGrid columns={2} className="py-4">
               {metrics.map(metric => (
-                <div
-                  key={metric.label}
-                  className="rounded-md border border-border/80 bg-muted/40 px-2.5 py-2"
-                >
+                <Card key={metric.label} className="bg-muted/40 p-2">
                   <span className="block text-[11px] text-muted-foreground">{metric.label}</span>
                   <strong className={cn('mt-1 block text-base leading-tight font-semibold', metric.tone)}>
                     {metric.value}
@@ -124,9 +123,9 @@ export function RouteCoveragePanel({
                   <span className="mt-0.5 block truncate text-[11px] text-muted-foreground/85">
                     {metric.sub}
                   </span>
-                </div>
+                </Card>
               ))}
-            </div>
+            </MetricGrid>
 
             <section className="space-y-3 py-4">
               <h3 className="m-0 text-xs font-semibold text-foreground">分方向 OD 覆盖</h3>
@@ -179,9 +178,8 @@ export function RouteCoveragePanel({
                     size="sm"
                     disabled={uncoveredClusters.length === 0}
                     className={cn(
-                      'h-7 w-full justify-between px-2 font-normal',
+                      'w-full justify-between font-normal',
                       openGroup === 'clusters' && uncoveredClusters.length > 0 && 'bg-muted/70',
-                      uncoveredClusters.length === 0 && 'opacity-70',
                     )}
                     onClick={() => toggleGroup('clusters', uncoveredClusters.length)}
                   >
@@ -205,13 +203,13 @@ export function RouteCoveragePanel({
                     </span>
                   </Button>
                   {openGroup === 'clusters' && uncoveredClusters.length > 0 && (
-                    <div className="mt-1 max-h-48 space-y-0.5 overflow-auto rounded-md border border-border/80 bg-muted/30 p-1.5">
+                    <div className="mt-1 max-h-48 space-y-0.5 overflow-auto workbench-inset-list bg-muted/30">
                       {uncoveredClusters.map(cluster => (
                         <Button
                           key={cluster.c_id}
                           variant="ghost"
                           size="xs"
-                          className="h-6 w-full justify-between px-2 font-normal hover:bg-background"
+                          className="w-full justify-between font-normal hover:bg-background"
                           title={cluster.stand_refs.join(', ')}
                           onClick={() => onFocusCluster(cluster.c_id)}
                         >
@@ -234,9 +232,8 @@ export function RouteCoveragePanel({
                     size="sm"
                     disabled={uncoveredUnclusteredStands.length === 0}
                     className={cn(
-                      'h-7 w-full justify-between px-2 font-normal',
+                      'w-full justify-between font-normal',
                       openGroup === 'stands' && uncoveredUnclusteredStands.length > 0 && 'bg-muted/70',
-                      uncoveredUnclusteredStands.length === 0 && 'opacity-70',
                     )}
                     onClick={() => toggleGroup('stands', uncoveredUnclusteredStands.length)}
                   >
@@ -262,13 +259,13 @@ export function RouteCoveragePanel({
                     </span>
                   </Button>
                   {openGroup === 'stands' && uncoveredUnclusteredStands.length > 0 && (
-                    <div className="mt-1 max-h-48 space-y-0.5 overflow-auto rounded-md border border-border/80 bg-muted/30 p-1.5">
+                    <div className="mt-1 max-h-48 space-y-0.5 overflow-auto workbench-inset-list bg-muted/30">
                       {uncoveredUnclusteredStands.map(standRef => (
                         <Button
                           key={standRef}
                           variant="ghost"
                           size="xs"
-                          className="h-6 w-full justify-between px-2 font-normal hover:bg-background"
+                          className="w-full justify-between font-normal hover:bg-background"
                           onClick={() => onFocusStand(standRef)}
                         >
                           <span className="truncate text-xs text-foreground">{standRef}</span>
@@ -285,9 +282,8 @@ export function RouteCoveragePanel({
                     size="sm"
                     disabled={uncoveredRunways.length === 0}
                     className={cn(
-                      'h-7 w-full justify-between px-2 font-normal',
+                      'w-full justify-between font-normal',
                       openGroup === 'runways' && uncoveredRunways.length > 0 && 'bg-muted/70',
-                      uncoveredRunways.length === 0 && 'opacity-70',
                     )}
                     onClick={() => toggleGroup('runways', uncoveredRunways.length)}
                   >
@@ -311,7 +307,7 @@ export function RouteCoveragePanel({
                     </span>
                   </Button>
                   {openGroup === 'runways' && uncoveredRunways.length > 0 && (
-                    <div className="mt-1 flex flex-wrap gap-1 rounded-md border border-border/80 bg-muted/30 p-2">
+                    <div className="mt-1 flex flex-wrap gap-1 workbench-inset-list bg-muted/30">
                       {uncoveredRunways.map(runway => (
                         <Badge key={runway} variant="outline" className="bg-background text-[11px] font-normal">
                           {runway}

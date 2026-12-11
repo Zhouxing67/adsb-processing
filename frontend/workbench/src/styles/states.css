@@ -1,0 +1,72 @@
+/* State contract
+ * Items declare data-current / data-highlighted; controls use native disabled.
+ * Hover < current for surfaces. Highlight and keyboard focus are independent
+ * outlines, so neither replaces the current indicator. Busy overlays remain in
+ * the shared loading primitive; retained, checked and map membership never tint
+ * an item. Their badges, checkboxes and action buttons express those states.
+ */
+.workbench-state-item {
+  --state-item-bg: var(--background);
+}
+.workbench-state-item:hover {
+  --state-item-bg: var(--state-hover-bg);
+  background: var(--state-item-bg);
+}
+.workbench-state-item[data-current="true"],
+.workbench-state-item[data-current="true"]:hover {
+  --state-item-bg: var(--state-current-bg);
+  background: var(--state-item-bg);
+  box-shadow: inset var(--state-current-width) 0 0 var(--state-current-color);
+}
+.workbench-state-item[data-highlighted="true"] {
+  outline: var(--state-highlight-width) solid var(--state-highlight-color);
+  outline-offset: calc(-1 * var(--state-highlight-width));
+}
+.workbench-state-item[data-current="true"] .workbench-state-leading {
+  color: var(--state-current-color);
+  font-weight: var(--state-current-weight);
+}
+/* Opaque cell surfaces keep both sticky columns aligned with the row without
+ * double tinting; the first cell carries the indicator above cell backgrounds. */
+.sheet-table tr.workbench-state-item > td {
+  background: var(--state-item-bg);
+}
+.sheet-table tr.workbench-state-item[data-current="true"] > td:first-child {
+  box-shadow: inset var(--state-current-width) 0 0 var(--state-current-color);
+}
+.workbench-state-control:focus-visible {
+  outline: var(--state-focus-width) solid var(--state-focus-color);
+  outline-offset: 0;
+}
+.workbench-state-control:disabled {
+  opacity: var(--state-disabled-opacity);
+}
+
+/* Labels share geometry; compact cards omit the container, not the meaning. */
+.workbench-status { height: var(--status-label-height); padding-block: 0; gap: var(--status-label-gap); font-family: var(--font-family-ui); font-size: var(--status-label-font-size); }
+.workbench-status[data-compact="true"] { height: auto; padding: 0; border: 0; background: transparent; }
+.workbench-inline-action { width: var(--inline-action-size); height: var(--inline-action-size); padding: 0; }
+.workbench-inline-action > svg { width: var(--inline-action-icon-size); height: var(--inline-action-icon-size); }
+.workbench-inline-action { color: var(--muted-foreground); }
+.workbench-inline-action:hover { color: var(--foreground); }
+.workbench-icon-action[data-tone="success"] { --action-tone: var(--status-success); }
+.workbench-icon-action[data-tone="danger"] { --action-tone: var(--status-danger); }
+.workbench-icon-action[data-tone="success"]:hover,
+.workbench-icon-action[data-tone="danger"]:hover { color: var(--action-tone); }
+.workbench-control[data-active="true"],
+.workbench-control[data-active="true"]:hover {
+  color: var(--action-tone, var(--primary));
+  background: var(--action-active-bg);
+}
+.workbench-icon-action[data-reveal="hover"] { opacity: 0; transition: opacity 150ms; }
+.group:hover .workbench-icon-action[data-reveal="hover"],
+.group:focus-within .workbench-icon-action[data-reveal="hover"],
+.workbench-icon-action[data-reveal="hover"]:focus-visible,
+.workbench-icon-action[data-active="true"] { opacity: 1; }
+/* Disabled opacity wins over reveal/active; it does not change action semantics. */
+.workbench-icon-action:disabled,
+.group:hover .workbench-icon-action:disabled,
+.group:focus-within .workbench-icon-action:disabled { opacity: var(--state-disabled-opacity); }
+
+.workbench-status-filter[data-state="on"] .workbench-status { color: inherit; }
+.workbench-status-filter[data-state="on"] .workbench-status > span { background: currentColor; }

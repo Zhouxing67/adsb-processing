@@ -1,14 +1,15 @@
+import { StatusBadge } from '@/components/ui/status-badge';
+import { SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
 import type { RouteTableInspection } from './useRouteTableInspection';
 import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import type { RouteItem } from '@/api/types';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { TableActionHead, TableActionCell, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { TableSecondaryLink, TableActionHead, TableActionCell, TableActions, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   DataTableContainer,
@@ -20,7 +21,7 @@ import {
 } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
-import { ChartBar as BarChart3, Crosshair, Funnel as Filter, GitMerge, MinusCircle as MapPinOff, MapPinPlus, ShieldWarning as ShieldAlert } from '@phosphor-icons/react';
+import { ChartBar as BarChart3, Crosshair, Scan, Funnel as Filter, GitMerge, PushPinSlash as MapPinOff, PushPin as MapPinPlus, ShieldWarning as ShieldAlert } from '@phosphor-icons/react';
 import { memo, useEffect, useRef, useState } from 'react';
 import { RouteBulkBar } from './RouteBulkBar';
 import { ClearGraphRoutesButton } from './ClearGraphRoutesButton';
@@ -44,9 +45,9 @@ function FilterSameOdPopover({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <IconActionButton
+        <IconActionButton inline
           reveal={open ? undefined : 'table'}
-          variant={open ? 'secondary' : 'ghost'}
+          variant="ghost" active={open}
           label="筛选同 OD"
           tooltip="筛选同 OD"
         >
@@ -54,7 +55,7 @@ function FilterSameOdPopover({
         </IconActionButton>
       </PopoverTrigger>
       {open && (
-        <PopoverContent align="end" className="w-56 p-1">
+        <PopoverContent align="end" padding="menu" className="w-56">
           <div className="grid gap-0.5">
             {item.runway_ref && (
               <Button
@@ -123,7 +124,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
             {ctrl.displayRows.some(row => row.retained) && <Button size="xs" variant="ghost" onClick={ctrl.clearRetained}>清除暂留</Button>}
             {anomalyCount > 0 && (
               <Button
-                variant={anomaliesOpen ? 'secondary' : 'outline'}
+                variant="outline" active={anomaliesOpen}
                 size="sm"
                 onClick={() =>
                   routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: !anomaliesOpen })
@@ -134,7 +135,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
               </Button>
             )}
             <Button
-              variant={coverageOpen ? 'secondary' : 'outline'}
+              variant="outline" active={coverageOpen}
               size="sm"
               onClick={() =>
                 routeInspectionActions.setPanel({ panel: 'coverageOpen', value: !coverageOpen })
@@ -193,10 +194,10 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
             <EmptyDescription>当前筛选条件下暂无路径记录</EmptyDescription>
           </Empty>
         ) : (
-          <Table className="min-w-[720px]">
+          <Table actionSlots={4} className="min-w-[720px]">
             <TableHeader>
-              <TableRow className="bg-muted hover:bg-muted">
-                <TableHead className="w-9">
+              <TableRow>
+                <TableHead kind="selection">
                   <Checkbox
                     aria-label="全选本页路径"
                     disabled={batch.selectablePageItems.length === 0}
@@ -204,8 +205,9 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                     onCheckedChange={batch.toggleSelectPage}
                   />
                 </TableHead>
-                <TableHead>OD</TableHead>
+                <TableHead kind="identifier">OD</TableHead>
                 <SortableTableHead
+                  kind="numeric"
                   label="长度"
                   active={sort.sortBy === 'total_length_m'}
                   direction={sort.sortDir}
@@ -213,6 +215,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                   onToggle={() => ctrl.toggleSort('total_length_m')}
                 />
                 <SortableTableHead
+                  kind="numeric"
                   label="边数"
                   active={sort.sortBy === 'edge_count'}
                   direction={sort.sortDir}
@@ -220,6 +223,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                   onToggle={() => ctrl.toggleSort('edge_count')}
                 />
                 <SortableTableHead
+                  kind="numeric"
                   label="架次"
                   active={sort.sortBy === 'flight_count'}
                   direction={sort.sortDir}
@@ -227,7 +231,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                   onToggle={() => ctrl.toggleSort('flight_count')}
                 />
                 <TableHead>状态</TableHead>
-                <TableHead>备注</TableHead>
+                <TableHead kind="note">备注</TableHead>
                 <TableActionHead>操作</TableActionHead>
               </TableRow>
             </TableHeader>
@@ -246,10 +250,9 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         if (inspection.source === 'table') inspection.select(item.route_id); else inspection.start(item.route_id);
                       }
                     }}
-                    data-state={onMap || checked ? 'selected' : undefined}
-                    className={inspection && inspection.currentRouteId === item.route_id ? "group bg-primary/10" : retained ? "group text-muted-foreground" : "group"}
+                    className="group workbench-state-item"
                   >
-                    <TableCell>
+                    <TableCell kind="selection">
                       <Checkbox
                         aria-label={`选择路径 ${formatRouteOd(item)}`}
                         disabled={retained || !item.matches_current_graph}
@@ -257,14 +260,14 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         onCheckedChange={next => batch.toggleSelectRoute(item, next === true)}
                       />
                     </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1.5">
+                    <TableCell kind="identifier">
+                      <div className="table-cell-content">
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
                               variant="ghost"
                               size="xs"
-                              className="h-auto px-0 py-0 font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
+                              className="table-cell-link text-foreground"
                               onClick={() => ctrl.copyRouteId(item.route_id)}
                             >
                               {formatRouteOd(item)}
@@ -274,46 +277,39 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                             点击复制 {item.route_id}
                           </TooltipContent>
                         </Tooltip>
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          className="h-5 gap-1 px-1.5 font-mono text-[11px] font-normal text-muted-foreground/80 hover:text-foreground"
+                        <TableSecondaryLink
                           aria-label={`筛选跑道口 ${item.runway_interface_node}`}
                           onClick={() => ctrl.applyImmediatePatch({ runwayInterfaceNodes: [item.runway_interface_node] })}
                         >
                           <GitMerge className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
                           <span>{item.runway_interface_node}</span>
-                        </Button>
-                        {retained && <Badge variant="outline">{retentionLabel}</Badge>}
+                        </TableSecondaryLink>
+                        {retained && <StatusBadge dot={false}>{retentionLabel}</StatusBadge>}
                         {ctrl.anomalousIdSet.has(item.route_id) && (
-                          <Badge dot variant="warning" className="h-5 px-1.5 text-[11px]">
-                            异常
-                          </Badge>
+                          <StatusBadge dot={false} tone={SUPPLEMENTARY_STATUS.anomaly.tone}>{SUPPLEMENTARY_STATUS.anomaly.label}</StatusBadge>
                         )}
                         {!item.matches_current_graph && (
-                          <Badge dot variant="warning" className="h-5 px-1.5 text-[11px]">
-                            旧图
-                          </Badge>
+                          <StatusBadge dot={false} tone={SUPPLEMENTARY_STATUS.oldGraph.tone}>{SUPPLEMENTARY_STATUS.oldGraph.label}</StatusBadge>
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="font-mono text-xs tabular-nums text-foreground">
+                    <TableCell kind="numeric">
                       {Math.round(item.total_length_m)} m
                     </TableCell>
-                    <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{item.edge_count}</TableCell>
-                    <TableCell className="font-mono text-xs tabular-nums text-foreground">
+                    <TableCell kind="numeric">{item.edge_count}</TableCell>
+                    <TableCell kind="numeric">
                       {(item.flight_count ?? 0) > 0 ? (
                         <Button
-                          variant={inspectedRouteId === item.route_id ? 'secondary' : 'ghost'}
+                          variant="ghost" active={inspectedRouteId === item.route_id}
                           size="xs"
-                          className="h-6 px-1.5 font-mono text-xs font-medium tabular-nums text-primary hover:text-primary"
+                          className="table-cell-link text-primary hover:text-primary"
                           title="查看支撑该路径的航班并叠加原始轨迹"
                           onClick={() => ctrl.openRouteFlights(item.route_id)}
                         >
                           {item.flight_count}
                         </Button>
                       ) : (
-                        <span className="px-1.5 text-muted-foreground">0</span>
+                        <span>0</span>
                       )}
                     </TableCell>
                     <TableCell>
@@ -323,7 +319,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         onSave={ctrl.applyReview}
                       />
                     </TableCell>
-                    <TableCell className="max-w-[220px]">
+                    <TableCell kind="note">
                       <RouteNoteCell
                         item={item}
                         saving={ctrl.savingReview}
@@ -331,13 +327,13 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                       />
                     </TableCell>
                     <TableActionCell>
-                      <div className="flex items-center gap-0.5">
-                        {inspection && <IconActionButton label="巡检此路径" reveal="table" onClick={() => inspection.start(item.route_id)}><Crosshair className="h-3.5 w-3.5" /></IconActionButton>}
-                        <IconActionButton
-                          variant={onMap ? 'secondary' : 'ghost'}
+                      <TableActions>
+                        {inspection && <IconActionButton inline label="巡检此路径" reveal="table" onClick={() => inspection.start(item.route_id)}><Scan className="h-3.5 w-3.5" /></IconActionButton>}
+                        <IconActionButton inline
+                          active={onMap}
                           reveal={!onMap ? 'table' : undefined}
-                          className={onMap ? 'text-primary hover:text-primary' : undefined}
                           disabled={busy || !item.matches_current_graph}
+                          disabledReason={!item.matches_current_graph ? '路径所属图版本与当前图不一致' : undefined}
                           label={onMap ? '移出地图' : '加入地图'}
                           tooltip={
                             !item.matches_current_graph
@@ -350,9 +346,10 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         >
                           {onMap ? <MapPinOff className="h-3.5 w-3.5" /> : <MapPinPlus className="h-3.5 w-3.5" />}
                         </IconActionButton>
-                        <IconActionButton
+                        <IconActionButton inline
                           reveal="table"
                           disabled={busy || !item.matches_current_graph}
+                          disabledReason={!item.matches_current_graph ? '路径所属图版本与当前图不一致' : undefined}
                           label="定位"
                           tooltip="在地图中定位"
                           onClick={() => void ctrl.toggleOnMap(item, true)}
@@ -363,7 +360,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                           item={item}
                           onSelect={granularity => ctrl.filterSameOd(item, granularity)}
                         />
-                      </div>
+                      </TableActions>
                     </TableActionCell>
                   </TableRow>
                 );

@@ -71,7 +71,7 @@ export function BatchStandPopover({
         </Button>
       </PopoverTrigger>
       {open && (
-        <PopoverContent role="dialog" aria-label="批量修改机位" className="w-64 space-y-2.5 p-3">
+        <PopoverContent role="dialog" aria-label="批量修改机位" className="w-64 space-y-3 ">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-foreground">批量改机位</span>
             <span className="text-[11px] text-muted-foreground tabular-nums">{selectedCount} 条</span>

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-async function observations(page: Page) {
+async function observations(page: Page, withConflicts = false) {
   let ids = ['1', '2', '3', '4'];
   const writes: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
   await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
@@ -15,7 +15,7 @@ async function observations(page: Page) {
       summary: { flight_key: 'B', flight_id: 'B', flight_number: 'B' }, all_fields: false,
       observation_total: ids.length,
       observations: ids.map((id, i) => ({ observation_id: id, record_index: i + 1, longitude: Number(id), latitude: 40 })),
-      observation_columns: ['record_index', 'longitude', 'latitude'], match: { status: 'unmatched', diagnostics: null },
+      observation_columns: ['record_index', 'longitude', 'latitude'], match: { status: 'unmatched', diagnostics: withConflicts ? { phase1_result: 'label_conflict', conflicts: ['stand', 'runway'], stand: '001', runways: ['01'], reported_stand: '002', reported_runway: '02' } : null },
     } });
   });
   await page.route('**/api/flights/B/observations/**', async route => {
@@ -141,4 +141,15 @@ test('target position previews the final index and commits once, while input edi
   await expect.poll(() => ui.writes.length).toBe(1);
   expect(ui.writes[0].body).toEqual({ anchor_id: '1', placement: 'before' });
   await expect(ui.table.locator('tbody tr').first()).toHaveAttribute('data-observation-id', '4');
+});
+
+test('observation diagnostics use the shared supplementary status labels without writing data', async ({ page }) => {
+  const ui = await observations(page, true);
+  for (const label of ['机位冲突', '跑道冲突']) {
+    const badge = page.locator('.observations-view .workbench-status').filter({ hasText: label });
+    await expect(badge).toHaveCSS('height', '20px');
+    await expect(badge).toHaveCSS('color', 'rgb(200, 100, 40)');
+    await expect(badge.locator('[aria-hidden="true"]')).toHaveCount(0);
+  }
+  expect(ui.writes).toHaveLength(0);
 });

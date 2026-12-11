@@ -1,6 +1,7 @@
+import { StatusBadge } from '@/components/ui/status-badge';
+import { routeStatusPresentation } from '@/domain/statusPresentation';
 import { useState } from 'react';
 import type { RouteItem } from '@/api/types';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -10,11 +11,6 @@ import { InlineEditTrigger, PopoverFooter } from '@/components/ui/workbench-shel
 import { ROUTE_STATUS_LABELS as statusLabels } from '@/domain/palette';
 import { STATUS_ORDER } from './RouteFilterBar';
 
-function routeStatusBadgeVariant(status: string) {
-  if (status === 'verified' || status === 'manual') return 'success' as const;
-  if (status === 'rejected') return 'destructive' as const;
-  return 'outline' as const;
-}
 
 export function RouteStatusRadioGroup({
   value,
@@ -68,13 +64,13 @@ export function RouteStatusCell({ item, saving, onSave }: RouteReviewCellProps) 
     >
       <PopoverTrigger asChild>
         <InlineEditTrigger aria-label={`编辑路径 ${item.route_id} 状态`} className="border-b-0">
-          <Badge dot variant={routeStatusBadgeVariant(item.status)}>
-            {statusLabels[item.status] ?? item.status}
-          </Badge>
+          <StatusBadge tone={routeStatusPresentation(item.status).tone}>
+            {routeStatusPresentation(item.status).label}
+          </StatusBadge>
         </InlineEditTrigger>
       </PopoverTrigger>
       {open && (
-        <PopoverContent align="start" className="w-48 space-y-2.5 p-3">
+        <PopoverContent align="start" className="w-48 space-y-3 ">
           <div className="text-xs font-semibold text-foreground">修改状态</div>
           <RouteStatusRadioGroup value={draft} onValueChange={setDraft} />
           <PopoverFooter>
@@ -117,14 +113,14 @@ export function RouteNoteCell({ item, saving, onSave }: RouteReviewCellProps) {
     >
       <PopoverTrigger asChild>
         <InlineEditTrigger
-          className="max-w-full justify-start text-muted-foreground hover:text-foreground"
+          className="max-w-full justify-start"
           aria-label={`编辑路径 ${item.route_id} 备注`}
         >
           <span className="truncate">{item.note || '—'}</span>
         </InlineEditTrigger>
       </PopoverTrigger>
       {open && (
-        <PopoverContent align="start" className="w-64 space-y-2.5 p-3">
+        <PopoverContent align="start" className="w-64 space-y-3 ">
           <div className="text-xs font-semibold text-foreground">编辑备注</div>
           <Input
             placeholder="备注"

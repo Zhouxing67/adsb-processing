@@ -86,7 +86,7 @@ test('route table review retains the current row and camera while manual canvas 
   await expect(page.getByTestId('route-focus')).toHaveText('2');
   await expect(page.getByTestId('route-camera')).toHaveText(camera!);
   await page.keyboard.press('x');
-  await expect(row.getByRole('button', { name: '编辑路径 R1 状态' })).toContainText('异常');
+  await expect(row.getByRole('button', { name: '编辑路径 R1 状态' })).toContainText('已驳回');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await expect(page.getByTestId('route-camera')).toHaveText(camera!);
   await row.getByRole('button', { name: '编辑路径 R1 备注' }).click();
@@ -451,7 +451,7 @@ test('support-flight selection is temporary and Pin explicitly appends without c
   const panel = page.getByTestId('related-panel');
   await panel.getByRole('button', { name: 'TEST2', exact: true }).click();
   await expect(page.getByTestId('comparison-selected')).toHaveText('F2');
-  await expect(panel.locator('[data-selected="true"]')).toContainText('TEST2');
+  await expect(panel.locator('[data-current="true"]')).toContainText('TEST2');
   await expect(page.getByTestId('category-comparisons')).toHaveText('F2');
   await expect(page.getByTestId('flight-manual')).toHaveText('BACKGROUND,F1');
   await expect(panel.getByRole('button', { name: '已加入地图', exact: true })).toBeDisabled();

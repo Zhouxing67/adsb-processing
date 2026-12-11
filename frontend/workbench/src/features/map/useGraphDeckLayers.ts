@@ -1,3 +1,4 @@
+import { useMapLabelStyle } from './useMapLabelStyle';
 import type { Layer } from '@deck.gl/core';
 import type { PathStyleExtensionProps } from '@deck.gl/extensions';
 import { PathStyleExtension } from '@deck.gl/extensions';
@@ -5,7 +6,7 @@ import { TileLayer } from '@deck.gl/geo-layers';
 import { BitmapLayer, PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import type { SelectedFeature, SourceEdgeFeature, SourceEdgeFeatureCollection, WorkbenchState } from '@/api/types';
 import { formatEdgeId } from '@/domain/features';
-import { hexToRgba, RUNWAY_INTERFACE_COLOR, type RgbaColor } from '@/domain/palette';
+import { hexToRgba, type RgbaColor } from '@/domain/palette';
 import { useMemo } from 'react';
 import type { DeckPickItem } from './deckViewport';
 import {
@@ -23,7 +24,6 @@ import { sourceEdgeStyle, sourceEdgeTooltip } from './sourceEdgeLayer';
 
 const DASH_EXTENSION = new PathStyleExtension({ dash: true });
 const EDGE_HOVER_COLOR: RgbaColor = [36, 55, 70, 255];
-const RUNWAY_BADGE_FILL: RgbaColor = hexToRgba(RUNWAY_INTERFACE_COLOR, 230);
 
 interface GraphEdgeDatum extends Extract<DeckPickItem, { kind: 'graph-feature' }> {
   path: Array<[number, number]>;
@@ -122,7 +122,7 @@ function toIntermediateNodeData(nodes: GraphNodeFeature[]): GraphNodeDatum[] {
   });
 }
 
-function toRunwayInterfaceNodeData(nodes: GraphNodeFeature[]): GraphNodeDatum[] {
+function toRunwayInterfaceNodeData(nodes: GraphNodeFeature[], fillColor: RgbaColor): GraphNodeDatum[] {
   return nodes.map((feature, i) => ({
     kind: 'graph-feature',
     feature: feature as SelectedFeature,
@@ -130,7 +130,7 @@ function toRunwayInterfaceNodeData(nodes: GraphNodeFeature[]): GraphNodeDatum[] 
     hoverId: `runway-if:${String(feature.properties.id ?? i)}`,
     position: feature.geometry.coordinates,
     radius: 8,
-    fillColor: RUNWAY_BADGE_FILL,
+    fillColor,
   }));
 }
 
@@ -182,6 +182,7 @@ export function useGraphDeckLayers({
   hasOverlay,
   hoveredId,
 }: UseGraphDeckLayersOptions): GraphDeckLayerGroups {
+  const labelStyle = useMapLabelStyle();
   const baseLayers = useMemo<Layer[]>(() => {
     if (baseLayer === 'none') return [];
     const tileUrl =
@@ -211,9 +212,10 @@ export function useGraphDeckLayers({
   const taxiwayData = useMemo(() => toEdgeData(partition.taxiwayEdges, 'taxiway'), [partition.taxiwayEdges]);
   const runwayData = useMemo(() => toEdgeData(partition.runwayEdges, 'runway'), [partition.runwayEdges]);
   const parkingData = useMemo(() => toEdgeData(partition.parkingEdges, 'parking'), [partition.parkingEdges]);
+  const warningColor = labelStyle.warningColor;
   const runwayInterfaceData = useMemo(
-    () => toRunwayInterfaceNodeData(partition.runwayInterfaceNodes),
-    [partition.runwayInterfaceNodes],
+    () => toRunwayInterfaceNodeData(partition.runwayInterfaceNodes, [warningColor[0], warningColor[1], warningColor[2], 230]),
+    [partition.runwayInterfaceNodes, warningColor],
   );
   const intermediateNodeData = useMemo(
     () => toIntermediateNodeData(partition.intermediateNodes),
@@ -345,10 +347,10 @@ export function useGraphDeckLayers({
           getPosition: d => d.position,
           getText: () => 'R',
           getColor: [255, 255, 255, 255],
-          getSize: 10,
+          getSize: labelStyle.badgeSize,
           sizeUnits: 'pixels',
           fontWeight: 700,
-          fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+          fontFamily: labelStyle.uiFont,
           getTextAnchor: 'middle',
           getAlignmentBaseline: 'center',
           pickable: false,
@@ -357,6 +359,7 @@ export function useGraphDeckLayers({
     }
     return layers;
   }, [
+    labelStyle,
     showParking,
     showIntermediateNodes,
     showRunwayInterfaces,

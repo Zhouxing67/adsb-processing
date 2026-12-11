@@ -1,4 +1,6 @@
-import { Check } from '@phosphor-icons/react';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { odStatusPresentation } from '@/domain/statusPresentation';
+import { CheckSquare as Check } from '@phosphor-icons/react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
@@ -7,12 +9,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
 import type { ODCandidate, ODReviewRequest } from '@/api/types';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { flattenPathCoordinates } from '@/domain/edgeGeometryIndex';
-import { OD_FIELD_LABELS, OD_REASON_LABELS, OD_STATE_LABELS } from '@/domain/palette';
+import { OD_FIELD_LABELS, OD_REASON_LABELS } from '@/domain/palette';
 import { mapActions } from '@/state/map/mapActions';
 import { editorActions } from '@/state/editor/useEditorStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
@@ -58,7 +59,7 @@ export function ODDetail({ flightKey, movement, candidates, splitView }: {
       const decided = c.state === 'accepted' || c.state === 'rejected';
       return <div key={c.field} className="flex flex-wrap items-center gap-2 text-xs">
         <span>{OD_FIELD_LABELS[c.field]}候选 {c.value}</span>
-        <Badge variant="secondary">{OD_STATE_LABELS[c.state]}</Badge>
+        <StatusBadge dot={false} tone={odStatusPresentation(c.state).tone}>{odStatusPresentation(c.state).label}</StatusBadge>
         {c.reason && <span className="text-muted-foreground">{OD_REASON_LABELS[c.reason] ?? c.reason}</span>}
         <Button size="xs" variant="ghost" onClick={() => locate.mutate(c.field)}>定位端点</Button>
         {!decided && <>
@@ -93,11 +94,11 @@ export function ODRowActions({ flightKey, candidates }: { flightKey: string; can
   });
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger asChild>
-      <IconActionButton label="采纳候选" tooltip="采纳候选" disabled={!pending.length}>
+      <IconActionButton inline label="采纳候选" tooltip="采纳候选" tone="success" busy={review.isPending} disabled={!pending.length} disabledReason={!pending.length ? '无待采纳候选' : undefined}>
         <Check className="h-3.5 w-3.5" />
       </IconActionButton>
     </PopoverTrigger>
-    <PopoverContent align="end" className="w-56 space-y-2 p-3">
+    <PopoverContent align="end" className="w-56 space-y-2 ">
       <div className="text-xs font-semibold">采纳候选</div>
       {pending.map(candidate => <div key={candidate.field} className="flex items-center justify-between gap-2 text-xs">
         <span>{OD_FIELD_LABELS[candidate.field]} {candidate.value}</span>

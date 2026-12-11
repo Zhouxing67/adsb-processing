@@ -1,11 +1,13 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 
-export const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => (
+interface CardProps extends React.HTMLAttributes<HTMLDivElement> { surface?: 'static' | 'floating' }
+export const Card = React.forwardRef<HTMLDivElement, CardProps>(
+  ({ className, surface = 'static', ...props }, ref) => (
     <div
       ref={ref}
-      className={cn('rounded-lg border border-border bg-card text-card-foreground shadow-xs', className)}
+      data-surface={surface}
+      className={cn('workbench-surface text-card-foreground', className)}
       {...props}
     />
   ),

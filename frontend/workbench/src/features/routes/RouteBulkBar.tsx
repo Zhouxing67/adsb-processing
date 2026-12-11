@@ -1,3 +1,4 @@
+import { BulkActionBar, ControlGroup } from '@/components/ui/control-layout';
 import { useState } from 'react';
 import { Checks as CheckCheck, MinusCircle as MapPinOff, MapPinPlus, ShieldWarning as ShieldAlert, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
@@ -67,13 +68,8 @@ export function RouteBulkBar({
   };
 
   return (
-    <div
-      className={cn(
-        'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 transition-colors',
-        selectedCount > 0 ? 'border-primary/20 bg-primary/5' : 'border-border bg-background',
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-3">
+    <BulkActionBar active={selectedCount > 0}>
+      <ControlGroup spacing="groups">
         <Label className="inline-flex cursor-pointer items-center gap-1.5 font-normal text-foreground">
           <Checkbox
             aria-label="选择本页可叠加路径"
@@ -111,9 +107,9 @@ export function RouteBulkBar({
         >
           已选 {selectedCount} 条
         </span>
-      </div>
+      </ControlGroup>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <ControlGroup>
         <Button
           variant={selectedCount > 0 ? 'default' : 'outline'}
           size="sm"
@@ -157,7 +153,7 @@ export function RouteBulkBar({
             </Button>
           </PopoverTrigger>
           {reviewOpen && (
-            <PopoverContent align="end" className="w-60 space-y-2.5 p-3">
+            <PopoverContent align="end" className="w-60 space-y-3 ">
               <div>
                 <div className="text-xs font-semibold text-foreground">批量编辑路径</div>
                 <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
@@ -220,7 +216,7 @@ export function RouteBulkBar({
           <MapPinOff className="h-3.5 w-3.5" />
           <span>移出地图</span>
         </Button>
-      </div>
-    </div>
+      </ControlGroup>
+    </BulkActionBar>
   );
 }

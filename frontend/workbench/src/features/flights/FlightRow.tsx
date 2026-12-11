@@ -1,23 +1,18 @@
+import { StatusBadge } from '@/components/ui/status-badge';
+import { matchStatusPresentation, odStatusPresentation, SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
 import { ODRowActions } from './ODReview';
 import type { FlightItem } from '@/api/types';
-import { Crosshair, FileText, MinusCircle as MapPinOff, MapPinPlus, ArrowClockwise as RotateCw } from '@phosphor-icons/react';
+import { Crosshair, Scan, FileText, PushPinSlash as MapPinOff, PushPin as MapPinPlus, ArrowClockwise as RotateCw } from '@phosphor-icons/react';
 import { memo } from 'react';
 
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { TableActionCell, TableCell, TableRow } from '@/components/ui/table';
+import { TableActionCell, TableActions, TableCell, TableCellStack, TableSecondary, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton } from '@/components/ui/workbench-shell';
-import { OD_STATE_LABELS, MATCH_CONFLICT_LABELS, MOVEMENT_LABELS as movementLabels, MATCH_STATUS_LABELS as statusLabels } from '@/domain/palette';
-import { cn } from '@/lib/utils';
+import { MATCH_FAILURE_TYPE_LABELS, MATCH_CONFLICT_LABELS, MOVEMENT_LABELS as movementLabels } from '@/domain/palette';
 import { StandEditorCell } from './StandEditorCell';
 
-function statusBadgeVariant(status: string) {
-  if (status === 'success') return 'success' as const;
-  if (status === 'failed') return 'destructive' as const;
-  return 'secondary' as const;
-}
 
 interface FlightRowProps {
   item: FlightItem;
@@ -60,21 +55,20 @@ export const FlightRow = memo(function FlightRow({
 }: FlightRowProps) {
   const candidateLabel = (field: 'stand' | 'runway') => {
     const candidate = item.od_candidates?.find(c => c.field === field);
-    return candidate && <span className="block text-xs text-muted-foreground">
-      候选 {candidate.value} <Badge variant="secondary">{OD_STATE_LABELS[candidate.state]}</Badge>
-    </span>;
+    return candidate && <TableSecondary>
+      候选 <span className="table-secondary-value">{candidate.value}</span> <StatusBadge dot={false} tone={odStatusPresentation(candidate.state).tone}>{odStatusPresentation(candidate.state).label}</StatusBadge>
+    </TableSecondary>;
   };
   return (
     <TableRow
       data-flight-key={item.flight_key}
-      data-current={inspectionActive && isInspecting}
+      data-current={isInspecting}
       onClick={event => {
         if (inspectionActive && !(event.target as HTMLElement).closest('button, input, [role="checkbox"], [role="combobox"]')) onInspect?.(item.flight_key);
       }}
-      data-state={onMap ? 'selected' : undefined}
-      className={cn('group', retained && 'bg-muted/30 [&>td:not(:last-child)]:text-muted-foreground [&>td:not(:last-child)]:opacity-60', isInspecting && 'bg-primary/5 shadow-[inset_3px_0_0_0_var(--primary)]')}
+      className="group workbench-state-item"
     >
-      <TableCell>
+      <TableCell kind="selection">
         <Checkbox
           aria-label={`选择航班 ${item.flight_id}`}
           checked={checked}
@@ -82,14 +76,14 @@ export const FlightRow = memo(function FlightRow({
           onCheckedChange={next => onToggleMatch(item.flight_key, next === true)}
         />
       </TableCell>
-      <TableCell>
-        <div className="flex items-center gap-1.5">
+      <TableCell kind="identifier">
+        <div className="table-cell-content">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="xs"
-                className="h-auto px-0 py-0 font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
+                className="table-cell-link text-foreground"
                 onClick={() => onCopyFlightId(item.flight_id)}
               >
                 {item.flight_number || item.flight_id}
@@ -99,68 +93,65 @@ export const FlightRow = memo(function FlightRow({
               点击复制 {item.flight_id}
             </TooltipContent>
           </Tooltip>
-          {retained && <Badge variant="outline">{retentionLabel}</Badge>}
+          {retained && <StatusBadge dot={false}>{retentionLabel}</StatusBadge>}
           {isIssue && (
-            <Badge
-              dot
-              variant="destructive"
-              className="h-5 px-1.5 text-[11px]"
-              title={item.issue_reason || '已归档到 match_issues'}
-            >
-              异常
-            </Badge>
+            <StatusBadge dot={false} tone={SUPPLEMENTARY_STATUS.issue.tone} title={item.issue_reason || undefined}>
+              {SUPPLEMENTARY_STATUS.issue.label}
+            </StatusBadge>
           )}
         </div>
       </TableCell>
-      <TableCell className="text-xs text-muted-foreground">{movementLabels[item.movement_type] ?? '未知'}</TableCell>
-      <TableCell>
-        <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
-        {candidateLabel('stand')}
+      <TableCell>{movementLabels[item.movement_type] ?? '未知'}</TableCell>
+      <TableCell kind="identifier">
+        <TableCellStack>
+          <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
+          {candidateLabel('stand')}
+        </TableCellStack>
       </TableCell>
-      <TableCell className="font-mono text-xs tabular-nums text-foreground">
-        {item.runway || <span className="text-muted-foreground">—</span>}
-        {candidateLabel('runway')}
+      <TableCell kind="identifier">
+        <TableCellStack>
+          <span>{item.runway || <span className="text-muted-foreground">—</span>}</span>
+          {candidateLabel('runway')}
+        </TableCellStack>
       </TableCell>
       <TableCell>
-        <Badge dot variant={statusBadgeVariant(item.match.status)}>
-          {statusLabels[item.match.status] || item.match.status}
-        </Badge>
+        <StatusBadge tone={matchStatusPresentation(item.match.status).tone}>
+          {matchStatusPresentation(item.match.status).label}
+        </StatusBadge>
         {item.match.diagnostics?.conflicts.map(field => (
-          <Badge key={field} variant="warning">{MATCH_CONFLICT_LABELS[field]}</Badge>
+          <StatusBadge key={field} dot={false} tone="warning">{MATCH_CONFLICT_LABELS[field]}</StatusBadge>
         ))}
         {item.match.error && (
           <small className="ml-1.5 text-[11px] text-destructive" title={item.match.error}>
-            {item.match.failure_type}
+            {MATCH_FAILURE_TYPE_LABELS[item.match.failure_type ?? ''] ?? item.match.failure_type}
           </small>
         )}
       </TableCell>
-      <TableCell className="font-mono text-xs tabular-nums text-foreground">{item.point_count}</TableCell>
-      <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">
+      <TableCell kind="numeric">{item.point_count}</TableCell>
+      <TableCell kind="time">
         {item.start_time.replace('T', ' ').slice(0, 19)}
       </TableCell>
       <TableActionCell>
-        <div className="flex items-center gap-0.5">
-          {onInspect && <IconActionButton label="巡检此航班" reveal="table" onClick={() => onInspect(item.flight_key)}><Crosshair className="h-3.5 w-3.5" /></IconActionButton>}
-          <ODRowActions flightKey={item.flight_key} candidates={item.od_candidates ?? []} />
-          <IconActionButton
+        <TableActions>
+          {onInspect && <IconActionButton inline label="巡检此航班" reveal="table" onClick={() => onInspect(item.flight_key)}><Scan className="h-3.5 w-3.5" /></IconActionButton>}
+          <IconActionButton inline
             reveal="table"
-            label="详情"
+            label="查看观测记录"
             tooltip="查看观测记录"
             onClick={() => onOpenDetail(item.flight_key)}
           >
             <FileText className="h-3.5 w-3.5" />
           </IconActionButton>
-          <IconActionButton
-            variant={onMap ? 'secondary' : 'ghost'}
+          <IconActionButton inline
+            active={onMap}
             reveal={!onMap ? 'table' : undefined}
-            className={onMap ? 'text-primary hover:text-primary' : undefined}
             label={onMap ? '移出地图' : '加入地图'}
             onClick={() => onToggleMap(item)}
           >
             {onMap ? <MapPinOff className="h-3.5 w-3.5" /> : <MapPinPlus className="h-3.5 w-3.5" />}
           </IconActionButton>
           {onMap && (
-            <IconActionButton
+            <IconActionButton inline
               reveal="table"
               className="flight-locate-action"
               label="定位"
@@ -170,22 +161,18 @@ export const FlightRow = memo(function FlightRow({
               <Crosshair className="h-3.5 w-3.5" />
             </IconActionButton>
           )}
+          <ODRowActions flightKey={item.flight_key} candidates={item.od_candidates ?? []} />
           {(retained || item.match.status === 'unmatched' || item.match.status === 'failed' || item.match.status === 'success') && (
-            <IconActionButton
-              reveal={item.match.status === 'success' ? 'table' : undefined}
-              className={
-                item.match.status === 'failed'
-                  ? 'text-destructive hover:text-destructive'
-                  : undefined
-              }
+            <IconActionButton inline
+              reveal="table"
               label={item.match.status === 'unmatched' ? '匹配' : item.match.status === 'failed' ? '重试' : '重新匹配'}
-              tooltip={item.match.status === 'failed' ? '重新匹配' : '强制重新匹配'}
+              tooltip={item.match.status === 'unmatched' ? '匹配' : '重新匹配'}
               onClick={() => onRetryMatch(item.flight_key)}
             >
               <RotateCw className="h-3.5 w-3.5" />
             </IconActionButton>
           )}
-        </div>
+        </TableActions>
       </TableActionCell>
     </TableRow>
   );

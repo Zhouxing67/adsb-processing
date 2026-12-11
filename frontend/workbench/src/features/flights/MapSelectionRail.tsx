@@ -152,9 +152,9 @@ export function MapSelectionRail({
           <div className="flex items-center gap-1">
             <span className="text-[11px] text-muted-foreground tabular-nums">{displayedFlights.length}</span>
             <IconActionButton
-              variant={standAssign.active ? 'secondary' : 'ghost'}
+              active={standAssign.active}
               size="icon-xs"
-              className={standAssign.active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}
+
               label="机位巡检修改"
               aria-pressed={standAssign.active}
               onClick={() => (standAssign.active ? standAssignActions.close() : standAssignActions.open())}
@@ -166,6 +166,7 @@ export function MapSelectionRail({
               className="text-muted-foreground hover:text-foreground"
               label={inspectionFlightsVisible ? '隐藏地图航班图层' : '显示地图航班图层'}
               tooltip={inspectionFlightsVisible ? '隐藏全部地图航班图层' : '显示全部地图航班图层'}
+              active={inspectionFlightsVisible}
               aria-pressed={inspectionFlightsVisible}
               onClick={() => useFlightInspectionStore.getState().toggleVisible()}
             >
@@ -181,6 +182,7 @@ export function MapSelectionRail({
               className="text-muted-foreground hover:text-foreground"
               label={inspectionRoutesVisible ? '隐藏地图路径图层' : '显示地图路径图层'}
               tooltip={inspectionRoutesVisible ? '隐藏全部地图路径图层' : '显示全部地图路径图层'}
+              active={inspectionRoutesVisible}
               aria-pressed={inspectionRoutesVisible}
               onClick={() => useRouteTableInspectionStore.getState().toggleVisible()}
             >
@@ -228,6 +230,8 @@ export function MapSelectionRail({
                   pin={inspection.source === 'table'}
                   pinned={flightsLayer.entries.has(key)}
                   entry={entry}
+                  current={inspection.currentKey === key}
+                  retentionLabel={inspection.source === 'table' ? inspection.rows.find(row => row.item.flight_key === key && row.retained)?.retentionLabel : undefined}
                   isolated={isolatedKey === key}
                   highlighted={mapFlightInspection.flashingKey === key}
                   isIssue={issueKeys.has(key)}

@@ -1,3 +1,4 @@
+import { ControlGroup, PanelSection } from '@/components/ui/control-layout';
 import type { RouteAnomalyItem, RouteAnomalyResult } from '@/api/types';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
 import { isAborted } from '@/features/map/mapEntries';
@@ -8,15 +9,16 @@ import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { Prohibit as Ban, Crosshair, MapPinPlus, ShieldWarning as ShieldAlert, X } from '@phosphor-icons/react';
 import { useState } from 'react';
 
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { routeStatusPresentation } from '@/domain/statusPresentation';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { IconActionButton } from '@/components/ui/workbench-shell';
+import { IconActionButton, ViewHeader } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
-import { ROUTE_ANOMALY_LABELS, ROUTE_STATUS_LABELS as statusLabels } from '@/domain/palette';
+import { ROUTE_ANOMALY_LABELS } from '@/domain/palette';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useBatchUpdateRouteReview } from './useRouteReviewMutations';
 
@@ -30,8 +32,8 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
   const { loadRoute, loadRoutesBatch, ensureRoute } = useMapEntries();
   const [focusingId, setFocusingId] = useState<string | null>(null);
   const rejectMutation = useBatchUpdateRouteReview({
-    onSuccess: summary => showStatus(`已批量拒绝 ${summary.updated_count} 条异常路径`),
-    errorMessage: '批量拒绝失败',
+    onSuccess: summary => showStatus(`已批量驳回 ${summary.updated_count} 条异常路径`),
+    errorMessage: '批量驳回失败',
   });
   const rejecting = rejectMutation.isPending;
 
@@ -94,7 +96,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
 
   return (
     <aside className="relative flex h-full min-h-0 w-full flex-col bg-background">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4">
+      <ViewHeader>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <ShieldAlert className="h-4 w-4 shrink-0 text-accent-amber" />
@@ -107,15 +109,14 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
         <IconActionButton variant="ghost" size="icon-xs" label="关闭异常检测" onClick={onClose}>
           <X className="h-4 w-4" />
         </IconActionButton>
-      </div>
+      </ViewHeader>
 
       {addingAll && <Button variant="ghost" size="sm" onClick={mapLoader.cancel}>取消加载</Button>}
       {result.anomalous_count > 0 && (
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/40 px-4 py-2.5">
+        <PanelSection><ControlGroup>
           <Button
             variant="outline"
-            size="xs"
-            className="h-7 gap-1 px-2 text-xs"
+            size="sm"
             disabled={addingAll}
             onClick={() => void addAllToMap()}
           >
@@ -123,18 +124,17 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
             <span>异常加入地图</span>
           </Button>
           <Button
-            variant="outline"
-            size="xs"
-            className="h-7 gap-1 border-status-danger-border bg-status-danger-soft px-2 text-xs text-status-danger hover:bg-status-danger/10 hover:text-status-danger"
+            variant="destructive-outline"
+            size="sm"
             disabled={rejecting || rejectableIds.length === 0}
             onClick={() => void rejectAll()}
           >
             <Ban className="h-3.5 w-3.5" />
             <span>
-              {rejectableIds.length === 0 ? '均已拒绝' : `全部拒绝（${rejectableIds.length}）`}
+              {rejectableIds.length === 0 ? '均已驳回' : `全部驳回（${rejectableIds.length}）`}
             </span>
           </Button>
-        </div>
+        </ControlGroup></PanelSection>
       )}
 
       <ScrollArea className="min-h-0 flex-1 bg-background">
@@ -147,18 +147,18 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
             {result.items.map(item => (
               <div
                 key={item.route_id}
-                className="group flex flex-col gap-1 rounded-md px-2 py-2 transition-colors hover:bg-muted/70"
+                className="workbench-list-item group flex flex-col gap-1 px-2 py-2 transition-colors hover:bg-muted/70"
               >
                 <div className="flex items-center justify-between gap-1.5">
                   <strong className="truncate font-mono text-xs font-medium text-foreground" title={item.route_id}>
                     {formatRouteOd(item)}
                   </strong>
-                  <IconActionButton
+                  <IconActionButton inline
                     size="icon-xs"
                     reveal="rail"
                     disabled={focusingId === item.route_id}
                     label="在地图中定位"
-                    tooltip="加载并在地图中定位"
+                    tooltip="在地图中定位"
                     onClick={() => void focusRouteOnMap(item)}
                   >
                     <Crosshair className="h-3 w-3" />
@@ -170,16 +170,14 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
                   </span>
                   <div className="flex flex-wrap items-center gap-1">
                     {item.status === 'rejected' && (
-                      <Badge variant="secondary" className="h-5 px-1.5 text-[11px] font-normal">
-                        {statusLabels.rejected}
-                      </Badge>
+                      <StatusBadge tone={routeStatusPresentation(item.status).tone}>{routeStatusPresentation(item.status).label}</StatusBadge>
                     )}
                     {item.reasons.map(reason => (
                       <Tooltip key={reason.code}>
                         <TooltipTrigger asChild>
-                          <Badge dot variant="warning" className="h-5 cursor-default px-1.5 text-[11px] font-normal">
+                          <StatusBadge dot={false} tone="warning" className="cursor-default">
                             {ROUTE_ANOMALY_LABELS[reason.code] ?? reason.code}
-                          </Badge>
+                          </StatusBadge>
                         </TooltipTrigger>
                         <TooltipContent side="left" className="max-w-xs text-xs">
                           {reason.message}

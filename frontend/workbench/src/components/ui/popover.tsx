@@ -6,17 +6,21 @@ export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
 export const PopoverAnchor = PopoverPrimitive.Anchor;
 
+interface PopoverContentProps extends React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> { padding?: 'form' | 'menu' | 'none' }
+
 export const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>
->(({ className, align = 'start', sideOffset = 6, ...props }, ref) => (
+  PopoverContentProps
+>(({ className, align = 'start', sideOffset = 6, padding = 'form', ...props }, ref) => (
   <PopoverPrimitive.Portal>
     <PopoverPrimitive.Content
       ref={ref}
       align={align}
       sideOffset={sideOffset}
+      data-surface="floating"
+      data-padding={padding}
       className={cn(
-        'z-[2100] w-72 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-lg outline-none',
+        'z-[2100] w-72 workbench-surface workbench-popover bg-popover text-popover-foreground outline-none',
         className,
       )}
       {...props}

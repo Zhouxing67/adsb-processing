@@ -1,0 +1,126 @@
+# 工作台设计规范
+
+本规范适用于 `frontend/workbench`，以航班、路径、观测记录、地图轨道和辅助侧栏的公共实现为基准。新增界面复用这些规则；未统一的旧界面按改动范围逐步接入。视觉调整不得改变筛选、选择、巡检、暂留、写入、点选、排序预览或快捷键行为。
+
+## 权威来源与职责
+
+| 内容 | 唯一维护位置 | 使用方式 |
+|---|---|---|
+| 颜色、字体、尺寸、圆角、阴影与间距变量 | `src/styles/index.css` | 调整公共变量，不在业务页复制数值 |
+| 控件、容器与布局 | `src/components/ui/`、`src/styles/controls.css` | 组合公共组件，通过语义参数选择规格 |
+| 交互状态与叠加 | `src/styles/states.css` | 声明 `data-current`、`data-highlighted`、`active`、`disabled` |
+| 表格角色与操作列 | `src/components/ui/table.tsx`、`src/styles/tables.css` | 声明列角色、对齐和操作槽数 |
+| 业务状态名称与语义色 | `src/domain/statusPresentation.ts`、`src/domain/palette.ts` | 引用映射，不复制状态判断和色板 |
+| 地图文字与 CSS 解析 | `src/features/map/mapLabelStyle.ts`、`useMapLabelStyle.ts` | Canvas / Deck 共用解析后的变量 |
+| 编号避让与绘制 | `src/domain/mapLabelLayout.ts`、`src/features/map/useObservationLabelRenderer.ts` | 复用布局算法，不另建编号渲染分支 |
+
+文档解释规则与使用方式，代码是当前数值的唯一来源。修改公共契约时，同步更新本规范、调用方和相应检查；不要在文档、页面或测试中新增第二套业务状态映射。
+
+## 状态语义和叠加
+
+| 状态 | 声明 | 表现与约束 |
+|---|---|---|
+| 当前巡检项 / 当前观测记录 | `workbench-state-item` + `data-current` | 公共浅蓝底与左侧指示线；hover 不覆盖当前态 |
+| 临时定位高亮 | `data-highlighted` | 独立轮廓，可与当前态叠加 |
+| 键盘焦点 | 公共控件的 `:focus-visible` | 独立焦点轮廓，不借用当前态 |
+| 批量勾选 | `Checkbox` 的选中状态 | 不把勾选、地图成员身份或暂留误画成当前行 |
+| 暂留 / 不符合当前筛选 | `StatusBadge` | 保留事实信息，不对整行降透明度或等同禁用 |
+| 控件激活 / 图层显示 / 地图成员 | `active`；切换按钮同时声明 `aria-pressed` | 公共激活颜色；普通 secondary 操作不代表当前项 |
+| 禁用 | 原生 `disabled` | 仅作用于不可操作控件；图标操作可提供 `disabledReason` |
+| 忙碌 | `busy` / 公共加载组件 | 业务层决定是否可取消、是否禁用，不由视觉组件推断 |
+
+表格固定列跟随行底色，避免重复着色。高亮、当前态、焦点各有职责，不互相替代。Checkbox、Radio 使用公共焦点与禁用规则，不建立页面专用版本。
+
+```tsx
+<TableRow className="group workbench-state-item" data-current={isCurrent} data-highlighted={isHighlighted}>
+  {/* 数据单元格 */}
+</TableRow>
+<IconActionButton inline label="显示轨迹" active={visible} aria-pressed={visible}
+  disabled={!available} disabledReason="无轨迹" onClick={toggleVisible}>
+  <Eye />
+</IconActionButton>
+```
+
+## 状态标签与行内操作
+
+- 状态使用 `StatusBadge`；主状态保留圆点，补充事实使用 `dot={false}`，紧凑卡片可用 `compact`。
+- 语义色从状态映射获取；不在页面中定义成功、异常、失败的颜色分支。异常归档与结构异常是不同事实，保留各自语义。
+- 纯图标操作使用 `IconActionButton`，提供简短动作 `label`；行内操作声明 `inline`，使用公共命中区、图标尺寸和间距。
+- 用 `tone` 表达操作语义，用 `active` 表达激活；可逆的移出地图操作使用中性语义。数据删除沿用现有危险操作和确认流程。
+- 隐显用 `reveal`，禁用解释用 `disabledReason`，忙碌用 `busy`，不靠局部透明度和 hover 类重写。
+- Tooltip 为动作名和可选快捷键；纯操作提示使用公共字体，真实 ID、数据内容可以使用等宽字体。
+
+## 表格
+
+所有数据表格使用 `ViewHeader`、`DataTableContainer`、`PaginationFooter`；不以 Radix `ScrollArea` 包裹 `Table`。
+
+- `Table` 显式声明 `actionSlots`，无操作列时为 `0`。操作列使用 `TableActionHead`、`TableActionCell`、`TableActions`，不手算列宽。
+- 通过 `kind` 区分 `text`、`identifier`、`numeric`、`time`、`selection`、`sequence`、`note`；数字和序号默认右对齐，选择列居中，可用 `align` 明确覆盖。
+- 表格正文、表头、辅助内容分别使用公共字体层级。标识符、数值与时间使用公共等宽字体规则。
+- 行高是内容基线，不是裁剪上限；多行内容用 `TableCellStack`、`TableSecondary`，保留自然增长。
+- 编辑单元格用 `InlineEditTrigger`，辅助标识符操作用 `TableSecondaryLink`，不在业务组件重写字号、行高、padding 或操作列背景。
+
+## 控件、容器和侧栏
+
+- 按钮、输入框、选择器使用公共 size 与 variant；不要以局部 `h-*`、padding、圆角、阴影修补已定义的语义角色。
+- 筛选使用 `FilterBar`、`FilterRow`，操作分组使用 `ControlGroup`；分段选择使用 `SegmentedFilter`、`SegmentedFilterItem`。
+- 地图浮动栏使用 `FloatingToolbar`、`ToolbarSeparator`；辅助侧栏使用 `ViewHeader`、`PanelSection`、`MetricGrid` 和 `Card`。
+- 弹层使用 `PopoverContent padding="form|menu|none"`；静态容器与浮动容器通过公共 surface 区分。
+- 页面可控制布局宽度、flex/grid、滚动、响应式排列、截断和必要的外间距。不要把合理布局差异作为规范违规处理。
+
+## 地图标注
+
+观测点编号使用 `--map-number-*`，机位标注使用 `--map-stand-*`，徽标使用 `--map-badge-size`。编号按屏幕像素保持可读，机位文字保留现有缩放和旋转规则。
+
+- 编号优先保证当前点与悬停点，拥挤时允许省略普通编号，不改变真实序号和点选身份。
+- 复用公共避让布局，保留当前点必显、边界处理、引导线及与轨迹、机位文字的避让。
+- 点选仍由 Deck 图层负责，Canvas 文字不接管点击。N 开关及排序预览继续使用原有状态。
+- 用 `useMapLabelStyle` 订阅样式；根主题、样式表与字体变化触发缓存失效和重绘，平移缩放复用已解析的快照，不逐帧读取 computed style。
+- 直接修改 CSSOM（`insertRule`、`replaceSync`）后调用 `invalidateMapLabelStyle()` 或派发 `workbench:theme-change`；不要建立第二份主题缓存。
+
+## 开发与变更流程
+
+1. 开发前阅读本规范及所在目录的 `AGENTS.md`，查找已有变量、组件和状态映射。
+2. 能复用时直接使用；缺少能力时先扩展公共契约，再接入调用方，不创建页面专用副本。
+3. 公共规范变更必须说明影响范围，检查航班、路径、观测记录和侧栏中相关调用方；保留数据写入、快捷键和导航行为。
+4. 用结构检查防止明确的违规，用浏览器检查验证叠加、键盘可达性、固定列和变量实时调整。静态检查不等于完整视觉验收。
+5. 确需临时偏离时，按[例外清单](../frontend/workbench/design-exceptions.json)的契约登记，并在本次变更说明中解释；不得通过扩大豁免、关闭测试或把测试夹具排除来规避问题。
+
+## 门禁与验收
+
+从仓库根目录运行：
+
+```powershell
+pnpm --dir frontend/workbench design:check
+pnpm --dir frontend/workbench lint
+pnpm --dir frontend/workbench test:unit
+pnpm --dir frontend/workbench build
+pnpm --dir frontend/workbench test:design
+.venv\Scripts\python.exe -m pytest -q tests/test_architecture.py
+```
+
+业务交互有变动风险时追加相关 `test:state` / `test:browser`；Python 测试遵守根 `AGENTS.md`。`test:design` 自行管理临时 Vite 服务，无需手工启动服务器。
+
+[CI 工作流](../.github/workflows/design-system.yml)中的 **Design system gate** 在 PR 和 push 上运行上述静态、单元、构建与设计浏览器检查。架构检查用 `--noconftest`，因其仅扫描源代码，无需加载数据库夹具。浏览器失败时保留 trace。
+
+仓库管理员应在受保护分支的 ruleset / branch protection 中将 **Design system gate** 设为合并必需检查，并禁止绕过失败检查。工作流文件本身不能启用远端分支保护。代码评审仍须确认语义、交互和视觉是否合理，不能仅凭门禁全绿接受设计变化。
+
+## 例外制度
+
+机器清单为 `frontend/workbench/design-exceptions.json`，当前没有临时豁免。公共规范已明确允许的地图像素布局、圆形点标记、整体布局宽度及数据字体角色不属于临时例外。
+
+每条临时例外必须包含：
+
+| 字段 | 要求 |
+|---|---|
+| `id` | 唯一稳定编号 |
+| `rule` | 现有 DS 规则编号 |
+| `file` | 扫描范围内的精确相对文件路径，禁止通配和父目录跳转 |
+| `anchor` | 对应 JSX 开始标签内的稳定文本，恰好命中一处违规 |
+| `reason`、`owner` | 偏离原因及维护责任人或团队 |
+| `createdOn`、`expiresOn` | ISO 日期，期限 1–90 天，到期当天起门禁失败 |
+| `removalCondition` | 明确可核验的移除条件 |
+
+过期、缺项、重复、歧义和不再命中违规的条目都会令门禁失败。修复代码时同时删除例外；延期必须重新说明原因及移除条件，不得将例外默认为永久规则。非自动检查覆盖的设计差异，应先扩展检查或作为普通规范变更说明，不能用清单伪称已获自动豁免。
+
+当前机器规则：DS001 行内操作几何、DS002 图标切换激活态、DS003 标签外观、DS004 表格操作槽、DS005 弹层表面。扫描 `src/app/`、`src/features/` 及公共巡检控件；公共基础组件实现和普通布局不做全局类名封禁。检查器处理直接 JSX 与命名导入别名；动态 class/style、props spread 或运行时拼接仍需要评审和浏览器检查，不得利用这些边界绕过规范。

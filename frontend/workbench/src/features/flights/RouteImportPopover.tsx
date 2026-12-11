@@ -87,7 +87,7 @@ export function RouteImportPopover({ disabled, selectionBlocked = false, getSele
         </TooltipTrigger>
         <TooltipContent side="bottom">{importing ? '入库中…' : '入路径库'}</TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" className="w-72 space-y-3 p-3 text-xs">
+      <PopoverContent align="end" className="w-72 space-y-3 text-xs">
         <div className="font-semibold text-foreground">写入路径库</div>
         <RadioGroup
           value={scope}

@@ -1,0 +1,40 @@
+/* Geometry lives in the component layer: deliberate compact/inline layouts
+ * can still override it with utilities. State and table contracts remain separate. */
+@layer components {
+  .workbench-panel-section { display: flex; flex-shrink: 0; flex-direction: column; gap: var(--layout-gap); border-bottom: 1px solid var(--border); padding: var(--surface-padding) var(--layout-inset); background: color-mix(in srgb, var(--muted) 40%, var(--background)); }
+  .workbench-panel-section[data-tone="plain"] { background: var(--background); }
+  .workbench-metric-grid { display: grid; gap: var(--layout-gap); font-variant-numeric: tabular-nums; }
+  .workbench-metric-grid[data-columns="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workbench-metric-grid[data-columns="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .workbench-control { border-radius: var(--radius-control); gap: var(--control-content-gap); outline: none; }
+  .workbench-size-default { height: var(--control-height); padding-inline: var(--control-padding-x); }
+  .workbench-size-compact { height: var(--control-height-compact); padding-inline: var(--control-padding-x-compact); }
+  .workbench-size-inline { height: var(--control-height-inline); padding-inline: var(--control-padding-x-inline); }
+  .workbench-size-switch { height: var(--control-height-switch); padding-inline: var(--control-content-gap); }
+  .workbench-size-icon { height: var(--control-height); width: var(--control-height); padding: 0; }
+  .workbench-size-icon-compact { height: var(--control-height-compact); width: var(--control-height-compact); padding: 0; }
+  .workbench-size-icon-inline { height: var(--control-height-inline); width: var(--control-height-inline); padding: 0; }
+  .workbench-surface { border: 1px solid var(--border); border-radius: var(--radius-surface); background: var(--card); box-shadow: none; }
+  .workbench-surface[data-surface="floating"] { box-shadow: var(--shadow-floating); }
+  .workbench-popover[data-padding="form"] { padding: var(--surface-padding); }
+  .workbench-popover[data-padding="menu"], .workbench-menu-viewport { padding: var(--menu-padding); }
+  .workbench-popover[data-padding="none"] { padding: 0; }
+  .workbench-menu-item { border-radius: var(--radius-small); }
+  .workbench-menu-list { display: grid; gap: var(--menu-item-gap); }
+  .workbench-inset-list { border: 1px solid var(--border); border-radius: var(--radius-small); padding: var(--menu-padding); }
+  .workbench-list-item { border-radius: var(--radius-item); }
+  .workbench-filter-bar { display: flex; flex-direction: column; gap: var(--layout-gap); padding: var(--filter-padding-y) var(--layout-inset); }
+  .workbench-filter-row, .workbench-control-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--layout-gap); }
+  .workbench-control-group[data-spacing="inline"] { gap: var(--inline-action-gap); }
+  .workbench-control-group[data-spacing="groups"] { gap: var(--layout-group-gap); }
+  .workbench-bulk-bar { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--layout-gap); border-bottom: 1px solid var(--border); padding: var(--bulk-padding-y) var(--layout-inset); background: var(--background); }
+  .workbench-bulk-bar[data-active="true"] { border-color: color-mix(in srgb, var(--primary) 20%, var(--border)); background: color-mix(in srgb, var(--primary) 5%, var(--background)); }
+  .workbench-segmented-filter { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--menu-item-gap); padding: var(--menu-item-gap); border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--background); }
+  .workbench-segmented-filter .workbench-control { border-radius: var(--radius-small); }
+  .workbench-floating-toolbar { position: absolute; top: var(--floating-toolbar-offset); left: var(--floating-toolbar-offset); display: flex; align-items: center; gap: var(--floating-toolbar-gap); padding: var(--floating-toolbar-padding); background: var(--floating-toolbar-background); backdrop-filter: blur(var(--floating-toolbar-blur)); }
+  .workbench-toolbar-separator { margin-inline: var(--floating-toolbar-separator-gap); height: var(--floating-toolbar-separator-height); }
+  .workbench-tooltip { border-radius: var(--radius-control); box-shadow: var(--shadow-tooltip); }
+}
+
+.workbench-segmented-item { height: var(--control-height-inline); padding-inline: var(--control-padding-x-inline); gap: var(--control-content-gap); font-size: var(--table-secondary-font-size); font-weight: 400; color: var(--muted-foreground); background: transparent; }
+.workbench-segmented-item[data-state="on"], .workbench-segmented-item[data-state="on"]:hover { background: var(--primary); color: var(--primary-foreground); font-weight: 500; }
