@@ -45,7 +45,7 @@ function Harness() {
     <Card data-testid="static">Static</Card>
     <Popover><PopoverTrigger asChild><Button>Open form</Button></PopoverTrigger>
       <PopoverContent aria-label="Form"><Input aria-label="Form field" /></PopoverContent></Popover>
-    <div className="relative h-32" data-testid="map-container"><MapToolbar editing={false} onEditing={() => {}} zoomLocked={locked} onToggleZoomLocked={() => setLocked(value => !value)} spreadRoutes={spread} onToggleSpreadRoutes={() => setSpread(value => !value)} onExportImage={setFormat} /></div>
+    <div className="relative h-32" data-testid="map-container"><MapToolbar zoomLocked={locked} onToggleZoomLocked={() => setLocked(value => !value)} spreadRoutes={spread} onToggleSpreadRoutes={() => setSpread(value => !value)} onExportImage={setFormat} /></div>
     <InspectionSourceSwitch source={source} label="Inspection source" onTable={() => setSource('table')} onManual={() => setSource('manual')} />
     <MapRailFooter disabled={false} fitLabel="Fit rail" clearLabel="Clear rail" onFitAll={() => setRailAction('fit')} onClear={() => setRailAction('clear')} />
     <output data-testid="rail-action">{railAction}</output>

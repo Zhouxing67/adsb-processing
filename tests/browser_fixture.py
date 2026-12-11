@@ -12,7 +12,8 @@ from pyproj import Proj
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
-from airport_workbench.app import create_app
+from airport_workbench.flights.application import create_flight_app
+from airport_workbench.graph.application import create_graph_app
 from airport_workbench.graph.editor import EditorSession
 
 parser = argparse.ArgumentParser()
@@ -46,9 +47,17 @@ database = create_flight_database(
     flights,
     ["arrival" if i % 2 == 0 else "departure" for i in range(args.flights)],
 )
-app = create_app(
-    EditorSession(AirportGraph(graph, Proj("EPSG:32650"))),
-    Path("outputs/browser-regression/unused.json"),
-    flight_database=database if args.flights else None,
-)
-uvicorn.run(app, host="127.0.0.1", port=args.port)
+airport_graph = AirportGraph(graph, Proj("EPSG:32650"))
+try:
+    app = (
+        create_flight_app(
+            airport_graph, Path("outputs/browser-regression/unused.json"), flight_database=database
+        )
+        if args.flights
+        else create_graph_app(
+            EditorSession(airport_graph), Path("outputs/browser-regression/unused.json")
+        )
+    )
+    uvicorn.run(app, host="127.0.0.1", port=args.port)
+finally:
+    database.close()

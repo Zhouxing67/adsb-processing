@@ -1,6 +1,7 @@
 import { AEROWAY_EDGE_COLORS, FLIGHT_COLORS, INTERMEDIATE_NODE_COLOR } from '@/domain/palette';
 import { Crosshair } from '@phosphor-icons/react';
 import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 import type { WorkbenchState } from '@/api/types';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty } from '@/components/ui/empty';
@@ -27,7 +28,7 @@ interface InspectorProps {
   state: WorkbenchState;
   layers: LayerSettings;
   onLayers(value: LayerSettings): void;
-  sourceEdgeCount?: number;
+  sourceEdgesControl?: ReactNode;
   activeClusterId?: number | null;
   onFocusCluster?(clusterId: number): void;
   embedded?: boolean;
@@ -43,7 +44,7 @@ export function Inspector({
   state,
   layers,
   onLayers,
-  sourceEdgeCount,
+  sourceEdgesControl,
   activeClusterId,
   onFocusCluster,
   embedded = false,
@@ -237,21 +238,7 @@ export function Inspector({
                 </span>
               </Label>
 
-              <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">
-                <span className="flex items-center gap-2">
-                  <Checkbox
-                    checked={layers.sourceEdges}
-                    onCheckedChange={checked => onLayers({ ...layers, sourceEdges: checked === true })}
-                  />
-                  <i className="h-0 w-3.5 shrink-0 border-t-2 border-dashed border-accent-teal" />
-                  <span>来源线</span>
-                </span>
-                {sourceEdgeCount !== undefined && (
-                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                    {sourceEdgeCount}
-                  </span>
-                )}
-              </Label>
+              {sourceEdgesControl}
             </div>
 
             {state.flight_mode && (

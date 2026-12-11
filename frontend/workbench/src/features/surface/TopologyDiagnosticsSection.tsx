@@ -1,7 +1,9 @@
+import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { api } from '@/api/client';
 import type { EdgeProperties, GeoFeature, LineGeometry, NodeId, NodeProperties, PointGeometry } from '@/api/types';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { isSameEdge } from '@/domain/features';
 import { MAP_OVERLAY_COLORS } from '@/domain/palette';
@@ -9,13 +11,12 @@ import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
 import type { MapHighlightState, MapPreviewLine } from '@/features/map/types';
 import { useSequentialInspection } from '@/features/shared/useSequentialInspection';
 import { cn } from '@/lib/utils';
-import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import { useQuery } from '@tanstack/react-query';
 import { CaretDown as ChevronDown, CaretLeft as ChevronLeft, CaretRight as ChevronRight, Crosshair, ArrowsInSimple as Minimize2 } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
-import { graphQueryKeys } from './graphQueryKeys';
-import type { ComplexJunctionCluster, SharpTurnIssue } from './types';
+import { graphQueryKeys } from '@/api/graphQueryKeys';
+import type { ComplexJunctionCluster, SharpTurnIssue } from '@/api/types';
 
 export type DiagnosticGroup = 'sharp' | 'complex';
 type SharpFilter = 'short' | 'parking';
@@ -26,7 +27,7 @@ interface TopologyDiagnosticsSectionProps {
   openGroup: DiagnosticGroup | null;
   onOpenGroupChange(group: DiagnosticGroup | null): void;
   onSetMapHighlight(state: MapHighlightState): void;
-  onLoadCollapse(nodeIds: NodeId[], autoPreview: boolean): void;
+  onLoadCollapse?(nodeIds: NodeId[], autoPreview: boolean): void;
 }
 
 export function TopologyDiagnosticsSection({
@@ -38,7 +39,7 @@ export function TopologyDiagnosticsSection({
   onLoadCollapse,
 }: TopologyDiagnosticsSectionProps) {
   const workbenchState = useWorkbenchState();
-  const topologyOpen = useEditorStore(store => store.topologyOpen);
+  const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const revision = workbenchState?.revision ?? 0;
   const canEdit = Boolean(workbenchState?.capabilities.can_edit_graph);
 
@@ -106,7 +107,7 @@ export function TopologyDiagnosticsSection({
     }
     onSetMapHighlight({ overlays, suppressIncident: true });
     if (node) {
-      editorActions.selectFeature({ value: node, focus: true });
+      surfaceBrowseActions.selectFeature({ value: node, focus: true });
     }
     showStatus(`受阻转角 ${index + 1} / ${list.length}，节点 ${issue.node_id}，转角 ${issue.turn_angle_deg.toFixed(1)}°`);
   };
@@ -128,7 +129,7 @@ export function TopologyDiagnosticsSection({
     });
     const firstNode = nodeById.get(cluster.node_ids[0]);
     if (firstNode) {
-      editorActions.selectFeature({ value: firstNode, focus: true });
+      surfaceBrowseActions.selectFeature({ value: firstNode, focus: true });
     }
     showStatus(`复杂路口 ${index + 1} / ${list.length}，含 ${cluster.node_ids.length} 个节点、${cluster.cycle_count} 个环，直径 ${cluster.diameter_m}m`);
   };
@@ -136,13 +137,13 @@ export function TopologyDiagnosticsSection({
   const closeDiagnostics = () => {
     onOpenGroupChange(null);
     onSetMapHighlight(EMPTY_MAP_HIGHLIGHT);
-    editorActions.selectFeature({ value: null });
+    surfaceBrowseActions.selectFeature({ value: null });
   };
 
   const sharpInspection = useSequentialInspection({
     count: sharpTurns.length,
     cursor: sharpCursor,
-    active: Boolean(topologyOpen && canEdit && openGroup === 'sharp'),
+    active: Boolean(topologyOpen && canEdit && diagnosticsQuery.isSuccess && openGroup === 'sharp'),
     category: '受阻转角巡检',
     onSelect: index => focusSharpTurn(index),
     onExit: closeDiagnostics,
@@ -151,13 +152,23 @@ export function TopologyDiagnosticsSection({
   const complexInspection = useSequentialInspection({
     count: complexJunctions.length,
     cursor: complexCursor,
-    active: Boolean(topologyOpen && canEdit && openGroup === 'complex'),
+    active: Boolean(topologyOpen && canEdit && diagnosticsQuery.isSuccess && openGroup === 'complex'),
     category: '复杂路口巡检',
     onSelect: index => focusComplexJunction(index),
     onExit: closeDiagnostics,
   });
 
   if (!canEdit) return null;
+
+  if (diagnosticsQuery.isError || !diagnosticsQuery.data) {
+    return <section className="space-y-1.5 py-4">
+      <h3 className="m-0 text-xs font-semibold text-foreground">路径匹配诊断（130°）</h3>
+      {diagnosticsQuery.isError ? <Alert variant="destructive">
+        <AlertDescription>{diagnosticsQuery.error instanceof Error ? diagnosticsQuery.error.message : '诊断读取失败'}</AlertDescription>
+        <Button variant="outline" size="sm" onClick={() => void diagnosticsQuery.refetch()}>重试</Button>
+      </Alert> : <p role="status" className="text-xs text-muted-foreground">正在读取诊断…</p>}
+    </section>;
+  }
 
   const totalSharp = actionableSharpCount;
   const safeSharpCursor = sharpInspection.safeCursor;
@@ -304,7 +315,7 @@ export function TopologyDiagnosticsSection({
                               size="icon-xs"
                               className="h-6 w-6 shrink-0"
                               label="载入简化拓扑"
-                              onClick={() => onLoadCollapse(issue.suggested_nodes, true)}
+                              onClick={() => onLoadCollapse?.(issue.suggested_nodes, true)}
                             >
                               <Minimize2 className="h-3 w-3" />
                             </IconActionButton>
@@ -403,7 +414,7 @@ export function TopologyDiagnosticsSection({
                         size="icon-xs"
                         className="h-6 w-6 shrink-0"
                         label="载入简化"
-                        onClick={() => onLoadCollapse(cluster.node_ids, true)}
+                        onClick={() => onLoadCollapse?.(cluster.node_ids, true)}
                       >
                         <Minimize2 className="h-3 w-3" />
                       </IconActionButton>

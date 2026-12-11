@@ -1,4 +1,4 @@
-import { selectMapCategory } from '@/state/map/useMapViewStore';
+import { selectMapCategory } from '@/state/flights/useMapViewStore';
 import { useRouteInspectionShortcuts } from './useRouteInspectionShortcuts';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';

@@ -1,5 +1,4 @@
 import { useMapLabelStyle } from './useMapLabelStyle';
-import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import type { Layer } from '@deck.gl/core';
 import type { PathStyleExtensionProps } from '@deck.gl/extensions';
 import { PathStyleExtension } from '@deck.gl/extensions';
@@ -89,6 +88,7 @@ export interface TrafficDeckLayersOptions {
   deckZoom: number;
   hoveredTarget: TrafficTargetRef | null;
   clickedTarget: TrafficTargetRef | null;
+  selectedComparisonKey: string | null;
 }
 
 export interface TrafficDeckLayersResult {
@@ -106,6 +106,7 @@ export function useDeckTrafficLayers({
   deckZoom,
   hoveredTarget,
   clickedTarget,
+  selectedComparisonKey,
 }: TrafficDeckLayersOptions): TrafficDeckLayersResult {
   const labelStyle = useMapLabelStyle();
   const spreadZoom = deckZoom + 1;
@@ -183,7 +184,6 @@ export function useDeckTrafficLayers({
     [flights, isBulkFlights, spreadRoutes, useFlightCorridor, flightEdgeOccupants, spreadZoom],
   );
 
-  const selectedComparisonKey = useRouteInspectionStore(store => store.selectedComparisonKey);
   const { comparisonPaths, comparisonDots, comparisonOrigins } = useMemo(
     () => {
       const data = buildComparisonTrafficData(comparisonTrajectories);

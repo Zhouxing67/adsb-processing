@@ -1,14 +1,15 @@
 import type { BatchRouteReviewResponse, CompactRouteBatchResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, FlightGeometryBatchResponse, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteFlights, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
-import type { components as GraphApi } from './generated/graph';
-import type { paths as GraphPaths } from './generated/graph';
-import type { components as FlightApi } from './generated/flight';
-import type { operations as FlightOperations } from './generated/flight';
+import type { components as Api, paths as Paths, operations as Operations } from './generated/workbench';
 
-export type ApiErrorDetail = GraphApi['schemas']['ErrorDetail'];
-type PostOperation<P extends keyof GraphPaths> = GraphPaths[P] extends { post: infer Operation } ? Operation : never;
+export type ApiErrorDetail = Api['schemas']['ErrorDetail'];
+type PostOperation<P extends keyof Paths> = Paths[P] extends { post: infer Operation } ? Operation : never;
+type PostRequest<P extends keyof Paths> = PostOperation<P> extends {
+  requestBody: { content: { 'application/json': infer Body } };
+} ? Body : never;
 export type GraphPostPath = {
-  [P in keyof GraphPaths]: PostOperation<P> extends never ? never : P;
-}[keyof GraphPaths];
+  [P in keyof Paths]: [PostRequest<P>] extends [never] ? never
+    : PostRequest<P> extends { expected_revision: number } ? P : never;
+}[keyof Paths];
 export type GraphPostRequest<P extends GraphPostPath> = PostOperation<P> extends {
   requestBody: { content: { 'application/json': infer Body } };
 } ? Body : never;
@@ -18,10 +19,10 @@ export type GraphPostResponse<P extends GraphPostPath> = PostOperation<P> extend
 export type GraphPostInput<P extends GraphPostPath> = Omit<GraphPostRequest<P>, 'expected_revision'> & {
   expected_revision?: number;
 };
-export type FlightSelectionQuery = NonNullable<FlightOperations['flight_selection_api_flight_selection_get']['parameters']['query']>;
-export type FlightCatalogueQuery = NonNullable<FlightOperations['flights_catalogue_api_flights_get']['parameters']['query']>;
-export type RouteSelectionQuery = NonNullable<FlightOperations['route_selection_api_route_selection_get']['parameters']['query']>;
-export type RouteListQuery = NonNullable<FlightOperations['routes_list_api_routes_get']['parameters']['query']>;
+export type FlightSelectionQuery = NonNullable<Operations['flight_selection_api_flight_selection_get']['parameters']['query']>;
+export type FlightCatalogueQuery = NonNullable<Operations['flights_catalogue_api_flights_get']['parameters']['query']>;
+export type RouteSelectionQuery = NonNullable<Operations['route_selection_api_route_selection_get']['parameters']['query']>;
+export type RouteListQuery = NonNullable<Operations['routes_list_api_routes_get']['parameters']['query']>;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -61,34 +62,34 @@ function queryString(params: FlightCatalogueQuery | FlightSelectionQuery | Route
   return query.toString();
 }
 export const api = {
-  clearGraphRoutes: (graph_id: string) => request<FlightApi['schemas']['ClearGraphRoutesResponse']>('/api/routes/clear', json('POST', { graph_id })),
+  clearGraphRoutes: (graph_id: string) => request<Api['schemas']['ClearGraphRoutesResponse']>('/api/routes/clear', json('POST', { graph_id })),
   state: (signal?: AbortSignal) => request<WorkbenchState>('/api/state', { signal }),
   catalogue: (params: FlightCatalogueQuery, signal?: AbortSignal) => request<FlightCatalogue>(`/api/flights?${queryString(params)}`, { signal }),
-  filteredFlights: (params: FlightSelectionQuery, signal?: AbortSignal) => request<FlightApi['schemas']['FlightSelectionResponse']>(`/api/flight-selection?${queryString(params)}`, { signal }),
+  filteredFlights: (params: FlightSelectionQuery, signal?: AbortSignal) => request<Api['schemas']['FlightSelectionResponse']>(`/api/flight-selection?${queryString(params)}`, { signal }),
   geometry: (key: string, signal?: AbortSignal) => request<FlightGeometry>(`/api/flights/${encodeURIComponent(key)}/geometry`, { signal }),
   flightGeometriesBatch: (flight_keys: string[], signal?: AbortSignal) =>
     request<FlightGeometryBatchResponse>('/api/flights/geometry-batch', { ...json('POST', { flight_keys }), signal }),
   detail: (key: string, allFields = false, signal?: AbortSignal) =>
     request<FlightDetail>(`/api/flights/${encodeURIComponent(key)}?all_fields=${allFields}`, { signal }),
-  moveObservation: (key: string, id: string, body: FlightApi['schemas']['MoveObservationRequest']) =>
+  moveObservation: (key: string, id: string, body: Api['schemas']['MoveObservationRequest']) =>
     request<void>(`/api/flights/${encodeURIComponent(key)}/observations/${id}/move`, json('POST', body)),
   deleteObservation: (key: string, id: string) =>
     request<void>(`/api/flights/${encodeURIComponent(key)}/observations/${id}`, { method: 'DELETE' }),
   updateStand: (key: string, stand_position: string | null) => request<void>(`/api/flights/${encodeURIComponent(key)}/stand`, json('PATCH', { stand_position })),
   updateStandsBatch: (flight_keys: string[], stand_position: string | null) =>
-    request<FlightApi['schemas']['BatchUpdateStandResponse']>('/api/flights/stands/batch', json('PATCH', { flight_keys, stand_position })),
+    request<Api['schemas']['BatchUpdateStandResponse']>('/api/flights/stands/batch', json('PATCH', { flight_keys, stand_position })),
   previewOD: (flight_keys: string[]) =>
-    request<Record<string, FlightApi['schemas']['ODCandidate'][]>>('/api/od-review/preview', json('POST', { flight_keys })),
-  reviewOD: (body: FlightApi['schemas']['ODReviewRequest']) =>
-    request<FlightApi['schemas']['ODReviewResult']>('/api/od-review', json('POST', body)),
+    request<Record<string, Api['schemas']['ODCandidate'][]>>('/api/od-review/preview', json('POST', { flight_keys })),
+  reviewOD: (body: Api['schemas']['ODReviewRequest']) =>
+    request<Api['schemas']['ODReviewResult']>('/api/od-review', json('POST', body)),
   recommendStands: (key: string, signal: AbortSignal) =>
-    request<FlightApi['schemas']['StandRecommendations']>(`/api/flights/${encodeURIComponent(key)}/stand-recommendations`, { signal }),
-  submitMatches: (flight_keys: string[], force = false) => request<FlightApi['schemas']['MatchSubmissionResponse']>('/api/matches', json('POST', { flight_keys, force })),
+    request<Api['schemas']['StandRecommendations']>(`/api/flights/${encodeURIComponent(key)}/stand-recommendations`, { signal }),
+  submitMatches: (flight_keys: string[], force = false) => request<Api['schemas']['MatchSubmissionResponse']>('/api/matches', json('POST', { flight_keys, force })),
   matchStatus: (signal?: AbortSignal) => request<MatchStatus>('/api/matches', { signal }),
 
   routes: (params: RouteListQuery, signal?: AbortSignal) => request<RouteList>(`/api/routes?${queryString(params)}`, { signal }),
   filteredRoutes: (params: RouteSelectionQuery, signal?: AbortSignal) =>
-    request<FlightApi['schemas']['RouteSelectionResponse']>(`/api/route-selection?${queryString(params)}`, { signal }),
+    request<Api['schemas']['RouteSelectionResponse']>(`/api/route-selection?${queryString(params)}`, { signal }),
   routeCoverage: (signal?: AbortSignal) => request<RouteCoverage>('/api/routes/coverage', { signal }),
   routeGeometry: (routeId: string, signal?: AbortSignal) => request<RouteGeometry>(`/api/routes/${encodeURIComponent(routeId)}/geometry`, { signal }),
   compactRoutesBatch: (route_ids: string[], signal?: AbortSignal) =>
@@ -110,12 +111,12 @@ export const api = {
     if (params?.max_turn_angle_deg !== undefined) search.set('max_turn_angle_deg', String(params.max_turn_angle_deg));
     if (params?.short_edge_m !== undefined) search.set('short_edge_m', String(params.short_edge_m));
     const qs = search.toString();
-    return request<GraphApi['schemas']['TopologyDiagnosticsResponse']>(
+    return request<Api['schemas']['TopologyDiagnosticsResponse']>(
       qs ? `/api/topology-diagnostics?${qs}` : '/api/topology-diagnostics',
       { signal },
     );
   },
-  sourceEdges: (signal?: AbortSignal) => request<GraphApi['schemas']['SourceEdgesResponse']>('/api/source-edges', { signal }),
+  sourceEdges: (signal?: AbortSignal) => request<Api['schemas']['SourceEdgesResponse']>('/api/source-edges', { signal }),
   graphCommand: <P extends GraphPostPath>(path: P, body: GraphPostRequest<P>) =>
     request<GraphPostResponse<P>>(path, json('POST', body)),
 };

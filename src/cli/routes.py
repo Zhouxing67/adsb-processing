@@ -14,8 +14,10 @@ from flight.database import open_flight_database
 from match_pipeline import import_routes_from_match_results
 from route_library.repository import RouteLibraryRepository
 
+from .commands import WORKFLOW_HELP
+
 routes_app = typer.Typer(
-    help="Manage the PostgreSQL airport route library.",
+    help=WORKFLOW_HELP["routes"],
     no_args_is_help=True,
 )
 

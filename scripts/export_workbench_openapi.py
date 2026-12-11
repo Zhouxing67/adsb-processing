@@ -1,9 +1,10 @@
-"""Export deterministic OpenAPI contracts for both workbench modes."""
+"""Export deterministic OpenAPI contract combining both workbench modes."""
 
 from __future__ import annotations
 
 import argparse
 import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, cast
 
@@ -12,7 +13,8 @@ from pyproj import Proj
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
-from airport_workbench.app import create_app
+from airport_workbench.flights.application import create_flight_app
+from airport_workbench.graph.application import create_graph_app
 from airport_workbench.graph.editor import EditorSession
 from flight.database import FlightDatabase
 
@@ -58,18 +60,38 @@ class _StubFlightDatabase:
         return None
 
 
+def _merge_entries(a: dict[str, Any], b: dict[str, Any], *, location: str) -> dict[str, Any]:
+    merged = deepcopy(a)
+    for name, value in b.items():
+        if name in merged and merged[name] != value:
+            raise ValueError(f"Conflicting OpenAPI {location}: {name}")
+        merged[name] = deepcopy(value)
+    return merged
+
+
+def merge_openapi_documents(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+    """Combine mode contracts without mutating inputs or overwriting conflicting entries."""
+    merged = deepcopy(a)
+    paths = merged.setdefault("paths", {})
+    for path, methods in b.get("paths", {}).items():
+        paths[path] = _merge_entries(paths.get(path, {}), methods, location=f"path {path}")
+    components = merged.setdefault("components", {})
+    for section, entries in b.get("components", {}).items():
+        components[section] = _merge_entries(
+            components.get(section, {}), entries, location=f"components.{section}"
+        )
+    return merged
+
+
 def workbench_openapi_documents() -> dict[str, dict[str, Any]]:
     """Build contracts from the same application factory used in production."""
-    graph_app = create_app(_session(), ROOT / "outputs" / "openapi-unused.json")
-    flight_app = create_app(
-        _session(),
+    graph_app = create_graph_app(_session(), ROOT / "outputs" / "openapi-unused.json")
+    flight_app = create_flight_app(
+        _session().airport_graph,
         ROOT / "outputs" / "openapi-unused.json",
         flight_database=cast(FlightDatabase, _StubFlightDatabase()),
     )
-    return {
-        "graph.json": graph_app.openapi(),
-        "flight.json": flight_app.openapi(),
-    }
+    return {"workbench.json": merge_openapi_documents(graph_app.openapi(), flight_app.openapi())}
 
 
 def _serialized(document: dict[str, Any]) -> str:
@@ -89,6 +111,13 @@ def export_openapi(*, check: bool = False) -> list[Path]:
                 mismatches.append(path)
         else:
             path.write_text(expected, encoding="utf-8", newline="\n")
+    for filename in ("graph.json", "flight.json"):
+        path = OPENAPI_DIRECTORY / filename
+        if check:
+            if path.exists():
+                mismatches.append(path)
+        else:
+            path.unlink(missing_ok=True)
     return mismatches
 
 

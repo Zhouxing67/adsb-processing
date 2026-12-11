@@ -1,9 +1,9 @@
+import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import type { SelectedFeature } from '@/api/types';
 import { isNodeFeature } from '@/domain/features';
-import type { AngleMeasureEdge } from '@/features/graph-editor/TopologyPanel';
+import type { AngleMeasureEdge } from '@/features/surface/TopologyPanel';
 import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
 import type { MapHighlightState } from '@/features/map/types';
-import { editorActions } from '@/state/editor/useEditorStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -23,7 +23,7 @@ export function useTopologySession(topologyOpen: boolean) {
       setMapHighlight(EMPTY_MAP_HIGHLIGHT);
       setReviewedClusterId(null);
       if (wasOpen) {
-        editorActions.selectFeature({ value: null });
+        surfaceBrowseActions.selectFeature({ value: null });
       }
     }
   }, [topologyOpen]);

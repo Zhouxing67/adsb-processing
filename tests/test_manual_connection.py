@@ -4,9 +4,9 @@ from fastapi.testclient import TestClient
 from pyproj import Proj
 
 from airport_surface import AirportGraph, load_graph, validate_edge_sources
-from airport_workbench import EditorSession
-from airport_workbench.app import create_app
-from airport_workbench.graph.editor import RevisionConflict
+from airport_workbench.flights.application import create_flight_app
+from airport_workbench.graph.application import create_graph_app
+from airport_workbench.graph.editor import EditorSession, RevisionConflict
 
 
 def session():
@@ -86,7 +86,7 @@ def test_add_node_and_stub_connection_with_atomic_undo(tmp_path):
     assert editor.graph.number_of_edges() == 0
 
     # HTTP API supports /api/add-node and /api/draw-connection with end_position.
-    app = create_app(editor, tmp_path / "stub.json")
+    app = create_graph_app(editor, tmp_path / "stub.json")
     with TestClient(app) as client:
         res_node = client.post(
             "/api/add-node",
@@ -117,12 +117,14 @@ def test_api_and_read_only(flight_samples, flight_database_factory):
         "expected_revision": 0,
     }
     editor = session()
-    with TestClient(create_app(editor)) as client:
+    with TestClient(create_graph_app(editor)) as client:
         assert client.post("/api/draw-connection", json=payload).status_code == 200
         assert client.post("/api/draw-connection", json=payload).status_code == 409
     read_only = session()
     read_only.draw_connection("1", "2", [], expected_revision=0)
     with TestClient(
-        create_app(read_only, flight_database=flight_database_factory(flight_samples))
+        create_flight_app(
+            read_only.airport_graph, flight_database=flight_database_factory(flight_samples)
+        )
     ) as client:
         assert client.post("/api/draw-connection", json=payload).status_code == 405

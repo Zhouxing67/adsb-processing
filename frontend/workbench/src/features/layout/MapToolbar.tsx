@@ -1,16 +1,15 @@
-import { useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { Button } from '@/components/ui/button';
 import { FloatingToolbar, ToolbarSeparator } from '@/components/ui/control-layout';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import type { MapExportFormat } from '@/features/map/mapExport';
-import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { DownloadSimple as Download, FileCode as FileCode2, GitFork, Image, LockSimple as Lock, Graph as Network, PencilSimple as Pencil, MagnifyingGlass as Search, LockSimpleOpen as Unlock } from '@phosphor-icons/react';
 import { useState } from 'react';
 
 interface MapToolbarProps {
-  editing: boolean;
-  onEditing(): void;
+  editing?: boolean;
+  onEditing?(): void;
   zoomLocked?: boolean;
   onToggleZoomLocked?(): void;
   spreadRoutes?: boolean;
@@ -20,7 +19,7 @@ interface MapToolbarProps {
 }
 
 export function MapToolbar({
-  editing,
+  editing = false,
   onEditing,
   zoomLocked = false,
   onToggleZoomLocked,
@@ -29,9 +28,8 @@ export function MapToolbar({
   exporting = false,
   onExportImage,
 }: MapToolbarProps) {
-  const searchOpen = useEditorStore(store => store.searchOpen);
-  const topologyOpen = useEditorStore(store => store.topologyOpen);
-  const workbenchState = useWorkbenchState();
+  const searchOpen = useSurfaceBrowseStore(store => store.searchOpen);
+  const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const [exportOpen, setExportOpen] = useState(false);
 
   const handleExport = (format: MapExportFormat) => {
@@ -45,7 +43,7 @@ export function MapToolbar({
         size="icon"
         label="搜索"
         tooltip="搜索图要素"
-        onClick={() => editorActions.setPanel({ panel: 'searchOpen', value: !searchOpen })}
+        onClick={() => surfaceBrowseActions.setPanel({ panel: 'searchOpen', value: !searchOpen })}
       >
         <Search className="h-4 w-4" />
       </IconActionButton>
@@ -54,7 +52,7 @@ export function MapToolbar({
         size="icon"
         label="拓扑检查"
         tooltip="拓扑检查"
-        onClick={() => editorActions.setPanel({ panel: 'topologyOpen', value: !topologyOpen })}
+        onClick={() => surfaceBrowseActions.setPanel({ panel: 'topologyOpen', value: !topologyOpen })}
       >
         <Network className="h-4 w-4" />
       </IconActionButton>
@@ -70,7 +68,7 @@ export function MapToolbar({
           {zoomLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
         </IconActionButton>
       )}
-      {workbenchState?.flight_mode && onToggleSpreadRoutes && (
+      {onToggleSpreadRoutes && (
         <>
           <ToolbarSeparator />
           <IconActionButton
@@ -126,7 +124,7 @@ export function MapToolbar({
           </Popover>
         </>
       )}
-      {workbenchState?.capabilities.can_edit_graph && (
+      {onEditing && (
         <Button
           variant={editing ? 'default' : 'ghost'}
           size="default"

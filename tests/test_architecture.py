@@ -369,3 +369,73 @@ def test_frontend_global_keyboard_shortcuts_are_centralized():
         "Direct global keydown listener outside components/ui/keyboard-shortcuts.tsx:\n"
         + "\n".join(offenders)
     )
+
+
+def test_workbench_workflow_frontend_boundaries():
+    """Shared browsing and workflow assembly must not initialize the other workflow."""
+    groups = {
+        "surface": list((FRONTEND_SRC / "features" / "surface").glob("*.tsx")),
+        "shared shell": [
+            FRONTEND_SRC / "app" / name
+            for name in (
+                "WorkspaceShell.tsx",
+                "MapWorkspacePane.tsx",
+                "useSurfaceWorkspace.ts",
+                "useTopologySession.ts",
+                "useStandFocusActions.ts",
+                "useWorkspaceLayout.ts",
+            )
+        ],
+        "graph workflow": [
+            FRONTEND_SRC / "app" / name
+            for name in (
+                "GraphWorkspace.tsx",
+                "GraphMapPane.tsx",
+                "GraphRightRail.tsx",
+            )
+        ],
+        "flight workflow": [
+            FRONTEND_SRC / "app" / name
+            for name in (
+                "FlightWorkspace.tsx",
+                "FlightMapPane.tsx",
+                "FlightRightRail.tsx",
+            )
+        ],
+    }
+    forbidden = {
+        "surface": ("features/graph-editor/", "state/editor/", "state/flights/", "state/routes/"),
+        "shared shell": (
+            "features/graph-editor/",
+            "features/flights/",
+            "features/routes/",
+            "state/editor/",
+            "state/flights/",
+            "state/routes/",
+        ),
+        "graph workflow": (
+            "features/flights/",
+            "features/routes/",
+            "state/flights/",
+            "state/routes/",
+        ),
+        "flight workflow": ("features/graph-editor/", "state/editor/"),
+    }
+    violations = []
+    for group, files in groups.items():
+        for path in files:
+            for specifier in re.findall(
+                r"from\s+['\"]([^'\"]+)['\"]", path.read_text(encoding="utf-8")
+            ):
+                resolved = (
+                    (
+                        FRONTEND_SRC / specifier[2:]
+                        if specifier.startswith("@/")
+                        else path.parent / specifier
+                    )
+                    .resolve()
+                    .as_posix()
+                )
+                if any(part in resolved for part in forbidden[group]):
+                    violations.append(f"{path.name}: {specifier}")
+    assert not violations, "Workflow boundary violations:\n" + "\n".join(violations)

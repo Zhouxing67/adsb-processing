@@ -1,3 +1,4 @@
+import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { odStatusPresentation } from '@/domain/statusPresentation';
 import { CheckSquare as Check } from '@phosphor-icons/react';
@@ -15,7 +16,6 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
 import { flattenPathCoordinates } from '@/domain/edgeGeometryIndex';
 import { OD_FIELD_LABELS, OD_REASON_LABELS } from '@/domain/palette';
 import { mapActions } from '@/state/map/mapActions';
-import { editorActions } from '@/state/editor/useEditorStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
 
 type Target = ODReviewRequest['targets'][number];
@@ -46,7 +46,7 @@ export function ODDetail({ flightKey, movement, candidates, splitView }: {
     mapActions.setFlight({ key: flightKey, value: {
       label: geometry.flight_id, pathVisible: true, trajectoryVisible: true,
     } });
-    editorActions.focusFeature({ geometry: { type: 'Point', coordinates: point } });
+    surfaceBrowseActions.focusFeature({ geometry: { type: 'Point', coordinates: point } });
     if (!splitView) navigateTo('map');
   } });
   if (!candidates.length) return null;

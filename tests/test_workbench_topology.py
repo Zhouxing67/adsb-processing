@@ -1,33 +1,17 @@
 from pathlib import Path
-from types import SimpleNamespace
 
 import networkx as nx
 from pyproj import Proj
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
-from airport_workbench.app import create_app
+from airport_workbench.flights.application import create_flight_app
 from airport_workbench.graph.editor import EditorSession
-from airport_workbench.graph.state import BrowserState, _edge_colors
-
-
-class _AirportGraph:
-    @staticmethod
-    def length(geometry: LineString) -> float:
-        return geometry.length
+from airport_workbench.shared.surface_state import _edge_colors, build_surface_state
 
 
 def _browser_state(graph: nx.MultiGraph) -> dict:
-    session = SimpleNamespace(
-        graph=graph,
-        lock=SimpleNamespace(
-            __enter__=lambda self: self,
-            __exit__=lambda self, *args: None,
-        ),
-        airport_graph=_AirportGraph(),
-        can_undo=False,
-    )
-    return BrowserState(session)._state(False, Path("graph.pkl"))
+    return build_surface_state(AirportGraph(graph, Proj("EPSG:3857")), Path("graph.pkl"))
 
 
 def test_topology_details_locate_components_parallel_edges_and_isolated_nodes() -> None:
@@ -72,7 +56,9 @@ def test_read_only_viewer_hides_editing_state_and_rejects_writes(
     graph.add_node("2", pos=(0.001, 0.0))
     graph.add_edge("1", "2", geometry=LineString([(0.0, 0.0), (0.001, 0.0)]))
     session = EditorSession(AirportGraph(graph, Proj("EPSG:32650")))
-    app = create_app(session, flight_database=flight_database_factory(flight_samples))
+    app = create_flight_app(
+        session.airport_graph, flight_database=flight_database_factory(flight_samples)
+    )
     state_route = next(
         route for route in app.routes if getattr(route, "path", None) == "/api/state"
     )

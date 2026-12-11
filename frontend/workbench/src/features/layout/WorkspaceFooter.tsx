@@ -18,18 +18,18 @@ export function LoadingFallback() {
   );
 }
 
-export function FlightStatusBanner({ flightMode }: { flightMode: boolean }) {
+export function FlightStatusBanner() {
   const { error, status, setStatus } = useStatusStore(
     useShallow(store => ({ error: store.error, status: store.status, setStatus: store.setStatus })),
   );
 
   useEffect(() => {
-    if (!flightMode || error || !status || status === '航班工作台') return;
+    if (error || !status || status === '航班工作台') return;
     const timer = window.setTimeout(() => setStatus('航班工作台'), 3500);
     return () => window.clearTimeout(timer);
-  }, [error, flightMode, setStatus, status]);
+  }, [error, setStatus, status]);
 
-  if (!flightMode || (!error && (!status || status === '航班工作台'))) return null;
+  if (!error && (!status || status === '航班工作台')) return null;
 
   return (
     <Alert
@@ -51,7 +51,7 @@ export function FlightStatusBanner({ flightMode }: { flightMode: boolean }) {
   );
 }
 
-function GraphStatusBar() {
+export function GraphStatusBar() {
   const { error, status, clearError } = useStatusStore(
     useShallow(store => ({ error: store.error, status: store.status, clearError: store.clearError })),
   );
@@ -79,7 +79,6 @@ function GraphStatusBar() {
 }
 
 interface WorkspaceFooterProps {
-  flightMode: boolean;
   shellLeft: boolean;
   splitView: boolean;
   draggedView: MainView | null;
@@ -95,7 +94,6 @@ interface WorkspaceFooterProps {
 }
 
 export function WorkspaceFooter({
-  flightMode,
   shellLeft,
   splitView,
   draggedView,
@@ -109,10 +107,6 @@ export function WorkspaceFooter({
   onDragEnd,
   onSelectView,
 }: WorkspaceFooterProps) {
-  if (!flightMode) {
-    return <GraphStatusBar />;
-  }
-
   const tabs = [
     { key: 'map' as const, label: '地图', visible: true },
     { key: 'flights' as const, label: '航班', visible: true },

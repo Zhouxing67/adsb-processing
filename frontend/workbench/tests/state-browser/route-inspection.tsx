@@ -16,7 +16,7 @@ import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import type { LayerSettings } from '@/features/graph-editor/Inspector';
+import type { LayerSettings } from '@/features/surface/Inspector';
 import { useMapFocus } from '@/features/map/useMapFocus';
 import { DEFAULT_CAMERA } from '@/features/map/deckViewport';
 

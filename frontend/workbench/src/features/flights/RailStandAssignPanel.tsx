@@ -1,3 +1,4 @@
+import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import { useStandPicker } from './useStandPicker';
 import { StandOptionList } from './StandOptionList';
 import { ControlGroup, PanelSection } from '@/components/ui/control-layout';
@@ -11,7 +12,6 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { isParkingEdgeFeature } from '@/domain/features';
-import { editorActions } from '@/state/editor/useEditorStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { Selection as BoxSelect, Check, Crosshair, LockSimple as Lock, LockSimpleOpen as Unlock, X } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
@@ -52,7 +52,7 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
     const edge = state.edges.features.find(
       item => isParkingEdgeFeature(item) && item.properties.ref === standRef,
     );
-    if (edge) editorActions.focusFeature(edge);
+    if (edge) surfaceBrowseActions.focusFeature(edge);
   };
 
   const process = useFlightFieldUpdateProcess(standFieldUpdate, {

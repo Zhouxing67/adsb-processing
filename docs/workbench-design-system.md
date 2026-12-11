@@ -124,3 +124,16 @@ pnpm --dir frontend/workbench test:design
 过期、缺项、重复、歧义和不再命中违规的条目都会令门禁失败。修复代码时同时删除例外；延期必须重新说明原因及移除条件，不得将例外默认为永久规则。非自动检查覆盖的设计差异，应先扩展检查或作为普通规范变更说明，不能用清单伪称已获自动豁免。
 
 当前机器规则：DS001 行内操作几何、DS002 图标切换激活态、DS003 标签外观、DS004 表格操作槽、DS005 弹层表面。扫描 `src/app/`、`src/features/` 及公共巡检控件；公共基础组件实现和普通布局不做全局类名封禁。检查器处理直接 JSX 与命名导入别名；动态 class/style、props spread 或运行时拼接仍需要评审和浏览器检查，不得利用这些边界绕过规范。
+
+
+## 互斥工作流的装配与共享边界
+
+- 后端分别由 `graph/application.py:create_graph_app` 和 `flights/application.py:create_flight_app` 装配。图工作流拥有可变编辑会话；航班工作流使用固定图快照，不创建编辑器或挂载图编辑路由。数据库由调用方关闭，航班应用生命周期只关闭自己创建的匹配资源。启动入口分别位于 `graph/server.py` 与 `flights/server.py`；顶层包不重导出两套工厂，`server.py` 仅提供通用服务器启动。
+- 前端 `app/App.tsx` 根据首次工作台状态挂载一个工作流根组件，不提供运行时模式切换。`GraphWorkspace` 拥有编辑状态机和未保存离开提醒；`FlightWorkspace` 拥有航班、路径、观测记录及巡检生命周期。
+- `features/surface/` 提供搜索、详情和拓扑浏览。`useSurfaceBrowseStore` 保存选择、定位及浏览面板状态；`useEditorStore` 只保存编辑工具、冲突和未保存状态。共享浏览不导入两边的业务控制器或状态。
+- `WorkspaceShell` 和 `MapWorkspacePane` 只负责布局、展示及导出。两个工作流各自提供地图交互、侧栏内容和操作；共享地图通过参数接收观测点和交通高亮，不自行订阅航班业务状态。相机属于公共地图状态，交通分类属于航班状态。
+- 编辑操作由图工作流通过 `SurfaceEditingContext` 显式提供；只读浏览没有该适配器。布局转换继续集中在 `app/useWorkspaceLayout.ts`：公共 hook 仅持有侧栏、相机开关和图层设置，`useGraphWorkspaceLayout` 追加编辑开关，`useFlightWorkspaceLayout` 追加分屏、拖放与巡检打开动作，不按模式创建另一工作流的状态。拖放标签继续由 `features/layout/WorkspaceFooter.tsx` 渲染。
+
+- 图编辑工作流通过 `SourceEdgesControl` 向共享 Inspector 注入来源线控件；航班工作流不显示或加载来源线。交通比较的选中项由航班适配器传给地图，公共渲染层不订阅路径巡检 store。
+- `/api/state` 是航班图标识的唯一来源，不再兼容缺少 `graph_id` 的旧后端。图命令类型只接收含 `expected_revision` 的 POST 请求契约，不能调用航班或路径审核接口。
+- 回归测试检查根组件和共享地图的传递运行时依赖（含重导出、动态导入，排除纯类型导入），并在独立 Python 进程中禁止另一工作流模块被导入。

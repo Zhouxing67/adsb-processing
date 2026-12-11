@@ -1,6 +1,6 @@
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { mapActions } from '@/state/map/mapActions';
-import { selectMapCategory } from '@/state/map/useMapViewStore';
+import { selectMapCategory } from '@/state/flights/useMapViewStore';
 import { useObservationStore } from '@/state/map/useObservationStore';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { shortcut } from '@/features/shared/inspectionShortcuts';
@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useMatchPolling } from './useMatchPolling';
 
-export function useFlightSession(enabled: boolean) {
+export function useFlightSession() {
   const queryClient = useQueryClient();
 
   const currentKey = useFlightInspectionStore(store => store.currentKey);
@@ -24,10 +24,10 @@ export function useFlightSession(enabled: boolean) {
   const observationFocus = useObservationStore(store => store.focusSequence);
   useEffect(() => { if (observationFocus) setDetailOpen(true); }, [observationFocus]);
   useKeyboardShortcuts([shortcut('observationNumbers', () => useObservationStore.setState(state => ({ showNumbers: !state.showNumbers })))],
-    { enabled: enabled && Boolean(currentKey), contexts: ['map', 'observations'] });
+    { enabled: Boolean(currentKey), contexts: ['map', 'observations'] });
   useEffect(() => {
-    useObservationStore.setState({ flightKey: enabled ? currentKey : null, selectedId: null, targetIndex: null, busy: false, focusSequence: 0 });
-  }, [currentKey, enabled]);
+    useObservationStore.setState({ flightKey: currentKey, selectedId: null, targetIndex: null, busy: false, focusSequence: 0 });
+  }, [currentKey]);
   const detailRequestRef = useRef(0);
   useEffect(() => () => { detailRequestRef.current += 1; }, []);
   const [progress, setProgress] = useState<MatchStatus['progress'] | null>(null);
@@ -84,7 +84,7 @@ export function useFlightSession(enabled: boolean) {
   }, []);
 
   useMatchPolling({
-    matchRun: enabled ? matchRun : '',
+    matchRun,
     onProgress: setProgress,
     onComplete: handleComplete,
     onStop: handleStop,

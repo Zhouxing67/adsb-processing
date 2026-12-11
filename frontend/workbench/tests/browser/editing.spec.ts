@@ -63,3 +63,50 @@ test('direct map click selects both edges and top-pane nodes without pointer int
   await page.mouse.click(mapBox!.x + mapBox!.width / 2, mapBox!.y + mapBox!.height / 2);
   await expect(page.locator('.details')).toContainText('1—2[0]');
 });
+
+
+test('graph workflow browses and edits without starting flight queries', async ({ page }) => {
+  const foreign: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/api\/(flights|flight-selection|matches|match-issues|routes|od-review)(?:\/|$)/.test(path)) foreign.push(path);
+  });
+  await page.goto('/');
+  const sources = page.getByRole('checkbox', { name: /来源线/ });
+  await expect(sources).toBeVisible();
+  await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === '/api/source-edges' && response.ok()), sources.check()]);
+  await sources.uncheck();
+  await page.getByRole('button', { name: '搜索', exact: true }).click();
+  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1');
+  await page.getByRole('button', { name: '选中', exact: true }).click();
+  await expect(page.locator('.details')).toBeVisible();
+  await page.getByRole('button', { name: '编辑图', exact: true }).click();
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeVisible();
+  expect(foreign).toEqual([]);
+});
+
+
+test('actual graph root never initializes flight split layout while browsing or editing', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('airport-workbench.map-split-width', '65');
+    const accesses: string[] = [];
+    const get = Storage.prototype.getItem;
+    const set = Storage.prototype.setItem;
+    Storage.prototype.getItem = function(key) { accesses.push(key); return get.call(this, key); };
+    Storage.prototype.setItem = function(key, value) { accesses.push(key); return set.call(this, key, value); };
+    Object.assign(window, { layoutStorageAccesses: accesses });
+  });
+  await page.goto('/');
+  await expect(page.locator('#map')).toBeVisible();
+  await page.getByRole('button', { name: '编辑图', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: '编辑工具' })).toBeVisible();
+  await page.getByRole('button', { name: '退出编辑', exact: true }).click();
+  await page.getByRole('button', { name: '搜索', exact: true }).click();
+  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1');
+  await page.getByRole('button', { name: '选中', exact: true }).click();
+  await expect(page.locator('.details')).toBeVisible();
+  await expect(page.getByTestId('workspace-split-handle')).toHaveCount(0);
+  const accesses = await page.evaluate(() =>
+    (window as unknown as { layoutStorageAccesses: string[] }).layoutStorageAccesses);
+  expect(accesses).not.toContain('airport-workbench.map-split-width');
+});

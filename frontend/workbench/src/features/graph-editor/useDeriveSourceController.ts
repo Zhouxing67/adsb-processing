@@ -1,15 +1,16 @@
+import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import { api } from '@/api/client';
 import type { DeriveEndpointSpec, DeriveSourcePreview, SourceEdgeFeature } from '@/api/types';
 import { useGraphCommands } from '@/features/graph-editor/useGraphCommands';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { SOURCE_EDGE_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/types';
 import type { DerivePickMode } from './DeriveSourcePanel';
-import { graphQueryKeys } from './graphQueryKeys';
+import { graphQueryKeys } from '@/api/graphQueryKeys';
 
 export function useSourceEdgesLayer(
   revision: number | undefined,
@@ -44,7 +45,6 @@ export function useSourceEdgesLayer(
 
 export function useDeriveSourceController() {
   const editorTool = useEditorStore(store => store.tool);
-  const graphConflictVersion = useEditorStore(store => store.graphConflictVersion);
   const { runGraphCommand, previewGraphCommand } = useGraphCommands();
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [inspectedSourceId, setInspectedSourceId] = useState<string | null>(null);
@@ -54,7 +54,9 @@ export function useDeriveSourceController() {
   const [preview, setPreview] = useState<DeriveSourcePreview | null>(null);
   const [overlapCandidates, setOverlapCandidates] = useState<SourceEdgeFeature[]>([]);
 
+  const previewRequest = useRef(0);
   const clear = useCallback(() => {
+    previewRequest.current += 1;
     setSourceId(null);
     setStartSpec(null);
     setEndSpec(null);
@@ -64,14 +66,19 @@ export function useDeriveSourceController() {
   }, []);
 
   useEffect(() => {
-    if (editorTool !== 'derive') {
-      clear();
-    } else {
-      setInspectedSourceId(null);
-    }
-  }, [editorTool, clear]);
+    if (editorTool === 'derive') setInspectedSourceId(null);
+  }, [editorTool]);
 
-  useEffect(() => { clear(); }, [graphConflictVersion, clear]);
+  useEffect(() => {
+    // Invalidate synchronously, including tool changes batched into one React render.
+    const unsubscribe = useEditorStore.subscribe((next, previous) => {
+      if (next.tool !== previous.tool || next.graphConflictVersion !== previous.graphConflictVersion) clear();
+    });
+    return () => {
+      unsubscribe();
+      previewRequest.current += 1;
+    };
+  }, [clear]);
 
   const requestPreview = useCallback(
     async (
@@ -79,11 +86,14 @@ export function useDeriveSourceController() {
       nextStart: DeriveEndpointSpec | null,
       nextEnd: DeriveEndpointSpec | null,
     ) => {
+      if (useEditorStore.getState().tool !== 'derive') return null;
+      const request = ++previewRequest.current;
       const result = await previewGraphCommand('/api/derive-source-preview', {
         source_id: nextSourceId,
         start: nextStart,
         end: nextEnd,
       });
+      if (request !== previewRequest.current || useEditorStore.getState().tool !== 'derive') return null;
       if (result) {
         setSourceId(nextSourceId);
         setStartSpec(nextStart);
@@ -158,7 +168,7 @@ export function useDeriveSourceController() {
           return true;
         }
         if (matches.length === 1) {
-          editorActions.selectFeature({ value: null });
+          surfaceBrowseActions.selectFeature({ value: null });
           setInspectedSourceId(matches[0].properties.source_id);
           setOverlapCandidates([]);
           showStatus(`已选中原始来源线 ${matches[0].properties.source_id}`);
@@ -176,7 +186,7 @@ export function useDeriveSourceController() {
       if (editorTool === 'derive') {
         void selectSourceEdge(feature.properties.source_id);
       } else {
-        editorActions.selectFeature({ value: null });
+        surfaceBrowseActions.selectFeature({ value: null });
         setInspectedSourceId(feature.properties.source_id);
         showStatus(`已选中原始来源线 ${feature.properties.source_id}`);
       }
@@ -235,7 +245,7 @@ export function useDeriveSourceController() {
   );
 
   const confirm = useCallback(async () => {
-    if (!sourceId || !preview?.can_submit) return;
+    if (useEditorStore.getState().tool !== 'derive' || !sourceId || !preview?.can_submit) return;
     const result = await runGraphCommand('/api/derive-source-confirm', {
       source_id: sourceId,
       start: startSpec,

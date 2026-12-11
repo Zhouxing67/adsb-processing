@@ -1,3 +1,4 @@
+import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import type { EdgeProperties, GeoFeature, LineGeometry, NodeId, SelectedFeature } from '@/api/types';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,6 @@ import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
 import type { MapHighlightState } from '@/features/map/types';
 import { useSequentialInspection } from '@/features/shared/useSequentialInspection';
 import { cn } from '@/lib/utils';
-import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { CaretDown as ChevronDown, CaretLeft as ChevronLeft, CaretRight as ChevronRight, Crosshair, ArrowCounterClockwise as RotateCcw, X } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { SequentialReviewSection } from './SequentialReviewSection';
@@ -28,7 +28,7 @@ interface TopologyPanelProps {
   onClearAngleEdges(): void;
   onSetMapHighlight(state: MapHighlightState): void;
   onReviewCluster(clusterId: number | null): void;
-  onLoadCollapse(nodeIds: NodeId[], autoPreview: boolean): void;
+  onLoadCollapse?(nodeIds: NodeId[], autoPreview: boolean): void;
   embedded?: boolean;
 }
 
@@ -53,9 +53,9 @@ export function TopologyPanel({
   embedded = false,
 }: TopologyPanelProps) {
   const workbenchState = useWorkbenchState();
-  const topologyOpen = useEditorStore(store => store.topologyOpen);
-  const selectedFeature = useEditorStore(store => store.selected);
-  const detailsOpen = useEditorStore(store => store.detailsOpen);
+  const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
+  const selectedFeature = useSurfaceBrowseStore(store => store.selected);
+  const detailsOpen = useSurfaceBrowseStore(store => store.detailsOpen);
   const topology = workbenchState?.topology;
   const standClusters = useMemo(() => workbenchState?.stand_clusters ?? [], [workbenchState?.stand_clusters]);
   const [openAnomaly, setOpenAnomaly] = useState<AnomalyKey | null>(null);
@@ -170,7 +170,7 @@ export function TopologyPanel({
     const item = list[index];
     if (!item) return;
     setGroupCursor(current => ({ ...current, [key]: index }));
-    editorActions.selectFeature({ value: item.feature, focus: true });
+    surfaceBrowseActions.selectFeature({ value: item.feature, focus: true });
   };
 
   const showClusterReview = (index: number) => {
@@ -194,7 +194,7 @@ export function TopologyPanel({
     },
     onExit: () => {
       setOpenAnomaly(null);
-      editorActions.selectFeature({ value: null });
+      surfaceBrowseActions.selectFeature({ value: null });
     },
   });
 
@@ -206,7 +206,7 @@ export function TopologyPanel({
     onSelect: showClusterReview,
     onExit: () => {
       if (selectedFeature && detailsOpen) {
-        editorActions.selectFeature({ value: null });
+        surfaceBrowseActions.selectFeature({ value: null });
       } else {
         onReviewCluster(null);
       }
@@ -224,7 +224,7 @@ export function TopologyPanel({
   const handleLoadCollapse = (nodeIds: NodeId[], autoPreview: boolean) => {
     setOpenAnomaly(null);
     setOpenDiagnostic(null);
-    onLoadCollapse(nodeIds, autoPreview);
+    onLoadCollapse?.(nodeIds, autoPreview);
   };
 
   if ((!embedded && !topologyOpen) || !topology) return null;
@@ -264,7 +264,7 @@ export function TopologyPanel({
                       onClick={() => {
                         if (isOpen) {
                           setOpenAnomaly(null);
-                          editorActions.selectFeature({ value: null });
+                          surfaceBrowseActions.selectFeature({ value: null });
                         } else {
                           setOpenDiagnostic(null);
                           if (reviewedClusterId !== null) onReviewCluster(null);
@@ -462,7 +462,7 @@ export function TopologyPanel({
           variant="ghost"
           size="icon-xs"
           label="关闭拓扑概览"
-          onClick={() => editorActions.setPanel({ panel: 'topologyOpen', value: false })}
+          onClick={() => surfaceBrowseActions.setPanel({ panel: 'topologyOpen', value: false })}
         >
           <X className="h-4 w-4" />
         </IconActionButton>

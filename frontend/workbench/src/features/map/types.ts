@@ -1,3 +1,6 @@
+import type { Layer } from '@deck.gl/core';
+import type { NumberedObservationPick } from './deckViewport';
+import type { TrafficTargetRef } from './trafficLayerData';
 import type { RouteComparisonTrajectory } from '@/api/types';
 import type { FocusFeatureRequest, FocusFlightRequest } from '@/state/workbench/types';
 import type {
@@ -26,7 +29,20 @@ export interface MapHighlightState {
 
 export const EMPTY_MAP_HIGHLIGHT: MapHighlightState = { overlays: [] };
 
+export interface MapObservationData {
+  layers: Layer[];
+  points: NumberedObservationPick[];
+  selectedId: string | null;
+  flights: Map<string, MapFlightEntry>;
+  showNumbers: boolean;
+  numberCount: number;
+}
+
 export interface MapViewProps {
+  observation?: MapObservationData;
+  railHoveredTarget?: TrafficTargetRef | null;
+  selectedComparisonKey?: string | null;
+  onObservationClick?(id: string): void;
   state: WorkbenchState;
   flights: Map<string, MapFlightEntry>;
   routes?: Map<string, MapRouteEntry>;
@@ -66,7 +82,7 @@ export interface MapViewProps {
   fitRoutesVersion?: number;
   onFeature(feature: SelectedFeature, clickPoint?: [number, number]): void;
   onSourceEdgeClick?(matches: SourceEdgeFeature[], clickPoint: [number, number]): void;
-  onMapClick(longitude: number, latitude: number): void;
+  onMapClick?(longitude: number, latitude: number): void;
   onBoxSelect?(bounds: GeoBounds): void;
   onComparisonFlightClick?(flightKey: string): void;
   onFlightClick?(flightKey: string): void;

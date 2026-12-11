@@ -15,9 +15,10 @@ from flight.catalogue import BEIJING
 from flight.database import open_flight_database
 
 from .batch_matching import BatchMatchingRunner, DatabaseDataset
+from .commands import WORKFLOW_HELP
 
 match_app = typer.Typer(
-    help="Run offline batch path matching or open the interactive flight workbench.",
+    help=WORKFLOW_HELP["match"],
     no_args_is_help=True,
 )
 
@@ -116,7 +117,7 @@ def run_workbench(
     ] = False,
 ) -> None:
     """Start the interactive flight matching and route library workbench."""
-    from airport_workbench import open_workbench
+    from airport_workbench.flights.server import open_flight_workbench
 
     try:
         settings = load_settings()
@@ -124,7 +125,7 @@ def run_workbench(
         try:
             wb = settings.workbench
             try:
-                open_workbench(
+                open_flight_workbench(
                     load_graph(settings.graph_path),
                     save_path=settings.graph_path,
                     host=host if host is not None else wb.host,

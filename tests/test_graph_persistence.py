@@ -18,7 +18,7 @@ from airport_surface.traffic_builder import (
     _canonicalize_source_nodes,
     _extract_sources,
 )
-from airport_workbench import EditorSession
+from airport_workbench.graph.editor import EditorSession
 
 
 def topology():
@@ -97,14 +97,14 @@ def test_loader_rejects_non_string_ref(tmp_path, section):
 def test_update_cannot_clear_a_classified_edge():
     from fastapi.testclient import TestClient
 
-    from airport_workbench.app import create_app
+    from airport_workbench.graph.application import create_graph_app
 
     graph = topology()
     edge = next(iter(graph.graph.edges(keys=True)))
     graph.graph.edges[edge].update(aeroway="parking_position", ref="A12")
     session = EditorSession(graph)
     identity = dict(zip(("u", "v", "key"), edge, strict=True))
-    with TestClient(create_app(session)) as client:
+    with TestClient(create_graph_app(session)) as client:
         for attributes in ({"ref": "A12"}, {"aeroway": None}, {"aeroway": " \t "}):
             response = client.post(
                 "/api/update-edge",
@@ -151,7 +151,7 @@ def test_node_attribute_edit_is_undoable_and_read_only_is_protected(
 ):
     from fastapi.testclient import TestClient
 
-    from airport_workbench.app import create_app
+    from airport_workbench.flights.application import create_flight_app
 
     graph = nx.MultiGraph()
     graph.add_node("1", pos=(0, 0))
@@ -162,7 +162,9 @@ def test_node_attribute_edit_is_undoable_and_read_only_is_protected(
     session.undo(expected_revision=1)
     assert "name" not in session.graph.nodes["1"]
     with TestClient(
-        create_app(session, flight_database=flight_database_factory(flight_samples))
+        create_flight_app(
+            session.airport_graph, flight_database=flight_database_factory(flight_samples)
+        )
     ) as client:
         response = client.post(
             "/api/update-node",
@@ -223,7 +225,7 @@ def test_stand_clusters_persist_without_changing_graph_id(tmp_path):
 def test_workbench_stand_cluster_endpoints_and_undo():
     from fastapi.testclient import TestClient
 
-    from airport_workbench.app import create_app
+    from airport_workbench.graph.application import create_graph_app
 
     graph = nx.MultiGraph()
     graph.add_node("1", pos=(0.0, 0.0))
@@ -243,7 +245,7 @@ def test_workbench_stand_cluster_endpoints_and_undo():
         aeroway="taxiway",
     )
     session = EditorSession(AirportGraph(graph, Proj("EPSG:3857")))
-    with TestClient(create_app(session)) as client:
+    with TestClient(create_graph_app(session)) as client:
         # Non-parking edge must be rejected
         bad = client.post(
             "/api/stand-clusters/create",

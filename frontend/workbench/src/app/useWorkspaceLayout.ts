@@ -1,49 +1,17 @@
-import type { LayerSettings } from '@/features/graph-editor/Inspector';
+import type { LayerSettings } from '@/features/surface/Inspector';
 import type { MainView } from '@/state/workbench/types';
 import type { DragEvent } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useObservationStore } from '@/state/map/useObservationStore';
 
 type SelectView = (view: MainView) => void;
-
 interface WorkspaceLayoutOptions {
-  flightMode: boolean;
-  currentView: MainView;
   topologyOpen: boolean;
   hasRightContext: boolean;
-  onSelectView: SelectView;
 }
 
-function readSplitLeftSize(): number {
-  try {
-    const value = Number(localStorage.getItem('airport-workbench.map-split-width'));
-    return value >= 25 && value <= 75 ? value : 50;
-  } catch {
-    return 50;
-  }
-}
-
-export function useWorkspaceLayout({
-  flightMode,
-  currentView,
-  topologyOpen,
-  hasRightContext,
-  onSelectView,
-}: WorkspaceLayoutOptions) {
+/** Common shell state; workflow-specific hooks below add only their own transitions. */
+export function useWorkspaceLayout({ topologyOpen, hasRightContext }: WorkspaceLayoutOptions) {
   const [zoomLocked, setZoomLocked] = useState(false);
-  const [graphEditing, setGraphEditing] = useState(false);
-  const [splitViews, setSplitViews] = useState<[MainView, MainView] | null>(null);
-  const observationFocus = useObservationStore(store => store.focusSequence);
-  useEffect(() => {
-    if (!observationFocus) return;
-    setSplitViews(current => current?.includes('observations') ? current
-      : current?.[1] === 'map' ? ['observations', 'map'] : ['map', 'observations']);
-    onSelectView('observations');
-  }, [observationFocus, onSelectView]);
-  const [splitLeftSize, setSplitLeftSize] = useState(readSplitLeftSize);
-  const [draggedView, setDraggedView] = useState<MainView | null>(null);
-  const [dropSide, setDropSide] = useState<'left' | 'right' | null>(null);
-  const [splitterResizing, setSplitterResizing] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [layers, setLayers] = useState<LayerSettings>({
@@ -60,34 +28,53 @@ export function useWorkspaceLayout({
   });
   const workspaceRef = useRef<HTMLElement>(null);
 
-  const splitView = splitViews !== null;
   const showRightRail = rightOpen && hasRightContext;
-  const topologyLeft = flightMode && leftOpen && topologyOpen;
-  const graphLeft = !flightMode && leftOpen;
-  const flightLeft = flightMode && leftOpen && !topologyLeft;
-  const shellLeft = topologyLeft || flightLeft || graphLeft;
-  const gridTemplateColumns =
-    shellLeft && showRightRail
-      ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))'
-      : shellLeft
-        ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr)'
-        : showRightRail
-          ? 'minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))'
-          : 'minmax(0, 1fr)';
-
+  const shellLeft = leftOpen;
+  const gridTemplateColumns = shellLeft && showRightRail
+    ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))'
+    : shellLeft ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr)'
+      : showRightRail ? 'minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))' : 'minmax(0, 1fr)';
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     return () => window.cancelAnimationFrame(frame);
-  }, [splitView, leftOpen, showRightRail, flightMode]);
+  }, [leftOpen, showRightRail]);
+  useEffect(() => { if (topologyOpen) setLeftOpen(true); }, [topologyOpen]);
+  useEffect(() => { setRightOpen(hasRightContext); }, [hasRightContext]);
+  return { zoomLocked, setZoomLocked, leftOpen, setLeftOpen, rightOpen, setRightOpen,
+    layers, setLayers, workspaceRef, showRightRail, shellLeft, gridTemplateColumns };
+}
 
+export function useGraphWorkspaceLayout(options: WorkspaceLayoutOptions) {
+  const shell = useWorkspaceLayout(options);
+  const [graphEditing, setGraphEditing] = useState(false);
+  return { ...shell, graphEditing, setGraphEditing };
+}
+
+function readSplitLeftSize(): number {
+  try {
+    const value = Number(localStorage.getItem('airport-workbench.map-split-width'));
+    return value >= 25 && value <= 75 ? value : 50;
+  } catch {
+    return 50;
+  }
+}
+
+export function useFlightWorkspaceLayout({ currentView, onSelectView, ...options }:
+  WorkspaceLayoutOptions & { currentView: MainView; onSelectView: SelectView }) {
+  const shell = useWorkspaceLayout(options);
+  const { setLeftOpen } = shell;
+  const [splitViews, setSplitViews] = useState<[MainView, MainView] | null>(null);
+  const [splitLeftSize, setSplitLeftSize] = useState(readSplitLeftSize);
+  const [draggedView, setDraggedView] = useState<MainView | null>(null);
+  const [dropSide, setDropSide] = useState<'left' | 'right' | null>(null);
+  const [splitterResizing, setSplitterResizing] = useState(false);
+  const splitView = splitViews !== null;
+  const topologyLeft = shell.leftOpen && options.topologyOpen;
+  const flightLeft = shell.leftOpen && !options.topologyOpen;
   useEffect(() => {
-    if (topologyOpen) setLeftOpen(true);
-  }, [topologyOpen]);
-
-  useEffect(() => {
-    setRightOpen(hasRightContext);
-  }, [hasRightContext]);
-
+    const frame = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    return () => window.cancelAnimationFrame(frame);
+  }, [splitView]);
   useEffect(() => {
     if (!splitViews || splitViews.includes(currentView)) return;
     setSplitViews(current => {
@@ -171,25 +158,27 @@ export function useWorkspaceLayout({
     if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropSide(null);
   };
 
+  const openObservation = useCallback(() => {
+    setSplitViews(current => current?.includes('observations') ? current
+      : current?.[1] === 'map' ? ['observations', 'map'] : ['map', 'observations']);
+    onSelectView('observations');
+  }, [onSelectView]);
+
   const openFlightInspection = useCallback(() => {
     setSplitViews(['map', 'flights']);
     setLeftOpen(true);
     onSelectView('flights');
-  }, [onSelectView]);
+  }, [onSelectView, setLeftOpen]);
 
   const openRouteInspection = useCallback(() => {
     setSplitViews(['map', 'routes']);
     setLeftOpen(true);
     onSelectView('routes');
-  }, [onSelectView]);
+  }, [onSelectView, setLeftOpen]);
 
-  return {
-    zoomLocked, setZoomLocked, graphEditing, setGraphEditing,
-    splitViews, splitView,
-    splitLeftSize, draggedView, dropSide, splitterResizing, setSplitterResizing,
-    leftOpen, setLeftOpen, rightOpen, setRightOpen, layers, setLayers,
-    workspaceRef, showRightRail, topologyLeft, graphLeft, flightLeft, shellLeft, gridTemplateColumns,
-    openFlightInspection, openRouteInspection, startDrag, finishDrag, dropIntoWorkspace, returnToSingleView,
-    handleSplitLayoutChange, handleWorkspaceDragOver, handleWorkspaceDragLeave,
-  };
+  return { ...shell, splitViews, splitView, splitLeftSize, draggedView, dropSide,
+    splitterResizing, setSplitterResizing, topologyLeft, flightLeft,
+    openObservation, openFlightInspection, openRouteInspection, startDrag, finishDrag,
+    dropIntoWorkspace, returnToSingleView, handleSplitLayoutChange,
+    handleWorkspaceDragOver, handleWorkspaceDragLeave };
 }

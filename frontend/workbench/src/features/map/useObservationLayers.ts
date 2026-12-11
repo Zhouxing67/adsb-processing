@@ -1,3 +1,4 @@
+import type { MapObservationData } from './types';
 import { getMapLabelStyle, OBSERVATION_POINT_STYLE } from './mapLabelStyle';
 import { flightDetailOptions } from '@/api/flightQueries';
 import type { MapFlightEntry } from '@/api/types';
@@ -12,7 +13,7 @@ import { previewObservationOrder } from '@/domain/observations';
 import type { ObservationPick, NumberedObservationPick } from './deckViewport';
 
 /** Editing points come from the same detail query as the table, including stable identities. */
-export function useObservationLayers(flights: Map<string, MapFlightEntry>) {
+export function useObservationLayers(flights: Map<string, MapFlightEntry>): MapObservationData {
   const flightKey = useObservationStore(store => store.flightKey);
   const selectedId = useObservationStore(store => store.selectedId);
   const busy = useObservationStore(store => store.busy);

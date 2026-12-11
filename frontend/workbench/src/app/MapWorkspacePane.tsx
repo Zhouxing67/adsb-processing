@@ -1,287 +1,42 @@
-import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
-import { useWorkspaceMapProjection } from './useWorkspaceMapProjection';
-import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
-import { useFlightMapProjection } from '@/features/flights/FlightWorkspace';
-import type { MapFlightEntry, SelectedFeature, SourceEdgeFeatureCollection, WorkbenchState } from '@/api/types';
-import { isParkingEdgeFeature } from '@/domain/features';
-import type { GeoBounds } from '@/domain/geometry';
-import { lineIntersectsBounds } from '@/domain/geometry';
-import { findFlightsByEndpointBounds } from '@/features/flights/standBoxSelect';
-import { EditorToolOverlay } from '@/features/graph-editor/EditorToolOverlay';
-import type { LayerSettings } from '@/features/graph-editor/Inspector';
-import { SearchPanel } from '@/features/graph-editor/SearchPanel';
-import { SourceOverlapPicker } from '@/features/graph-editor/SourceOverlapPicker';
-import { ToolDock } from '@/features/graph-editor/ToolDock';
-import type { AngleMeasureEdge } from '@/features/graph-editor/TopologyPanel';
-import type { useDeriveSourceController } from '@/features/graph-editor/useDeriveSourceController';
-import type { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMachine';
-import { MapToolbar } from '@/features/layout/MapToolbar';
+import { lazy, memo, Suspense, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Spinner } from '@/components/ui/spinner';
+import type { LayerSettings } from '@/features/surface/Inspector';
+import type { MapViewProps } from '@/features/map/types';
 import type { MapExportFormat } from '@/features/map/mapExport';
-import type { MapPreviewLine } from '@/features/map/types';
 import { cn } from '@/lib/utils';
-import { useEditorStore } from '@/state/editor/useEditorStore';
-import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
-import { mapActions } from '@/state/map/mapActions';
-import { showStatus } from '@/state/notifications/useStatusStore';
-import type { FocusRequest } from '@/state/map/mapLayerCollection';
-import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
-import { lazy, memo, Suspense, useMemo, useState } from 'react';
 
 const MapView = lazy(async () => ({ default: (await import('@/features/map/MapView')).MapView }));
-
 interface MapWorkspacePaneProps {
   active: boolean;
-  state: WorkbenchState;
+  view: MapViewProps;
   layers: LayerSettings;
-  showSourceEdges: boolean;
-  sourceEdges: SourceEdgeFeatureCollection | null;
-  graphEditing: boolean;
-  zoomLocked: boolean;
-  angleEdges: AngleMeasureEdge[];
-  highlightOverlays: MapPreviewLine[];
-  suppressIncidentHighlight: boolean;
-  editor: ReturnType<typeof useGraphEditorMachine>;
-  derive: ReturnType<typeof useDeriveSourceController>;
-  onToggleEditing(): void;
-  onToggleZoomLocked(): void;
-  onToggleSpreadRoutes(): void;
-  onPickAngleEdge(feature: SelectedFeature): boolean;
-  onOpenLeftRail(): void;
+  toolbar(exporting: boolean, onExport: (format: MapExportFormat) => void): ReactNode;
+  children?: ReactNode;
 }
-
-export const MapWorkspacePane = memo(function MapWorkspacePane(props: MapWorkspacePaneProps) {
-  const inspectionProjection = useFlightMapProjection();
-  return <MapWorkspaceContent {...props} inspectionProjection={inspectionProjection} />;
-});
-
-const MapWorkspaceContent = memo(function MapWorkspaceContent({
-  inspectionProjection,
-  active,
-  state,
-  layers,
-  showSourceEdges,
-  sourceEdges,
-  graphEditing,
-  zoomLocked,
-  angleEdges,
-  highlightOverlays,
-  suppressIncidentHighlight,
-  editor,
-  derive,
-  onToggleEditing,
-  onToggleZoomLocked,
-  onToggleSpreadRoutes,
-  onPickAngleEdge,
-  onOpenLeftRail,
-}: MapWorkspacePaneProps & { inspectionProjection?: { visibleFlights: Map<string, MapFlightEntry>; visible: boolean; focusRequest: FocusRequest | null } }) {
-  const selectedFeature = useEditorStore(store => store.selected);
-  const topologyOpen = useEditorStore(store => store.topologyOpen);
-  const editorTool = useEditorStore(store => store.tool);
-  const focusFeatureRequest = useEditorStore(store => store.focusFeatureRequest);
-  const standAssignActive = useStandAssignStore(store => store.active);
-  const standBoxSelectActive = useStandAssignStore(store => store.boxSelectActive);
-  const mapProjection = useWorkspaceMapProjection();
-  const { flights: visibleMapFlights, routes: visibleMapRoutes, comparisonTrajectories: visibleComparisonTrajectories } = mapProjection;
-  const selectedFeatures = useMemo(() => {
-    const base = selectedFeature ? [...editor.selection, selectedFeature] : [...editor.selection];
-    return angleEdges.length ? [...base, ...angleEdges] : base;
-  }, [editor.selection, selectedFeature, angleEdges]);
-
-  const handleMapFeature = (feature: SelectedFeature, clickPoint?: [number, number]) => {
-    derive.clearInspectedSource();
-    if (onPickAngleEdge(feature)) return;
-    if (state.flight_mode && standAssignActive && isParkingEdgeFeature(feature) && feature.properties.ref) {
-      standAssignActions.setTargetStand(feature.properties.ref);
-      showStatus(`目标机位：${feature.properties.ref}`);
-      return;
-    }
-    void editor.handleFeature(feature, clickPoint);
-  };
-
-  const handleBoxSelect = (bounds: GeoBounds) => {
-    if (state.flight_mode && standAssignActive && standBoxSelectActive) {
-      const matchedKeys = findFlightsByEndpointBounds(
-        visibleMapFlights,
-        bounds,
-      );
-      standAssignActions.setBoxSelectActive(false);
-      if (matchedKeys.length === 0) {
-        showStatus('框选范围内无航班端点');
-        return;
-      }
-      standAssignActions.setScopedKeys(matchedKeys);
-      if (!inspectionProjection) mapActions.isolateFlight({ key: matchedKeys[0] });
-      onOpenLeftRail();
-      showStatus(`已框选 ${matchedKeys.length} 条航班`);
-      return;
-    }
-    if (editorTool === 'collapse') {
-      const matchedNodes = state.nodes.features.filter(node => {
-        const [lng, lat] = node.geometry.coordinates;
-        return lng >= bounds.minLng && lng <= bounds.maxLng && lat >= bounds.minLat && lat <= bounds.maxLat;
-      });
-      editor.addCollapseNodes(matchedNodes);
-      return;
-    }
-    const matched = state.edges.features.filter(
-      edge =>
-        edge.properties.aeroway === 'parking_position' &&
-        lineIntersectsBounds(edge.geometry.coordinates, bounds),
-    );
-    editor.addClusterFeatures(matched);
-  };
-
+/** Rendering and export only; workflows supply data and map interactions. */
+export const MapWorkspacePane = memo(function MapWorkspacePane({ active, view, layers, toolbar, children }: MapWorkspacePaneProps) {
+  const [opened, setOpened] = useState(active);
+  if (active && !opened) setOpened(true);
   const [exporting, setExporting] = useState(false);
-  const [mapOpened, setMapOpened] = useState(active);
-  if (active && !mapOpened) setMapOpened(true);
-
-  const effectiveShowTaxiways = layers.taxiways;
-  const effectiveShowRunways = layers.runways;
-  const effectiveShowRunwayInterfaces = layers.runwayInterfaces || topologyOpen || graphEditing;
-  const effectiveShowParking = layers.parking || editorTool === 'cluster';
-  const effectiveShowIntermediateNodes = layers.intermediateNodes || topologyOpen || graphEditing;
-  const effectiveColorByCluster = layers.colorByCluster || editorTool === 'cluster';
-
-  const handleExportImage = async (format: MapExportFormat) => {
+  const exportImage = async (format: MapExportFormat) => {
     if (exporting) return;
     setExporting(true);
     try {
       const { exportAirportMap } = await import('@/features/map/mapExport');
-      await exportAirportMap(
-        {
-          state,
-          flights: visibleMapFlights,
-          routes: visibleMapRoutes,
-          comparisonTrajectories: visibleComparisonTrajectories,
-          sourceEdges,
-          visibility: {
-            taxiways: effectiveShowTaxiways,
-            runways: effectiveShowRunways,
-            runwayInterfaces: effectiveShowRunwayInterfaces,
-            parking: effectiveShowParking,
-            intermediateNodes: effectiveShowIntermediateNodes,
-            sourceEdges: showSourceEdges,
-          },
-          colorByCluster: effectiveColorByCluster,
-          spreadRoutes: layers.spreadRoutes,
-        },
-        format,
-      );
-    } finally {
-      setExporting(false);
-    }
+      await exportAirportMap({ state: view.state, flights: view.flights, routes: view.routes ?? new Map(),
+        comparisonTrajectories: view.comparisonTrajectories ?? new Map(), sourceEdges: view.sourceEdges ?? null,
+        visibility: { taxiways: view.showTaxiways ?? true, runways: view.showRunways ?? true,
+          runwayInterfaces: view.showRunwayInterfaces ?? false, parking: view.showParking ?? true,
+          intermediateNodes: view.showIntermediateNodes ?? false, sourceEdges: view.showSourceEdges ?? false },
+        colorByCluster: view.colorByCluster ?? false, spreadRoutes: layers.spreadRoutes }, format);
+    } finally { setExporting(false); }
   };
-
-  return (
-    <section data-shortcut-context="map"
-      className={cn(
-        'main-view map-view absolute inset-0 h-full w-full',
-        !active && 'hidden',
-      )}
-    >
-      {(active || mapOpened) && <Suspense fallback={<div className="grid h-full place-items-center"><Spinner /></div>}>
-        <MapView
-          mapId="map"
-          state={state}
-          baseLayer={layers.base}
-          showTaxiways={effectiveShowTaxiways}
-          showRunways={effectiveShowRunways}
-          showRunwayInterfaces={effectiveShowRunwayInterfaces}
-          showSourceEdges={showSourceEdges}
-          sourceEdges={sourceEdges}
-          sourceEdgesInteractive={editorTool === 'derive' || editorTool === 'inspect'}
-          selectedSourceEdgeId={derive.activeSourceId}
-          showParking={effectiveShowParking}
-          showStandLabels={effectiveShowParking && layers.standLabels}
-          showIntermediateNodes={effectiveShowIntermediateNodes}
-          spreadRoutes={layers.spreadRoutes}
-          colorByCluster={effectiveColorByCluster}
-          zoomLocked={zoomLocked}
-          boxSelectEnabled={
-            editorTool === 'cluster' ||
-            editorTool === 'collapse' ||
-            (state.flight_mode && standAssignActive && standBoxSelectActive)
-          }
-          boxSelectSticky={
-            state.flight_mode && standAssignActive && standBoxSelectActive
-              ? true
-              : editorTool === 'cluster'
-                ? editor.clusterBoxSelect
-                : editor.collapseBoxSelect
-          }
-          selected={selectedFeatures}
-          highlightOverlays={highlightOverlays}
-          suppressIncidentHighlight={editor.dialog?.kind === 'collapse' || suppressIncidentHighlight}
-          drawPoints={editor.drawPoints}
-          previewOverlays={derive.preview ? derive.previewOverlays : editor.previewOverlays}
-          {...mapProjection}
-          focusFeatureRequest={focusFeatureRequest}
-          onFeature={handleMapFeature}
-          onSourceEdgeClick={derive.handleSourceEdgeClick}
-          onMapClick={(lng, lat) => {
-            if (!derive.handleMapClick(lng, lat)) void editor.handleMapClick(lng, lat);
-          }}
-          onBoxSelect={handleBoxSelect}
-          onComparisonFlightClick={key => {
-            routeInspectionActions.selectComparisonFlight(key);
-            const routeId = useRouteInspectionStore.getState().comparisonRouteId;
-            if (routeId) routeInspectionActions.inspectFlights(routeId);
-          }}
-          onFlightClick={key => {
-            onOpenLeftRail();
-            useFlightInspectionStore.getState().select(key);
-            mapActions.highlightFlight({ key });
-          }}
-          onRouteClick={routeId => {
-            onOpenLeftRail();
-            useRouteTableInspectionStore.getState().select(routeId);
-            mapActions.highlightRoute({ routeId });
-          }}
-        />
-      </Suspense>}
-      <MapToolbar
-        editing={graphEditing}
-        onEditing={onToggleEditing}
-        zoomLocked={zoomLocked}
-        onToggleZoomLocked={onToggleZoomLocked}
-        spreadRoutes={layers.spreadRoutes}
-        onToggleSpreadRoutes={onToggleSpreadRoutes}
-        exporting={exporting}
-        onExportImage={format => void handleExportImage(format)}
-      />
-      {!state.flight_mode && graphEditing && (
-        <ToolDock onResetSelection={() => { editor.reset(); derive.cancel(); }} />
-      )}
-      <SearchPanel avoidToolDock={!state.flight_mode && graphEditing} />
-      <SourceOverlapPicker
-        candidates={derive.overlapCandidates}
-        onSelect={derive.selectOverlapCandidate}
-        onClose={derive.clearOverlaps}
-      />
-      <EditorToolOverlay
-        collapseNodeIds={editor.collapseNodeIds}
-        collapseBoxSelect={editor.collapseBoxSelect}
-        clusterEdges={editor.clusterEdges}
-        standClusters={state.stand_clusters ?? []}
-        clusterBoxSelect={editor.clusterBoxSelect}
-        selectionCount={editor.selection.length}
-        drawPointCount={editor.drawPoints.length}
-        drawAddNodeMode={editor.drawAddNodeMode}
-        drawAeroway={editor.drawAeroway}
-        drawRef={editor.drawRef}
-        onDrawAddNodeModeChange={editor.setDrawAddNodeMode}
-        onDrawAerowayChange={editor.setDrawAeroway}
-        onDrawRefChange={editor.setDrawRef}
-        onCollapseBoxSelectChange={editor.setCollapseBoxSelect}
-        onPreviewCollapse={editor.previewCollapse}
-        onClusterBoxSelectChange={editor.setClusterBoxSelect}
-        onCreateCluster={editor.createCluster}
-        onAssignCluster={editor.assignCluster}
-        onUndoDrawPoint={editor.undoDrawPoint}
-        onFinishStubConnection={editor.finishStubConnection}
-        onReset={editor.reset}
-      />
-    </section>
-  );
+  return <section data-shortcut-context="map" className={cn('main-view map-view absolute inset-0 h-full w-full', !active && 'hidden')}>
+    {(active || opened) && <Suspense fallback={<div className="grid h-full place-items-center"><Spinner /></div>}>
+      <MapView {...view} />
+    </Suspense>}
+    {toolbar(exporting, format => void exportImage(format))}
+    {children}
+  </section>;
 });

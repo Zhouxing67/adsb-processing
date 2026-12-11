@@ -1,11 +1,6 @@
 apis:
-  graph@v1:
-    root: ./openapi/graph.json
+  workbench@v1:
+    root: ./openapi/workbench.json
     x-openapi-ts:
-      output: ./src/api/generated/graph.ts
-      immutable: true
-  flight@v1:
-    root: ./openapi/flight.json
-    x-openapi-ts:
-      output: ./src/api/generated/flight.ts
+      output: ./src/api/generated/workbench.ts
       immutable: true

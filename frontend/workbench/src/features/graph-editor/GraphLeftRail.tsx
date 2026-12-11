@@ -1,13 +1,14 @@
+import { SourceEdgesControl } from './SourceEdgesControl';
+import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import type { NodeId, WorkbenchState } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import type { MapHighlightState } from '@/features/map/types';
 import { cn } from '@/lib/utils';
-import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { Stack as Layers, Graph as Network } from '@phosphor-icons/react';
-import type { LayerSettings } from './Inspector';
-import { Inspector } from './Inspector';
-import type { AngleMeasureEdge } from './TopologyPanel';
-import { TopologyPanel } from './TopologyPanel';
+import type { LayerSettings } from '../surface/Inspector';
+import { Inspector } from '../surface/Inspector';
+import type { AngleMeasureEdge } from '../surface/TopologyPanel';
+import { TopologyPanel } from '../surface/TopologyPanel';
 
 interface GraphLeftRailProps {
   state: WorkbenchState;
@@ -40,7 +41,7 @@ export function GraphLeftRail({
   onReviewCluster,
   onLoadCollapse,
 }: GraphLeftRailProps) {
-  const topologyOpen = useEditorStore(store => store.topologyOpen);
+  const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const tab = topologyOpen ? 'topology' : 'layers';
   const title = tab === 'topology' ? '拓扑概览' : '机场网络与图层';
 
@@ -56,7 +57,8 @@ export function GraphLeftRail({
             state={state}
             layers={layers}
             onLayers={onLayers}
-            sourceEdgeCount={sourceEdgeCount}
+            sourceEdgesControl={<SourceEdgesControl checked={layers.sourceEdges} count={sourceEdgeCount}
+              onChange={sourceEdges => onLayers({ ...layers, sourceEdges })} />}
             activeClusterId={activeClusterId}
             onFocusCluster={onFocusCluster}
             embedded
@@ -100,7 +102,7 @@ export function GraphLeftRail({
                 'h-7 gap-1 px-1.5 text-xs [&_svg]:size-3.5',
                 !active && 'text-muted-foreground hover:text-foreground',
               )}
-              onClick={() => editorActions.setPanel({ panel: 'topologyOpen', value: item.key === 'topology' })}
+              onClick={() => surfaceBrowseActions.setPanel({ panel: 'topologyOpen', value: item.key === 'topology' })}
             >
               <Icon />
               <span>{item.label}</span>

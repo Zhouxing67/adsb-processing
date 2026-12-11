@@ -1,5 +1,5 @@
 import type { StandCluster } from '@/api/types';
-import { useGraphBusy, useGraphCommands } from '@/features/graph-editor/useGraphCommands';
+import { useSurfaceEditing } from './SurfaceEditing';
 import { Check, Crosshair, PencilSimple as Pencil, Trash as Trash2, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
@@ -38,8 +38,8 @@ export function StandClusterPanel({
   activeClusterId,
   onFocusCluster,
 }: StandClusterPanelProps) {
-  const graphBusy = useGraphBusy();
-  const { runGraphCommand } = useGraphCommands();
+  const editing = useSurfaceEditing();
+  const graphBusy = editing?.busy ?? false;
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftName, setDraftName] = useState('');
   const [pendingDelete, setPendingDelete] = useState<StandCluster | null>(null);
@@ -51,24 +51,26 @@ export function StandClusterPanel({
     }
   }, [clusters, editingId]);
 
+  canEdit = canEdit && editing !== null;
+
   const startRename = (cluster: StandCluster) => {
     setEditingId(cluster.c_id);
     setDraftName(cluster.name ?? '');
   };
 
   const commitRename = async (cId: number) => {
-    const result = await runGraphCommand('/api/stand-clusters/rename', {
+    const result = await editing?.runGraphCommand('/api/stand-clusters/rename', {
       c_id: cId,
       name: draftName.trim() || null,
     });
-    if (result !== null) {
+    if (result != null) {
       setEditingId(null);
       setDraftName('');
     }
   };
 
   const removeCluster = async (cId: number) => {
-    await runGraphCommand('/api/stand-clusters/delete', { c_id: cId });
+    await editing?.runGraphCommand('/api/stand-clusters/delete', { c_id: cId });
     if (editingId === cId) setEditingId(null);
     setPendingDelete(null);
   };

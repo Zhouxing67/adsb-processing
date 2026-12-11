@@ -1,34 +1,34 @@
+import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import type { EdgeProperties, GeoFeature, LineGeometry, SelectedFeature, StandCluster, WorkbenchState } from '@/api/types';
 import { formatClusterLabel, isNodeFeature, isParkingEdgeFeature, isSameEdge, matchClusterEdges } from '@/domain/features';
 import { MAP_OVERLAY_COLORS } from '@/domain/palette';
 import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
 import type { MapHighlightState, MapPreviewLine } from '@/features/map/types';
-import { editorActions } from '@/state/editor/useEditorStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
-import { routeInspectionActions } from '@/state/routes/useRouteInspectionStore';
-import { navigateTo } from '@/state/workbench/useNavigationStore';
 import { useMemo } from 'react';
 
 type EdgeFeature = GeoFeature<LineGeometry, EdgeProperties>;
 
 interface UseStandFocusActionsOptions {
   state: WorkbenchState | null;
-  splitView: boolean;
+  onShowMap?(): void;
   selectedFeature: SelectedFeature | null;
   reviewedClusterId: number | null;
   setReviewedClusterId(id: number | null): void;
   setMapHighlight(next: MapHighlightState): void;
   setRightOpen(open: boolean): void;
+  onInspectCluster?(): void;
 }
 
 export function useStandFocusActions({
   state,
-  splitView,
+  onShowMap,
   selectedFeature,
   reviewedClusterId,
   setReviewedClusterId,
   setMapHighlight,
   setRightOpen,
+  onInspectCluster,
 }: UseStandFocusActionsOptions) {
   const reviewedCluster: StandCluster | null = useMemo(
     () =>
@@ -70,8 +70,8 @@ export function useStandFocusActions({
       })),
     });
     if (matchedEdges.length > 0) {
-      editorActions.selectFeature({ value: matchedEdges[0], focus: true });
-      if (!splitView) navigateTo('map');
+      surfaceBrowseActions.selectFeature({ value: matchedEdges[0], focus: true });
+      onShowMap?.();
     }
     showStatus(statusText);
   };
@@ -100,8 +100,8 @@ export function useStandFocusActions({
       })),
     });
     if (matched.length > 0) {
-      editorActions.focusFeature(matched[0]);
-      if (!splitView) navigateTo('map');
+      surfaceBrowseActions.focusFeature(matched[0]);
+      onShowMap?.();
     }
     showStatus(
       matched.length
@@ -115,16 +115,14 @@ export function useStandFocusActions({
     const cluster = (state.stand_clusters ?? []).find(item => item.c_id === clusterId);
     if (!cluster) return;
     const matched = matchClusterEdges(state.edges.features, cluster);
-    routeInspectionActions.inspectFlights(null);
-    routeInspectionActions.setPanel({ panel: 'coverageOpen', value: false });
-    routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false });
+    onInspectCluster?.();
     setReviewedClusterId(clusterId);
     setMapHighlight(EMPTY_MAP_HIGHLIGHT);
-    editorActions.selectFeature({ value: null });
+    surfaceBrowseActions.selectFeature({ value: null });
     setRightOpen(true);
     if (matched.length > 0) {
-      editorActions.focusFeature(matched[0]);
-      if (state.flight_mode && !splitView) navigateTo('map');
+      surfaceBrowseActions.focusFeature(matched[0]);
+      onShowMap?.();
     }
     showStatus(
       matched.length
@@ -137,7 +135,7 @@ export function useStandFocusActions({
     if (clusterId === null || !state) {
       setReviewedClusterId(null);
       setMapHighlight(EMPTY_MAP_HIGHLIGHT);
-      editorActions.selectFeature({ value: null });
+      surfaceBrowseActions.selectFeature({ value: null });
       return;
     }
     const clusters = state.stand_clusters ?? [];
@@ -147,10 +145,10 @@ export function useStandFocusActions({
     const matched = matchClusterEdges(state.edges.features, cluster);
     setReviewedClusterId(clusterId);
     setMapHighlight(EMPTY_MAP_HIGHLIGHT);
-    editorActions.selectFeature({ value: null });
+    surfaceBrowseActions.selectFeature({ value: null });
     setRightOpen(true);
     if (matched.length > 0) {
-      editorActions.focusFeature(matched[0]);
+      surfaceBrowseActions.focusFeature(matched[0]);
     }
     showStatus(`机位聚类检查 ${index + 1} / ${clusters.length}，当前为 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`);
   };

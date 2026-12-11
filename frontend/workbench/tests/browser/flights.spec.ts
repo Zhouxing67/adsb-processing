@@ -686,3 +686,48 @@ test('N toggles observation numbers and a map point opens its table without chan
   await expect(table.locator('tbody tr').nth(1)).toHaveAttribute('data-current', 'true');
   await page.screenshot({ path: test.info().outputPath('observation-selection.png') });
 });
+
+
+test('flight workflow browses the surface without exposing graph editing commands', async ({ page }) => {
+  const graphCommands: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && /^\/api\/(undo|save|finish|update-node|update-edge|draw-connection|add-node|stand-clusters)(?:\/|$)/.test(path)) graphCommands.push(path);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '搜索', exact: true }).click();
+  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1');
+  await page.getByRole('button', { name: '选中', exact: true }).click();
+  await expect(page.locator('.details')).toBeVisible();
+  await expect(page.getByRole('button', { name: '编辑图', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '保存属性', exact: true })).toHaveCount(0);
+  await page.getByRole('tab', { name: '图层', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: /来源线/ })).toHaveCount(0);
+  expect(graphCommands).toEqual([]);
+});
+
+
+test('actual flight root restores and changes its split layout without loading graph editing', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('airport-workbench.map-split-width', '60'));
+  const scripts: string[] = [];
+  page.on('request', request => { if (request.resourceType() === 'script') scripts.push(request.url()); });
+  await page.goto('/');
+  const workspace = page.locator('.workspace');
+  await page.getByRole('button', { name: '地图', exact: true }).dragTo(workspace, { targetPosition: { x: 120, y: 240 } });
+  const handle = page.getByTestId('workspace-split-handle');
+  await expect(handle).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Number(localStorage.getItem('airport-workbench.map-split-width')))).toBeCloseTo(60, 0);
+  const box = await handle.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await expect(workspace).toHaveClass(/splitter-resizing/);
+  await page.mouse.move(box!.x + 50, box!.y + box!.height / 2);
+  await page.mouse.up();
+  await expect(workspace).not.toHaveClass(/splitter-resizing/);
+  await expect.poll(() => page.evaluate(() => Number(localStorage.getItem('airport-workbench.map-split-width')))).toBeGreaterThan(60);
+  await page.getByRole('button', { name: '地图', exact: true }).dragTo(page.getByRole('navigation', { name: '航班主视图' }));
+  await expect(handle).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '编辑图', exact: true })).toHaveCount(0);
+  expect(scripts.some(url => /\/GraphWorkspace[-.]/.test(url))).toBe(false);
+});

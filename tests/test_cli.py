@@ -106,20 +106,20 @@ def test_surface_edit_rejects_existing_output_without_force(tmp_path: Path):
     assert "Output already exists" in result.output
 
 
-def test_surface_edit_dispatches_to_open_workbench(tmp_path: Path, monkeypatch):
+def test_surface_edit_dispatches_to_open_graph_workbench(tmp_path: Path, monkeypatch):
     graph_file = tmp_path / "zbaa_final.json"
     graph_file.write_text("{}", encoding="utf-8")
     recorded: dict[str, Any] = {}
 
     monkeypatch.setattr(surface_cli, "load_graph", lambda path: ("graph", path))
 
-    import airport_workbench
+    import airport_workbench.graph.server as graph_server
 
-    def fake_open_workbench(graph, **kwargs):
+    def fake_open_graph_workbench(graph, **kwargs):
         recorded["graph"] = graph
         recorded.update(kwargs)
 
-    monkeypatch.setattr(airport_workbench, "open_workbench", fake_open_workbench)
+    monkeypatch.setattr(graph_server, "open_graph_workbench", fake_open_graph_workbench)
 
     result = runner.invoke(
         app,
@@ -167,10 +167,10 @@ def test_surface_export_od_dispatches_to_repository(tmp_path: Path, monkeypatch)
         graph_path=graph_file,
         database=SimpleNamespace(dsn="postgresql://test"),
     )
-    monkeypatch.setattr(surface_cli, "load_settings", lambda: settings)
+    monkeypatch.setattr("config.load_settings", lambda: settings)
     monkeypatch.setattr(surface_cli, "load_graph", lambda path: ("loaded", path))
-    monkeypatch.setattr(surface_cli, "PostgresConnection", FakeConnection)
-    monkeypatch.setattr(surface_cli, "AirportOdRepository", FakeRepo)
+    monkeypatch.setattr("db.PostgresConnection", FakeConnection)
+    monkeypatch.setattr("route_library.AirportOdRepository", FakeRepo)
 
     result = runner.invoke(app, ["surface", "export-od", "--append"])
     assert result.exit_code == 0
@@ -344,3 +344,12 @@ def test_routes_import_exits_without_wiping_candidates_when_no_match_results(
     assert result.exit_code == 2
     assert "wiped" not in called
     assert "closed" in called
+
+
+@pytest.mark.parametrize(
+    "typo,expected", [("surfac", "surface"), ("matc", "match"), ("route", "routes")],
+)
+def test_root_command_typos_keep_suggestions(typo: str, expected: str) -> None:
+    result = runner.invoke(app, [typo])
+    assert result.exit_code == 2
+    assert f"Did you mean '{expected}'?" in result.output

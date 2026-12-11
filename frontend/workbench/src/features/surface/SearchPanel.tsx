@@ -1,3 +1,4 @@
+import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import type { EdgeProperties, GeoFeature, LineGeometry, SelectedFeature } from '@/api/types';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
@@ -9,7 +10,6 @@ import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Label } from '@/components/ui/label';
 import { formatEdgeId, isNodeFeature, isParkingEdgeFeature, isSameEdge } from '@/domain/features';
 import { cn } from '@/lib/utils';
-import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import { Crosshair, X } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -22,8 +22,8 @@ interface SearchPanelProps {
 }
 
 export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
-  const searchOpen = useEditorStore(store => store.searchOpen);
-  const selectedFeature = useEditorStore(store => store.selected);
+  const searchOpen = useSurfaceBrowseStore(store => store.searchOpen);
+  const selectedFeature = useSurfaceBrowseStore(store => store.selected);
   const workbenchState = useWorkbenchState();
   const [query, setQuery] = useState('');
   const [stand, setStand] = useState('');
@@ -36,7 +36,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
       {
         key: 'Escape',
         allowInInput: true,
-        onTrigger: () => editorActions.setPanel({ panel: 'searchOpen', value: false }),
+        onTrigger: () => surfaceBrowseActions.setPanel({ panel: 'searchOpen', value: false }),
       },
     ],
     { scope: 'dialog', enabled: searchOpen },
@@ -46,7 +46,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
 
   const select = (feature: SelectedFeature | undefined, label: string) => {
     setMatchedEdges([]);
-    if (feature) editorActions.selectFeature({ value: feature, focus: true });
+    if (feature) surfaceBrowseActions.selectFeature({ value: feature, focus: true });
     else showStatus(`未找到 ${label}`);
   };
 
@@ -57,7 +57,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
       return;
     }
     const sorted = [...matches].sort((a, b) => a.properties.key - b.properties.key);
-    editorActions.selectFeature({ value: sorted[0], focus: true });
+    surfaceBrowseActions.selectFeature({ value: sorted[0], focus: true });
     if (sorted.length > 1) {
       setMatchedEdges(sorted);
       showStatus(`找到 ${sorted.length} 条平行边（${label}），可在搜索面板中逐条切换`);
@@ -150,7 +150,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
           variant="ghost"
           size="icon-xs"
           label="关闭搜索面板"
-          onClick={() => editorActions.setPanel({ panel: 'searchOpen', value: false })}
+          onClick={() => surfaceBrowseActions.setPanel({ panel: 'searchOpen', value: false })}
         >
           <X className="h-4 w-4" />
         </IconActionButton>
@@ -239,7 +239,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
                     'h-auto w-full flex-col items-stretch gap-0.5 rounded-md border px-2 py-1.5 text-left font-normal',
                     active ? 'border-primary/50 bg-primary/5' : 'border-border/60 hover:border-primary/40',
                   )}
-                  onClick={() => editorActions.selectFeature({ value: edge, focus: true })}
+                  onClick={() => surfaceBrowseActions.selectFeature({ value: edge, focus: true })}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-medium text-foreground tabular-nums">

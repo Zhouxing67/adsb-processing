@@ -221,8 +221,8 @@ class FlightWorkbench:
         return set(self.flight_database.catalogue.query_flight_keys(include_keys=flight_keys))
 
     def close(self) -> None:
+        """Stop owned matching resources; the caller retains ownership of the database."""
         self.match_tasks.close()
-        self.flight_database.close()
 
     def submit(self, flight_keys: Sequence[str], *, force: bool = False) -> dict[str, Any]:
         return self.match_tasks.submit(flight_keys, force=force)

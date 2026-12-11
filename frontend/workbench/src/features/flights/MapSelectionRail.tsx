@@ -1,4 +1,4 @@
-import { useMapViewStore, selectMapCategory as setTab } from '@/state/map/useMapViewStore';
+import { useMapViewStore, selectMapCategory as setTab } from '@/state/flights/useMapViewStore';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { shortcutHint } from '@/domain/shortcuts';
@@ -21,8 +21,8 @@ import { InspectionStepper, InspectionSourceSwitch, MapRailFooter } from '@/comp
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { isParkingEdgeFeature } from '@/domain/features';
-import type { LayerSettings } from '@/features/graph-editor/Inspector';
-import { Inspector } from '@/features/graph-editor/Inspector';
+import type { LayerSettings } from '@/features/surface/Inspector';
+import { Inspector } from '@/features/surface/Inspector';
 import { FLOW_CORRIDOR_THRESHOLD } from '@/features/map/pathOverlay';
 import { useRailInspection } from '@/features/map/useRailInspection';
 import { cn } from '@/lib/utils';

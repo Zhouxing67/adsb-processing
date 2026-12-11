@@ -12,7 +12,6 @@ from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
-from airport_workbench.app import create_app
 from airport_workbench.flights import (
     CataloguePageOutOfRange,
     FlightFilter,
@@ -20,6 +19,7 @@ from airport_workbench.flights import (
 from airport_workbench.flights import (
     FlightWorkbench as DatabaseFlightWorkbench,
 )
+from airport_workbench.flights.application import create_flight_app
 from airport_workbench.graph.editor import EditorSession
 from flight import Flight
 from flight.database import database_flight_key
@@ -349,7 +349,7 @@ def test_real_path_and_nan_fields_serialize_through_all_endpoints(monkeypatch) -
             return Path(self.graph, [("1", "2", 0)])
 
     monkeypatch.setattr("match_pipeline.runner.Matcher", FakeMatcher)
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
 
     with TestClient(app) as client:
         statuses = client.get("/api/matches").json()
@@ -460,7 +460,7 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
         graph.add_node("2", pos=(116.001, 40.001))
         graph.add_edge("1", "2", geometry=LineString([(116.0, 40.0), (116.001, 40.001)]))
         editor = EditorSession(AirportGraph(graph, Proj("EPSG:32650")))
-        with TestClient(create_app(editor, flight_database=store)) as client:
+        with TestClient(create_flight_app(editor.airport_graph, flight_database=store)) as client:
             response = client.patch(f"/api/flights/{arrival}/stand", json={"stand_position": None})
             assert response.status_code == 204
             assert client.get("/api/flight-selection", params={"stands": ""}).json()["count"] == 2
@@ -671,7 +671,9 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
         empty_key = database_flight_key("arrival", "empty-arr")
 
         editor = EditorSession(airport_graph)
-        with TestClient(create_app(editor, flight_database=workbench.flight_database)) as client:
+        with TestClient(
+            create_flight_app(editor.airport_graph, flight_database=workbench.flight_database)
+        ) as client:
             invalid_resp = client.get("/api/flights", params={"invalid_stand_only": "true"})
             assert invalid_resp.status_code == 200
             assert invalid_resp.json()["graph_stand_options"] == ["201A", "202B"]
@@ -881,7 +883,9 @@ def test_batch_loading_is_read_only_and_load_failure_settles_task(monkeypatch):
 @pytest.mark.parametrize("movement", ["departure", "arrival"])
 @pytest.mark.parametrize("first_field", ["stand", "runway"])
 def test_od_completion_writes_both_endpoints_and_undo_is_field_scoped(movement, first_field):
-    wb = FlightWorkbench(SmallGraph(), [flight_with_points("complete", 3)], movement_types=[movement])
+    wb = FlightWorkbench(
+        SmallGraph(), [flight_with_points("complete", 3)], movement_types=[movement]
+    )
     key = database_flight_key(movement, "complete")
     graph = wb.match_tasks.graph_id
     try:
@@ -892,7 +896,9 @@ def test_od_completion_writes_both_endpoints_and_undo_is_field_scoped(movement, 
         )])
         def review(field, action):
             c = next(c for c in wb.review_candidates([key])[key] if c["field"] == field)
-            return wb.review_od([{"flight_key": key, "field": field, "token": c["token"]}], action, bulk=False)
+            return wb.review_od(
+                [{"flight_key": key, "field": field, "token": c["token"]}], action, bulk=False
+            )
 
         second_field = "runway" if first_field == "stand" else "stand"
         assert review(first_field, "accepted") == 1
@@ -951,9 +957,12 @@ def test_compatible_flight_filters_remain_available(criteria):
 
 def test_legacy_od_migration_writes_accepted_values_before_dropping_view():
     from pathlib import Path as FilePath
+
     from sqlalchemy import text
 
-    wb = FlightWorkbench(SmallGraph(), [flight_with_points("legacy", 3)], movement_types=["arrival"])
+    wb = FlightWorkbench(
+        SmallGraph(), [flight_with_points("legacy", 3)], movement_types=["arrival"]
+    )
     key = database_flight_key("arrival", "legacy")
     graph = wb.match_tasks.graph_id
     root = FilePath(__file__).resolve().parents[1]
@@ -963,17 +972,30 @@ def test_legacy_od_migration_writes_accepted_values_before_dropping_view():
             "runway": {"action": "accepted", "value": "09", "graph_id": graph, "evidence": "old"},
         }
         with wb.flight_database.postgres.session(write=True) as session:
-            session.execute(text("UPDATE public.flights SET stand = '', od_review = CAST(:review AS jsonb)"),
-                            {"review": json.dumps(decisions)})
-            session.connection().exec_driver_sql((root / "sql/schema/test_fixtures/legacy_od_candidates.sql").read_text(encoding="utf-8"))
+            session.execute(
+                text("UPDATE public.flights SET stand = '', od_review = CAST(:review AS jsonb)"),
+                {"review": json.dumps(decisions)},
+            )
+            session.connection().exec_driver_sql(
+                (root / "sql/schema/test_fixtures/legacy_od_candidates.sql").read_text(
+                    encoding="utf-8"
+                )
+            )
         with wb.flight_database.postgres.session(write=True) as session:
-            session.connection().exec_driver_sql((root / "sql/schema/migrate_od_completion.sql").read_text(encoding="utf-8"))
+            session.connection().exec_driver_sql(
+                (root / "sql/schema/migrate_od_completion.sql").read_text(encoding="utf-8")
+            )
         row = wb.catalogue()["items"][0]
         assert row["stand_position"] == "010" and row["runway"] == "09"
         reviews = wb.review_candidates([key])[key]
         assert len(reviews) == 2 and all(c["state"] == "accepted" for c in reviews)
         stand = next(c for c in reviews if c["field"] == "stand")
-        assert wb.review_od([{"flight_key": key, "field": "stand", "token": stand["token"]}], "undo", bulk=False) == 1
+        assert (
+            wb.review_od(
+                [{"flight_key": key, "field": "stand", "token": stand["token"]}], "undo", bulk=False
+            )
+            == 1
+        )
         assert wb.catalogue()["items"][0]["stand_position"] == ""
         with wb.flight_database.postgres.session() as session:
             assert session.scalar(text("SELECT to_regclass('public.flight_od_candidates')")) is None
@@ -983,8 +1005,21 @@ def test_legacy_od_migration_writes_accepted_values_before_dropping_view():
 
 
 def test_no_label_conflict_requires_explicit_assessment_and_filters_before_pagination():
-    ids = ["clear", "failed-clear", "conflict", "unknown", "no-path", "incomplete", "no-list", "unmatched"]
-    wb = FlightWorkbench(SmallGraph(), [flight_with_points(i, 3) for i in ids], movement_types=["departure"] * len(ids))
+    ids = [
+        "clear",
+        "failed-clear",
+        "conflict",
+        "unknown",
+        "no-path",
+        "incomplete",
+        "no-list",
+        "unmatched",
+    ]
+    wb = FlightWorkbench(
+        SmallGraph(),
+        [flight_with_points(i, 3) for i in ids],
+        movement_types=["departure"] * len(ids),
+    )
     try:
         for identifier, status, diagnostics in [
             ("clear", "success", {"phase1_result": "accepted", "conflicts": []}),
@@ -995,14 +1030,22 @@ def test_no_label_conflict_requires_explicit_assessment_and_filters_before_pagin
             ("incomplete", "success", {"phase1_result": "incomplete_od", "conflicts": []}),
             ("no-list", "success", {"phase1_result": "accepted"}),
         ]:
-            _seed_match_result(wb, database_flight_key("departure", identifier), status=status, diagnostics=diagnostics)
+            _seed_match_result(
+                wb,
+                database_flight_key("departure", identifier),
+                status=status,
+                diagnostics=diagnostics,
+            )
         filters = FlightFilter(conflict_type="none")
         assert wb.catalogue(filters, page_size=1)["total"] == 2
         assert len(wb.catalogue(filters, page_size=1)["items"]) == 1
         assert set(wb.filtered_keys(filters)["flight_keys"]) == {
-            database_flight_key("departure", "clear"), database_flight_key("departure", "failed-clear"),
+            database_flight_key("departure", "clear"),
+            database_flight_key("departure", "failed-clear"),
         }
-        assert wb.filtered_keys(FlightFilter(conflict_type="none", status="failed"))["flight_keys"] == [database_flight_key("departure", "failed-clear")]
+        assert wb.filtered_keys(FlightFilter(conflict_type="none", status="failed"))[
+            "flight_keys"
+        ] == [database_flight_key("departure", "failed-clear")]
         with pytest.raises(ValueError, match="标签冲突不能与未匹配组合"):
             wb.filtered_keys(FlightFilter(conflict_type="none", status="unmatched"))
     finally:
@@ -1035,7 +1078,7 @@ def test_observation_delete_is_exact_and_updates_summary() -> None:
     workbench = FlightWorkbench(SmallGraph(), [flight_with_points("edit", 6)])
     key = _all_keys(workbench)[0]
     rows = workbench.detail(key)["observations"]
-    client = TestClient(create_app(EditorSession(SmallGraph()), flight_database=workbench.flight_database))
+    client = TestClient(create_flight_app(SmallGraph(), flight_database=workbench.flight_database))
     url = f"/api/flights/{key}/observations/{rows[0]['observation_id']}"
     assert client.delete(url).status_code == 204
     updated = workbench.detail(key)
@@ -1079,7 +1122,12 @@ def test_observation_duplicate_timestamps_keep_order_and_delete_one_copy() -> No
     detail = workbench.detail(key)
     assert detail["observation_total"] == 5
     assert detail["summary"]["effective_point_count"] == 1
-    assert [row["observation_id"] for row in detail["observations"]] == [ids[0], ids[5], ids[1], *ids[3:5]]
+    assert [row["observation_id"] for row in detail["observations"]] == [
+        ids[0],
+        ids[5],
+        ids[1],
+        *ids[3:5],
+    ]
     workbench.close()
 
 

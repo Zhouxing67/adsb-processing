@@ -2,6 +2,7 @@ import './register-typescript.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+const { surfaceBrowseActions, useSurfaceBrowseStore } = await import('../src/state/map/useSurfaceBrowseStore.ts');
 const { editorActions, useEditorStore } = await import('../src/state/editor/useEditorStore.ts');
 const { routeInspectionActions, useRouteInspectionStore } = await import('../src/state/routes/useRouteInspectionStore.ts');
 const { navigateTo, useNavigationStore } = await import('../src/state/workbench/useNavigationStore.ts');
@@ -13,7 +14,7 @@ const { useFlightInspectionStore } = await import('../src/state/flights/useFligh
 const { useRouteTableInspectionStore } = await import('../src/state/routes/useRouteTableInspectionStore.ts');
 
 function reset(t) {
-  for (const store of [useEditorStore, useRouteInspectionStore, useNavigationStore, useMapLayerStore, useStatusStore, useFlightInspectionStore, useRouteTableInspectionStore]) {
+  for (const store of [useSurfaceBrowseStore, useEditorStore, useRouteInspectionStore, useNavigationStore, useMapLayerStore, useStatusStore, useFlightInspectionStore, useRouteTableInspectionStore]) {
     store.setState(store.getInitialState(), true);
     t.after(() => store.setState(store.getInitialState(), true));
   }
@@ -26,12 +27,12 @@ test('navigation and route inspection do not update editor state; selection keep
   routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true });
   assert.equal(useEditorStore.getState(), initialEditor);
   const feature = { geometry: { type: 'Point', coordinates: [116, 40] }, properties: { id: '1' } };
-  editorActions.selectFeature({ value: feature, focus: true });
-  editorActions.focusFeature(feature);
-  assert.equal(useEditorStore.getState().focusFeatureRequest.seq, 2);
-  assert.equal(useEditorStore.getState().detailsOpen, true);
+  surfaceBrowseActions.selectFeature({ value: feature, focus: true });
+  surfaceBrowseActions.focusFeature(feature);
+  assert.equal(useSurfaceBrowseStore.getState().focusFeatureRequest.seq, 2);
+  assert.equal(useSurfaceBrowseStore.getState().detailsOpen, true);
   editorActions.cancelConflict();
-  assert.equal(useEditorStore.getState().selected, null);
+  assert.equal(useSurfaceBrowseStore.getState().selected, null);
   assert.equal(useEditorStore.getState().graphConflictVersion, 1);
   assert.equal(useNavigationStore.getState().view, 'routes');
 });
@@ -105,4 +106,16 @@ test('comparison store keeps only selected keys and toggles do not depend on res
   assert.equal(useRouteInspectionStore.getState().comparisonRouteId, null);
   assert.equal('comparisonTrajectories' in useRouteInspectionStore.getState(), false);
   assert.equal('routeAnomalyResult' in useRouteInspectionStore.getState(), false);
+});
+
+
+test('surface browsing does not mutate editing state or mark the graph dirty', t => {
+  reset(t);
+  const before = useEditorStore.getState();
+  surfaceBrowseActions.setPanel({ panel: 'topologyOpen', value: true });
+  surfaceBrowseActions.setPanel({ panel: 'searchOpen', value: true });
+  surfaceBrowseActions.selectFeature({ value: { geometry: { type: 'Point', coordinates: [116, 40] }, properties: { id: '1' } }, focus: true });
+  assert.equal(useEditorStore.getState(), before);
+  assert.equal(useSurfaceBrowseStore.getState().detailsOpen, true);
+  assert.equal(useSurfaceBrowseStore.getState().focusFeatureRequest.seq, 1);
 });

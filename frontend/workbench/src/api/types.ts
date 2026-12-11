@@ -1,50 +1,49 @@
-import type { components as GraphApi } from './generated/graph';
-import type { components as FlightApi } from './generated/flight';
+import type { components as Api } from './generated/workbench';
 
-export type PointGeometry = GraphApi['schemas']['PointGeometry'];
-export type LineGeometry = GraphApi['schemas']['LineStringGeometry'];
-export type GeoJsonFeatureCollection = FlightApi['schemas']['GeoJsonFeatureCollection'];
+export type PointGeometry = Api['schemas']['PointGeometry'];
+export type LineGeometry = Api['schemas']['LineStringGeometry'];
+export type GeoJsonFeatureCollection = Api['schemas']['GeoJsonFeatureCollection'];
 export interface GeoFeature<G, P = Record<string, unknown>> { type: 'Feature'; geometry: G; properties: P }
 
-export type ODCandidate = FlightApi['schemas']['ODCandidate'];
-export type ODReviewRequest = FlightApi['schemas']['ODReviewRequest'];
-export type NodeId = GraphApi['schemas']['NodeIdField'];
-export type EdgeIdentity = GraphApi['schemas']['EdgeIdentity'];
-export type NodeProperties = GraphApi['schemas']['NodeProperties'];
-export type EdgeProperties = GraphApi['schemas']['EdgeProperties'];
-export type SourceEdgeFeature = GraphApi['schemas']['SourceEdgeFeature'];
-export type SourceEdgeFeatureCollection = GraphApi['schemas']['SourceEdgeFeatureCollection'];
-export type SourceEdgesResponse = GraphApi['schemas']['SourceEdgesResponse'];
-export type DeriveSourcePreview = GraphApi['schemas']['DeriveSourcePreviewResponse'];
-export type DeriveEndpointPreview = GraphApi['schemas']['DeriveEndpointPreviewResponse'];
-export type DeriveEndpointSpec = GraphApi['schemas']['DeriveEndpointSpecRequest'];
-export type StandCluster = GraphApi['schemas']['StandClusterResponse'];
-export type WorkbenchState = GraphApi['schemas']['WorkbenchStateResponse'];
-export type FlightItem = FlightApi['schemas']['FlightCatalogueItemResponse'];
-export type FlightCatalogue = FlightApi['schemas']['FlightCatalogueResponse'];
-export type FlightGeometry = FlightApi['schemas']['FlightGeometryResponse'];
-export type FlightGeometryBatchResponse = FlightApi['schemas']['FlightGeometryBatchResponse'];
+export type ODCandidate = Api['schemas']['ODCandidate'];
+export type ODReviewRequest = Api['schemas']['ODReviewRequest'];
+export type NodeId = Api['schemas']['NodeIdField'];
+export type EdgeIdentity = Api['schemas']['EdgeIdentity'];
+export type NodeProperties = Api['schemas']['NodeProperties'];
+export type EdgeProperties = Api['schemas']['EdgeProperties'];
+export type SourceEdgeFeature = Api['schemas']['SourceEdgeFeature'];
+export type SourceEdgeFeatureCollection = Api['schemas']['SourceEdgeFeatureCollection'];
+export type SourceEdgesResponse = Api['schemas']['SourceEdgesResponse'];
+export type DeriveSourcePreview = Api['schemas']['DeriveSourcePreviewResponse'];
+export type DeriveEndpointPreview = Api['schemas']['DeriveEndpointPreviewResponse'];
+export type DeriveEndpointSpec = Api['schemas']['DeriveEndpointSpecRequest'];
+export type StandCluster = Api['schemas']['StandClusterResponse'];
+export type WorkbenchState = Api['schemas']['WorkbenchStateResponse'];
+export type FlightItem = Api['schemas']['FlightCatalogueItemResponse'];
+export type FlightCatalogue = Api['schemas']['FlightCatalogueResponse'];
+export type FlightGeometry = Api['schemas']['FlightGeometryResponse'];
+export type FlightGeometryBatchResponse = Api['schemas']['FlightGeometryBatchResponse'];
 export interface MapFlightEntry {
   geometry: FlightGeometry; label: string; slot: number;
   trajectoryVisible: boolean; pathVisible: boolean;
 }
-export type FlightDetail = FlightApi['schemas']['FlightDetailResponse'];
-export type MatchStatus = FlightApi['schemas']['MatchStatusResponse'];
-export type RouteItem = FlightApi['schemas']['RouteItemResponse'];
-export type RouteList = FlightApi['schemas']['RouteListResponse'];
-export type RouteCoverage = FlightApi['schemas']['RouteCoverageResponse'];
-export type DetectRouteAnomaliesRequest = Partial<FlightApi['schemas']['DetectRouteAnomaliesRequest']>;
-export type RouteAnomalyResult = FlightApi['schemas']['DetectRouteAnomaliesResponse'];
-export type RouteAnomalyItem = FlightApi['schemas']['RouteAnomalyItemResponse'];
-export type BatchRouteReviewResponse = FlightApi['schemas']['BatchUpdateRouteReviewResponse'];
-export type RouteGeometry = FlightApi['schemas']['RouteGeometryResponse'];
-export type CompactRouteBatchResponse = FlightApi['schemas']['CompactRouteBatchResponse'];
-export type RouteFlights = FlightApi['schemas']['RouteFlightsResponse'];
-export type RouteReviewUpdate = FlightApi['schemas']['UpdateRouteReviewRequest'];
-export type ImportRoutesRequest = FlightApi['schemas']['ImportMatchesToRouteLibraryRequest'];
-export type ImportRoutesSummary = FlightApi['schemas']['ImportRoutesSummaryResponse'];
-export type MatchIssueList = FlightApi['schemas']['MatchIssueListResponse'];
-export type MatchIssueMutation = FlightApi['schemas']['MatchIssueMutationResponse'];
+export type FlightDetail = Api['schemas']['FlightDetailResponse'];
+export type MatchStatus = Api['schemas']['MatchStatusResponse'];
+export type RouteItem = Api['schemas']['RouteItemResponse'];
+export type RouteList = Api['schemas']['RouteListResponse'];
+export type RouteCoverage = Api['schemas']['RouteCoverageResponse'];
+export type DetectRouteAnomaliesRequest = Partial<Api['schemas']['DetectRouteAnomaliesRequest']>;
+export type RouteAnomalyResult = Api['schemas']['DetectRouteAnomaliesResponse'];
+export type RouteAnomalyItem = Api['schemas']['RouteAnomalyItemResponse'];
+export type BatchRouteReviewResponse = Api['schemas']['BatchUpdateRouteReviewResponse'];
+export type RouteGeometry = Api['schemas']['RouteGeometryResponse'];
+export type CompactRouteBatchResponse = Api['schemas']['CompactRouteBatchResponse'];
+export type RouteFlights = Api['schemas']['RouteFlightsResponse'];
+export type RouteReviewUpdate = Api['schemas']['UpdateRouteReviewRequest'];
+export type ImportRoutesRequest = Api['schemas']['ImportMatchesToRouteLibraryRequest'];
+export type ImportRoutesSummary = Api['schemas']['ImportRoutesSummaryResponse'];
+export type MatchIssueList = Api['schemas']['MatchIssueListResponse'];
+export type MatchIssueMutation = Api['schemas']['MatchIssueMutationResponse'];
 export interface MapRouteEntry {
   geometry: RouteGeometry; label: string; slot: number; visible: boolean;
 }
@@ -56,3 +55,6 @@ export interface RouteComparisonTrajectory {
   slot: number;
   geometry: FlightGeometry;
 }
+
+export type SharpTurnIssue = Api['schemas']['SharpTurnIssueResponse'];
+export type ComplexJunctionCluster = Api['schemas']['ComplexJunctionClusterResponse'];

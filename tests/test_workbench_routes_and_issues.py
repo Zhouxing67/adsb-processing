@@ -12,9 +12,8 @@ from pyproj import Proj
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
-from airport_workbench.app import create_app
 from airport_workbench.flights import FlightFilter, FlightWorkbench
-from airport_workbench.graph.editor import EditorSession
+from airport_workbench.flights.application import create_flight_app
 from flight import Flight
 from flight.catalogue import FlightMatchStatusFilter
 from flight.match_issues import MatchIssueRepository
@@ -69,7 +68,7 @@ def test_route_library_endpoints_list_geometry_review_and_import():
     airport_graph = _mini_graph()
     store = _single_flight_db()
     routes = RouteLibraryRepository(store.postgres)
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
 
     with TestClient(app) as client:
         empty = client.get("/api/routes").json()
@@ -165,7 +164,7 @@ def test_clear_graph_routes_preserves_other_graphs_and_flight_matches():
         [entry, historical, rejected],
         flight_matches=[RouteFlightMatch(entry.route_id, "departure", "F1")],
     )
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         assert routes.count_graph(entry.graph_id) == 2
         assert routes.count_graph(historical.graph_id) == 1
@@ -204,7 +203,7 @@ def test_route_review_preserves_notes_unless_explicitly_cleared(batch):
         note="原备注",
     )
     routes.upsert_routes([route])
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         for patch, expected in [
             ({"status": "verified"}, "原备注"),
@@ -249,7 +248,7 @@ def test_route_review_preserves_notes_unless_explicitly_cleared(batch):
 def test_match_issue_mutation_rolls_back_if_response_list_fails(monkeypatch, remove):
     airport_graph = _mini_graph()
     store = _single_flight_db()
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         flight_key = client.get("/api/flights").json()["items"][0]["flight_key"]
         if remove:
@@ -284,7 +283,7 @@ def test_route_interface_options_and_multiselect_match_route_selection():
         for node in ("12", "34", "56")
     ]
     RouteLibraryRepository(store.postgres).upsert_routes(routes)
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         params = [("runway_interface_nodes", "12"), ("runway_interface_nodes", "56")]
         listing = client.get("/api/routes", params=params).json()
@@ -355,7 +354,7 @@ def test_route_coverage_endpoint_computes_fine_and_cluster_coverage():
             ),
         ]
     )
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         cov = client.get("/api/routes/coverage").json()
         # 2 stands ("009", "010") x 2 runways ("01", "19") x 2 movements = 8 total ODs
@@ -443,7 +442,7 @@ def test_route_anomaly_detection_flags_obvious_anomalies_without_false_positives
     )
     routes.upsert_routes([normal_clean, normal_pushback, loop_anomaly])
 
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         res = client.post(
             "/api/routes/detect-anomalies",
@@ -490,7 +489,7 @@ def test_match_issues_archive_filter_remove_and_aggregate_polling():
     airport_graph = _mini_graph()
     store = _single_flight_db()
     store.issues.add([("departure", "missing-flight", "旧记录", None)])
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
 
     with TestClient(app) as client:
         flight_key = client.get("/api/flights").json()["items"][0]["flight_key"]
@@ -666,7 +665,7 @@ def test_route_and_flight_sorting_and_route_flights_traceability():
         ],
     )
 
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         by_points_desc = client.get(
             "/api/flights", params={"sort_by": "point_count", "sort_dir": "desc"}
@@ -909,7 +908,7 @@ def test_rejected_route_filter_and_manual_issue_independence():
     )
     store.issues.add([("departure", "F1", "人工归档", route_a.graph_id)])
     original_issues = store.issues.list_all()
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
 
     def assert_filtered(client, expected_ids):
         params = {"rejected_routes_only": True}
@@ -988,7 +987,7 @@ def test_rejected_route_filter_and_manual_issue_independence():
             )
         ],
     )
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         assert_filtered(client, [])
 
@@ -1132,7 +1131,7 @@ def test_catalogue_options_read_current_database_values_without_refresh_cache():
 
     airport_graph = _mini_graph()
     store = _single_flight_db()
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         initial = client.get("/api/flights").json()
         flight_key = initial["items"][0]["flight_key"]
@@ -1199,7 +1198,7 @@ def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
 
     monkeypatch.setattr("match_pipeline.runner.Matcher", BlockingMatcher)
 
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         flight_key = client.get("/api/flights").json()["items"][0]["flight_key"]
         sub = client.post("/api/matches", json={"flight_keys": [flight_key], "force": True})
@@ -1242,7 +1241,7 @@ def test_workbench_hides_historical_routes_and_matches_without_deleting_them():
     routes.upsert_routes(
         [historical], flight_matches=[RouteFlightMatch(historical.route_id, "departure", "F1")]
     )
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         listed = client.get("/api/routes").json()
         assert listed["total"] == 1
@@ -1273,7 +1272,9 @@ def test_workbench_hides_historical_routes_and_matches_without_deleting_them():
         filters = {"route_id": historical.route_id}
         assert client.get("/api/flights", params=filters).json()["total"] == 0
         assert client.get("/api/flight-selection", params=filters).json()["count"] == 0
-        assert client.get("/api/flights", params={"rejected_routes_only": True}).json()["total"] == 0
+        assert (
+            client.get("/api/flights", params={"rejected_routes_only": True}).json()["total"] == 0
+        )
     stored = routes.get(historical.route_id)
     assert stored is not None and stored.status == RouteStatus.REJECTED
     assert store.match_results.get_by_keys(historical.graph_id, [key])[key].status == "success"

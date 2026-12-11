@@ -1,8 +1,8 @@
-import { useMapViewStore } from '@/state/map/useMapViewStore';
+import { useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
+import { useMapViewStore } from '@/state/flights/useMapViewStore';
 import { useRef } from 'react';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { inspectionNavigation, shortcut } from '@/features/shared/inspectionShortcuts';
-import { useEditorStore } from '@/state/editor/useEditorStore';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
@@ -16,7 +16,7 @@ interface Queue {
   select(key: string): void; focus(key: string): void; showAll(): void; stop(): void; changePage(delta: -1 | 1): void;
 }
 export function useRouteInspectionShortcuts(queue: Queue, controller: ReturnType<typeof useRouteLibraryController>) {
-  const topologyOpen = useEditorStore(store => store.topologyOpen);
+  const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const { loadRoute } = useMapEntries();
   const busy = useRef(false);
   const keys = queue.keys;

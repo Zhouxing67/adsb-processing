@@ -1,22 +1,17 @@
-import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
+import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import type { EdgeProperties, GeoFeature, LineGeometry, SourceEdgeFeature, StandCluster, WorkbenchState } from '@/api/types';
 import { formatClusterLabel } from '@/domain/features';
 import { DeriveSourcePanel } from '@/features/graph-editor/DeriveSourcePanel';
-import { FeatureDetails } from '@/features/graph-editor/FeatureDetails';
+import { FeatureDetails } from '@/features/surface/FeatureDetails';
 import { GraphDialog } from '@/features/graph-editor/GraphDialog';
-import { SourceEdgeDetails } from '@/features/graph-editor/SourceEdgeDetails';
-import { StandClusterReviewPanel } from '@/features/graph-editor/StandClusterReviewPanel';
+import { SourceEdgeDetails } from '@/features/surface/SourceEdgeDetails';
+import { StandClusterReviewPanel } from '@/features/surface/StandClusterReviewPanel';
 import type { useDeriveSourceController } from '@/features/graph-editor/useDeriveSourceController';
 import { useGraphBusy } from '@/features/graph-editor/useGraphCommands';
 import type { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMachine';
-import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
-import { RouteCoveragePanel } from '@/features/routes/RouteCoveragePanel';
-import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
-import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
-import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 
 
-interface WorkspaceRightRailProps {
+interface GraphRightRailProps {
   state: WorkbenchState;
   editor: ReturnType<typeof useGraphEditorMachine>;
   derive: ReturnType<typeof useDeriveSourceController>;
@@ -24,17 +19,12 @@ interface WorkspaceRightRailProps {
   reviewedCluster: StandCluster | null;
   reviewedClusterEdges: GeoFeature<LineGeometry, EdgeProperties>[];
   graphEditing: boolean;
-  splitView: boolean;
-  onFocusStand(standRef: string): void;
-  onFocusCluster(clusterId: number): void;
-  onSelectClusterEdge(edge: GeoFeature<LineGeometry, EdgeProperties>): void;
   onFocusClusterEdge(edge: GeoFeature<LineGeometry, EdgeProperties>): void;
+  onSelectClusterEdge(edge: GeoFeature<LineGeometry, EdgeProperties>): void;
   onCloseClusterReview(): void;
-  onOpenFlightDetail(key: string): Promise<void>;
-  onClearInspectedClusterEdges(): void;
 }
 
-export function WorkspaceRightRail({
+export function GraphRightRail({
   state,
   editor,
   derive,
@@ -42,22 +32,13 @@ export function WorkspaceRightRail({
   reviewedCluster,
   reviewedClusterEdges,
   graphEditing,
-  splitView,
-  onFocusStand,
-  onFocusCluster,
-  onSelectClusterEdge,
   onFocusClusterEdge,
+  onSelectClusterEdge,
   onCloseClusterReview,
-  onOpenFlightDetail,
-  onClearInspectedClusterEdges,
-}: WorkspaceRightRailProps) {
+}: GraphRightRailProps) {
   const graphBusy = useGraphBusy();
-  const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
-  const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
-  const routeAnomalyResult = useRouteAnomalies().data;
-  const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
-  const selectedFeature = useEditorStore(store => store.selected);
-  const detailsOpen = useEditorStore(store => store.detailsOpen);
+  const selectedFeature = useSurfaceBrowseStore(store => store.selected);
+  const detailsOpen = useSurfaceBrowseStore(store => store.detailsOpen);
 
   if (editor.dialog) {
     return (
@@ -97,42 +78,11 @@ export function WorkspaceRightRail({
       />
     );
   }
-  if (inspectedRouteId) {
-    return (
-      <RouteFlightsPanel
-        routeId={inspectedRouteId}
-        splitView={splitView}
-        onOpenDetail={onOpenFlightDetail}
-        onClose={() => routeInspectionActions.inspectFlights(null)}
-      />
-    );
-  }
-  if (anomaliesOpen && routeAnomalyResult) {
-    return (
-      <RouteAnomaliesPanel
-        result={routeAnomalyResult}
-        splitView={splitView}
-        onClose={() => routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false })}
-      />
-    );
-  }
-  if (coverageOpen) {
-    return (
-      <RouteCoveragePanel
-        onFocusStand={onFocusStand}
-        onFocusCluster={onFocusCluster}
-        onClose={() => {
-          onClearInspectedClusterEdges();
-          routeInspectionActions.setPanel({ panel: 'coverageOpen', value: false });
-        }}
-      />
-    );
-  }
   if (selectedFeature && detailsOpen) {
     return (
       <FeatureDetails
         backLabel={reviewedCluster ? formatClusterLabel(reviewedCluster) : undefined}
-        onBack={reviewedCluster ? () => editorActions.selectFeature({ value: null }) : undefined}
+        onBack={reviewedCluster ? () => surfaceBrowseActions.selectFeature({ value: null }) : undefined}
       />
     );
   }

@@ -2,8 +2,7 @@ import { useMapLabelStyle } from './useMapLabelStyle';
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import { Deck, MapView as DeckMapView } from '@deck.gl/core';
 import type { MapRouteEntry } from '@/api/types';
-import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { useMapViewStore } from '@/state/map/useMapViewStore';
+import { useMapCameraStore } from '@/state/map/useMapCameraStore';
 import type { RouteComparisonTrajectory } from '@/api/types';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -27,8 +26,6 @@ import { useMapFocus } from './useMapFocus';
 import { useMapPreviewLayers } from './useMapPreviewLayers';
 import { useStandLabelRenderer } from './useStandLabelLayer';
 import { useObservationLabelRenderer } from './useObservationLabelRenderer';
-import { useObservationLayers } from './useObservationLayers';
-import { selectObservation } from '@/state/map/useObservationStore';
 
 const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
@@ -45,7 +42,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest,
     routeFocusScope, flightFocusScope, routeFocusEnabled, flightFocusEnabled, flightFocusEntries, routeFocusEntries,
     focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0,
-    onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick, onComparisonFlightClick,
+    onObservationClick, onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick, onComparisonFlightClick,
   } = props;
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -53,7 +50,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const labelCanvasRef = useRef<HTMLCanvasElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const deckRef = useRef<Deck<DeckMapView> | null>(null);
-  const restoredCamera = useRef(useMapViewStore.getState().camera);
+  const restoredCamera = useRef(useMapCameraStore.getState().camera);
   const cameraRef = useRef<MapCameraState>(restoredCamera.current ?? { ...DEFAULT_CAMERA });
   const sizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const initialBoundsRef = useRef<GeoBounds2D | null>(null);
@@ -72,6 +69,8 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const sourceEdgesRef = useRef(sourceEdges);
   const zoomLockedRef = useRef(zoomLocked);
   const boxSelectStickyRef = useRef(boxSelectEnabled && boxSelectSticky);
+  const observationClickHandler = useRef(onObservationClick);
+  observationClickHandler.current = onObservationClick;
   const featureHandler = useRef(onFeature);
   const sourceEdgeClickHandler = useRef(onSourceEdgeClick);
   const mapClickHandler = useRef(onMapClick);
@@ -92,7 +91,9 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   flightClickHandler.current = onFlightClick;
   routeClickHandler.current = onRouteClick;
 
-  const observation = useObservationLayers(flights);
+  const observation = useMemo(() => props.observation ?? {
+    flights, layers: [], points: [], selectedId: null, showNumbers: false, numberCount: 0,
+  }, [props.observation, flights]);
   const renderObservationLabels = useObservationLabelRenderer(observation.points, observation.selectedId, hoveredId, observation.showNumbers);
   const renderStandLabels = useStandLabelRenderer({
     state,
@@ -109,7 +110,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
 
   const syncDeckCamera = useCallback((next: MapCameraState) => {
     cameraRef.current = next;
-    useMapViewStore.setState({ camera: next });
+    useMapCameraStore.setState({ camera: next });
     const container = containerRef.current;
     if (container) {
       container.dataset.zoom = next.zoom.toFixed(2);
@@ -203,7 +204,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       const item = info.object as DeckPickItem | undefined;
       const coord = info.coordinate as [number, number] | undefined;
       if (item?.kind === 'observation') {
-        selectObservation(item.observationId, true);
+        observationClickHandler.current?.(item.observationId);
         return;
       }
       if (item?.kind === 'graph-feature') {
@@ -236,7 +237,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       }
       setClickedTraffic(null);
       if (coord && Number.isFinite(coord[0]) && Number.isFinite(coord[1])) {
-        mapClickHandler.current(coord[0], coord[1]);
+        mapClickHandler.current?.(coord[0], coord[1]);
       }
     },
     [getViewport],
@@ -380,7 +381,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     });
   }, [flights, routes]);
 
-  const railHoveredTarget = useMapLayerStore(store => store.hoveredTarget);
+  const railHoveredTarget = props.railHoveredTarget ?? null;
   const traffic = useDeckTrafficLayers({
     flights: observation.flights,
     routes,
@@ -389,6 +390,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     deckZoom,
     hoveredTarget: hoveredTraffic ?? railHoveredTarget,
     clickedTarget: clickedTraffic,
+    selectedComparisonKey: props.selectedComparisonKey ?? null,
   });
 
   const previewLayers = useMapPreviewLayers({

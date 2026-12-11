@@ -8,14 +8,13 @@ from typing import Annotated
 import typer
 
 from airport_surface import DEFAULT_GRAPH_PATH, graph_id, load_graph, save_graph
-from config import load_settings
-from db import PostgresConnection
-from route_library import AirportOdRepository
+
+from .commands import WORKFLOW_HELP
 
 DEFAULT_OUTPUT_DIRECTORY = Path("data/graphs")
 
 surface_app = typer.Typer(
-    help="Build and interactively edit airport surface graphs.",
+    help=WORKFLOW_HELP["surface"],
     no_args_is_help=True,
 )
 
@@ -136,7 +135,7 @@ def edit_surface(
     ] = False,
 ) -> None:
     """Open an airport graph in the browser editor (in-place or saving to --output)."""
-    from airport_workbench import open_workbench
+    from airport_workbench.graph.server import open_graph_workbench
 
     input_path = graph.resolve()
     if not input_path.is_file():
@@ -153,7 +152,7 @@ def edit_surface(
         )
         raise typer.Exit(code=1)
 
-    open_workbench(
+    open_graph_workbench(
         load_graph(input_path),
         save_path=save_path,
         host=host,
@@ -180,6 +179,10 @@ def export_surface_od(
     ] = False,
 ) -> None:
     """Export stand and runway OD refs from an AirportGraph into PostgreSQL public.airports_od."""
+    from config import load_settings
+    from db import PostgresConnection
+    from route_library import AirportOdRepository
+
     try:
         settings = load_settings()
         input_path = (graph if graph is not None else settings.graph_path).resolve()

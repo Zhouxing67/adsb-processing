@@ -1,4 +1,5 @@
-import { useMapViewStore } from '@/state/map/useMapViewStore';
+import { useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
+import { useMapViewStore } from '@/state/flights/useMapViewStore';
 import { useEffect, useRef, useState } from 'react';
 import type { MapFlightEntry } from '@/api/types';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
@@ -6,7 +7,6 @@ import { inspectionNavigation, shortcut } from '@/features/shared/inspectionShor
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { useEditorStore } from '@/state/editor/useEditorStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { showError } from '@/state/notifications/useStatusStore';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
@@ -20,7 +20,7 @@ interface Queue {
   updateVisibility(key: string, patch: { trajectoryVisible?: boolean; pathVisible?: boolean }): void;
 }
 export function useFlightInspectionShortcuts(queue: Queue, controller: Controller) {
-  const topologyOpen = useEditorStore(store => store.topologyOpen);
+  const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const standActive = useStandAssignStore(store => store.active);
   const { loadFlight } = useMapEntries();
   const { updateIssues } = useMatchIssueMutation();

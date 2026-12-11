@@ -1,0 +1,55 @@
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { workbenchQueryKeys } from '../../src/api/workbenchQueries';
+import type { WorkbenchState } from '../../src/api/types';
+import { Button } from '../../src/components/ui/button';
+import { TooltipProvider } from '../../src/components/ui/tooltip';
+import { useDeriveSourceController } from '../../src/features/graph-editor/useDeriveSourceController';
+import { TopologyDiagnosticsSection } from '../../src/features/surface/TopologyDiagnosticsSection';
+import { editorActions } from '../../src/state/editor/useEditorStore';
+import { surfaceBrowseActions } from '../../src/state/map/useSurfaceBrowseStore';
+import type { DiagnosticGroup } from '../../src/features/surface/TopologyDiagnosticsSection';
+import '../../src/styles/index.css';
+
+const flight = new URLSearchParams(location.search).has('flight');
+const state: WorkbenchState = {
+  graph_id: 'graph', revision: 1, topology_revision: 1, flight_mode: flight,
+  capabilities: { can_edit_graph: !flight, has_flights: flight, can_match: flight },
+  nodes: { type: 'FeatureCollection', features: [] }, edges: { type: 'FeatureCollection', features: [] },
+  node_count: 0, edge_count: 0, flight_count: 0, stand_clusters: [], can_undo: false, can_finish: false, save_path: '',
+  topology: { component_count: 0, largest_component: 0, isolated_count: 0, dangling_count: 0,
+    parallel_pair_count: 0, isolated_nodes: [], dangling_nodes: [], components: [], parallel_groups: [] },
+};
+const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+client.setQueryData(workbenchQueryKeys.state(), state);
+surfaceBrowseActions.setPanel({ panel: 'topologyOpen', value: true });
+function Preview() {
+  const controller = useDeriveSourceController();
+  const [settled, setSettled] = useState(0);
+  const [confirmed, setConfirmed] = useState(0);
+  const start = (id: string) => {
+    editorActions.setTool('derive');
+    void controller.selectSourceEdge(id).then(() => setSettled(count => count + 1));
+  };
+  return <>
+    <Button onClick={() => start('A')}>preview A</Button><Button onClick={() => start('B')}>preview B</Button>
+    <Button onClick={controller.cancel}>cancel</Button>
+    <Button onClick={() => editorActions.setTool('inspect')}>switch tool</Button>
+    <Button onClick={() => { editorActions.setTool('inspect'); editorActions.setTool('derive'); }}>switch back</Button>
+    <Button onClick={editorActions.cancelConflict}>conflict</Button>
+    <Button onClick={() => void controller.confirm().then(() => setConfirmed(count => count + 1))}>confirm</Button>
+    <output data-testid="preview">{controller.preview ? controller.sourceId : 'none'}</output>
+    <output data-testid="can-submit">{String(Boolean(controller.preview?.can_submit))}</output>
+    <output data-testid="pick-mode">{controller.pickMode}</output>
+    <output data-testid="settled">{settled}</output><output data-testid="confirmed">{confirmed}</output>
+  </>;
+}
+function Diagnostics() {
+  useEffect(() => { document.getElementById('root')?.setAttribute('data-ready', 'true'); }, []);
+  const [open, setOpen] = useState<DiagnosticGroup | null>(null);
+  return <TopologyDiagnosticsSection nodes={[]} edges={[]} openGroup={open} onOpenGroupChange={setOpen} onSetMapHighlight={() => {}} />;
+}
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><TooltipProvider>
+  {new URLSearchParams(location.search).has('diagnostics') ? <Diagnostics /> : <Preview />}
+</TooltipProvider></QueryClientProvider>);

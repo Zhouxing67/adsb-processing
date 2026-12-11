@@ -1,7 +1,7 @@
+import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
-import { useGraphBusy, useGraphCommands } from '@/features/graph-editor/useGraphCommands';
-import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
+import { useSurfaceEditing } from './SurfaceEditing';
 import { ArrowLeft, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
@@ -41,11 +41,11 @@ interface FeatureDetailsProps {
 }
 
 export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) {
-  const selectedFeature = useEditorStore(store => store.selected);
-  const detailsOpen = useEditorStore(store => store.detailsOpen);
+  const selectedFeature = useSurfaceBrowseStore(store => store.selected);
+  const detailsOpen = useSurfaceBrowseStore(store => store.detailsOpen);
   const workbenchState = useWorkbenchState();
-  const graphBusy = useGraphBusy();
-  const { runGraphCommand } = useGraphCommands();
+  const editing = useSurfaceEditing();
+  const graphBusy = editing?.busy ?? false;
   const feature = selectedFeature;
   const attributes = feature?.properties.editable_attributes ?? {};
   const [aeroway, setAeroway] = useState('');
@@ -129,8 +129,8 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
     const body = node
       ? { node: feature.properties.id, attributes: patch }
       : { edge: feature.properties.id, attributes: patch };
-    const result = await runGraphCommand(node ? '/api/update-node' : '/api/update-edge', body);
-    if (result !== null) editorActions.selectFeature({ value: null });
+    const result = await editing?.runGraphCommand(node ? '/api/update-node' : '/api/update-edge', body);
+    if (result != null) surfaceBrowseActions.selectFeature({ value: null });
   };
 
   const isParkingEdge = isParkingEdgeFeature(feature);
@@ -138,11 +138,11 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
   const clusterUnchanged = nextClusterId === currentClusterId;
   const saveCluster = async () => {
     if (node || clusterUnchanged) return;
-    const result = await runGraphCommand('/api/stand-clusters/assign', {
+    const result = await editing?.runGraphCommand('/api/stand-clusters/assign', {
       edges: [feature.properties.id],
       c_id: nextClusterId,
     });
-    if (result !== null) editorActions.selectFeature({ value: null });
+    if (result != null) surfaceBrowseActions.selectFeature({ value: null });
   };
 
   const customAeroway = aeroway && !aerowayTypes.includes(aeroway as Aeroway);
@@ -162,7 +162,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
           variant="ghost"
           size="icon-xs"
           label="关闭要素详情"
-          onClick={() => editorActions.selectFeature({ value: null })}
+          onClick={() => surfaceBrowseActions.selectFeature({ value: null })}
         >
           <X className="h-4 w-4" />
         </IconActionButton>
@@ -187,7 +187,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
         {renderFields('检查状态', inspectionEntries)}
         {renderFields('其他属性', otherEntries)}
 
-        {workbenchState?.capabilities.can_edit_graph && isParkingEdge && (
+        {editing && workbenchState?.capabilities.can_edit_graph && isParkingEdge && (
           <section className="grid gap-3 border-t border-border py-4">
             <h3 className="m-0 text-xs font-semibold text-foreground">机位类别</h3>
             <div className="grid gap-1 text-xs text-muted-foreground">
@@ -214,7 +214,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
           </section>
         )}
 
-        {workbenchState?.capabilities.can_edit_graph && (
+        {editing && workbenchState?.capabilities.can_edit_graph && (
           <section className="property-form grid gap-3 border-t border-border py-4">
             <h3 className="m-0 text-xs font-semibold text-foreground">可编辑属性</h3>
             <div className="grid gap-1 text-xs text-muted-foreground">

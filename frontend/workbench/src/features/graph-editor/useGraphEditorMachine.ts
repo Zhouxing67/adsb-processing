@@ -1,3 +1,4 @@
+import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { useGraphCommands } from '@/features/graph-editor/useGraphCommands';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
@@ -111,7 +112,7 @@ export function useGraphEditorMachine() {
       const matched = (nodesFeaturesRef.current ?? []).filter(node => idSet.has(node.properties.id));
       if (matched.length > 0) {
         send({ type: 'SELECT', selection: matched });
-        editorActions.focusFeature(matched[0]);
+        surfaceBrowseActions.focusFeature(matched[0]);
         if (pending.autoPreview && matched.length >= 2) {
           void previewCollapseRef.current(matched.map(item => item.properties.id));
         }
@@ -122,7 +123,7 @@ export function useGraphEditorMachine() {
   const reset = useCallback(() => {
     setCollapsePickingHub(false);
     send({ type: 'RESET', tool: editorTool });
-    editorActions.selectFeature({ value: null });
+    surfaceBrowseActions.selectFeature({ value: null });
   }, [editorTool]);
   const confirmDialog = useCallback(async <P extends GraphPostPath,>(path: P, body: GraphPostInput<P>) => {
     if (await runGraphCommand(path, body) !== null) reset();
@@ -130,7 +131,7 @@ export function useGraphEditorMachine() {
 
   const handleFeature = useCallback(async (feature: SelectedFeature, clickPoint?: [number, number]) => {
     const state = workbenchState;
-    if (!state?.capabilities.can_edit_graph || editorTool === 'inspect') { editorActions.selectFeature({ value: feature }); return; }
+    if (!state?.capabilities.can_edit_graph || editorTool === 'inspect') { surfaceBrowseActions.selectFeature({ value: feature }); return; }
     if (editorTool === 'delete') {
       if (isNode(feature)) {
         const preview = await previewGraphCommand('/api/delete-node-preview', { node: feature.properties.id, pair_ids: [], discard_unpaired: false });
@@ -287,12 +288,12 @@ export function useGraphEditorMachine() {
       editorActions.setTool('collapse');
       return;
     }
-    editorActions.selectFeature({ value: null });
+    surfaceBrowseActions.selectFeature({ value: null });
     const idSet = new Set(nodeIds);
     const matched = (workbenchState?.nodes.features ?? []).filter(node => idSet.has(node.properties.id));
     if (matched.length > 0) {
       send({ type: 'SELECT', selection: matched });
-      editorActions.focusFeature(matched[0]);
+      surfaceBrowseActions.focusFeature(matched[0]);
       if (autoPreview && matched.length >= 2) {
         void previewCollapse(matched.map(item => item.properties.id));
       }

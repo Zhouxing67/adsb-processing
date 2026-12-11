@@ -2,23 +2,50 @@
 
 from __future__ import annotations
 
-import typer
+from importlib import import_module
+from typing import Any
 
-from .match import match_app
-from .routes import routes_app
-from .surface import surface_app
+import typer
+from typer._click import Command, Context
+from typer.core import TyperGroup
+
+from .commands import WORKFLOW_HELP
+
+
+class WorkflowGroup(TyperGroup):
+    """Resolve only the selected command group, keeping workflow imports separate."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        for name, help_text in WORKFLOW_HELP.items():
+            self.add_command(TyperGroup(name=name, help=help_text))
+
+    def resolve_command(
+        self, ctx: Context, args: list[str],
+    ) -> tuple[str | None, Command | None, list[str]]:
+        name, command, remaining = super().resolve_command(ctx, args)
+        if name is None or command is None:
+            return name, command, remaining
+        module = import_module(f"cli.{name}")
+        workflow = typer.main.get_command(getattr(module, f"{name}_app"))
+        workflow.name = name
+        return name, workflow, remaining
+
 
 app = typer.Typer(
     name="adsb",
+    cls=WorkflowGroup,
     help=(
         "ADS-B airport surface graph, path matching, and route library CLI. "
         "(For remote CSV ingestion, use standalone scripts/ingest_csv_to_postgres.py.)"
     ),
     no_args_is_help=True,
 )
-app.add_typer(surface_app, name="surface")
-app.add_typer(match_app, name="match")
-app.add_typer(routes_app, name="routes")
+
+
+@app.callback()
+def root() -> None:
+    """Dispatch commands without importing unselected workflows."""
 
 
 def main() -> None:

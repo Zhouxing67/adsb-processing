@@ -11,8 +11,7 @@ from pyproj import Proj
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
-from airport_workbench.app import create_app
-from airport_workbench.graph.editor import EditorSession
+from airport_workbench.flights.application import create_flight_app
 from path_map import Path
 from route_library import RouteEntry, RouteLibraryRepository
 from tests.flight_database_fixture import create_flight_database
@@ -86,7 +85,7 @@ def test_routes_compact_batch_returns_edges_in_order_and_tracks_missing():
     )
     routes.upsert_routes([entry_a, entry_b])
 
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         response = client.post(
             "/api/routes/compact-batch",
@@ -106,7 +105,7 @@ def test_routes_compact_batch_returns_edges_in_order_and_tracks_missing():
 def test_flights_geometry_batch_returns_compact_trajectories_and_missing():
     airport_graph = _mini_graph()
     store = _two_flights_db()
-    app = create_app(EditorSession(airport_graph), flight_database=store)
+    app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         catalogue = client.get("/api/flights").json()
         keys = [item["flight_key"] for item in catalogue["items"]]

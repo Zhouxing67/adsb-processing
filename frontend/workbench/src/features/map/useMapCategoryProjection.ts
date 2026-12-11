@@ -1,5 +1,5 @@
 import type { MapFlightEntry, MapRouteEntry, RouteComparisonTrajectory } from '@/api/types';
-import { mapCategoryVisibility, useMapViewStore } from '@/state/map/useMapViewStore';
+import { mapCategoryVisibility, useMapViewStore } from '@/state/flights/useMapViewStore';
 
 const EMPTY_FLIGHTS = new Map<string, MapFlightEntry>();
 const EMPTY_ROUTES = new Map<string, MapRouteEntry>();

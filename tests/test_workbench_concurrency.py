@@ -11,7 +11,7 @@ from pyproj import CRS
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph, GraphMetadata
-from airport_workbench.app import create_app
+from airport_workbench.graph.application import create_graph_app
 from airport_workbench.graph.editor import (
     CommandResult,
     EditorSession,
@@ -49,7 +49,7 @@ def test_identifier_contract_accepts_canonical_strings_and_integer_edge_keys() -
 
 
 def test_state_contains_stable_identities_without_temporary_tokens() -> None:
-    with TestClient(create_app(graph_session())) as client:
+    with TestClient(create_graph_app(graph_session())) as client:
         state = client.get("/api/state").json()
 
     nodes = [item["properties"] for item in state["nodes"]["features"]]
@@ -62,7 +62,7 @@ def test_state_contains_stable_identities_without_temporary_tokens() -> None:
 
 def test_two_clients_stale_edit_conflicts_without_extra_history() -> None:
     session = graph_session()
-    with TestClient(create_app(session)) as client:
+    with TestClient(create_graph_app(session)) as client:
         first = client.post(
             "/api/update-node",
             json={
@@ -118,7 +118,7 @@ def test_simultaneous_same_revision_allows_only_one_edit() -> None:
 
 def test_preview_revision_becomes_invalid_after_other_edit() -> None:
     session = graph_session()
-    with TestClient(create_app(session)) as client:
+    with TestClient(create_graph_app(session)) as client:
         state = client.get("/api/state").json()
         edge = state["edges"]["features"][0]["properties"]["id"]
         preview = client.post(
@@ -184,7 +184,7 @@ def test_undo_revision_is_monotonic_and_missing_revision_is_rejected() -> None:
     with pytest.raises(RevisionConflict):
         session.update_node_attributes("1", {"name": "stale"}, expected_revision=1)
 
-    with TestClient(create_app(graph_session())) as client:
+    with TestClient(create_graph_app(graph_session())) as client:
         missing = client.post(
             "/api/update-node",
             json={
@@ -264,7 +264,7 @@ def test_one_complex_delete_creates_one_revision_and_one_undo_record() -> None:
 def test_finish_does_not_stop_on_conflict_or_save_failure(monkeypatch) -> None:
     session = graph_session()
     finished: list[bool] = []
-    app = create_app(session, on_finish=lambda: finished.append(True))
+    app = create_graph_app(session, on_finish=lambda: finished.append(True))
 
     with TestClient(app, raise_server_exceptions=False) as client:
         conflict = client.post("/api/finish", json={"expected_revision": 1})

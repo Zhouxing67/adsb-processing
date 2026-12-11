@@ -17,7 +17,7 @@ from airport_surface import (
     validate_edge_endpoints,
     validate_edge_sources,
 )
-from airport_workbench import EditorSession
+from airport_workbench.graph.editor import EditorSession
 from path_map import MatchConfig, Matcher
 
 PROJECTION = Proj("EPSG:3857")

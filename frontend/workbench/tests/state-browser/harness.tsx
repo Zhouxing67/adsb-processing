@@ -1,3 +1,4 @@
+import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import { RouteInspectionHarness } from './route-inspection';
 import { FlightInspectionHarness } from './flight-inspection';
 import { FieldProcessHarness } from './field-process';
@@ -37,7 +38,7 @@ const RouteProbe = memo(function RouteProbe() {
   return <output data-testid="coverage-open">{String(coverageOpen)}</output>;
 });
 function Harness() {
-  const session = useFlightSession(true);
+  const session = useFlightSession();
   const progress = session.progress;
   const currentView = useNavigationStore(store => store.view);
   const metadata = useMapLayerStore(store => store.flightsLayer.entries);
@@ -48,7 +49,7 @@ function Harness() {
     <EditorProbe /><RouteProbe />
     <button onClick={() => navigateTo('routes')}>navigate routes</button>
     <button onClick={() => routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true })}>open coverage</button>
-    <button onClick={() => editorActions.setPanel({ panel: 'searchOpen', value: true })}>open search</button>
+    <button onClick={() => surfaceBrowseActions.setPanel({ panel: 'searchOpen', value: true })}>open search</button>
     <button onClick={() => editorActions.setTool('draw')}>draw tool</button>
     <output data-testid="current-view">{currentView}</output>
     <button onClick={() => void session.openFlightDetail('A')}>open A</button>
