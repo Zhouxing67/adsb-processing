@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { standRecommendationOptions } from '@/api/flightQueries';
-import { standPreviewActions } from '@/state/flights/useStandPreviewStore';
+import { standAssignActions } from '@/state/flights/useStandAssignStore';
 
 interface StandPickerOptions {
   open: boolean;
@@ -20,8 +20,8 @@ export function useStandPicker({ open, value, standOptions, flightKey }: StandPi
   });
   useEffect(() => {
     if (!open) return;
-    standPreviewActions.setPreviewStand(value || null);
-    return () => standPreviewActions.setPreviewStand(null);
+    standAssignActions.setPreviewStand(value || null);
+    return () => standAssignActions.setPreviewStand(null);
   }, [open, value]);
   const stands = useMemo(() => {
     const query = search.trim().toLowerCase();

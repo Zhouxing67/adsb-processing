@@ -1,14 +1,23 @@
 import { create } from 'zustand';
+import type { MapCameraState } from '@/domain/mapCamera';
 
 export type MapCategory = 'flights' | 'routes' | 'layers';
 
-export const useMapDisplayStore = create<{
+interface MapViewState {
+  /** Preserve the viewport when the workspace moves the map into another pane. */
+  camera: MapCameraState | null;
   category: MapCategory;
   onlyCurrentCategory: boolean;
-}>(() => ({ category: 'flights', onlyCurrentCategory: true }));
+}
+
+export const useMapViewStore = create<MapViewState>(() => ({
+  camera: null,
+  category: 'flights',
+  onlyCurrentCategory: true,
+}));
 
 export function selectMapCategory(category: MapCategory) {
-  useMapDisplayStore.setState({ category });
+  useMapViewStore.setState({ category });
 }
 
 export function mapCategoryVisibility(category: MapCategory, onlyCurrentCategory: boolean) {

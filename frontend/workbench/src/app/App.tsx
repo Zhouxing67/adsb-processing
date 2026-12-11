@@ -24,7 +24,6 @@ import type { MapPreviewLine } from '@/features/map/types';
 import { cn } from '@/lib/utils';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { useStandAssignStore } from '@/state/flights/useStandAssignStore';
-import { useStandPreviewStore } from '@/state/flights/useStandPreviewStore';
 import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { type MainView } from '@/state/workbench/types';
 import { navigateTo, useNavigationStore } from '@/state/workbench/useNavigationStore';
@@ -102,7 +101,7 @@ function Workspace() {
     setRightOpen,
   });
 
-  const previewStand = useStandPreviewStore(store => store.previewStand);
+  const previewStand = useStandAssignStore(store => store.previewStand);
   const standAssignTarget = useStandAssignStore(store => (store.active ? store.targetStand : null));
   const previewStandOverlays: MapPreviewLine[] = useMemo(() => {
     const activeStand = previewStand || standAssignTarget;

@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { standPreviewActions } from '@/state/flights/useStandPreviewStore';
+import { standAssignActions } from '@/state/flights/useStandAssignStore';
 
 interface StandOptionListProps {
   picker: ReturnType<typeof useStandPicker>;
@@ -25,9 +25,9 @@ export function StandOptionList({ picker, value, restoreStand, onSelect, preview
         onValueChange={next => {
           const stand = next === '__empty__' ? '' : next;
           onSelect(stand);
-          standPreviewActions.setPreviewStand(previewFor(stand));
+          standAssignActions.setPreviewStand(previewFor(stand));
         }}
-        onMouseLeave={() => standPreviewActions.setPreviewStand(restoreStand || null)}
+        onMouseLeave={() => standAssignActions.setPreviewStand(restoreStand || null)}
         className="gap-0.5 pr-2"
       >
         {children}
@@ -45,7 +45,7 @@ export function StandOptionList({ picker, value, restoreStand, onSelect, preview
             <Badge variant="secondary">高置信度</Badge>
             {recommendations.high.map(candidate => (
               <Label key={candidate.stand}
-                onMouseEnter={() => standPreviewActions.setPreviewStand(candidate.stand)}
+                onMouseEnter={() => standAssignActions.setPreviewStand(candidate.stand)}
                 className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal hover:bg-accent">
                 <RadioGroupItem value={candidate.stand} aria-label={candidate.stand} />
                 <span>{candidate.stand}<small className="block text-muted-foreground">
@@ -57,7 +57,7 @@ export function StandOptionList({ picker, value, restoreStand, onSelect, preview
         ))}
         {!showRecommendations && stands.map(stand => (
           <Label key={stand || '__empty'}
-            onMouseEnter={() => standPreviewActions.setPreviewStand(stand || null)}
+            onMouseEnter={() => standAssignActions.setPreviewStand(stand || null)}
             className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal text-foreground hover:bg-accent">
             <RadioGroupItem value={stand || '__empty__'} aria-label={stand || '空机位'} />
             <span>{stand || '空机位'}</span>

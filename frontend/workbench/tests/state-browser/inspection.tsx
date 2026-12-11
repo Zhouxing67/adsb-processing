@@ -1,5 +1,5 @@
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
-import { selectMapCategory } from '@/state/map/useMapDisplayStore';
+import { selectMapCategory } from '@/state/map/useMapViewStore';
 import { useRouteTableInspection } from '@/features/routes/useRouteTableInspection';
 import { useCallback } from 'react';
 import { useStatusStore } from '@/state/notifications/useStatusStore';

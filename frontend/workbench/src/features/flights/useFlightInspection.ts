@@ -1,4 +1,4 @@
-import { selectMapCategory } from '@/state/map/useMapDisplayStore';
+import { selectMapCategory } from '@/state/map/useMapViewStore';
 import { useFlightInspectionShortcuts } from './useFlightInspectionShortcuts';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';

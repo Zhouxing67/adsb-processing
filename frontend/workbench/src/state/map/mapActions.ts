@@ -1,6 +1,6 @@
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
-import { selectMapCategory } from './useMapDisplayStore';
+import { selectMapCategory } from './useMapViewStore';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';

@@ -1,4 +1,4 @@
-import { useMapDisplayStore } from '@/state/map/useMapDisplayStore';
+import { useMapViewStore } from '@/state/map/useMapViewStore';
 import { useRef } from 'react';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { inspectionNavigation, shortcut } from '@/features/shared/inspectionShortcuts';
@@ -20,7 +20,7 @@ export function useRouteInspectionShortcuts(queue: Queue, controller: ReturnType
   const { loadRoute } = useMapEntries();
   const busy = useRef(false);
   const keys = queue.keys;
-  const category = useMapDisplayStore(store => store.category);
+  const category = useMapViewStore(store => store.category);
   const key = queue.showAllPage ? null : queue.currentRouteId;
   const ready = Boolean(key) && !queue.loading;
   const scope = JSON.stringify([queue.tableSource, queue.tableSource && [controller.filters, controller.page, controller.pageSize, controller.sort]]);

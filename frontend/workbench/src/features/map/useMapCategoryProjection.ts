@@ -1,5 +1,5 @@
 import type { MapFlightEntry, MapRouteEntry, RouteComparisonTrajectory } from '@/api/types';
-import { mapCategoryVisibility, useMapDisplayStore } from '@/state/map/useMapDisplayStore';
+import { mapCategoryVisibility, useMapViewStore } from '@/state/map/useMapViewStore';
 
 const EMPTY_FLIGHTS = new Map<string, MapFlightEntry>();
 const EMPTY_ROUTES = new Map<string, MapRouteEntry>();
@@ -10,8 +10,8 @@ export function useMapCategoryProjection(
   flights: Map<string, MapFlightEntry>, routes: Map<string, MapRouteEntry>,
   comparisons: Map<string, RouteComparisonTrajectory>,
 ) {
-  const category = useMapDisplayStore(store => store.category);
-  const onlyCurrentCategory = useMapDisplayStore(store => store.onlyCurrentCategory);
+  const category = useMapViewStore(store => store.category);
+  const onlyCurrentCategory = useMapViewStore(store => store.onlyCurrentCategory);
   const visible = mapCategoryVisibility(category, onlyCurrentCategory);
   return {
     flightFocusEnabled: visible.flights, routeFocusEnabled: visible.routes,

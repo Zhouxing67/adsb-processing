@@ -1,6 +1,6 @@
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { mapActions } from '@/state/map/mapActions';
-import { selectMapCategory } from '@/state/map/useMapDisplayStore';
+import { selectMapCategory } from '@/state/map/useMapViewStore';
 import { useObservationStore } from '@/state/map/useObservationStore';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { shortcut } from '@/features/shared/inspectionShortcuts';

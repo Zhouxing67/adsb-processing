@@ -3,7 +3,7 @@ import type { Layer, PickingInfo } from '@deck.gl/core';
 import { Deck, MapView as DeckMapView } from '@deck.gl/core';
 import type { MapRouteEntry } from '@/api/types';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { useMapCameraStore } from '@/state/map/useMapCameraStore';
+import { useMapViewStore } from '@/state/map/useMapViewStore';
 import type { RouteComparisonTrajectory } from '@/api/types';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -53,7 +53,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const labelCanvasRef = useRef<HTMLCanvasElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const deckRef = useRef<Deck<DeckMapView> | null>(null);
-  const restoredCamera = useRef(useMapCameraStore.getState().camera);
+  const restoredCamera = useRef(useMapViewStore.getState().camera);
   const cameraRef = useRef<MapCameraState>(restoredCamera.current ?? { ...DEFAULT_CAMERA });
   const sizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const initialBoundsRef = useRef<GeoBounds2D | null>(null);
@@ -109,7 +109,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
 
   const syncDeckCamera = useCallback((next: MapCameraState) => {
     cameraRef.current = next;
-    useMapCameraStore.setState({ camera: next });
+    useMapViewStore.setState({ camera: next });
     const container = containerRef.current;
     if (container) {
       container.dataset.zoom = next.zoom.toFixed(2);

@@ -9,6 +9,8 @@ interface StandAssignState {
   /** null = inspect all flights on map; string[] = box-selected subset */
   scopedKeys: string[] | null;
   queuedKeys: Set<string>;
+  /** Stand highlighted on the map while hovering stand pickers (independent of assign mode). */
+  previewStand: string | null;
   open(): void;
   close(): void;
   setTargetStand(stand: string | null): void;
@@ -19,6 +21,7 @@ interface StandAssignState {
   setQueued(keys: Iterable<string>): void;
   clearQueued(): void;
   pruneRemovedKeys(removed: Iterable<string>): void;
+  setPreviewStand(stand: string | null): void;
 }
 
 export const useStandAssignStore = create<StandAssignState>(set => ({
@@ -28,6 +31,7 @@ export const useStandAssignStore = create<StandAssignState>(set => ({
   viewLockedOnStand: true,
   scopedKeys: null,
   queuedKeys: new Set(),
+  previewStand: null,
 
   open: () =>
     set({
@@ -88,6 +92,8 @@ export const useStandAssignStore = create<StandAssignState>(set => ({
         scopedKeys: nextScoped && nextScoped.length > 0 ? nextScoped : null,
       };
     }),
+
+  setPreviewStand: stand => set({ previewStand: stand || null }),
 }));
 
 export const standAssignActions = {
@@ -101,4 +107,5 @@ export const standAssignActions = {
   setQueued: (keys: Iterable<string>) => useStandAssignStore.getState().setQueued(keys),
   clearQueued: () => useStandAssignStore.getState().clearQueued(),
   pruneRemovedKeys: (removed: Iterable<string>) => useStandAssignStore.getState().pruneRemovedKeys(removed),
+  setPreviewStand: (stand: string | null) => useStandAssignStore.getState().setPreviewStand(stand),
 };

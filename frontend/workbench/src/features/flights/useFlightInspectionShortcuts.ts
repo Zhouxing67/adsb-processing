@@ -1,4 +1,4 @@
-import { useMapDisplayStore } from '@/state/map/useMapDisplayStore';
+import { useMapViewStore } from '@/state/map/useMapViewStore';
 import { useEffect, useRef, useState } from 'react';
 import type { MapFlightEntry } from '@/api/types';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
@@ -27,7 +27,7 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const busyIssue = useRef(false);
   const [editorKey, setEditorKey] = useState<string | null>(null);
   const keys = queue.keys;
-  const category = useMapDisplayStore(store => store.category);
+  const category = useMapViewStore(store => store.category);
   const editorAvailable = queue.active && keys.includes(editorKey ?? '');
   useEffect(() => { if (!editorAvailable) setEditorKey(null); }, [editorAvailable]);
   const key = queue.showAllPage ? null : queue.currentKey;

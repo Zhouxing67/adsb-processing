@@ -1,4 +1,4 @@
-import { useMapDisplayStore, selectMapCategory as setTab } from '@/state/map/useMapDisplayStore';
+import { useMapViewStore, selectMapCategory as setTab } from '@/state/map/useMapViewStore';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { shortcutHint } from '@/domain/shortcuts';
@@ -70,8 +70,8 @@ export function MapSelectionRail({
       queuedKeys: store.queuedKeys,
     })),
   );
-  const tab = useMapDisplayStore(store => store.category);
-  const onlyCurrentCategory = useMapDisplayStore(store => store.onlyCurrentCategory);
+  const tab = useMapViewStore(store => store.category);
+  const onlyCurrentCategory = useMapViewStore(store => store.onlyCurrentCategory);
   const [loadingDetailKey, setLoadingDetailKey] = useState<string | null>(null);
   const [togglingIssue, setTogglingIssue] = useState<Set<string>>(new Set());
 
@@ -271,7 +271,7 @@ export function MapSelectionRail({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background/60">
           <div className="shrink-0 border-b border-border p-3">
             <Label className="flex items-center gap-2 text-xs">
-              <Checkbox checked={onlyCurrentCategory} onCheckedChange={value => useMapDisplayStore.setState({ onlyCurrentCategory: value === true })} />
+              <Checkbox checked={onlyCurrentCategory} onCheckedChange={value => useMapViewStore.setState({ onlyCurrentCategory: value === true })} />
               仅显示当前分类
             </Label>
           </div>
