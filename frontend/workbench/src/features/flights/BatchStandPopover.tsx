@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { PencilSimple as Pencil } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { RadioGroupItem } from '@/components/ui/radio-group';
 import { PopoverFooter } from '@/components/ui/workbench-shell';
-import { standPreviewActions } from '@/state/flights/useStandPreviewStore';
+import { StandOptionList } from './StandOptionList';
+import { useStandPicker } from './useStandPicker';
 
 interface BatchStandPopoverProps {
   selectedCount: number;
@@ -24,21 +24,10 @@ export function BatchStandPopover({
 }: BatchStandPopoverProps) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    standPreviewActions.setPreviewStand(value || null);
-    return () => standPreviewActions.setPreviewStand(null);
-  }, [open, value]);
-
-  const editableStands = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const candidates = ['', ...standOptions];
-    if (!query) return candidates;
-    return candidates.filter(stand => (stand || '空机位').toLowerCase().includes(query));
-  }, [search, standOptions]);
+  const picker = useStandPicker({ open, value, standOptions });
+  const { search, setSearch } = picker;
 
   const handleSave = async () => {
     if (saving || value === null) return;
@@ -60,7 +49,7 @@ export function BatchStandPopover({
         setOpen(nextOpen);
         if (nextOpen) {
           setValue(null);
-          setSearch('');
+          picker.reset();
         }
       }}
     >
@@ -83,33 +72,12 @@ export function BatchStandPopover({
             value={search}
             onChange={event => setSearch(event.target.value)}
           />
-          <ScrollArea className="h-44">
-            <RadioGroup
-              value={value === null ? '__keep__' : value || '__empty__'}
-              onValueChange={next => {
-                const resolved = next === '__keep__' ? null : next === '__empty__' ? '' : next;
-                setValue(resolved);
-                standPreviewActions.setPreviewStand(resolved || null);
-              }}
-              onMouseLeave={() => standPreviewActions.setPreviewStand(value || null)}
-              className="gap-0.5 pr-2"
-            >
-              <Label className="flex items-center gap-2 px-2 py-1 font-normal"><RadioGroupItem value="__keep__" />保持不变</Label>
-              {editableStands.map(stand => {
-                const label = stand || '空机位';
-                return (
-                  <Label
-                    key={stand || '__empty'}
-                    onMouseEnter={() => standPreviewActions.setPreviewStand(stand || null)}
-                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal text-foreground hover:bg-accent"
-                  >
-                    <RadioGroupItem value={stand || '__empty__'} aria-label={label} />
-                    <span>{label}</span>
-                  </Label>
-                );
-              })}
-            </RadioGroup>
-          </ScrollArea>
+          <StandOptionList picker={picker} value={value === null ? '__keep__' : value || '__empty__'}
+            restoreStand={value}
+            previewFor={stand => stand === '__keep__' ? null : stand || null}
+            onSelect={stand => setValue(stand === '__keep__' ? null : stand)}>
+            <Label className="flex items-center gap-2 px-2 py-1 font-normal"><RadioGroupItem value="__keep__" />保持不变</Label>
+          </StandOptionList>
           <PopoverFooter>
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
               取消

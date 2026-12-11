@@ -7,6 +7,7 @@ import { queryOptions } from '@tanstack/react-query';
 
 export const flightQueryKeys = {
   all: ['flights'] as const,
+  standRecommendations: (key: string) => [...flightQueryKeys.all, 'stand-recommendations', key] as const,
   catalogues: () => [...flightQueryKeys.all, 'catalogue'] as const,
   catalogue: (params: FlightCatalogueQuery) => [...flightQueryKeys.catalogues(), params] as const,
   details: () => [...flightQueryKeys.all, 'detail'] as const,
@@ -126,4 +127,14 @@ export async function invalidateAfterObservationUpdate(queryClient: QueryClient,
   await invalidateAfterFlightFieldUpdate(queryClient, [key]);
   await queryClient.fetchQuery(flightGeometryOptions(key));
   await queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.geometries(), 'page'] });
+}
+
+export function standRecommendationOptions(key: string) {
+  return queryOptions({
+    queryKey: flightQueryKeys.standRecommendations(key),
+    queryFn: ({ signal }) => api.recommendStands(key, signal),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
 }

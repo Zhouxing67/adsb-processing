@@ -1,3 +1,5 @@
+import { useStandPicker } from './useStandPicker';
+import { StandOptionList } from './StandOptionList';
 import { ControlGroup, PanelSection } from '@/components/ui/control-layout';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
@@ -6,17 +8,13 @@ import type { WorkbenchState } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { isParkingEdgeFeature } from '@/domain/features';
 import { editorActions } from '@/state/editor/useEditorStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
-import { standPreviewActions } from '@/state/flights/useStandPreviewStore';
 import { Selection as BoxSelect, Check, Crosshair, LockSimple as Lock, LockSimpleOpen as Unlock, X } from '@phosphor-icons/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 interface RailStandAssignPanelProps {
@@ -35,8 +33,6 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
     })),
   );
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [search, setSearch] = useState('');
-
 
   const standOptions = useMemo(() => {
     const refs = new Set<string>();
@@ -48,17 +44,8 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
     return [...refs].sort();
   }, [state.edges.features]);
 
-  const filteredStands = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const candidates = ['', ...standOptions];
-    if (!query) return candidates;
-    return candidates.filter(stand => (stand || '空机位').toLowerCase().includes(query));
-  }, [search, standOptions]);
-
-  useEffect(() => {
-    if (!pickerOpen) standPreviewActions.setPreviewStand(null);
-    return () => standPreviewActions.setPreviewStand(null);
-  }, [pickerOpen]);
+  const picker = useStandPicker({ open: pickerOpen, value: null, standOptions });
+  const { search, setSearch } = picker;
 
   const focusTargetStand = (standRef: string | null) => {
     if (!standRef) return;
@@ -99,7 +86,7 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
           open={pickerOpen}
           onOpenChange={nextOpen => {
             setPickerOpen(nextOpen);
-            if (nextOpen) setSearch('');
+            if (nextOpen) picker.reset();
           }}
         >
           <PopoverTrigger asChild>
@@ -115,33 +102,12 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
               value={search}
               onChange={event => setSearch(event.target.value)}
             />
-            <ScrollArea className="h-44">
-              <RadioGroup
-                value={targetStand === null ? '__unset__' : targetStand || '__empty__'}
-                onValueChange={next => {
-                  const resolved = next === '__empty__' ? '' : next;
-                  standAssignActions.setTargetStand(resolved);
-                  if (resolved) focusTargetStand(resolved);
-                  setPickerOpen(false);
-                }}
-                onMouseLeave={() => standPreviewActions.setPreviewStand(null)}
-                className="gap-0.5 pr-2"
-              >
-                {filteredStands.map(stand => {
-                  const label = stand || '空机位';
-                  return (
-                    <Label
-                      key={stand || '__empty'}
-                      onMouseEnter={() => standPreviewActions.setPreviewStand(stand || null)}
-                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal text-foreground hover:bg-accent"
-                    >
-                      <RadioGroupItem value={stand || '__empty__'} aria-label={label} />
-                      <span>{label}</span>
-                    </Label>
-                  );
-                })}
-              </RadioGroup>
-            </ScrollArea>
+            <StandOptionList picker={picker} value={targetStand === null ? '__unset__' : targetStand || '__empty__'}
+              restoreStand={null} onSelect={stand => {
+                standAssignActions.setTargetStand(stand);
+                if (stand) focusTargetStand(stand);
+                setPickerOpen(false);
+              }} />
           </PopoverContent>
         </Popover>
 

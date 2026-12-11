@@ -1,15 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { api } from '@/api/client';
+import { useStandPicker } from './useStandPicker';
+import { StandOptionList } from './StandOptionList';
+import { useState } from 'react';
 import type { FlightItem } from '@/api/types';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { InlineEditTrigger, PopoverFooter } from '@/components/ui/workbench-shell';
-import { standPreviewActions } from '@/state/flights/useStandPreviewStore';
 
 interface StandEditorCellProps {
   item: FlightItem;
@@ -20,42 +16,10 @@ interface StandEditorCellProps {
 export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellProps) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(item.stand_position ?? '');
-  const [search, setSearch] = useState('');
-  const [showRecommendations, setShowRecommendations] = useState(false);
-  const [recommendations, setRecommendations] = useState<Awaited<ReturnType<typeof api.recommendStands>> | null>(null);
-  const [recommendationError, setRecommendationError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    standPreviewActions.setPreviewStand(value || null);
-    return () => standPreviewActions.setPreviewStand(null);
-  }, [open, value]);
-
-  useEffect(() => {
-    if (!open || !showRecommendations) return;
-    const controller = new AbortController();
-    setRecommendations(null);
-    setRecommendationError('');
-    api
-      .recommendStands(item.flight_key, controller.signal)
-      .then(result => {
-        if (!controller.signal.aborted) setRecommendations(result);
-      })
-      .catch(failure => {
-        if (!controller.signal.aborted) {
-          setRecommendationError(failure instanceof Error ? failure.message : '推荐读取失败');
-        }
-      });
-    return () => controller.abort();
-  }, [item.flight_key, open, showRecommendations]);
-
-  const editableStands = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const candidates = ['', ...standOptions];
-    if (!query) return candidates;
-    return candidates.filter(stand => (stand || '空机位').toLowerCase().includes(query));
-  }, [search, standOptions]);
+  const picker = useStandPicker({ open, value, standOptions, flightKey: item.flight_key });
+  const { search, setSearch, showRecommendations, toggleRecommendations } = picker;
 
   const handleSave = async () => {
     if (saving) return;
@@ -76,9 +40,8 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
       onOpenChange={nextOpen => {
         setOpen(nextOpen);
         if (nextOpen) {
-          setShowRecommendations(false);
           setValue(item.stand_position ?? '');
-          setSearch('');
+          picker.reset();
         }
       }}
     >
@@ -102,7 +65,7 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
         >
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-foreground">编辑机位</span>
-          <Button variant="outline" size="xs" onClick={() => setShowRecommendations(prev => !prev)}>
+          <Button variant="outline" size="xs" onClick={() => toggleRecommendations()}>
             {showRecommendations ? '返回机位搜索' : '推荐机位'}
           </Button>
         </div>
@@ -115,64 +78,8 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
             onChange={event => setSearch(event.target.value)}
           />
         )}
-        <ScrollArea className="h-44">
-          <RadioGroup
-            value={value ? value : '__empty__'}
-            onValueChange={next => {
-              const resolved = next === '__empty__' ? '' : next;
-              setValue(resolved);
-              standPreviewActions.setPreviewStand(resolved || null);
-            }}
-            onMouseLeave={() => standPreviewActions.setPreviewStand(value || null)}
-            className="gap-0.5 pr-2"
-          >
-            {showRecommendations && !recommendations && (
-              <small role="status" className="px-2 text-muted-foreground">
-                {recommendationError || '正在查找推荐机位…'}
-              </small>
-            )}
-            {showRecommendations && recommendations && (
-              recommendations.high.length === 0 ? (
-                <small role="status" className="px-2 text-muted-foreground">
-                  暂无推荐机位
-                </small>
-              ) : (
-                <div className="space-y-1 py-1">
-                  <Badge variant="secondary">高置信度</Badge>
-                  {recommendations.high.map(candidate => (
-                    <Label
-                      key={candidate.stand}
-                      onMouseEnter={() => standPreviewActions.setPreviewStand(candidate.stand)}
-                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal hover:bg-accent"
-                    >
-                      <RadioGroupItem value={candidate.stand} aria-label={candidate.stand} />
-                      <span>
-                        {candidate.stand}
-                        <small className="block text-muted-foreground">
-                          {`停靠端 ${candidate.consecutive_points} 个点，最近 ${candidate.nearest_m.toFixed(1)} 米`}
-                        </small>
-                      </span>
-                    </Label>
-                  ))}
-                </div>
-              )
-            )}
-            {!showRecommendations &&
-              editableStands.map(stand => {
-                const label = stand || '空机位';
-                return (
-                  <Label
-                    key={stand || '__empty'}
-                    onMouseEnter={() => standPreviewActions.setPreviewStand(stand || null)}
-                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal text-foreground hover:bg-accent"
-                  >
-                    <RadioGroupItem value={stand || '__empty__'} aria-label={label} />
-                    <span>{label}</span>
-                  </Label>
-                );
-              })}
-          </RadioGroup>
-        </ScrollArea>
+          <StandOptionList picker={picker} value={value === null ? '__unset__' : value || '__empty__'}
+            restoreStand={value} onSelect={setValue} />
         <PopoverFooter>
           <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
             取消
