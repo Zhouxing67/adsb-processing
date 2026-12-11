@@ -1,12 +1,10 @@
 import { useState, useSyncExternalStore } from 'react';
-import { Keyboard } from '@phosphor-icons/react';
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { IconActionButton } from '@/components/ui/workbench-shell';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { globalShortcutRegistry } from '@/components/ui/keyboard-shortcuts-core';
-import { shortcutActions, shortcutHint, shortcutKeyText } from '@/domain/shortcuts';
+import { shortcutActions, shortcutKeyText } from '@/domain/shortcuts';
 import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { cn } from '@/lib/utils';
 
@@ -69,8 +67,7 @@ export function ShortcutHelp() {
   const openHelp = () => { setAll(false); setOpen(true); };
   useKeyboardShortcuts([shortcut('help', openHelp)], { scope: 'global' });
   useKeyboardShortcuts([{ key: 'Escape', label: '关闭快捷键', allowInInput: true, onTrigger: () => setOpen(false) }], { scope: 'modal', enabled: open });
-  return <>
-    <IconActionButton label="快捷键" tooltip={shortcutHint('help')} onClick={openHelp}><Keyboard className="h-4 w-4" /></IconActionButton>
+  return (
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogContent className="max-w-2xl gap-0 overflow-hidden p-0">
         <AlertDialogHeader className="flex-row items-center justify-between space-y-0 px-6 py-5">
@@ -89,5 +86,5 @@ export function ShortcutHelp() {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  </>;
+  );
 }

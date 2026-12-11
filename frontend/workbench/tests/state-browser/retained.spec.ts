@@ -1,3 +1,4 @@
+import { chooseMapSource } from './map-source';
 import { expect, test } from '@playwright/test';
 
 test('stand edits retain the updated excluded row without selection and refresh all route support counts', async ({ page }) => {
@@ -40,7 +41,7 @@ test('stand edits retain the updated excluded row without selection and refresh 
     for (const key of ['map-support', 'panel-support', 'list-support']) await expect(page.getByTestId(key)).toHaveText(value);
   };
   await counts('1');
-  await page.getByRole('group', { name: '航班数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '航班', '表格投影');
   await expect(page.getByTestId('retained-inspection-key')).toHaveText('A');
   externalRefresh = true;
   await page.getByRole('button', { name: '刷新航班列表', exact: true }).click();

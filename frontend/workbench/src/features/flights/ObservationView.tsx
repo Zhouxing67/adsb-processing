@@ -1,8 +1,8 @@
 import { flightDetailOptions } from '@/api/flightQueries';
-import { setObservationLocation, useObservationStore } from '@/state/map/useObservationStore';
+import { useObservationStore } from '@/state/map/useObservationStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUp, ArrowDown, Trash, Crosshair, X } from '@phosphor-icons/react';
+import { ArrowLeft, Trash } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -52,7 +52,6 @@ function formatObservationCell(column: string, value: unknown): string {
 }
 
 export function ObservationView({ flightKey, splitView }: ObservationViewProps) {
-  const observationLocation = useObservationStore(store => store.location);
   const focusSequence = useObservationStore(store => store.focusSequence);
   const [allFields, setAllFields] = useState(false);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -61,7 +60,7 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
     enabled: Boolean(flightKey),
   });
   const current = detailQuery.data;
-  const editor = useObservationEditor(flightKey ?? '', current, splitView);
+  const editor = useObservationEditor(flightKey ?? '', current);
   const loading = detailQuery.isFetching;
   const disabled = loading || editor.pending || !current;
   const error = editor.error || (detailQuery.error instanceof Error ? detailQuery.error.message : '');
@@ -77,7 +76,7 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
 
   if (!flightKey) {
     return (
-      <section className="main-view observations-view absolute inset-0 flex h-full w-full items-center justify-center bg-background">
+      <section data-shortcut-context="observations" className="main-view observations-view absolute inset-0 flex h-full w-full items-center justify-center bg-background">
         <Empty>
           <EmptyDescription>请从航班目录打开详情。</EmptyDescription>
         </Empty>
@@ -85,7 +84,7 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
     );
   }
   if (!current) return (
-    <section className="grid h-full place-items-center">
+    <section data-shortcut-context="observations" className="grid h-full place-items-center">
       <Empty><EmptyDescription>{error || '正在加载观测记录…'}</EmptyDescription>
         {error && <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>重试</Button>}
       </Empty>
@@ -94,16 +93,8 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
 
   const diagnostics = current.match.diagnostics;
 
-  const locate = (row: Record<string, unknown>) => {
-    const longitude = Number(row.longitude);
-    const latitude = Number(row.latitude);
-    if (Number.isFinite(longitude) && Number.isFinite(latitude)) {
-      setObservationLocation({ value: [latitude, longitude], preserveView: splitView });
-    }
-  };
-
   return (
-    <section className="main-view observations-view absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
+    <section data-shortcut-context="observations" className="main-view observations-view absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
       <ViewHeader className="gap-3">
         <Button variant="outline" size="sm" onClick={() => navigateTo('flights')}>
           <ArrowLeft className="h-3.5 w-3.5" />
@@ -115,15 +106,6 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
           </h2>
           <span className="text-xs text-muted-foreground tabular-nums">{current.observation_total} 个观测点</span>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!observationLocation}
-          onClick={() => setObservationLocation({ value: null, preserveView: splitView })}
-        >
-          <X className="h-3.5 w-3.5" />
-          清除定位点
-        </Button>
       </ViewHeader>
 
       <ODDetail key={current.summary.flight_key} flightKey={current.summary.flight_key}
@@ -167,18 +149,16 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
         <div ref={tableRef} tabIndex={0} role="region" data-shortcut-context="observations" aria-label="观测记录" className="min-h-full outline-none"
           onKeyDown={event => {
             if (isEditableTarget(event.target) || disabled || !editor.selected || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-            if (!['ArrowUp', 'ArrowDown', 'Delete', 'Enter', 'Escape'].includes(event.key)) return;
+            if (!['Delete', 'Enter', 'Escape'].includes(event.key)) return;
             event.preventDefault();
             event.stopPropagation();
-            if (event.key === 'ArrowUp') editor.move(editor.selected, -1);
-            if (event.key === 'ArrowDown') editor.move(editor.selected, 1);
             if (event.key === 'Delete') editor.remove(editor.selected);
             if (event.key === 'Enter') editor.commit();
             if (event.key === 'Escape') editor.cancel();
             focusTable();
           }}>
 
-        <Table className="min-w-[680px]">
+        <Table className="min-w-[680px] [--table-actions-width:52px]">
           <TableHeader>
             <TableRow className="bg-muted hover:bg-muted">
               {current.observation_columns.map((column, columnIndex) => (
@@ -214,27 +194,10 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
                 ))}
                 <TableActionCell>
                   <div className="flex flex-nowrap items-center gap-0.5" onClick={event => event.stopPropagation()}>
-                    <IconActionButton label="前移 (↑)" disabled={disabled || !editor.canMove(String(row.observation_id), -1)}
-                      onClick={() => { editor.move(String(row.observation_id), -1); focusTable(); }}>
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </IconActionButton>
-                    <IconActionButton label="后移 (↓)" disabled={disabled || !editor.canMove(String(row.observation_id), 1)}
-                      onClick={() => { editor.move(String(row.observation_id), 1); focusTable(); }}>
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </IconActionButton>
                     <IconActionButton label="删除 (Delete)" disabled={disabled}
                       onClick={() => { editor.remove(String(row.observation_id)); focusTable(); }}>
                       <Trash className="h-3.5 w-3.5" />
                     </IconActionButton>
-                  <IconActionButton
-                    reveal="table"
-                    label="在地图中定位"
-                    disabled={editor.pending}
-                    tooltipSide="left"
-                    onClick={() => { editor.select(String(row.observation_id)); locate(row); }}
-                  >
-                    <Crosshair className="h-3.5 w-3.5" />
-                  </IconActionButton>
                   </div>
                 </TableActionCell>
               </TableRow>

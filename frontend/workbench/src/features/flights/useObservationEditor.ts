@@ -1,7 +1,7 @@
 import { api } from '@/api/client';
 import { invalidateAfterObservationUpdate } from '@/api/flightQueries';
 import type { FlightDetail } from '@/api/types';
-import { selectObservation, setObservationLocation, useObservationStore } from '@/state/map/useObservationStore';
+import { selectObservation, useObservationStore } from '@/state/map/useObservationStore';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { previewObservationOrder } from '@/domain/observations';
@@ -10,7 +10,7 @@ type ObservationAction = { kind: 'delete'; id: string } | {
   kind: 'move'; id: string; anchor_id: string; placement: 'before' | 'after';
 };
 
-export function useObservationEditor(flightKey: string, current: FlightDetail | undefined, splitView: boolean) {
+export function useObservationEditor(flightKey: string, current: FlightDetail | undefined) {
   const client = useQueryClient();
   const selected = useObservationStore(store => store.flightKey === flightKey ? store.selectedId : null);
   const targetIndex = useObservationStore(store => store.flightKey === flightKey ? store.targetIndex : null);
@@ -42,26 +42,12 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
     },
     onSuccess: async (_, action) => {
       if (useObservationStore.getState().flightKey === flightKey && action.kind === 'delete') {
-        const deleted = current?.observations.find(row => row.observation_id === action.id);
-        const location = useObservationStore.getState().location;
-        if (deleted && location && location[0] === Number(deleted.latitude) && location[1] === Number(deleted.longitude)) {
-          setObservationLocation({ value: null, preserveView: splitView });
-        }
         useObservationStore.setState({ selectedId: null, targetIndex: null });
       }
       await refresh.mutateAsync().catch(() => undefined);
       if (useObservationStore.getState().flightKey === flightKey) useObservationStore.setState({ targetIndex: null });
     },
   });
-  const move = (id: string, direction: -1 | 1) => {
-    if (!current || mutation.isPending) return;
-    const sourceIndex = observations.findIndex(row => row.observation_id === id);
-    const index = selected === id ? targetIndex ?? sourceIndex : sourceIndex;
-    const nextIndex = index + direction;
-    if (nextIndex < 0 || nextIndex >= observations.length) return;
-    useObservationStore.setState({ selectedId: id, targetIndex: nextIndex === sourceIndex ? null : nextIndex });
-    mutation.reset();
-  };
   return {
     rows, selected, dirty, originalIndex, targetIndex, pending: mutation.isPending || refresh.isPending,
     moveTo: (index: number) => {
@@ -73,12 +59,7 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
     retryRefresh: () => refresh.mutate(),
     error: mutation.error instanceof Error ? mutation.error.message
       : refresh.isError ? (mutation.isSuccess ? '已保存，刷新失败' : '刷新失败') : '',
-    select: selectObservation, move,
-    canMove: (id: string, direction: -1 | 1) => {
-      const sourceIndex = observations.findIndex(row => row.observation_id === id);
-      const index = selected === id ? targetIndex ?? sourceIndex : sourceIndex;
-      return index + direction >= 0 && index + direction < observations.length;
-    },
+    select: selectObservation,
     cancel: () => useObservationStore.setState({ targetIndex: null }),
     remove: (id: string) => {
       if (mutation.isPending) return;

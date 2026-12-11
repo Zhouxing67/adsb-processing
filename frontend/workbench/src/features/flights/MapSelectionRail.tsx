@@ -151,7 +151,6 @@ export function MapSelectionRail({
         {tab === 'flights' && (
           <div className="flex items-center gap-1">
             <span className="text-[11px] text-muted-foreground tabular-nums">{displayedFlights.length}</span>
-            <InspectionSourceSwitch source={inspection.source} label="地图航班数据源" onTable={() => inspection.start()} onManual={inspection.stop} />
             <IconActionButton
               variant={standAssign.active ? 'secondary' : 'ghost'}
               size="icon-xs"
@@ -177,7 +176,6 @@ export function MapSelectionRail({
         {tab === 'routes' && (
           <div className="flex items-center gap-1">
             <span className="text-[11px] text-muted-foreground tabular-nums">{routeInspection?.keys.length ?? 0}</span>
-            {routeInspection && <InspectionSourceSwitch source={routeInspection.source} label="地图路径数据源" onTable={() => routeInspection.start()} onManual={routeInspection.stop} />}
             <IconActionButton
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
@@ -191,6 +189,12 @@ export function MapSelectionRail({
           </div>
         )}
       </div>
+
+      {tab !== 'layers' && <div className="shrink-0 border-b border-border px-3 py-2">
+        {tab === 'flights'
+          ? <InspectionSourceSwitch source={inspection.source} label="航班地图来源" onTable={() => inspection.start()} onManual={inspection.stop} />
+          : routeInspection && <InspectionSourceSwitch source={routeInspection.source} label="路径地图来源" onTable={() => routeInspection.start()} onManual={routeInspection.stop} />}
+      </div>}
 
       {tab === 'flights' && (
         <>

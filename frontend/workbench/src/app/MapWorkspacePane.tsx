@@ -23,7 +23,6 @@ import { cn } from '@/lib/utils';
 import { useEditorStore } from '@/state/editor/useEditorStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { mapActions } from '@/state/map/mapActions';
-import { useObservationStore } from '@/state/map/useObservationStore';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import type { FocusRequest } from '@/state/map/mapLayerCollection';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
@@ -80,7 +79,6 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
   const topologyOpen = useEditorStore(store => store.topologyOpen);
   const editorTool = useEditorStore(store => store.tool);
   const focusFeatureRequest = useEditorStore(store => store.focusFeatureRequest);
-  const observationLocation = useObservationStore(store => store.location);
   const standAssignActive = useStandAssignStore(store => store.active);
   const standBoxSelectActive = useStandAssignStore(store => store.boxSelectActive);
   const mapProjection = useWorkspaceMapProjection();
@@ -219,7 +217,6 @@ const MapWorkspaceContent = memo(function MapWorkspaceContent({
           previewOverlays={derive.preview ? derive.previewOverlays : editor.previewOverlays}
           {...mapProjection}
           focusFeatureRequest={focusFeatureRequest}
-          observationLocation={observationLocation}
           onFeature={handleMapFeature}
           onSourceEdgeClick={derive.handleSourceEdgeClick}
           onMapClick={(lng, lat) => {

@@ -33,7 +33,7 @@ export const editorActions = {
         : state.focusFeatureRequest,
     }));
   },
-  focusFeature(value: SelectedFeature) {
+  focusFeature(value: FocusFeatureRequest['feature']) {
     useEditorStore.setState(state => ({
       focusFeatureRequest: { feature: value, seq: (state.focusFeatureRequest?.seq ?? 0) + 1 },
     }));

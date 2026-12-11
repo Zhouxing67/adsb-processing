@@ -15,7 +15,7 @@ import type { MapViewProps } from './types';
 interface MapFocusOptions
   extends Pick<
     MapViewProps,
-    'focusRouteRequest' | 'focusFlightRequest' | 'focusFeatureRequest' | 'observationLocation'
+    'focusRouteRequest' | 'focusFlightRequest' | 'focusFeatureRequest'
   > {
   restored?: boolean;
   flightFocusEntries?: Map<string, MapFlightEntry>;
@@ -49,7 +49,6 @@ export function useMapFocus({
   focusFlightRequest,
   fitMapVersion,
   focusFeatureRequest,
-  observationLocation,
 }: MapFocusOptions) {
   useTrafficFocus({ entries: routesRef.current, targetEntries: routeFocusEntries, request: focusRouteRequest, fitVersion: fitRoutesVersion,
     scope: routeFocusScope, enabled: routeFocusEnabled, getGeometry: routeGeometry, restored,
@@ -94,17 +93,4 @@ export function useMapFocus({
     updateCamera(() => next);
   }, [focusFeatureRequest, zoomLockedRef, getViewportSize, updateCamera]);
 
-  const previousLocation = useRef(restored ? observationLocation : undefined);
-  useEffect(() => {
-    if (previousLocation.current === observationLocation) return;
-    previousLocation.current = observationLocation;
-    if (!observationLocation) return;
-    const [lat, lng] = observationLocation;
-    updateCamera(current => ({
-      ...current,
-      longitude: lng,
-      latitude: lat,
-      zoom: zoomLockedRef.current ? current.zoom : clampDeckZoom(Math.max(current.zoom, 17)),
-    }));
-  }, [observationLocation, zoomLockedRef, updateCamera]);
 }

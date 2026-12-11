@@ -36,11 +36,15 @@ async function observations(page: Page) {
     order: () => table.locator('tbody tr').evaluateAll(rows => rows.map(row => row.getAttribute('data-observation-id'))) };
 }
 
-test('arrow preview submits one anchored move only on Enter and keeps action columns visible', async ({ page }) => {
+async function preview(page: Page, position: number) {
+  await page.getByRole('spinbutton', { name: '目标位置', exact: true }).fill(String(position));
+  await page.getByRole('region', { name: '观测记录', exact: true }).focus();
+}
+
+test('target preview submits one anchored move only on Enter and keeps action columns visible', async ({ page }) => {
   const ui = await observations(page);
   await ui.table.locator('[data-observation-id="3"]').click();
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowUp');
+  await preview(page, 1);
   expect(await ui.order()).toEqual(['3', '1', '2', '4']);
   expect(ui.writes).toHaveLength(0);
   await expect(page.getByText('待保存', { exact: true })).toBeVisible();
@@ -55,7 +59,7 @@ test('arrow preview submits one anchored move only on Enter and keeps action col
     const container = cell.closest('.observations-content')!.getBoundingClientRect();
     return { width: rect.width, right: rect.right, containerRight: container.right };
   });
-  expect(bounds.width).toBeGreaterThanOrEqual(148);
+  expect(bounds.width).toBeGreaterThanOrEqual(52);
   expect(bounds.right).toBeLessThanOrEqual(bounds.containerRight + 1);
 });
 
@@ -63,16 +67,19 @@ test('Escape, selecting another row and returning to origin cancel without writi
   const ui = await observations(page);
   await ui.table.locator('[data-observation-id="3"]').click();
   await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowDown');
+  expect(await ui.order()).toEqual(['1', '2', '3', '4']);
+  await preview(page, 1);
   await page.keyboard.press('Escape');
   expect(await ui.order()).toEqual(['1', '2', '3', '4']);
-  await page.keyboard.press('ArrowUp');
+  await preview(page, 2);
   await ui.table.locator('[data-observation-id="4"]').click();
   expect(await ui.order()).toEqual(['1', '2', '3', '4']);
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowDown');
+  await preview(page, 1);
+  await preview(page, 4);
   await page.keyboard.press('Enter');
   expect(ui.writes).toHaveLength(0);
-  await page.keyboard.press('ArrowUp');
+  await preview(page, 1);
   await page.getByRole('button', { name: 'navigate routes' }).click();
   await page.getByRole('button', { name: 'open B' }).click();
   expect(await ui.order()).toEqual(['1', '2', '3', '4']);
@@ -82,7 +89,7 @@ test('Escape, selecting another row and returning to origin cancel without writi
 test('Delete discards the preview and deletes only the selected observation', async ({ page }) => {
   const ui = await observations(page);
   await ui.table.locator('[data-observation-id="3"]').click();
-  await page.keyboard.press('ArrowUp');
+  await preview(page, 1);
   await page.keyboard.press('Delete');
   await expect(ui.table.locator('tbody tr')).toHaveCount(3);
   expect(await ui.order()).toEqual(['1', '2', '4']);
@@ -98,7 +105,7 @@ test('post-save refresh failures can retry reads without repeating the move', as
     ? route.fulfill({ status: 503, json: {} })
     : route.fulfill({ json: { flight_key: 'B', flight_id: 'B', flight: { type: 'FeatureCollection', features: [] }, path: null, match: { status: 'unmatched' } } }));
   await ui.table.locator('[data-observation-id="3"]').click();
-  await page.keyboard.press('ArrowUp');
+  await preview(page, 2);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert')).toContainText('已保存，刷新失败');
   await expect(page.getByText('待保存', { exact: true })).toHaveCount(0);

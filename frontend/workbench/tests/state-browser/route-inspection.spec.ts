@@ -1,3 +1,4 @@
+import { chooseMapSource } from './map-source';
 import { expect, test, type Page } from '@playwright/test';
 
 const empty = { type: 'FeatureCollection', features: [] };
@@ -66,7 +67,7 @@ test('route table review retains the current row and camera while manual canvas 
   await setup(page);
   const table = page.getByTestId('route-table');
   const rail = page.getByTestId('route-rail');
-  await table.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await expect(page.getByTestId('route-layout')).toHaveText('map,routes');
   await expect(page.getByTestId('route-focus')).toHaveText('2');
@@ -101,7 +102,7 @@ test('route table review retains the current row and camera while manual canvas 
   await expect(page.getByTestId('route-current')).toHaveText('R3');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('route-active')).toHaveText('true');
-  await table.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '手动', exact: true }).click();
+  await chooseMapSource(page, '路径', '手动维护');
   await expect(page.getByTestId('route-manual')).toHaveText('BACKGROUND');
   await expect(page.getByTestId('route-visible')).toHaveText('BACKGROUND');
 });
@@ -109,10 +110,9 @@ test('route table review retains the current row and camera while manual canvas 
 test('route projection batches missing geometry, switches sources and keeps the other domain source', async ({ page }) => {
   test.setTimeout(45_000);
   const { batches, reads } = await setup(page, 102);
-  const table = page.getByTestId('route-table');
   const rail = page.getByTestId('route-rail');
   await rail.getByRole('tab', { name: /路径/ }).click();
-  await rail.getByRole('group', { name: '地图路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await expect(page.getByTestId('route-focus')).toHaveText('2');
   await expect(rail.locator('[data-route-id]')).toHaveCount(100);
@@ -126,7 +126,7 @@ test('route projection batches missing geometry, switches sources and keeps the 
   await expect(page.getByTestId('route-visible')).toHaveText('R90');
   await rail.locator('[data-route-id="R90"]').getByRole('button', { name: /^加入地图/ }).click();
   await expect(page.getByTestId('route-manual')).toHaveText('BACKGROUND,R90');
-  await table.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await expect(rail.locator('[data-route-id="R90"]').getByRole('button', { name: /^已加入地图/ })).toBeDisabled();
   await page.keyboard.press('l');
   await expect(page.getByTestId('route-inspected')).toHaveText('R90');
@@ -141,15 +141,15 @@ test('route projection batches missing geometry, switches sources and keeps the 
   await expect(rail.locator('[data-route-id]')).toHaveCount(2);
   await rail.getByRole('button', { name: '上一页', exact: true }).click();
   await expect(page.getByTestId('route-current')).toHaveText('R1');
-  await page.getByTestId('flight-table').getByRole('group', { name: '航班数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '航班', '表格投影');
   await expect(page.getByTestId('route-active')).toHaveText('true');
   await expect(page.getByTestId('flight-active')).toHaveText('true');
-  await table.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await expect(page.getByTestId('flight-active')).toHaveText('true');
   await expect(page.getByTestId('route-active')).toHaveText('true');
-  await table.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '手动', exact: true }).click();
+  await chooseMapSource(page, '路径', '手动维护');
   await expect(page.getByTestId('route-manual')).toHaveText('BACKGROUND,R90');
-  await table.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
 });
 
 
@@ -167,7 +167,7 @@ test('late review completion cannot retain an old row after changing pages', asy
   });
   const table = page.getByTestId('route-table');
   const rail = page.getByTestId('route-rail');
-  await table.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await page.keyboard.press('v');
   await expect.poll(() => started).toBe(true);
@@ -185,7 +185,7 @@ test('late review completion cannot retain an old row after changing pages', asy
 test('workspace shortcuts survive a hidden rail, protect inputs and help, and advance only after successful review', async ({ page }) => {
   const { statuses } = await setup(page);
   const table = page.getByTestId('route-table');
-  await table.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   const rail = page.getByTestId('route-rail');
   await rail.getByRole('tab', { name: /航班/ }).focus();
@@ -206,7 +206,7 @@ test('workspace shortcuts survive a hidden rail, protect inputs and help, and ad
   await expect(page.getByTestId('route-visible')).toHaveText('R1');
   await page.keyboard.press('p');
   await expect(page.getByTestId('route-manual')).toHaveText('BACKGROUND,R1');
-  await table.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await page.keyboard.press('/');
   const search = table.getByPlaceholder('搜索机位、跑道、路径 ID 或备注…');
   await expect(search).toBeFocused();
@@ -238,7 +238,7 @@ test('workspace shortcuts survive a hidden rail, protect inputs and help, and ad
 test('support-flight button and F share a non-pinning action, including in the related panel', async ({ page }) => {
   const { item, flight } = await setup(page);
   await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'), items: [flight], total: 1 } }));
-  await page.getByTestId('route-table').getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await page.keyboard.press('l');
   const related = page.getByTestId('related-panel');
@@ -256,7 +256,7 @@ test('flight shortcuts pin, toggle geometry, edit stands, and separate marking f
   await page.route('**/api/flights/F1/stand', route => { flight.stand_position = ''; return route.fulfill({ status: 204 }); });
   await page.route('**/api/flights/F1?**', route => route.fulfill({ json: { summary: flight, match: flight.match } }));
   const table = page.getByTestId('flight-table');
-  await table.getByRole('group', { name: '航班数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '航班', '表格投影');
   await expect(page.getByTestId('flight-current')).toHaveText('F1');
   await expect(page.getByTestId('flight-trajectory')).toHaveText('true');
   await page.keyboard.press('t');
@@ -279,7 +279,7 @@ test('flight shortcuts pin, toggle geometry, edit stands, and separate marking f
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor).toHaveCount(0);
   await page.getByTestId('route-rail').getByRole('button', { name: '机位巡检修改', exact: true }).click();
-  await table.getByRole('group', { name: '航班数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '航班', '表格投影');
   // Space on a button remains a native activation; queue marking requires the inspection background.
   await table.locator('tr[data-flight-key="F1"]').getByRole('cell').nth(2).click();
   await page.keyboard.press('Space');
@@ -302,7 +302,7 @@ test('review-and-next does not advance after navigating away and returning to th
     statuses.set('R1', 'verified');
     await route.fulfill({ json: item('R1') });
   });
-  await page.getByTestId('route-table').getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await page.keyboard.press('Shift+v');
   await expect.poll(() => started).toBe(true);
@@ -324,7 +324,7 @@ test('Shift+P appends each page including retained rows without replacing maps o
   const routes = page.getByTestId('route-table');
   const routeRow = (key: string) => routes.locator(`tr[data-route-id="${key}"]`);
   await routeRow('R3').getByRole('checkbox').check();
-  await routes.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await routeRow('R1').getByRole('cell').nth(2).click();
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await page.keyboard.press('v');
@@ -406,7 +406,7 @@ test('category display preserves canvas metadata, isolation, comparison and came
   await page.route('**/api/routes/R2/flights?**', route => route.fulfill({ json: { route: item('R2'), items: [flight], total: 1 } }));
   await page.getByRole('button', { name: 'seed page pins' }).click();
   const rail = page.getByTestId('route-rail');
-  await page.getByTestId('route-table').getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await page.getByTestId('route-table').locator('tr[data-route-id="R1"]').getByRole('cell').nth(2).click();
   await page.getByRole('button', { name: 'auto overlay routes' }).click();
   await page.getByRole('button', { name: 'pan route camera' }).focus();
@@ -445,7 +445,7 @@ test('support-flight selection is temporary and Pin explicitly appends without c
   await page.getByRole('button', { name: 'seed page pins' }).click();
   await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'),
     items: [flight, { ...flight, flight_key: 'F2', flight_id: 'F2', flight_number: 'TEST2' }], total: 555 } }));
-  await page.getByTestId('route-table').getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await page.getByTestId('route-table').locator('tr[data-route-id="R1"]').getByRole('cell').nth(2).click();
   await page.keyboard.press('l');
   const panel = page.getByTestId('related-panel');
@@ -471,18 +471,19 @@ for (const kind of ['route', 'flight'] as const) {
     await page.getByRole('button', { name: 'seed page pins' }).click();
     const table = page.getByTestId(`${kind}-table`);
     const title = kind === 'route' ? '路径' : '航班';
-    const group = table.getByRole('group', { name: `${title}数据源`, exact: true });
-    await group.getByRole('button', { name: '表格', exact: true }).click();
+    await page.getByRole('tab', { name: title }).click();
+    const group = page.getByRole('group', { name: `${title}地图来源`, exact: true });
+    await group.getByRole('button', { name: '表格投影', exact: true }).click();
     const first = kind === 'route' ? 'R1' : 'F1';
     await table.locator(kind === 'route' ? `tr[data-route-id="${first}"]` : `tr[data-flight-key="${first}"]`).getByRole('cell').nth(2).click();
     const membership = await page.getByTestId(`${kind}-canvas-snapshot`).textContent();
     const rail = page.getByTestId('route-rail');
-    for (const source of ['表格', '手动']) {
+    for (const source of ['表格投影', '手动维护']) {
       await group.getByRole('button', { name: source, exact: true }).click();
       await page.keyboard.press('Home');
-      await expect(page.getByTestId(`${kind}-current`)).toHaveText(source === '表格' ? first : 'BACKGROUND');
+      await expect(page.getByTestId(`${kind}-current`)).toHaveText(source === '表格投影' ? first : 'BACKGROUND');
       await page.keyboard.press('ArrowDown');
-      await expect(page.getByTestId(`${kind}-current`)).toHaveText(source === '表格' ? kind === 'route' ? 'R2' : 'F2' : kind === 'route' ? 'R2' : 'F1');
+      await expect(page.getByTestId(`${kind}-current`)).toHaveText(source === '表格投影' ? kind === 'route' ? 'R2' : 'F2' : kind === 'route' ? 'R2' : 'F1');
       await page.getByRole('button', { name: 'pan route camera' }).click();
       const camera = await page.getByTestId('route-camera').textContent();
       await page.getByRole('button', { name: 'refresh map geometries' }).click();
@@ -501,7 +502,7 @@ test('support panel locate uses inspection focus and reveals the category withou
   await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'), items: [], total: 0 } }));
   await page.getByRole('button', { name: 'seed route focus history' }).click();
   const before = await page.getByTestId('route-canvas-snapshot').textContent();
-  await page.getByTestId('route-table').getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await page.getByTestId('route-table').locator('tr[data-route-id="R1"]').getByRole('cell').nth(2).click();
   await page.keyboard.press('l');
   const panel = page.getByTestId('related-panel');
@@ -516,7 +517,7 @@ test('support panel locate uses inspection focus and reveals the category withou
   await expect(page.getByTestId('route-camera')).toContainText('"longitude":116.0005');
   await expect(page.getByTestId('route-canvas-snapshot')).toHaveText(before!);
   await page.getByRole('button', { name: 'pan route camera' }).click();
-  await page.getByTestId('route-table').getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '手动', exact: true }).click();
+  await chooseMapSource(page, '路径', '手动维护');
   await expect(page.getByTestId('route-camera')).toContainText('"longitude":116.0005');
 });
 
@@ -579,7 +580,7 @@ test('hiding the route inspection also hides support comparisons and restoring i
   const { item, flight } = await setup(page);
   await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'), items: [flight], total: 1 } }));
   const before = await page.getByTestId('route-canvas-snapshot').textContent();
-  await page.getByTestId('route-table').getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await page.keyboard.press('f');
   await expect(page.getByTestId('category-comparisons')).toHaveText('F1');
   await page.getByRole('button', { name: 'pan route camera' }).click();
@@ -598,7 +599,7 @@ test('default retention survives failed refresh and automatic page recovery, and
   const { item } = await setup(page, 102);
   const table = page.getByTestId('route-table');
   const rail = page.getByTestId('route-rail');
-  await table.getByRole('group', { name: '路径数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '路径', '表格投影');
   await rail.getByRole('button', { name: '下一页', exact: true }).click();
   await expect(page.getByTestId('route-current')).toHaveText('R101');
   await page.getByRole('button', { name: 'pan route camera' }).click();
@@ -628,8 +629,9 @@ test('default retention survives failed refresh and automatic page recovery, and
 test('manual routes use review-and-next and retain the edited table row automatically', async ({ page }) => {
   const { statuses } = await setup(page);
   const table = page.getByTestId('route-table');
-  const group = table.getByRole('group', { name: '路径数据源', exact: true });
-  await group.getByRole('button', { name: '表格', exact: true }).click();
+  await page.getByRole('tab', { name: '路径' }).click();
+  const group = page.getByRole('group', { name: '路径地图来源', exact: true });
+  await group.getByRole('button', { name: '表格投影', exact: true }).click();
   await page.keyboard.press('Shift+p');
   await expect(page.getByTestId('route-manual')).toHaveText('BACKGROUND,R1,R2,R3,R4');
   const rail = page.getByTestId('route-rail');
@@ -638,5 +640,5 @@ test('manual routes use review-and-next and retain the edited table row automati
   await expect(page.getByTestId('route-current')).toHaveText('R2');
   expect(statuses.get('R1')).toBe('verified');
   await expect(table.locator('tr[data-route-id="R1"]')).toContainText('暂留');
-  await expect(group.getByRole('button', { name: '手动', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(group.getByRole('button', { name: '手动维护', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

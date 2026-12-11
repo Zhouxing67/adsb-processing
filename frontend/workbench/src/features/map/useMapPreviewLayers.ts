@@ -34,7 +34,6 @@ interface PreviewLayerOptions {
   suppressIncidentHighlight: boolean;
   drawPoints: Array<[number, number]>;
   previewOverlays: MapPreviewLine[];
-  observationLocation: [number, number] | null | undefined;
   state: WorkbenchState;
 }
 
@@ -126,7 +125,6 @@ export function useMapPreviewLayers({
   suppressIncidentHighlight,
   drawPoints,
   previewOverlays,
-  observationLocation,
   state,
 }: PreviewLayerOptions): Layer[] {
   return useMemo(() => {
@@ -216,7 +214,7 @@ export function useMapPreviewLayers({
     }
     layers.push(...buildLinePair('preview-active', activeLines));
 
-    // 5. Draw polyline + points + observation location.
+    // 5. Draw polyline and points.
     if (drawPoints.length > 1) {
       layers.push(
         new PathLayer<{ path: Array<[number, number]> }, PathStyleExtensionProps<{ path: Array<[number, number]> }>>({
@@ -244,16 +242,6 @@ export function useMapPreviewLayers({
         lineWidth: 1,
       });
     }
-    if (observationLocation) {
-      const [lat, lng] = observationLocation;
-      activePoints.push({
-        position: [lng, lat],
-        fillColor: [250, 204, 21, 255],
-        lineColor: [17, 24, 39, 255],
-        radius: 9,
-        lineWidth: 3,
-      });
-    }
     if (activePoints.length > 0) {
       layers.push(
         new ScatterplotLayer<PreviewPointDatum>({
@@ -273,5 +261,5 @@ export function useMapPreviewLayers({
     }
 
     return layers;
-  }, [selected, highlightOverlays, suppressIncidentHighlight, drawPoints, previewOverlays, observationLocation, state]);
+  }, [selected, highlightOverlays, suppressIncidentHighlight, drawPoints, previewOverlays, state]);
 }

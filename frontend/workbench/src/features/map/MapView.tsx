@@ -42,7 +42,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     selected = [], highlightOverlays = EMPTY_PREVIEWS, suppressIncidentHighlight = false,
     drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest,
     routeFocusScope, flightFocusScope, routeFocusEnabled, flightFocusEnabled, flightFocusEntries, routeFocusEntries,
-    focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0, observationLocation,
+    focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0,
     onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick, onComparisonFlightClick,
   } = props;
 
@@ -392,7 +392,6 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     suppressIncidentHighlight,
     drawPoints,
     previewOverlays,
-    observationLocation,
     state,
   });
 
@@ -427,7 +426,6 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     focusFlightRequest,
     fitMapVersion,
     focusFeatureRequest,
-    observationLocation,
   });
 
   useMapBoxSelect({

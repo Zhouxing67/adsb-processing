@@ -1,3 +1,4 @@
+import { chooseMapSource } from './map-source';
 import { expect, test } from '@playwright/test';
 
 test('flight inspection shares table order and cursor, supports all 100 rows and pages without changing selection', async ({ page }) => {
@@ -48,7 +49,7 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   await page.goto('/tests/state-browser/harness.html?flight-inspection');
   await page.getByRole('button', { name: 'add background' }).click();
   await expect(page.getByRole('row')).toHaveCount(101);
-  await page.getByRole('group', { name: '航班数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '航班', '表格投影');
   const rail = page.getByTestId('inspection-rail');
   const tableRow = (key: string) => page.locator(`tr[data-flight-key="${key}"]`);
   const current = page.getByTestId('inspection-current');
@@ -77,12 +78,12 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   await expect(page.getByTestId('manual-keys')).toHaveText('BACKGROUND');
   await rail.getByRole('button', { name: '90 F90', exact: true }).click();
   await expect(page.getByTestId('visible-keys')).toHaveText('K90');
-  await rail.getByRole('group', { name: '地图航班数据源', exact: true }).getByRole('button', { name: '手动', exact: true }).click();
+  await chooseMapSource(page, '航班', '手动维护');
   await expect(page.getByTestId('manual-keys')).toHaveText('BACKGROUND');
   await tableRow('K90').getByRole('button', { name: '巡检此航班' }).click();
   await rail.getByRole('button', { name: '加入地图 F90', exact: true }).click();
   await expect(page.getByTestId('manual-keys')).toHaveText('BACKGROUND,K90');
-  await rail.getByRole('group', { name: '地图航班数据源', exact: true }).getByRole('button', { name: '表格', exact: true }).click();
+  await chooseMapSource(page, '航班', '表格投影');
   await expect(rail.getByRole('button', { name: '已加入地图 F90', exact: true })).toBeDisabled();
   await rail.getByRole('button', { name: '机位巡检修改', exact: true }).click();
   const focusBeforeLock = await page.getByTestId('focus-seq').textContent();
@@ -127,7 +128,7 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   await expect(rail.locator('[data-flight-key]')).toHaveCount(1);
   await expect(page.getByText('已选 0 条', { exact: true })).toBeVisible();
   await expect(page.getByTestId('inspection-background')).toHaveText('true');
-  await rail.getByRole('group', { name: '地图航班数据源', exact: true }).getByRole('button', { name: '手动', exact: true }).click();
+  await chooseMapSource(page, '航班', '手动维护');
   await expect(rail.locator('[data-flight-key]')).toHaveCount(2);
   await expect(tableRow('K201')).toHaveCount(1);
   await expect(page.getByTestId('manual-keys')).toHaveText('BACKGROUND,K90');

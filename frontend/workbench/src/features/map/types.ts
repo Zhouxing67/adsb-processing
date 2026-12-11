@@ -64,7 +64,6 @@ export interface MapViewProps {
   focusFeatureRequest?: FocusFeatureRequest | null;
   fitMapVersion?: number;
   fitRoutesVersion?: number;
-  observationLocation?: [number, number] | null;
   onFeature(feature: SelectedFeature, clickPoint?: [number, number]): void;
   onSourceEdgeClick?(matches: SourceEdgeFeature[], clickPoint: [number, number]): void;
   onMapClick(longitude: number, latitude: number): void;

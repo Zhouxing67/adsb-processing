@@ -1,4 +1,3 @@
-import { InspectionSourceSwitch } from '@/components/ui/inspection-stepper';
 import type { FlightInspection } from './useFlightInspection';
 import { Button } from '@/components/ui/button';
 import { memo, useEffect, useRef } from 'react';
@@ -61,7 +60,6 @@ export const FlightPanel = memo(function FlightPanel({
     >
       <ViewHeader>
         <h2 className="m-0 text-[15px] font-semibold text-foreground">航班</h2>
-        {inspection && <InspectionSourceSwitch source={inspection.source} label="航班数据源" onTable={() => inspection.start()} onManual={inspection.stop} />}
         {displayRows.some(row => row.retained) && <Button size="xs" variant="ghost" onClick={controller.clearRetained}>清除暂留</Button>}
 
       </ViewHeader>

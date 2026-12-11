@@ -1,4 +1,3 @@
-import { InspectionSourceSwitch } from '@/components/ui/inspection-stepper';
 import type { RouteTableInspection } from './useRouteTableInspection';
 import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import type { RouteItem } from '@/api/types';
@@ -121,7 +120,6 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
             <ClearGraphRoutesButton key={data.current_graph_id} graphId={data.current_graph_id}
               disabled={loading || Boolean(batch.addingProgress) || Boolean(batch.confirmDialog) || Boolean(ctrl.busyRouteId) || ctrl.savingReview || ctrl.batchSavingReview || ctrl.detectingAnomalies}
               onCleared={() => { batch.clearSelection(); ctrl.setPage(1); }} />
-            {inspection && <InspectionSourceSwitch source={inspection.source} label="路径数据源" onTable={() => inspection.start()} onManual={inspection.stop} />}
             {ctrl.displayRows.some(row => row.retained) && <Button size="xs" variant="ghost" onClick={ctrl.clearRetained}>清除暂留</Button>}
             {anomalyCount > 0 && (
               <Button

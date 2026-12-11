@@ -14,7 +14,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
 import { flattenPathCoordinates } from '@/domain/edgeGeometryIndex';
 import { OD_FIELD_LABELS, OD_REASON_LABELS, OD_STATE_LABELS } from '@/domain/palette';
 import { mapActions } from '@/state/map/mapActions';
-import { setObservationLocation } from '@/state/map/useObservationStore';
+import { editorActions } from '@/state/editor/useEditorStore';
+import { navigateTo } from '@/state/workbench/useNavigationStore';
 
 type Target = ODReviewRequest['targets'][number];
 type Field = ODCandidate['field'];
@@ -44,7 +45,8 @@ export function ODDetail({ flightKey, movement, candidates, splitView }: {
     mapActions.setFlight({ key: flightKey, value: {
       label: geometry.flight_id, pathVisible: true, trajectoryVisible: true,
     } });
-    setObservationLocation({ value: [point[1], point[0]], preserveView: splitView });
+    editorActions.focusFeature({ geometry: { type: 'Point', coordinates: point } });
+    if (!splitView) navigateTo('map');
   } });
   if (!candidates.length) return null;
   const error = review.error || locate.error;

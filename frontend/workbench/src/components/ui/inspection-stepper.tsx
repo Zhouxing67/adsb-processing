@@ -109,7 +109,7 @@ export function InspectionSourceSwitch({ source, label, onTable, onManual }: {
   source: string; label: string; onTable(): void; onManual(): void;
 }) {
   return <div role="group" aria-label={label} className="flex shrink-0 items-center gap-1">
-    <Button size="xs" variant={source === 'table' ? 'secondary' : 'ghost'} aria-pressed={source === 'table'} onClick={onTable}>表格</Button>
-    <Button size="xs" variant={source === 'manual' ? 'secondary' : 'ghost'} aria-pressed={source === 'manual'} onClick={onManual}>手动</Button>
+    <Button size="xs" variant={source === 'table' ? 'secondary' : 'ghost'} aria-pressed={source === 'table'} onClick={onTable}>表格投影</Button>
+    <Button size="xs" variant={source === 'manual' ? 'secondary' : 'ghost'} aria-pressed={source === 'manual'} onClick={onManual}>手动维护</Button>
   </div>;
 }
