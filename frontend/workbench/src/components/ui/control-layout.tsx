@@ -7,8 +7,8 @@ import { cn } from '@/lib/utils';
 export function FilterRow({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn('workbench-filter-row', className)} {...props} />;
 }
-export function ControlGroup({ className, spacing = 'controls', ...props }: HTMLAttributes<HTMLDivElement> & { spacing?: 'controls' | 'groups' | 'inline' }) {
-  return <div data-spacing={spacing} className={cn('workbench-control-group', className)} {...props} />;
+export function ControlGroup({ className, spacing = 'controls', wrap = true, ...props }: HTMLAttributes<HTMLDivElement> & { spacing?: 'controls' | 'groups' | 'inline'; wrap?: boolean }) {
+  return <div data-spacing={spacing} data-wrap={wrap} className={cn('workbench-control-group', className)} {...props} />;
 }
 export function BulkActionBar({ className, active, ...props }: HTMLAttributes<HTMLDivElement> & { active: boolean }) {
   return <div data-active={active} className={cn('workbench-bulk-bar transition-colors', className)} {...props} />;

@@ -38,3 +38,11 @@
 
 .table-secondary-link { height: var(--table-secondary-action-height); padding-inline: var(--control-content-gap); gap: var(--table-secondary-gap); font-family: var(--font-family-mono); font-size: var(--table-secondary-font-size); font-weight: 400; color: var(--muted-foreground); }
 .table-secondary-link > svg { width: var(--table-secondary-font-size); height: var(--table-secondary-font-size); }
+
+/* Below a useful data viewport width, actions scroll with the table instead of
+   covering the few remaining data columns. Header pinning remains vertical. */
+.workbench-table-container { container: workbench-table / inline-size; }
+@container workbench-table (max-width: 640px) {
+  .sheet-table .table-actions { position: static; box-shadow: none; }
+  .sheet-table th.table-actions { position: sticky; right: auto; }
+}

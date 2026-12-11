@@ -1,4 +1,4 @@
-import { FilterRow, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
+import { ControlGroup, FilterRow, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
 import { useMemo } from 'react';
 import { ArrowsClockwise as RefreshCw, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search } from '@phosphor-icons/react';
 import type { RouteList, StandCluster } from '@/api/types';
@@ -163,22 +163,24 @@ export function RouteFilterBar({
           className="w-[136px] shrink-0"
         />
 
-        <Button variant="default" size="default" className="shrink-0" onClick={onApply}>
-          过滤
-        </Button>
-        <IconActionButton variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-foreground" label="重置筛选" onClick={onReset}>
-          <RotateCcw className="h-3.5 w-3.5" />
-        </IconActionButton>
-        <IconActionButton
-          variant="ghost"
-          size="icon"
-          className="shrink-0 text-muted-foreground hover:text-foreground"
-          label="刷新路径库"
-          disabled={loading}
-          onClick={onRefresh}
-        >
-          <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-        </IconActionButton>
+        <ControlGroup wrap={false}>
+          <Button variant="default" size="default" className="shrink-0" onClick={onApply}>
+            过滤
+          </Button>
+          <IconActionButton variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-foreground" label="重置筛选" onClick={onReset}>
+            <RotateCcw className="h-3.5 w-3.5" />
+          </IconActionButton>
+          <IconActionButton
+            variant="ghost"
+            size="icon"
+            className="shrink-0 text-muted-foreground hover:text-foreground"
+            label="刷新路径库"
+            disabled={loading}
+            onClick={onRefresh}
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
+          </IconActionButton>
+        </ControlGroup>
       </FilterRow>
 
       <FilterRow className="justify-between text-xs">

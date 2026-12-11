@@ -102,7 +102,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                   }
                 }}
               >
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span
                     aria-hidden="true"
                     className={cn(
@@ -176,8 +176,8 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                     </IconActionButton>
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-1 pl-7 text-[11px] text-muted-foreground">
-                  <span className="flex min-w-0 items-center gap-1.5 truncate font-mono tabular-nums">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 pl-7 text-[11px] text-muted-foreground">
+                  <span className="flex min-w-0 flex-wrap items-center gap-1.5 font-mono tabular-nums">
                     <StatusBadge compact tone={routeStatusPresentation(route.status).tone}>{routeStatusPresentation(route.status).label}</StatusBadge>
                     <span className="truncate">
                       {Math.round(route.total_length_m)} m

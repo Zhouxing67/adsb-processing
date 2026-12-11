@@ -92,7 +92,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
         }
       }}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         {standAssignActive && (
           <Checkbox
             aria-label={`标记 ${entry.label} 待改机位`}
@@ -194,7 +194,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-1 pl-7">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 pl-7">
         <div className="flex flex-wrap items-center gap-1">
           <StatusBadge compact tone={matchStatusPresentation(match.status).tone}>{matchStatusPresentation(match.status).label}</StatusBadge>
           {isIssue && <StatusBadge compact dot={false} tone={SUPPLEMENTARY_STATUS.issue.tone}>{SUPPLEMENTARY_STATUS.issue.label}</StatusBadge>}

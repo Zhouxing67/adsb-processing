@@ -51,3 +51,23 @@ test('action slots stay fixed and sticky cells remain visible during two-axis sc
     expect(header.y).toBeCloseTo(bounds.y, 0);
   }
 });
+
+
+test('narrow table panels let data and actions scroll without an action overlay', async ({ page }) => {
+  for (const label of ['flights', 'routes', 'observations']) {
+    const container = page.getByTestId(label);
+    await container.evaluate(element => { element.style.width = '320px'; });
+    const row = container.locator('tbody tr').first();
+    await expect(row.locator('.table-actions')).toHaveCSS('position', 'static');
+    await container.evaluate(element => { element.scrollLeft = element.scrollWidth; });
+    const bounds = (await container.boundingBox())!;
+    const action = row.locator('.table-actions');
+    const end = (await action.boundingBox())!;
+    expect(end.x).toBeGreaterThanOrEqual(bounds.x);
+    expect(end.x + end.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+    await action.getByRole('button').first().focus();
+    await expect(action.getByRole('button').first()).toBeFocused();
+    await container.evaluate(element => { element.style.width = '900px'; });
+    await expect(action).toHaveCSS('position', 'sticky');
+  }
+});

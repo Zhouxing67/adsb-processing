@@ -53,6 +53,18 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   const rail = page.getByTestId('inspection-rail');
   const tableRow = (key: string) => page.locator(`tr[data-flight-key="${key}"]`);
   const current = page.getByTestId('inspection-current');
+  for (const width of [240, 304, 480]) {
+    await rail.evaluate((element, value) => { element.style.width = `${value}px`; }, width);
+    const card = rail.locator('[data-flight-key="K1"]');
+    await expect(card).toBeVisible();
+    const bounds = (await rail.boundingBox())!;
+    for (const button of await card.getByRole('button').all()) {
+      const box = (await button.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+    }
+  }
+  await rail.evaluate(element => { element.style.width = '260px'; });
   await expect(current).toHaveText('K1');
   await expect(page.getByTestId('focus-seq')).toHaveText('2');
   await expect(page.getByTestId('manual-keys')).toHaveText('BACKGROUND');

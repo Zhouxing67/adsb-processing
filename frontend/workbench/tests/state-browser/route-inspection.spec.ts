@@ -666,3 +666,31 @@ test('manual routes use review-and-next and retain the edited table row automati
   await expect(table.locator('tr[data-route-id="R1"]')).toContainText('暂留');
   await expect(group.getByRole('button', { name: '手动维护', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
+
+
+test('narrow route rails keep every card action inside the viewport and filter actions together', async ({ page }) => {
+  await setup(page);
+  await chooseMapSource(page, '路径', '表格投影');
+  const rail = page.getByTestId('route-rail');
+  const table = page.getByTestId('route-table');
+  for (const width of [240, 304, 480]) {
+    await rail.evaluate((element, value) => { element.style.width = `${value}px`; }, width);
+    const card = rail.locator('[data-route-id="R1"]');
+    await expect(card).toBeVisible();
+    const bounds = (await rail.boundingBox())!;
+    for (const button of await card.getByRole('button').all()) {
+      const box = (await button.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+    }
+  }
+  for (const width of [360, 640, 900]) {
+    await table.evaluate((element, value) => { element.style.width = `${value}px`; }, width);
+    const apply = table.getByRole('button', { name: '过滤', exact: true });
+    const reset = table.getByRole('button', { name: '重置筛选', exact: true });
+    const refresh = table.getByRole('button', { name: '刷新路径库', exact: true });
+    const y = (await apply.boundingBox())!.y;
+    expect((await reset.boundingBox())!.y).toBeCloseTo(y, 0);
+    expect((await refresh.boundingBox())!.y).toBeCloseTo(y, 0);
+  }
+});

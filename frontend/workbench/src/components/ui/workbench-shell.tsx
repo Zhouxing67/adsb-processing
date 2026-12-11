@@ -55,7 +55,7 @@ export function DataTableContainer({
   ...props
 }: React.HTMLAttributes<HTMLDivElement> & { loading?: boolean }) {
   return (
-    <div className={cn('relative min-h-0 flex-1 overflow-auto', className)} {...props}>
+    <div className={cn('workbench-table-container relative min-h-0 min-w-0 flex-1 overflow-auto', className)} {...props}>
       {children}
       {loading && <LoadingOverlay />}
     </div>

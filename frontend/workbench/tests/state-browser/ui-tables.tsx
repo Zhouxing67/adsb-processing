@@ -3,13 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { Crosshair } from '@phosphor-icons/react';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell, TableActionHead, TableActionCell, TableActions, TableCellStack, TableSecondary } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
-import { IconActionButton, InlineEditTrigger, SortableTableHead } from '@/components/ui/workbench-shell';
+import { DataTableContainer, IconActionButton, InlineEditTrigger, SortableTableHead } from '@/components/ui/workbench-shell';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import '@/styles/index.css';
 
 function Sample({ label, slots }: { label: string; slots: number }) {
   const [sorted, setSorted] = useState(false);
-  return <section data-testid={label} className="h-52 overflow-auto">
+  return <DataTableContainer data-testid={label} className="h-52 flex-none">
     <Table actionSlots={slots}>
       <TableHeader><TableRow>
         <TableHead kind="sequence" sticky="start">序号</TableHead>
@@ -31,7 +31,7 @@ function Sample({ label, slots }: { label: string; slots: number }) {
         <TableActionCell><TableActions>{Array.from({ length: slots }, (_, slot) => <IconActionButton inline key={slot} label={`操作 ${slot}`}><Crosshair /></IconActionButton>)}</TableActions></TableActionCell>
       </TableRow>)}</TableBody>
     </Table>
-  </section>;
+  </DataTableContainer>;
 }
 createRoot(document.getElementById('root')!).render(<TooltipProvider>
   <Sample label="flights" slots={6} /><Sample label="routes" slots={4} /><Sample label="observations" slots={1} />

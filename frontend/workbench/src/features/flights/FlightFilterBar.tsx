@@ -1,4 +1,4 @@
-import { FilterRow } from '@/components/ui/control-layout';
+import { ControlGroup, FilterRow } from '@/components/ui/control-layout';
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
 import { CalendarBlank as CalendarIcon, Funnel as Filter, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
 import { format, isValid, parseISO } from 'date-fns';
@@ -462,10 +462,12 @@ export const FlightFilterBar = memo(function FlightFilterBar({
           </PopoverContent>
         </Popover>
 
-        <Button variant="default" size="default" className="shrink-0" onClick={handleValidateAndApply}>
-          过滤
-        </Button>
-        {onRefresh && <IconActionButton label="刷新航班列表" onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /></IconActionButton>}
+        <ControlGroup wrap={false}>
+          <Button variant="default" size="default" className="shrink-0" onClick={handleValidateAndApply}>
+            过滤
+          </Button>
+          {onRefresh && <IconActionButton label="刷新航班列表" onClick={onRefresh}><RefreshCw className="h-3.5 w-3.5" /></IconActionButton>}
+        </ControlGroup>
       </FilterRow>
 
       {activeChips.length > 0 && (

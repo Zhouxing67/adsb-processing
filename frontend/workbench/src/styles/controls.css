@@ -25,6 +25,7 @@
   .workbench-list-item { border-radius: var(--radius-item); }
   .workbench-filter-bar { display: flex; flex-direction: column; gap: var(--layout-gap); padding: var(--filter-padding-y) var(--layout-inset); }
   .workbench-filter-row, .workbench-control-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--layout-gap); }
+  .workbench-control-group[data-wrap="false"] { flex-wrap: nowrap; flex-shrink: 0; }
   .workbench-control-group[data-spacing="inline"] { gap: var(--inline-action-gap); }
   .workbench-control-group[data-spacing="groups"] { gap: var(--layout-group-gap); }
   .workbench-bulk-bar { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--layout-gap); border-bottom: 1px solid var(--border); padding: var(--bulk-padding-y) var(--layout-inset); background: var(--background); }
@@ -38,3 +39,7 @@
 
 .workbench-segmented-item { height: var(--control-height-inline); padding-inline: var(--control-padding-x-inline); gap: var(--control-content-gap); font-size: var(--table-secondary-font-size); font-weight: 400; color: var(--muted-foreground); background: transparent; }
 .workbench-segmented-item[data-state="on"], .workbench-segmented-item[data-state="on"]:hover { background: var(--primary); color: var(--primary-foreground); font-weight: 500; }
+
+/* Radix measures content as a table by default. Vertical lists must instead
+   shrink to their viewport so intrinsic action widths cannot escape the rail. */
+.workbench-scroll-viewport > div { display: block !important; min-width: 0; }
