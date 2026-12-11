@@ -6,7 +6,6 @@ from importlib import import_module
 from typing import Any
 
 import typer
-from typer._click import Command, Context
 from typer.core import TyperGroup
 
 from .commands import WORKFLOW_HELP
@@ -21,8 +20,10 @@ class WorkflowGroup(TyperGroup):
             self.add_command(TyperGroup(name=name, help=help_text))
 
     def resolve_command(
-        self, ctx: Context, args: list[str],
-    ) -> tuple[str | None, Command | None, list[str]]:
+        self, ctx: Any, args: list[str],
+    ) -> tuple[str | None, Any, list[str]]:
+        # Context and command base types belong to Typer's internal backend.
+        # Keep that framework boundary opaque instead of importing private types.
         name, command, remaining = super().resolve_command(ctx, args)
         if name is None or command is None:
             return name, command, remaining
