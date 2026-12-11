@@ -13,7 +13,11 @@ test('dense map labels stay readable; current numbering tracks preview at real v
   expect(selected.font).toContain('Cascadia Mono');
   expect(selected.color).toBe('#1d5fa7');
   expect(selected.background).not.toBe('#334155');
-  expect(initial.find(call => call.text === 'GATE')!.font).toContain('Segoe UI');
+  const gate = initial.find(call => call.text === 'GATE')!;
+  expect(gate.font).toContain('Cascadia Mono');
+  expect(gate.font).toContain('500 ');
+  expect(gate.background).toBe('rgba(255, 255, 255, 0.95)');
+  expect(gate.box[2]).toBeGreaterThan(0);
   for (let i = 0; i < numbers.length; i++) {
     const [x, y, width, height] = numbers[i].box;
     for (let j = 0; j < i; j++) {
@@ -93,4 +97,24 @@ test('camera frames reuse resolved styles and ignore unrelated head mutations', 
   await page.getByRole('button', { name: 'Pan', exact: true }).click();
   await page.getByRole('button', { name: 'Zoom', exact: true }).click();
   expect(await page.evaluate(() => Reflect.get(window, 'mapStyleReads'))).toBe(0);
+});
+
+
+test('stand backplates share number typography and retain every stand and its rotation', async ({ page }) => {
+  await page.goto('/tests/state-browser/ui-map-labels.html');
+  const expected = JSON.parse((await page.getByTestId('stand-angles').textContent())!) as { text: string; angle: number }[];
+  expect(expected).toHaveLength(2);
+  expect(expected.some(label => Math.abs(label.angle) > 1)).toBe(true);
+  await page.getByRole('button', { name: 'Protect stands', exact: true }).click();
+  for (const label of expected) {
+    await expect.poll(async () => {
+      const calls = JSON.parse((await page.getByTestId('drawn').textContent())!) as { text: string; angle: number }[];
+      return calls.find(call => call.text === label.text)?.angle;
+    }).toBeCloseTo(label.angle, 4);
+  }
+  await page.evaluate(() => document.documentElement.style.setProperty('--map-stand-background', '#eeeeff'));
+  await expect.poll(async () => {
+    const calls = JSON.parse((await page.getByTestId('drawn').textContent())!) as { text: string; background: string }[];
+    return calls.filter(call => expected.some(label => label.text === call.text)).map(call => call.background);
+  }).toEqual(['#eeeeff', '#eeeeff']);
 });

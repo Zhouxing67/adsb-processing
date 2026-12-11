@@ -15,7 +15,7 @@ export interface MapLabelStyle {
   selectionColor: RgbaColor; warningColor: RgbaColor;
   stand: { minSize: number; maxSize: number; baseSize: number; referenceZoom: number;
     zoomBias: number; zoomStep: number; weight: number; tipGap: number;
-    haloWidth: number; haloColor: string; text: string };
+    paddingX: number; paddingY: number; background: string; text: string };
 }
 let cached: { signature: string; style: MapLabelStyle } | undefined;
 export function getMapLabelStyle(): MapLabelStyle {
@@ -50,7 +50,8 @@ export function getMapLabelStyle(): MapLabelStyle {
       baseSize: number('--map-stand-base-size'), referenceZoom: number('--map-stand-reference-zoom'),
       zoomBias: number('--map-stand-zoom-bias'), zoomStep: number('--map-stand-zoom-step'),
       weight: number('--map-stand-weight'), tipGap: number('--map-stand-tip-gap'),
-      haloWidth: number('--map-stand-halo-width'), haloColor: value('--map-stand-halo-color'),
+      paddingX: number('--map-stand-padding-x'), paddingY: number('--map-stand-padding-y'),
+      background: value('--map-stand-background'),
       text: value('--map-stand-text') },
   };
   cached = { signature, style };

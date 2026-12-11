@@ -1,4 +1,4 @@
-import { rectsOverlap, type LabelRect } from '@/domain/mapLabelLayout';
+import { type LabelRect } from '@/domain/mapLabelLayout';
 import type { MapLabelOverlay } from './mapLabelCanvas';
 import { getMapLabelStyle } from './mapLabelStyle';
 import type { WebMercatorViewport } from '@deck.gl/core';
@@ -61,14 +61,9 @@ export function useStandLabelRenderer({ state, visible, annotations }: UseStandL
       const margin = 48;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.font = `${stand.weight} ${fontSize}px ${style.uiFont}`;
+      ctx.font = `${stand.weight} ${fontSize}px ${style.numberFont}`;
       ctx.textBaseline = 'middle';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = stand.haloWidth;
-      ctx.strokeStyle = stand.haloColor;
-      ctx.fillStyle = stand.text;
-
-      const haloPadding = Math.ceil(stand.haloWidth / 2);
+      const textHeight = fontSize * style.lineHeight / style.size;
       const placed = (visibleRef.current ? items : []).flatMap(label => {
         const [x, y] = viewport.project([label.lng, label.lat]);
         if (x < -margin || x > width + margin || y < -margin || y > height + margin) return [];
@@ -76,20 +71,22 @@ export function useStandLabelRenderer({ state, visible, annotations }: UseStandL
         const offset = label.placement === 'tip-right' ? stand.tipGap
           : label.placement === 'tip-left' ? -stand.tipGap - textWidth : -textWidth / 2;
         const radians = label.angleDeg * Math.PI / 180;
-        const corners = [[offset, -fontSize / 2], [offset + textWidth, -fontSize / 2],
-          [offset, fontSize / 2], [offset + textWidth, fontSize / 2]]
+        const leftX = offset - stand.paddingX;
+        const rightX = offset + textWidth + stand.paddingX;
+        const halfHeight = textHeight / 2 + stand.paddingY;
+        const corners = [[leftX, -halfHeight], [rightX, -halfHeight],
+          [leftX, halfHeight], [rightX, halfHeight]]
           .map(([dx, dy]) => [x + dx * Math.cos(radians) - dy * Math.sin(radians), y + dx * Math.sin(radians) + dy * Math.cos(radians)]);
-        const left = Math.min(...corners.map(point => point[0])) - haloPadding;
-        const top = Math.min(...corners.map(point => point[1])) - haloPadding;
-        const box: LabelRect = { x: left, y: top, width: Math.max(...corners.map(point => point[0])) - left + haloPadding,
-          height: Math.max(...corners.map(point => point[1])) - top + haloPadding };
-        return [{ label, x, y, box }];
+        const left = Math.min(...corners.map(point => point[0]));
+        const top = Math.min(...corners.map(point => point[1]));
+        const box: LabelRect = { x: left, y: top, width: Math.max(...corners.map(point => point[0])) - left,
+          height: Math.max(...corners.map(point => point[1])) - top };
+        return [{ label, x, y, box, textWidth }];
       });
       ctx.save();
       const frame = annotationsRef.current?.(ctx, viewport, width, height, placed.map(item => item.box));
       ctx.restore();
-      for (const { label, x, y, box } of placed) {
-        if (frame?.protectedRects.some(rect => rectsOverlap(box, rect))) continue;
+      for (const { label, x, y, textWidth } of placed) {
         ctx.save();
         ctx.translate(x, y);
         if (label.angleDeg !== 0) {
@@ -105,7 +102,12 @@ export function useStandLabelRenderer({ state, visible, annotations }: UseStandL
         } else {
           ctx.textAlign = 'center';
         }
-        ctx.strokeText(label.ref, offsetX, 0);
+        const left = label.placement === 'tip-left' ? offsetX - textWidth
+          : label.placement === 'tip-right' ? offsetX : -textWidth / 2;
+        ctx.fillStyle = stand.background;
+        ctx.fillRect(left - stand.paddingX, -textHeight / 2 - stand.paddingY,
+          textWidth + 2 * stand.paddingX, textHeight + 2 * stand.paddingY);
+        ctx.fillStyle = stand.text;
         ctx.fillText(label.ref, offsetX, 0);
         ctx.restore();
       }

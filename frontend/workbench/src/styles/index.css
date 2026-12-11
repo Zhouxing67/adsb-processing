@@ -176,10 +176,11 @@
   --map-stand-reference-zoom: 13;
   --map-stand-zoom-bias: 1;
   --map-stand-zoom-step: 1.25;
-  --map-stand-weight: 600;
+  --map-stand-weight: var(--map-number-weight);
   --map-stand-tip-gap: 7px;
-  --map-stand-halo-width: 2.6px;
-  --map-stand-halo-color: rgb(248 250 252 / 92%);
+  --map-stand-padding-x: 2px;
+  --map-stand-padding-y: 1px;
+  --map-stand-background: var(--map-number-background);
   --map-stand-text: #334155;
 
   --sidebar-width: 304px;
