@@ -90,7 +90,7 @@ export const FlightRow = memo(function FlightRow({
               </Button>
             </TooltipTrigger>
             <TooltipContent side="right" className="font-mono text-[11px]">
-              点击复制 {item.flight_id}
+              复制 {item.flight_id}
             </TooltipContent>
           </Tooltip>
           {retained && <StatusBadge dot={false}>{retentionLabel}</StatusBadge>}
@@ -155,7 +155,7 @@ export const FlightRow = memo(function FlightRow({
               reveal="table"
               className="flight-locate-action"
               label="定位"
-              tooltip="在地图中定位"
+              tooltip="定位"
               onClick={() => onFocusFlight(item.flight_key)}
             >
               <Crosshair className="h-3.5 w-3.5" />

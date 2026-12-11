@@ -72,7 +72,7 @@ export function ODDetail({ flightKey, movement, candidates, splitView }: {
       </div>;
     })}
     {error && <p role="alert" className="text-xs text-destructive">{error.message}</p>}
-    {Boolean(review.data?.skipped) && <p role="status">候选已变化，请重新核对。</p>}
+    {Boolean(review.data?.skipped) && <p role="status">候选已变化，请核对</p>}
   </div>;
 }
 
@@ -86,7 +86,7 @@ export function ODRowActions({ flightKey, candidates }: { flightKey: string; can
       targets: [{ flight_key: flightKey, field: candidate.field, token: candidate.token }],
     }),
     onSuccess: async result => {
-      showStatus(result.updated ? '已采纳候选' : '候选已变化，请重新核对');
+      showStatus(result.updated ? '已采纳候选' : '候选已变化，请核对');
       setOpen(false);
       await refresh();
     },
@@ -133,7 +133,7 @@ export function ODBulk({ selection, disabled = false, getSelected }: {
           }
           setMessage(`已采纳 ${updated} 班，跳过 ${count - updated} 班`);
         } catch (error) {
-          setMessage(`已确认采纳 ${updated} 班，请刷新核对剩余航班。`);
+          setMessage(`已采纳 ${updated} 班，请刷新核对剩余项`);
           throw error;
         } finally { await refresh(); }
         return;
@@ -157,7 +157,7 @@ export function ODBulk({ selection, disabled = false, getSelected }: {
     <AlertDialog open={Boolean(preview)} onOpenChange={open => { if (!open) setPreview(null); }}>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle>批量采纳{preview && OD_FIELD_LABELS[preview.field]}</AlertDialogTitle>
-          <AlertDialogDescription>所选 {preview?.count} 班中，{preview?.targets.length} 班符合条件。每班使用各自的候选值。</AlertDialogDescription>
+          <AlertDialogDescription>所选 {preview?.count} 班，采纳 {preview?.targets.length} 班各自的候选值。</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel>
           <AlertDialogAction disabled={disabled || !selection.size || task.isPending} onClick={() => preview && task.mutate(preview)}>确认采纳</AlertDialogAction>

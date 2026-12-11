@@ -151,7 +151,7 @@ function EndpointCard({
 
       {endpoint.needs_disambiguation && (
         <p className="m-0 text-xs text-destructive">
-          此位置存在多个可复用节点，请在下方明确选择其一或选择独立建点。
+          选择复用节点或独立建点。
         </p>
       )}
 
@@ -305,7 +305,7 @@ export function DeriveSourcePanel({
           {coverage.status === 'partial' && coverage.missing_intervals.length > 0 && (
             <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-2.5">
               <span className="text-xs font-medium text-foreground">
-                所选区间内的缺失段（点击贴合端点）
+                缺失段，点击贴合端点
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {coverage.missing_intervals.map(([lo, hi]) => (

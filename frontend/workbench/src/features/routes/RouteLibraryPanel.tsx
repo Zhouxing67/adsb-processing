@@ -191,7 +191,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
       <DataTableContainer loading={loading}>
         {!loading && data && ctrl.displayRows.length === 0 ? (
           <Empty className="py-16">
-            <EmptyDescription>当前筛选条件下暂无路径记录</EmptyDescription>
+            <EmptyDescription>无匹配路径</EmptyDescription>
           </Empty>
         ) : (
           <Table actionSlots={4} className="min-w-[720px]">
@@ -274,7 +274,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                             </Button>
                           </TooltipTrigger>
                           <TooltipContent side="right" className="font-mono text-[11px]">
-                            点击复制 {item.route_id}
+                            复制 {item.route_id}
                           </TooltipContent>
                         </Tooltip>
                         <TableSecondaryLink
@@ -303,7 +303,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                           variant="ghost" active={inspectedRouteId === item.route_id}
                           size="xs"
                           className="table-cell-link text-primary hover:text-primary"
-                          title="查看支撑该路径的航班并叠加原始轨迹"
+                          title="支撑航班"
                           onClick={() => ctrl.openRouteFlights(item.route_id)}
                         >
                           {item.flight_count}
@@ -351,7 +351,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                           disabled={busy || !item.matches_current_graph}
                           disabledReason={!item.matches_current_graph ? '机场图版本不一致' : undefined}
                           label="定位"
-                          tooltip="在地图中定位"
+                          tooltip="定位"
                           onClick={() => void ctrl.toggleOnMap(item, true)}
                         >
                           <Crosshair className="h-3.5 w-3.5" />

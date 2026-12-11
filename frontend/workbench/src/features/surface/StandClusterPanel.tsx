@@ -190,7 +190,7 @@ export function StandClusterPanel({
             <AlertDialogTitle>删除机位类别？</AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDelete
-                ? `确认删除 ${formatClusterLabel(pendingDelete)}（包含 ${pendingDelete.stands.length} 条机位边）？删除后可通过撤销恢复。`
+                ? `删除 ${formatClusterLabel(pendingDelete)}，含 ${pendingDelete.stands.length} 条机位边。可撤销。`
                 : ''}
             </AlertDialogDescription>
           </AlertDialogHeader>

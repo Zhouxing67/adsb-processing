@@ -240,7 +240,7 @@ export function CollapseNodesDialog({
             </div>
             {pickingHub && (
               <p className="m-0 text-[11px] text-primary">
-                点击任意边可自动吸附到边线上，也可点击节点或空白处指定新中心。
+                选择边可吸附；选择节点或空白处可指定中心。
               </p>
             )}
             {preview.is_new_hub && (

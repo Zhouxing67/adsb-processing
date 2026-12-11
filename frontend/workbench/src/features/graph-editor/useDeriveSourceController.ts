@@ -112,7 +112,7 @@ export function useDeriveSourceController() {
       const result = await requestPreview(nextSourceId, null, null);
       if (result) {
         setPickMode('start');
-        showStatus(`已选中来源线 ${nextSourceId}。可确认整线，或在地图上设置起点和终点`);
+        showStatus(`来源线 ${nextSourceId}：确认整线或设置起终点`);
       }
     },
     [requestPreview],
@@ -153,7 +153,7 @@ export function useDeriveSourceController() {
         }
         if (matches.length > 1) {
           setOverlapCandidates(matches);
-          showStatus(`命中 ${matches.length} 条重叠来源线，请选择一条`);
+          showStatus(`选择来源线，共 ${matches.length} 条`);
           return true;
         }
         if (matches.length === 1) {
@@ -165,7 +165,7 @@ export function useDeriveSourceController() {
       if (editorTool === 'inspect') {
         if (matches.length > 1) {
           setOverlapCandidates(matches);
-          showStatus(`命中 ${matches.length} 条重叠来源线，请选择一条查看`);
+          showStatus(`选择来源线，共 ${matches.length} 条`);
           return true;
         }
         if (matches.length === 1) {

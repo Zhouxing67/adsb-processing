@@ -73,7 +73,7 @@ export function SourceEdgeDetails({
           </dl>
 
           <p className="m-0 rounded-md bg-muted/60 p-2.5 leading-relaxed text-muted-foreground">
-            此图层仅展示不可变的原始参考几何，不会修改当前图或影响路径匹配拓扑。
+            原始参考图层，只读。
           </p>
 
           {canEdit && onStartDerive && (

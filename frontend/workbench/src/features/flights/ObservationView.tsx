@@ -89,14 +89,14 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
     return (
       <section data-shortcut-context="observations" className="main-view observations-view absolute inset-0 flex h-full w-full items-center justify-center bg-background">
         <Empty>
-          <EmptyDescription>请从航班目录打开详情。</EmptyDescription>
+          <EmptyDescription>请选择航班</EmptyDescription>
         </Empty>
       </section>
     );
   }
   if (!current) return (
     <section data-shortcut-context="observations" className="grid h-full place-items-center">
-      <Empty><EmptyDescription>{error || '正在加载观测记录…'}</EmptyDescription>
+      <Empty><EmptyDescription>{error || '加载观测记录…'}</EmptyDescription>
         {error && <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>重试</Button>}
       </Empty>
     </section>

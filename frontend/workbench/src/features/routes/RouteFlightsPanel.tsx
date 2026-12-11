@@ -240,7 +240,7 @@ export function RouteFlightsPanel({
           <div className="p-4 text-xs text-destructive">{error}</div>
         ) : items.length === 0 ? (
           <Empty className="py-12">
-            <EmptyDescription>该路径暂无关联的支撑航班记录</EmptyDescription>
+            <EmptyDescription>暂无支撑航班</EmptyDescription>
           </Empty>
         ) : (
           <div className="divide-y divide-border/60 px-2 py-1">

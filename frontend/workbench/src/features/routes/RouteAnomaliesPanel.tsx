@@ -157,8 +157,8 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
                     size="icon-xs"
                     reveal="rail"
                     disabled={focusingId === item.route_id}
-                    label="在地图中定位"
-                    tooltip="在地图中定位"
+                    label="定位"
+                    tooltip="定位"
                     onClick={() => void focusRouteOnMap(item)}
                   >
                     <Crosshair className="h-3 w-3" />

@@ -23,7 +23,7 @@ export function SourceOverlapPicker({
     <Card className="absolute left-1/2 top-16 z-[850] w-80 -translate-x-1/2 bg-background/95 p-3 shadow-md backdrop-blur-xs">
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-foreground">
-          此处有 {candidates.length} 条重叠来源线，请选择一条
+          选择来源线，共 {candidates.length} 条
         </span>
         <IconActionButton label="关闭重叠来源线选择" onClick={onClose}>
           <X className="h-3.5 w-3.5" />

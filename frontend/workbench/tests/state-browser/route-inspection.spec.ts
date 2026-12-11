@@ -403,7 +403,7 @@ for (const table of ['route', 'flight'] as const) {
       await route.fallback();
     });
     await page.keyboard.press('Shift+p');
-    const confirm = page.getByRole('alertdialog', { name: '批量加入地图确认' });
+    const confirm = page.getByRole('alertdialog', { name: '批量加入地图' });
     await expect(confirm).toContainText('99 条');
     expect(requests).toHaveLength(0);
     await confirm.getByRole('button', { name: '取消', exact: true }).click();

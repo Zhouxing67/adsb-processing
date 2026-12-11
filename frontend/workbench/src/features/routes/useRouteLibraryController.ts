@@ -109,7 +109,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     onSuccess: (result, routeIds) => {
       routeInspectionActions.selectAnomalies(routeIds);
       routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: result.anomalous_count > 0 });
-      showStatus(`异常检测完成：${result.checked_count} 条中发现 ${result.anomalous_count} 条明显异常`);
+      showStatus(`已检查 ${result.checked_count} 条，异常 ${result.anomalous_count} 条`);
     },
     onError: failure => showError(failure instanceof Error ? failure.message : '异常检测失败'),
   });

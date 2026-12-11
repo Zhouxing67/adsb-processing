@@ -30,12 +30,12 @@ export class ErrorBoundary extends Component<Props, State> {
           <CardHeader className="p-6 pb-4">
             <CardTitle className="text-base">工作台渲染异常</CardTitle>
             <CardDescription className="break-words text-[13px]">
-              {this.state.error.message || '发生了未预期的界面错误'}
+              {this.state.error.message || '界面错误'}
             </CardDescription>
           </CardHeader>
           <CardFooter className="p-6 pt-0">
             <Button variant="outline" onClick={() => this.setState({ error: null })}>
-              尝试恢复
+              恢复
             </Button>
             <Button variant="default" onClick={() => window.location.reload()}>
               重新加载页面

@@ -95,7 +95,7 @@ function applyMapAction(action: MapLayerAction) {
       if (!action.preserveView) navigateTo('map');
       break;
     case 'isolate-flight':
-      statusStore.setStatus(action.key ? '仅显示所选航班' : '已恢复全部地图航班');
+      statusStore.setStatus(action.key ? '仅显示所选航班' : '已显示全部航班');
       break;
     case 'focus-flight':
       if (!action.preserveView) navigateTo('map');
@@ -112,7 +112,7 @@ function applyMapAction(action: MapLayerAction) {
       if (!action.preserveView) navigateTo('map');
       break;
     case 'isolate-route':
-      statusStore.setStatus(action.routeId ? '仅显示所选路径' : '已恢复全部地图路径');
+      statusStore.setStatus(action.routeId ? '仅显示所选路径' : '已显示全部路径');
       break;
     case 'focus-route':
       if (!action.preserveView) navigateTo('map');

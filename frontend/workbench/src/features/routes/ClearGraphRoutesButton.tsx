@@ -49,8 +49,8 @@ export function ClearGraphRoutesButton({ graphId, disabled, onCleared }: {
         <AlertDialogHeader>
           <AlertDialogTitle>清空当前图路径？</AlertDialogTitle>
           <AlertDialogDescription>
-            {ready ? `将删除当前路网图的全部 ${preview.data.total} 条路径，不受筛选条件影响。此操作无法撤销，航班匹配结果保留。`
-              : preview.isError ? '路径数量加载失败，请关闭后重试。' : '正在加载路径数量…'}
+            {ready ? `删除当前路径库的全部 ${preview.data.total} 条路径，不受筛选影响。不可撤销，航班匹配结果保留。`
+              : preview.isError ? '数量加载失败，请重新打开' : '加载路径数量…'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

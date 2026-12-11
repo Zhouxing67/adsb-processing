@@ -128,7 +128,7 @@ export function StandClusterReviewPanel({
       <ScrollArea className="min-h-0 flex-1 bg-background">
         {sortedEdges.length === 0 ? (
           <Empty className="py-12">
-            <EmptyDescription>当前机位组在图上没有匹配的机位边</EmptyDescription>
+            <EmptyDescription>当前机位组无匹配边</EmptyDescription>
           </Empty>
         ) : visibleEdges.length === 0 ? (
           <Empty className="py-12">
@@ -192,7 +192,7 @@ export function StandClusterReviewPanel({
                       reveal="rail"
                       className="shrink-0"
                       label={`定位机位 ${ref || edgeId}`}
-                      tooltip="在地图中定位"
+                      tooltip="定位"
                       onClick={() => onFocusEdge(edge)}
                     >
                       <Crosshair className="h-3.5 w-3.5" />

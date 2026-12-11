@@ -52,7 +52,7 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
               ? 'stand-edit-trigger'
               : 'stand-edit-trigger text-muted-foreground hover:text-foreground'
           }
-          title="点击编辑机位"
+          title="编辑机位"
         >
           {item.stand_position || '选择机位'}
         </InlineEditTrigger>

@@ -34,7 +34,7 @@ export function FlightConfirmDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>提交航班匹配</AlertDialogTitle>
           <AlertDialogDescription>
-            {`确认提交 ${dialog?.keys.length ?? 0} 条航班进行路径匹配？`}
+            {`匹配 ${dialog?.keys.length ?? 0} 条航班。`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <Label className="inline-flex cursor-pointer items-center gap-2 text-xs font-normal text-foreground">

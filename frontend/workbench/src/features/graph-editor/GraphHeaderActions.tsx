@@ -46,7 +46,7 @@ export function GraphHeaderActions({ editing }: { editing: boolean }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>完成并保存机场图？</AlertDialogTitle>
-            <AlertDialogDescription>确认后将保存当前修改并结束编辑会话。</AlertDialogDescription>
+            <AlertDialogDescription>保存修改并结束编辑。</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>

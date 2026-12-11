@@ -666,7 +666,7 @@ test('N toggles observation numbers and a map point opens its table without chan
   await expect(selected).toHaveAttribute('data-observation-id', selectedId!);
   await expect(page.locator('.observations-view h2')).toHaveText('F18');
   await expect(page.getByRole('button', { name: '快捷键', exact: true })).toHaveCount(0);
-  await expect(table.getByRole('button', { name: '在地图中定位', exact: true })).toHaveCount(0);
+  await expect(table.getByRole('button', { name: '定位', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '清除定位点', exact: true })).toHaveCount(0);
   await expect(table.locator('tbody tr').nth(1)).toHaveAttribute('data-current', 'true');
   await expect(map).toHaveAttribute('data-zoom', zoom!);

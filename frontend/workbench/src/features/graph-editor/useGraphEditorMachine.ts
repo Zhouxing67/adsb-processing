@@ -192,7 +192,7 @@ export function useGraphEditorMachine() {
         : [...machine.selection, feature];
       send({ type: 'SELECT', selection });
       showStatus(selection.length
-          ? `已选择 ${selection.length} 个待塌缩节点。点击「预览简化」检查转角并确认`
+          ? `已选 ${selection.length} 个节点，请预览简化`
           : '点击或按住 Shift 框选待塌缩节点');
       return;
     }
@@ -221,7 +221,7 @@ export function useGraphEditorMachine() {
         : [...machine.selection, feature];
       send({ type: 'SELECT', selection });
       showStatus(selection.length
-          ? `已选择 ${selection.length} 条机位边，可新建类别或加入已有类别`
+          ? `已选 ${selection.length} 条机位边，选择或新建类别`
           : '点击多条机位边加入新类别或已有类别');
       return;
     }

@@ -393,7 +393,7 @@ export function TopologyPanel({
             {(angleMeasureActive || angleEdges.length > 0) && (
               <div className="space-y-2 rounded-md border border-border/70 bg-background p-2.5 text-xs">
                 {angleEdges.length === 0 && (
-                  <p className="m-0 text-[11px] text-muted-foreground">请在地图上依次点击两条相连的边</p>
+                  <p className="m-0 text-[11px] text-muted-foreground">依次选择两条相连边</p>
                 )}
                 {angleEdges.length >= 1 && (
                   <div className="space-y-1 font-mono text-[11px] text-muted-foreground">
@@ -410,7 +410,7 @@ export function TopologyPanel({
                   </div>
                 )}
                 {angleResults !== null && angleResults.length === 0 && (
-                  <p className="m-0 text-[11px] text-destructive">两条边没有共享节点，请重新选择相连的边</p>
+                  <p className="m-0 text-[11px] text-destructive">两条边不相连，请重选</p>
                 )}
                 {angleResults !== null && angleResults.length > 0 && (
                   <div className="space-y-1.5 border-t border-border/60 pt-2 tabular-nums">

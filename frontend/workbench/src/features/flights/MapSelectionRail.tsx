@@ -165,7 +165,7 @@ export function MapSelectionRail({
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
               label={inspectionFlightsVisible ? '隐藏地图航班图层' : '显示地图航班图层'}
-              tooltip={inspectionFlightsVisible ? '隐藏全部地图航班图层' : '显示全部地图航班图层'}
+              tooltip={inspectionFlightsVisible ? '隐藏航班图层' : '显示航班图层'}
               active={inspectionFlightsVisible}
               aria-pressed={inspectionFlightsVisible}
               onClick={() => useFlightInspectionStore.getState().toggleVisible()}
@@ -181,7 +181,7 @@ export function MapSelectionRail({
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
               label={inspectionRoutesVisible ? '隐藏地图路径图层' : '显示地图路径图层'}
-              tooltip={inspectionRoutesVisible ? '隐藏全部地图路径图层' : '显示全部地图路径图层'}
+              tooltip={inspectionRoutesVisible ? '隐藏路径图层' : '显示路径图层'}
               active={inspectionRoutesVisible}
               aria-pressed={inspectionRoutesVisible}
               onClick={() => useRouteTableInspectionStore.getState().toggleVisible()}
