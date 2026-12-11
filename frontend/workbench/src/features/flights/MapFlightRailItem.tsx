@@ -147,7 +147,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             reveal="rail"
             label={isolated ? '恢复全部航班' : `仅显示 ${entry.label}`}
             aria-pressed={isolated}
-            tooltip={isolated ? '恢复全部地图航班' : '仅显示此航班'}
+            tooltip={isolated ? '显示全部' : '仅显示此项'}
             onClick={onIsolate}
           >
             <Eye className="h-3 w-3" />
@@ -171,7 +171,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             size="icon-xs"
             reveal="rail"
             label={`${matchLabel} ${entry.label}`}
-            tooltip={shortcutHint('match')}
+            tooltip={shortcutHint('match', hasPath ? '重新匹配' : '匹配')}
             onClick={() => onMatchFlight(flightKey, entry.label)}
           >
             <Route className="h-3 w-3" />
@@ -185,7 +185,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             busy={togglingIssue}
             label={isIssue ? `将 ${entry.label} 移出异常归档` : `将 ${entry.label} 加入异常归档`}
             aria-pressed={isIssue}
-            tooltip={shortcutHint('issue')}
+            tooltip={shortcutHint('issue', isIssue ? '移出异常归档' : '加入异常归档')}
             disabled={togglingIssue}
             onClick={() => onToggleIssue(flightKey, entry.label, match.error)}
           >
@@ -204,7 +204,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             pressed={entry.trajectoryVisible}
             aria-checked={entry.trajectoryVisible}
             aria-label={`${entry.label} 轨迹`}
-            title={shortcutHint('trajectory')}
+            title={shortcutHint('trajectory', entry.trajectoryVisible ? '隐藏原始轨迹' : '显示原始轨迹')}
             className="h-5 gap-1 rounded-full px-2 text-[11px]"
             onClick={() => onUpdateEntry(flightKey, { trajectoryVisible: !entry.trajectoryVisible })}
           >
@@ -223,7 +223,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             pressed={hasPath && entry.pathVisible}
             aria-checked={entry.pathVisible}
             aria-label={`${entry.label} 路径`}
-            title={hasPath ? shortcutHint('path') : '尚无匹配路径'}
+            title={hasPath ? shortcutHint('path', entry.pathVisible ? '隐藏匹配路径' : '显示匹配路径') : '暂无匹配路径'}
             disabled={!hasPath}
             className="h-5 gap-1 rounded-full px-2 text-[11px]"
             onClick={() => hasPath && onUpdateEntry(flightKey, { pathVisible: !entry.pathVisible })}

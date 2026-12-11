@@ -377,7 +377,7 @@ export function SortableTableHead({
         variant="ghost"
         size="xs"
         disabled={disabled}
-        title={`按${label}${nextHint}`}
+        title={active && direction === 'asc' ? nextHint : `${label}${nextHint}`}
         aria-label={`按${label}排序`}
         className={cn(
           'table-sort-trigger',

@@ -153,7 +153,7 @@ export function StandClusterReviewPanel({
                     variant="ghost"
                     size="xs"
                     className="h-auto min-w-0 flex-1 flex-col items-stretch gap-1 px-1 py-0 text-left font-normal hover:bg-transparent"
-                    title={`查看机位 ${ref || edgeId} 详情`}
+                    title="机位详情"
                     onClick={() => onSelectEdge(edge)}
                   >
                     <div className="flex min-w-0 items-center justify-between gap-2">

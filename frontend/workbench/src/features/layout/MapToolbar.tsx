@@ -62,7 +62,7 @@ export function MapToolbar({
           size="icon"
           aria-pressed={zoomLocked}
           label={zoomLocked ? '解除缩放锁' : '锁定缩放'}
-          tooltip={zoomLocked ? '解除缩放锁' : '锁定缩放'}
+          tooltip={zoomLocked ? '解锁缩放' : '锁定缩放'}
           onClick={onToggleZoomLocked}
         >
           {zoomLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
@@ -76,7 +76,7 @@ export function MapToolbar({
             size="icon"
             aria-pressed={spreadRoutes}
             label="路径分束"
-            tooltip={spreadRoutes ? '关闭路径分束' : '路径分束'}
+            tooltip={spreadRoutes ? '关闭路径分束' : '开启路径分束'}
             onClick={onToggleSpreadRoutes}
           >
             <GitFork className="h-4 w-4" />

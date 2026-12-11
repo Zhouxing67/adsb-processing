@@ -33,7 +33,7 @@ export function InspectionStepper({
           size="icon-xs"
           inline
           label="上一条"
-          tooltip="上一条（↑ / ←）"
+          tooltip="上一条 (↑/←)"
           disabled={isolated && currentIndex === 0}
           onClick={onPrev}
         >
@@ -47,7 +47,7 @@ export function InspectionStepper({
           size="icon-xs"
           inline
           label="下一条"
-          tooltip="下一条（↓ / →）"
+          tooltip="下一条 (↓/→)"
           disabled={isolated && currentIndex === total - 1}
           onClick={onNext}
         >
@@ -59,7 +59,7 @@ export function InspectionStepper({
         size="xs"
         disabled={!isolated}
 
-        title={showAllHint ?? (showAllShortcut ? `全部 (${showAllShortcut})` : '全部')}
+        title={showAllHint ?? (showAllShortcut ? `显示全部 (${showAllShortcut})` : '全部')}
         onClick={onShowAll}
       >
         <Layers className="h-3 w-3" />

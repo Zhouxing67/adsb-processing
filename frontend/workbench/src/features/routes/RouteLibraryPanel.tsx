@@ -333,11 +333,11 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                           active={onMap}
                           reveal={!onMap ? 'table' : undefined}
                           disabled={busy || !item.matches_current_graph}
-                          disabledReason={!item.matches_current_graph ? '路径所属图版本与当前图不一致' : undefined}
+                          disabledReason={!item.matches_current_graph ? '机场图版本不一致' : undefined}
                           label={onMap ? '移出地图' : '加入地图'}
                           tooltip={
                             !item.matches_current_graph
-                              ? '路径所属图版本与当前图不一致'
+                              ? '机场图版本不一致'
                               : onMap
                                 ? '移出地图'
                                 : '加入地图'
@@ -349,7 +349,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         <IconActionButton inline
                           reveal="table"
                           disabled={busy || !item.matches_current_graph}
-                          disabledReason={!item.matches_current_graph ? '路径所属图版本与当前图不一致' : undefined}
+                          disabledReason={!item.matches_current_graph ? '机场图版本不一致' : undefined}
                           label="定位"
                           tooltip="在地图中定位"
                           onClick={() => void ctrl.toggleOnMap(item, true)}

@@ -101,7 +101,7 @@ export function EditorToolOverlay({
             aria-pressed={collapseBoxSelect}
             onClick={() => onCollapseBoxSelectChange(!collapseBoxSelect)}
             aria-label="框选节点"
-            title="框选节点（Shift + 拖拽）"
+            title="框选节点 (Shift+拖拽)"
           >
             <SquareDashedMousePointer className="h-3.5 w-3.5" />
             <span>框选节点</span>
@@ -131,7 +131,7 @@ export function EditorToolOverlay({
             aria-pressed={clusterBoxSelect}
             onClick={() => onClusterBoxSelectChange(!clusterBoxSelect)}
             aria-label="框选区域"
-            title="框选机位（Shift + 拖拽）"
+            title="框选机位 (Shift+拖拽)"
           >
             <SquareDashedMousePointer className="h-3.5 w-3.5" />
             <span>框选区域</span>
@@ -201,7 +201,7 @@ export function EditorToolOverlay({
               aria-pressed={drawAddNodeMode}
               onClick={() => onDrawAddNodeModeChange(!drawAddNodeMode)}
               aria-label="新建节点"
-              title="点击地图空白处新建节点"
+              title="新建节点"
             >
               <PlusCircle className="h-3.5 w-3.5" />
               <span>新建节点</span>

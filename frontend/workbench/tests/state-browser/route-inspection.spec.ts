@@ -63,6 +63,30 @@ async function setup(page: Page, count = 4, flightCount = 2) {
   return { batches, flightBatches, reads, statuses, item, flight };
 }
 
+test('focused rail tabs keep route and flight action shortcuts available', async ({ page }) => {
+  await setup(page);
+  const rail = page.getByTestId('route-rail');
+  for (const source of ['表格投影', '手动维护']) {
+    await chooseMapSource(page, '路径', source);
+    await page.keyboard.press('Home');
+    const routeId = await page.getByTestId('route-current').textContent();
+    await rail.getByRole('tab', { name: /路径/ }).click();
+    await page.keyboard.press('l');
+    await expect(page.getByTestId('route-inspected')).toHaveText(routeId!);
+    await page.keyboard.press('l');
+    await expect(page.getByTestId('route-inspected')).not.toHaveText(routeId!);
+    await page.keyboard.press('f');
+    await expect(page.getByTestId('route-comparison')).toHaveText(routeId!);
+    await page.keyboard.press('f');
+    await expect(page.getByTestId('route-comparison')).not.toHaveText(routeId!);
+  }
+  await chooseMapSource(page, '航班', '表格投影');
+  await page.keyboard.press('Home');
+  await rail.getByRole('tab', { name: /航班/ }).click();
+  await page.keyboard.press('m');
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+});
+
 test('route table review retains the current row and camera while manual canvas stays unchanged', async ({ page }) => {
   await setup(page);
   const table = page.getByTestId('route-table');

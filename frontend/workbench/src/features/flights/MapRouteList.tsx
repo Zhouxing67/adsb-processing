@@ -135,7 +135,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent side="right">
-                      定位路径
+                      {shortcutHint('focus')}
                     </TooltipContent>
                   </Tooltip>
                   {retainedRow && <StatusBadge dot={false}>{retainedRow.retentionLabel}</StatusBadge>}
@@ -156,7 +156,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                       reveal="rail"
                       label={isolated ? '恢复全部路径' : `仅显示 ${entry.label}`}
                       aria-pressed={isolated}
-                      tooltip={isolated ? '恢复全部地图路径' : '仅显示此路径'}
+                      tooltip={isolated ? '显示全部' : '仅显示此项'}
                       onClick={() => handleIsolateRoute(isolated ? null : routeId)}
                     >
                       <Eye className="h-3 w-3" />

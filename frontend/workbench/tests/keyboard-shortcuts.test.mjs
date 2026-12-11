@@ -25,6 +25,30 @@ function keyEvent(overrides = {}) {
   };
 }
 
+test('focused tabs allow workspace actions while keeping their navigation and activation keys', () => {
+  const registry = new ShortcutRegistry();
+  const hits = [];
+  const actionKeys = ['l', 'f', 'm', 'v', 'x', 'c', 'a', 'p'];
+  const tabKeys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ', 'Enter'];
+  registry.register('inspection', () => [...actionKeys, ...tabKeys].map(key => ({
+    key, onTrigger: () => hits.push(key),
+  })), ['map']);
+  const tabTarget = { tagName: 'BUTTON', closest: selector => selector.includes('[role="tab"]') ? tabTarget : null };
+  for (const key of actionKeys) assert.equal(registry.dispatch(keyEvent({ key, target: tabTarget })), true);
+  assert.deepEqual(hits, actionKeys);
+  for (const key of tabKeys) {
+    const event = keyEvent({ key, target: tabTarget });
+    assert.equal(registry.dispatch(event), false);
+    assert.equal(event.wasPrevented, false);
+  }
+  assert.deepEqual(hits, actionKeys);
+  for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT']) {
+    const target = { tagName, closest: () => null };
+    for (const key of actionKeys) assert.equal(registry.dispatch(keyEvent({ key, target })), false);
+  }
+  assert.deepEqual(hits, actionKeys);
+});
+
 test('scope priority lets modal and dialog intercept Escape and blocks editor while dialog is open', () => {
   const registry = new ShortcutRegistry();
   const hits = [];

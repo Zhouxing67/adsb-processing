@@ -179,7 +179,7 @@ export function RouteFlightsPanel({
                 variant={overlaidCount > 0 ? 'secondary' : 'default'}
                 size="sm"
                 disabled={batchLoading || items.length === 0}
-                title={shortcutHint('compare')}
+                title={shortcutHint('compare', overlaidCount > 0 ? '清除比对' : '叠加支撑航班')}
                 onClick={() => void handleOverlayTop()}
               >
                 {batchLoading ? <Spinner className="h-3 w-3" /> : <Layers className="h-3.5 w-3.5" />}
@@ -209,7 +209,7 @@ export function RouteFlightsPanel({
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <Label
               className="flex cursor-pointer items-center gap-1.5 text-[11px] font-normal text-muted-foreground hover:text-foreground"
-              title="切换路径时自动叠加比对轨迹"
+              title="切换路径时自动叠加轨迹"
             >
               <Checkbox
                 checked={autoOverlayOnStep}

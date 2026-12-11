@@ -232,7 +232,7 @@ export function CollapseNodesDialog({
                 aria-pressed={pickingHub}
                 onClick={() => onTogglePickHub(!pickingHub)}
                 className="h-7 gap-1 px-2 text-[11px]"
-                title="在地图上拾取汇聚中心"
+                title="拾取汇聚中心"
               >
                 <Crosshair className="h-3 w-3" />
                 <span>{pickingHub ? '点击边或地图…' : '地图点选新中心'}</span>

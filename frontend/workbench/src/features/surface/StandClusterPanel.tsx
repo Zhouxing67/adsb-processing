@@ -166,7 +166,7 @@ export function StandClusterPanel({
                       variant="ghost"
                       size="xs"
                       className="h-auto min-w-0 flex-1 justify-start gap-1 px-0 py-0 text-left font-normal text-foreground hover:bg-transparent hover:text-primary"
-                      title={`点击定位机位类：${cluster.stand_refs.join(', ')}`}
+                      title="定位机位类"
                       onClick={() => onFocusCluster(cluster.c_id)}
                     >
                       <span className="truncate">{formatClusterLabel(cluster)}</span>

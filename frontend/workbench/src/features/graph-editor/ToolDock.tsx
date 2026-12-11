@@ -100,7 +100,7 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
               key={tool.key}
               variant={active && !danger ? 'default' : 'ghost'}
               size="sm"
-              title={`${tool.label}（快捷键 ${tool.shortcut}）`}
+              title={`${tool.label} (${tool.shortcut})`}
               className={cn(
                 'h-8 w-full justify-start gap-2 px-2.5 text-left text-xs font-normal',
                 active && !danger && 'font-medium',

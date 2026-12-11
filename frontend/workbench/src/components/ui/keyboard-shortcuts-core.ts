@@ -63,7 +63,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   if (target.isContentEditable) return true;
   const tag = target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (typeof target.closest === 'function' && target.closest('[role="listbox"],[role="combobox"],[role="checkbox"],[role="radio"],[role="switch"],[role="tab"],[role="slider"],[role="separator"]')) return true;
+  if (typeof target.closest === 'function' && target.closest('[role="listbox"],[role="combobox"],[role="checkbox"],[role="radio"],[role="switch"],[role="slider"],[role="separator"]')) return true;
   return false;
 }
 
@@ -148,6 +148,10 @@ export class ShortcutRegistry {
 
   dispatch(event: ShortcutKeyEventLike): boolean {
     if (event.defaultPrevented || event.isComposing) return false;
+    // Tabs own navigation and activation keys, but must not suppress workspace actions.
+    if (isElementLike(event.target) && typeof event.target.closest === 'function'
+      && event.target.closest('[role="tab"]')
+      && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ', 'Enter'].includes(event.key)) return false;
 
     const ordered = this.orderedEntries();
     const hasModal = ordered.some(entry => entry.scope === 'modal');
