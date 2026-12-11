@@ -5,6 +5,9 @@ export function matchStatusPresentation(status: string): StatusPresentation {
   return { label: MATCH_STATUS_LABELS[status] ?? status,
     tone: status === 'success' ? 'success' : status === 'failed' ? 'danger' : 'neutral' };
 }
+export function matchActionLabel(status: string): string {
+  return status === 'unmatched' ? '匹配' : status === 'failed' ? '重试' : '重新匹配';
+}
 export function routeStatusPresentation(status: string): StatusPresentation {
   return { label: ROUTE_STATUS_LABELS[status] ?? status,
     tone: status === 'verified' || status === 'manual' ? 'success' : status === 'rejected' ? 'danger' : 'neutral' };

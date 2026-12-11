@@ -1,5 +1,5 @@
 import { StatusBadge } from '@/components/ui/status-badge';
-import { matchStatusPresentation, odStatusPresentation, SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
+import { matchActionLabel, matchStatusPresentation, odStatusPresentation, SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
 import { ODRowActions } from './ODReview';
 import type { FlightItem } from '@/api/types';
 import { Crosshair, Scan, FileText, PushPinSlash as MapPinOff, PushPin as MapPinPlus, ArrowClockwise as RotateCw } from '@phosphor-icons/react';
@@ -165,8 +165,8 @@ export const FlightRow = memo(function FlightRow({
           {(retained || item.match.status === 'unmatched' || item.match.status === 'failed' || item.match.status === 'success') && (
             <IconActionButton inline
               reveal="table"
-              label={item.match.status === 'unmatched' ? '匹配' : item.match.status === 'failed' ? '重试' : '重新匹配'}
-              tooltip={item.match.status === 'unmatched' ? '匹配' : '重新匹配'}
+              label={matchActionLabel(item.match.status)}
+              tooltip={matchActionLabel(item.match.status)}
               onClick={() => onRetryMatch(item.flight_key)}
             >
               <RotateCw className="h-3.5 w-3.5" />

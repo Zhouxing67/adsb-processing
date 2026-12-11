@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const empty = { type: 'FeatureCollection', features: [] };
 const line = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[116, 40], [116.001, 40]] } }] };
-async function setup(page: Page, count = 4, flightCount = 2) {
+async function setup(page: Page, count = 4, flightCount = 2, matchStatus = 'success') {
   const statuses = new Map<string, string>();
   const notes = new Map<string, string | null>();
   const batches: string[][] = [];
@@ -46,7 +46,7 @@ async function setup(page: Page, count = 4, flightCount = 2) {
   });
   const flight = { flight_key: 'F1', flight_id: 'F1', flight_number: 'F1', movement_type: 'departure',
     stand_position: '009', runway: '01', start_time: '2024-01-01T00:00:00Z', end_time: '2024-01-01T00:01:00Z',
-    source: 'test', inconsistent_fields: [], point_count: 20, effective_point_count: 20, is_issue: false, od_candidates: [], match: { status: 'success' } };
+    source: 'test', inconsistent_fields: [], point_count: 20, effective_point_count: 20, is_issue: false, od_candidates: [], match: { status: matchStatus } };
   const flights = Array.from({ length: flightCount }, (_, index) => ({ ...flight, flight_key: `F${index + 1}`, flight_id: `F${index + 1}`, flight_number: `F${index + 1}` }));
   await page.route('**/api/flights?**', route => route.fulfill({ json: { items: flights, total: flightCount, page: 1, total_pages: 1, page_size: 100, graph_id: 'graph', dataset_max_points: 20, stand_options: [], runway_options: [] } }));
   await page.route('**/api/flights/*/geometry', route => route.fulfill({ json: { flight_key: 'F1', flight_id: 'F1', flight: line, path: line, match: flight.match } }));
@@ -61,6 +61,25 @@ async function setup(page: Page, count = 4, flightCount = 2) {
   await expect(page.locator('tr[data-route-id]')).toHaveCount(Math.min(count, 100));
   await page.getByRole('button', { name: 'seed route canvas' }).click();
   return { batches, flightBatches, reads, statuses, item, flight };
+}
+
+for (const [status, action] of [['unmatched', '匹配'], ['failed', '重试'], ['success', '重新匹配']] as const) {
+  test(`flight match actions share status labels for ${status}, independently of path geometry`, async ({ page }) => {
+    const { flight } = await setup(page, 4, 2, status);
+    await page.route('**/api/flights/*/geometry', route => route.fulfill({ json: {
+      flight_key: 'F1', flight_id: 'F1', flight: line, path: null, match: flight.match,
+    } }));
+    await chooseMapSource(page, '航班', '表格投影');
+    const tableAction = page.getByTestId('flight-table').locator('tr[data-flight-key="F1"]').getByRole('button', { name: action, exact: true });
+    await tableAction.hover();
+    await expect(page.getByRole('tooltip', { name: action, exact: true })).toBeVisible();
+    const railAction = page.getByTestId('route-rail').locator('[data-flight-key="F1"]').getByRole('button', { name: `${action} F1`, exact: true });
+    await page.mouse.move(0, 0);
+    await railAction.focus();
+    await expect(page.getByRole('tooltip', { name: `${action} (M)`, exact: true })).toBeVisible();
+    await railAction.click();
+    await expect(page.getByRole('alertdialog', { name: '提交航班匹配' })).toBeVisible();
+  });
 }
 
 test('focused rail tabs keep route and flight action shortcuts available', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { StatusBadge } from '@/components/ui/status-badge';
-import { matchStatusPresentation, SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
+import { matchActionLabel, matchStatusPresentation, SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
 import { shortcutHint } from '@/domain/shortcuts';
 import type { MapFlightEntry } from '@/api/types';
 import { Button } from '@/components/ui/button';
@@ -65,7 +65,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
   const slotColor = colors[entry.slot % colors.length];
   const hasPath = Boolean(entry.geometry.path);
   const match = entry.geometry.match;
-  const matchLabel = hasPath ? '重新匹配路径' : '匹配路径';
+  const matchLabel = matchActionLabel(match.status);
   const labelParts = entry.label.split('_');
   const primaryLabel = labelParts[0] || entry.label;
   const rawSuffix = labelParts.slice(1).join('_');
@@ -171,7 +171,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             size="icon-xs"
             reveal="rail"
             label={`${matchLabel} ${entry.label}`}
-            tooltip={shortcutHint('match', hasPath ? '重新匹配' : '匹配')}
+            tooltip={shortcutHint('match', matchLabel)}
             onClick={() => onMatchFlight(flightKey, entry.label)}
           >
             <Route className="h-3 w-3" />
