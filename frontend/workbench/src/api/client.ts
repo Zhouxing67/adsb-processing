@@ -1,4 +1,4 @@
-import type { BatchRouteReviewResponse, CompactRouteBatchResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, FlightGeometryBatchResponse, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteFlights, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
+import type { BatchRouteReviewResponse, CompactRouteBatchResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, FlightGeometryBatchResponse, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
 import type { components as Api, paths as Paths, operations as Operations } from './generated/workbench';
 
 export type ApiErrorDetail = Api['schemas']['ErrorDetail'];
@@ -94,8 +94,6 @@ export const api = {
   routeGeometry: (routeId: string, signal?: AbortSignal) => request<RouteGeometry>(`/api/routes/${encodeURIComponent(routeId)}/geometry`, { signal }),
   compactRoutesBatch: (route_ids: string[], signal?: AbortSignal) =>
     request<CompactRouteBatchResponse>('/api/routes/compact-batch', { ...json('POST', { route_ids }), signal }),
-  routeFlights: (routeId: string, limit = 50, signal?: AbortSignal) =>
-    request<RouteFlights>(`/api/routes/${encodeURIComponent(routeId)}/flights?limit=${limit}`, { signal }),
   updateRouteReview: (routeId: string, body: RouteReviewUpdate) => request<RouteItem>(`/api/routes/${encodeURIComponent(routeId)}`, json('PATCH', body)),
   detectRouteAnomalies: (body: DetectRouteAnomaliesRequest, signal?: AbortSignal) =>
     request<RouteAnomalyResult>('/api/routes/detect-anomalies', { ...json('POST', body), signal }),

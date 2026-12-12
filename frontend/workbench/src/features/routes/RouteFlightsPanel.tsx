@@ -1,7 +1,8 @@
+import { formatFlightLabel } from '@/domain/features';
 import { ControlGroup, PanelSection, MetricGrid } from '@/components/ui/control-layout';
 import { Card } from '@/components/ui/card';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { routeStatusPresentation, SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
+import { routeStatusPresentation } from '@/domain/statusPresentation';
 import { useRouteWorkspaceInspection } from './RouteWorkspace';
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeSlash, PushPin } from '@phosphor-icons/react';
@@ -10,7 +11,6 @@ import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { shortcutHint } from '@/domain/shortcuts';
 import type { FlightItem, RouteItem } from '@/api/types';
-import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { mapActions } from '@/state/map/mapActions';
 import { showStatus } from '@/state/notifications/useStatusStore';
@@ -20,17 +20,23 @@ import { FileText, Stack as Layers, ArrowsClockwise as RefreshCw, Path as Route,
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Label } from '@/components/ui/label';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { IconActionButton, ViewHeader } from '@/components/ui/workbench-shell';
+import { IconActionButton, ViewHeader, DataTableContainer, PaginationFooter, TablePagination,
+  cycleTableSort, type TableSortState } from '@/components/ui/workbench-shell';
+import { Table, TableBody, TableHeader, TableRow, TableHead, TableActionHead,
+  TableActionCell, TableActions } from '@/components/ui/table';
+import { FlightCatalogueSortHead, FlightIdentifierCell, FlightObservationCountCell,
+  FlightStartTimeCell, type FlightCatalogueSortColumn } from '@/features/flights/FlightCatalogueCells';
+import { flightQueryKeys } from '@/api/flightQueries';
+import { useFlightCatalogue } from '@/features/flights/useFlightCatalogue';
 import { formatRouteOd } from '@/domain/features';
 import { FLIGHT_COLORS as colors } from '@/domain/palette';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
-import { routeFlightsOptions, routeQueryKeys } from '@/api/routeQueries';
+import { routeGeometryOptions } from '@/api/routeQueries';
 import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import { ROUTE_COMPARISON_LIMIT, useRouteComparisonOverlay } from './useRouteComparisonOverlay';
 
@@ -41,24 +47,26 @@ interface RouteFlightsPanelProps {
   onClose(): void;
 }
 
-export function RouteFlightsPanel({
+export function RouteFlightsPanel(props: RouteFlightsPanelProps) {
+  return <RouteFlightsCatalogue key={props.routeId} {...props} />;
+}
+
+function RouteFlightsCatalogue({
   routeId,
   splitView,
   onOpenDetail,
   onClose,
 }: RouteFlightsPanelProps) {
   const inspection = useRouteWorkspaceInspection();
-  const { issueKeys, issuesLoaded } = useMatchIssues();
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const comparisonRouteId = useRouteInspectionStore(store => store.comparisonRouteId);
   const { trajectories: comparisonTrajectories, flightKeys: comparisonFlightKeys, pendingFlightKeys } = useRouteComparison();
   const autoOverlayOnStep = useRouteInspectionStore(store => store.autoOverlayOnStep);
   const queryClient = useQueryClient();
   const selectedKey = useRouteInspectionStore(store => store.selectedComparisonKey);
-  const selectedRow = useRef<HTMLDivElement>(null);
+  const selectedRow = useRef<HTMLTableRowElement>(null);
   const [pinning, setPinning] = useState<string | null>(null);
   const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
-  useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'nearest' }); }, [selectedKey]);
   const { loadFlight, ensureRoute } = useMapEntries(routeId);
   const {
     loadingRouteId,
@@ -66,13 +74,29 @@ export function RouteFlightsPanel({
     toggleSingleFlight,
   } = useRouteComparisonOverlay();
 
-  const flightsQuery = useQuery(routeFlightsOptions(routeId));
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [sort, setSort] = useState<TableSortState<FlightCatalogueSortColumn>>({
+    sortBy: 'start_time', sortDir: 'desc',
+  });
+  const flightsQuery = useFlightCatalogue({
+    route_id: routeId, page, page_size: pageSize,
+    sort_by: sort.sortBy, sort_dir: sort.sortDir,
+  }, setPage);
+  const routeQuery = useQuery(routeGeometryOptions(routeId));
+  const pageError = flightsQuery.pageError;
+  useEffect(() => { selectedRow.current?.scrollIntoView({ block: 'nearest' }); },
+    [selectedKey, flightsQuery.dataUpdatedAt]);
+  const toggleSort = (column: FlightCatalogueSortColumn) => {
+    setSort(current => cycleTableSort(current, column));
+    setPage(1);
+  };
 
   const data = flightsQuery.data ?? null;
-  const route = data?.route ?? null;
+  const route = routeQuery.data?.route ?? null;
   const items = data?.items ?? [];
   const loading = flightsQuery.isFetching;
-  const error = flightsQuery.error instanceof Error ? flightsQuery.error.message : '';
+  const error = routeQuery.error?.message || (!pageError ? flightsQuery.error?.message : '') || '';
   const batchLoading = loadingRouteId === routeId;
 
   const isCurrentComparison = comparisonRouteId === routeId;
@@ -91,7 +115,7 @@ export function RouteFlightsPanel({
   };
 
   const handleOverlayTop = async () => {
-    if (!route || items.length === 0) return;
+    if (!route || !data?.total) return;
     await toggleTopFlights(routeId);
   };
 
@@ -102,7 +126,7 @@ export function RouteFlightsPanel({
   const pinFlight = async (item: FlightItem) => {
     setPinning(item.flight_key);
     try {
-      const value = await loadFlight({ ...item, label: String(item.flight_number || item.flight_id) });
+      const value = await loadFlight({ ...item, label: formatFlightLabel(item) });
       if (!useMapLayerStore.getState().flightsLayer.entries.has(item.flight_key)) mapActions.setFlight({ key: item.flight_key, value });
     } catch (error) { showError(error instanceof Error ? error.message : String(error)); }
     finally { setPinning(null); }
@@ -112,7 +136,7 @@ export function RouteFlightsPanel({
   };
 
   useKeyboardShortcuts([
-    shortcut('compare', () => void handleOverlayTop(), !batchLoading && items.length > 0),
+    shortcut('compare', () => void handleOverlayTop(), !batchLoading && Boolean(data?.total)),
     shortcut('related', onClose),
   ], { scope: 'inspection', contexts: ['route-flights'] });
 
@@ -140,7 +164,7 @@ export function RouteFlightsPanel({
             label="刷新支撑航班"
             tooltip="刷新支撑航班"
             disabled={loading}
-            onClick={() => void queryClient.invalidateQueries({ queryKey: routeQueryKeys.flights(routeId) })}
+            onClick={() => void queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() })}
           >
             <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
           </IconActionButton>
@@ -178,7 +202,7 @@ export function RouteFlightsPanel({
               <Button
                 variant={overlaidCount > 0 ? 'secondary' : 'default'}
                 size="sm"
-                disabled={batchLoading || items.length === 0}
+                disabled={batchLoading || !data?.total}
                 title={shortcutHint('compare', overlaidCount > 0 ? '清除比对' : '叠加支撑航班')}
                 onClick={() => void handleOverlayTop()}
               >
@@ -186,8 +210,8 @@ export function RouteFlightsPanel({
                 <span>
                   {overlaidCount > 0
                     ? `清除比对（${overlaidCount}）`
-                    : items.length <= ROUTE_COMPARISON_LIMIT
-                      ? `比对全部（${items.length}）`
+                    : (data?.total ?? 0) <= ROUTE_COMPARISON_LIMIT
+                      ? `比对全部（${data?.total ?? 0}）`
                       : `比对最近 ${ROUTE_COMPARISON_LIMIT} 条`}
                 </span>
               </Button>
@@ -231,102 +255,75 @@ export function RouteFlightsPanel({
         </PanelSection>
       )}
 
-      <ScrollArea className="min-h-0 flex-1 bg-background">
-        {loading && !data ? (
-          <div className="grid place-items-center py-12">
-            <Spinner className="h-5 w-5" />
-          </div>
-        ) : error ? (
-          <div className="p-4 text-xs text-destructive">{error}</div>
-        ) : items.length === 0 ? (
-          <Empty className="py-12">
-            <EmptyDescription>暂无支撑航班</EmptyDescription>
-          </Empty>
-        ) : (
-          <div className="divide-y divide-border/60 px-2 py-1">
-            {items.map(item => {
-              const comparisonEntry = isCurrentComparison ? comparisonTrajectories.get(item.flight_key) : undefined;
-              const desiredSlot = isCurrentComparison ? comparisonFlightKeys.indexOf(item.flight_key) : undefined;
-              const pending = isCurrentComparison && pendingFlightKeys.has(item.flight_key) && !comparisonEntry;
-              const overlaid = Boolean(comparisonEntry) || pending;
-              const isIssue = issuesLoaded ? issueKeys.has(item.flight_key) : Boolean(item.is_issue);
-              const slotColor = desiredSlot !== undefined && desiredSlot >= 0 ? colors[desiredSlot % colors.length] : undefined;
-              return (
-                <div
-                  key={item.flight_key}
-                  ref={selectedKey === item.flight_key ? selectedRow : undefined}
-                  data-current={selectedKey === item.flight_key}
-                  onClick={event => {
-                    if (!(event.target as HTMLElement).closest('button')) void selectFlight(item);
-                  }}
-                  onMouseEnter={() => useMapLayerStore.getState().setHoveredTarget({ kind: 'flight', key: item.flight_key })}
-                  onMouseLeave={() => useMapLayerStore.getState().setHoveredTarget(null)}
-                  className="workbench-list-item workbench-state-item group relative flex cursor-pointer flex-col gap-1 px-2 py-2 transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      {slotColor && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: slotColor }} />}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button variant="ghost" size="xs" className="h-auto truncate px-0 text-xs font-medium" onClick={() => void selectFlight(item)}>
-                            {item.flight_number || item.flight_id}
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="left" className="font-mono text-[11px]">
-                          {item.flight_id}
-                        </TooltipContent>
-                      </Tooltip>
-                      {isIssue && (
-                        <StatusBadge dot={false} tone={SUPPLEMENTARY_STATUS.issue.tone} title={item.issue_reason || undefined}>{SUPPLEMENTARY_STATUS.issue.label}</StatusBadge>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      <IconActionButton inline
-                        size="icon-xs"
-                        label="查看观测记录"
-                        tooltip="查看观测记录"
-                        onClick={() => void onOpenDetail(item.flight_key)}
-                      >
-                        <FileText className="h-3 w-3" />
-                      </IconActionButton>
-                      <IconActionButton inline
-                        size="icon-xs"
-                        active={overlaid}
-                        disabled={batchLoading}
-                        label={overlaid ? '取消比对' : '参与比对'}
-                        tooltip={overlaid ? '取消比对' : '参与比对'}
-                        busy={pending}
-                        onClick={() => void handleToggleFlight(item)}
-                      >
-                        {overlaid ? (
-                          <Eye className="h-3 w-3" />
-                        ) : (
-                          <EyeSlash className="h-3 w-3" />
-                        )}
-                      </IconActionButton>
-                      <IconActionButton inline size="icon-xs" active={mapFlights.has(item.flight_key)} disabledReason={mapFlights.has(item.flight_key) ? '已加入地图' : undefined} busy={pinning === item.flight_key} label={mapFlights.has(item.flight_key) ? '已加入地图' : '加入地图'} disabled={mapFlights.has(item.flight_key) || pinning === item.flight_key} onClick={() => void pinFlight(item)}>
-                        <PushPin />
-                      </IconActionButton>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
-                    <span className="truncate">{item.start_time.replace('T', ' ').slice(5, 16)}</span>
-                    <span className="shrink-0">
-                      {item.stand_position ? `机位 ${item.stand_position}` : '空机位'}，{item.point_count} 个观测点
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </ScrollArea>
-
-      {data && data.total > items.length && (
-        <div className="shrink-0 border-t border-border bg-background px-4 py-2 text-[11px] text-muted-foreground tabular-nums">
-          仅展示最近 {items.length} / 共 {data.total} 架次
-        </div>
-      )}
+      <DataTableContainer loading={loading || routeQuery.isFetching}>
+        {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+          <Table actionSlots={3}>
+            <TableHeader>
+              <TableRow>
+                <TableHead kind="identifier">航班</TableHead>
+                <FlightCatalogueSortHead column="start_time" active={sort.sortBy === 'start_time'}
+                  direction={sort.sortDir} disabled={loading} onToggle={() => toggleSort('start_time')} />
+                <FlightCatalogueSortHead column="point_count" active={sort.sortBy === 'point_count'}
+                  direction={sort.sortDir} disabled={loading} onToggle={() => toggleSort('point_count')} />
+                <FlightCatalogueSortHead column="effective_point_count" active={sort.sortBy === 'effective_point_count'}
+                  direction={sort.sortDir} disabled={loading} onToggle={() => toggleSort('effective_point_count')} />
+                <TableActionHead>操作</TableActionHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map(item => {
+                const comparisonEntry = isCurrentComparison ? comparisonTrajectories.get(item.flight_key) : undefined;
+                const desiredSlot = isCurrentComparison ? comparisonFlightKeys.indexOf(item.flight_key) : -1;
+                const pending = isCurrentComparison && pendingFlightKeys.has(item.flight_key) && !comparisonEntry;
+                const overlaid = Boolean(comparisonEntry) || pending;
+                const slotColor = desiredSlot >= 0 ? colors[desiredSlot % colors.length] : undefined;
+                return (
+                  <TableRow key={item.flight_key} data-flight-key={item.flight_key}
+                    ref={selectedKey === item.flight_key ? selectedRow : undefined}
+                    data-current={selectedKey === item.flight_key}
+                    onClick={event => {
+                      if (!(event.target as HTMLElement).closest('button')) void selectFlight(item);
+                    }}
+                    onMouseEnter={() => useMapLayerStore.getState().setHoveredTarget({ kind: 'flight', key: item.flight_key })}
+                    onMouseLeave={() => useMapLayerStore.getState().setHoveredTarget(null)}
+                    className="workbench-state-item group cursor-pointer"
+                  >
+                    <FlightIdentifierCell item={item} color={slotColor}
+                      onActivate={() => void selectFlight(item)} />
+                    <FlightStartTimeCell item={item} />
+                    <FlightObservationCountCell item={item} />
+                    <FlightObservationCountCell item={item} effective />
+                    <TableActionCell>
+                      <TableActions>
+                        <IconActionButton inline label="查看观测记录" onClick={() => void onOpenDetail(item.flight_key)}>
+                          <FileText />
+                        </IconActionButton>
+                        <IconActionButton inline active={overlaid} disabled={batchLoading} busy={pending}
+                          label={overlaid ? '取消比对' : '参与比对'} onClick={() => void handleToggleFlight(item)}>
+                          {overlaid ? <Eye /> : <EyeSlash />}
+                        </IconActionButton>
+                        <IconActionButton inline active={mapFlights.has(item.flight_key)}
+                          disabledReason={mapFlights.has(item.flight_key) ? '已加入地图' : undefined}
+                          busy={pinning === item.flight_key}
+                          label={mapFlights.has(item.flight_key) ? '已加入地图' : '加入地图'}
+                          disabled={mapFlights.has(item.flight_key) || pinning === item.flight_key}
+                          onClick={() => void pinFlight(item)}><PushPin /></IconActionButton>
+                      </TableActions>
+                    </TableActionCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        {!loading && !error && items.length === 0 && <Empty className="py-12">
+          <EmptyDescription>暂无支撑航班</EmptyDescription>
+        </Empty>}
+      </DataTableContainer>
+      <PaginationFooter>
+        <TablePagination page={data?.page || 0} totalPages={data?.total_pages ?? 0}
+          totalItems={data?.total ?? 0} pageSize={pageSize} disabled={loading}
+          onPageChange={flightsQuery.changePage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
+      </PaginationFooter>
     </aside>
   );
 }

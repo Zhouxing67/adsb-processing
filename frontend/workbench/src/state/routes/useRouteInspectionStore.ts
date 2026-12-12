@@ -17,7 +17,7 @@ interface RouteInspectionState {
   inspectedRouteId: string | null;
   anomalyRouteIds: string[] | null;
   comparisonRouteId: string | null;
-  // null selects the leading supporting flights from the route's Query result.
+  // null selects the latest five from an independent catalogue query.
   comparisonFlightKeys: string[] | null;
   autoOverlayOnStep: boolean;
 }

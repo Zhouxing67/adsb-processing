@@ -24,7 +24,7 @@ from airport_workbench.graph.editor import EditorSession
 from flight import Flight
 from flight.database import database_flight_key
 from flight.match_results import FlightMatchResultRecord
-from path_map import MapMatchingError, MapMatchingFailure, Path
+from path_map import MapMatchingError, MapMatchingFailure, MatchDiagnostics, Matcher, Path
 
 
 class SmallGraph(AirportGraph):
@@ -243,14 +243,11 @@ def test_batch_submission_is_not_limited_by_map_capacity_and_conflicts_are_expli
 
 
 def test_partial_match_failure_keeps_other_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    class FakeMatcher:
-        def __init__(self, graph: SmallGraph, _config: object) -> None:
-            self._graph = graph
-
-        def map_flight(self, item: Flight) -> Path:
+    class FakeMatcher(Matcher):
+        def match_with_diagnostics(self, item: Flight) -> tuple[Path, MatchDiagnostics]:
             if item.flight_id == "bad":
                 raise MapMatchingError(MapMatchingFailure.NO_CANDIDATES, "no candidate")
-            return Path(self._graph, [("1", "2", 0)])
+            return Path(self.airport_graph, [("1", "2", 0)]), MatchDiagnostics("no_path")
 
     monkeypatch.setattr("match_pipeline.runner.Matcher", FakeMatcher)
     workbench = FlightWorkbench(SmallGraph(), [flight("good"), flight("bad")])
@@ -340,13 +337,10 @@ def test_real_path_and_nan_fields_serialize_through_all_endpoints(monkeypatch) -
     store = _flight_database_factory([item], ["departure"])
     matched = Event()
 
-    class FakeMatcher:
-        def __init__(self, graph, _config):
-            self.graph = graph
-
-        def map_flight(self, _flight):
+    class FakeMatcher(Matcher):
+        def match_with_diagnostics(self, _flight):
             matched.set()
-            return Path(self.graph, [("1", "2", 0)])
+            return Path(self.airport_graph, [("1", "2", 0)]), MatchDiagnostics("no_path")
 
     monkeypatch.setattr("match_pipeline.runner.Matcher", FakeMatcher)
     app = create_flight_app(airport_graph, flight_database=store)
@@ -360,15 +354,21 @@ def test_real_path_and_nan_fields_serialize_through_all_endpoints(monkeypatch) -
             if catalogue["items"][0]["match"]["status"] == "success":
                 break
             sleep(0.01)
+        store.issues.add([("departure", item.flight_id, "review", catalogue["graph_id"])])
         detail = client.get(f"/api/flights/{key}").json()
         geometry = client.get(f"/api/flights/{key}/geometry").json()
+        compact = client.post("/api/flights/geometry-batch", json={"flight_keys": [key]}).json()
         client.post("/api/matches", json={"flight_keys": [key]}).raise_for_status()
         status = client.get("/api/matches").json()
         assert "tasks" not in status
 
 
     assert catalogue["items"][0]["flight_number"] == "CCA123"
+    assert geometry["flight_number"] == "CCA123"
+    assert compact["items"][0]["flight_number"] == "CCA123"
     assert catalogue["items"][0]["match"]["status"] == "success"
+    assert detail["summary"]["is_issue"] is True
+    assert detail["summary"]["issue_reason"] == "review"
     assert detail["observations"][0]["altitude"] is None
     assert geometry["path"]["features"]
     assert geometry["flight"]["features"][1]["properties"]["altitude"] is None

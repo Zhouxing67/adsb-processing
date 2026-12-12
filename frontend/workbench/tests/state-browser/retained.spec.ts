@@ -16,11 +16,14 @@ test('stand edits retain the updated excluded row without selection and refresh 
   await page.addInitScript(() => localStorage.setItem('airport-workbench:table:v1:flights:graph', JSON.stringify({ filters: { stands: ['009'] } })));
   await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1, stand_clusters: [], edges: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { aeroway: 'parking_position', ref: '010' }, geometry: { type: 'LineString', coordinates: [] } }] } } }));
   await page.route('**/api/match-issues', route => route.fulfill({ json: { flight_keys: [], count: 0 } }));
-  await page.route('**/api/flights?**', route => route.fulfill({ json: {
+  await page.route('**/api/flights?**', route => {
+    if (new URL(route.request().url()).searchParams.has('route_id')) return route.fulfill({ json: { items: [], total: count, page: 1, page_size: 20, total_pages: count ? 1 : 0 } });
+    return route.fulfill({ json: {
     items: (stand === '009' && !externalRefresh ? ['A', 'B'] : ['B', 'C']).map(flight),
     total: 2, total_pages: 1, page: 1, page_size: 20, graph_id: 'graph',
     stand_options: ['009', '010'], graph_stand_options: ['009', '010'], runway_options: ['01'], dataset_max_points: 100,
-  } }));
+  } });
+  });
   await page.route('**/api/flight-selection?**', route => route.fulfill({ json: { flight_keys: stand === '009' ? ['A', 'B'] : ['B', 'C'], count: 2 } }));
   await page.route('**/api/flights/A?**', route => route.fulfill({ json: { summary: flight('A'), match: flight('A').match } }));
   await page.route('**/api/flights/*/geometry', route => {
@@ -34,7 +37,6 @@ test('stand edits retain the updated excluded row without selection and refresh 
   });
   await page.route('**/api/routes?**', route => route.fulfill({ json: { items: [routeItem()], total: 1 } }));
   await page.route('**/api/routes/R/geometry', route => route.fulfill({ json: { route: routeItem(), path: { type: 'FeatureCollection', features: [] } } }));
-  await page.route('**/api/routes/R/flights?**', route => route.fulfill({ json: { route: routeItem(), total: count, items: [] } }));
   await page.goto('/tests/state-browser/harness.html?retained');
   const row = () => page.getByRole('row').filter({ has: page.getByRole('button', { name: 'A', exact: true }) });
   const counts = async (value: string) => {

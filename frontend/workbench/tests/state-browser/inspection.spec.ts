@@ -5,8 +5,8 @@ const empty = { type: 'FeatureCollection', features: [] };
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/route-selection?**', route => route.fulfill({ json: { route_ids: ['R1'], count: 1 } }));
   await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
-  await page.route('**/api/routes/*/flights**', route => {
-    const routeId = new URL(route.request().url()).pathname.split('/')[3];
+  await page.route('**/api/flights?**', route => {
+    const routeId = new URL(route.request().url()).searchParams.get('route_id');
     return route.fulfill({ json: { items: [{ flight_key: `${routeId}1`, flight_id: `${routeId}1` }] } });
   });
 });
@@ -152,4 +152,25 @@ test('review shortcuts keep the current route and inspection stops at both bound
   await expect(page.getByTestId('isolated-route')).toHaveText('R2');
   await previous.click();
   await expect(page.getByTestId('isolated-route')).toHaveText('R1');
+});
+
+
+test('manual comparison ignores a failed automatic catalogue query', async ({ page }) => {
+  let catalogueReads = 0;
+  await page.route('**/api/flights?**', route => {
+    catalogueReads++;
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.route('**/api/flights/A1/geometry', route => route.fulfill({ json: {
+    flight_key: 'A1', flight_id: 'A1', flight_number: 'CA123', flight: empty,
+    path: null, match: { status: 'success' },
+  } }));
+  await page.goto('/tests/state-browser/harness.html?inspection');
+  await page.getByRole('button', { name: 'compare A', exact: true }).click();
+  await expect(page.getByTestId('comparison-error')).toHaveText('请求失败');
+  const automaticReads = catalogueReads;
+  await page.getByRole('button', { name: 'select manual A1', exact: true }).click();
+  await expect(page.getByTestId('comparison-keys')).toHaveText('A1');
+  await expect(page.getByTestId('comparison-error')).toBeEmpty();
+  expect(catalogueReads).toBe(automaticReads);
 });

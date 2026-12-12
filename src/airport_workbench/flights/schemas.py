@@ -9,7 +9,6 @@ from pydantic import Field, JsonValue, field_validator
 
 from path_map import MatchDiagnostics
 
-from ..routes.schemas import RouteItemResponse
 from ..shared.schemas import (
     ApiModel,
     GeoJsonFeatureCollection,
@@ -195,12 +194,6 @@ class BatchUpdateStandResponse(ApiModel):
     updated: int
 
 
-class RouteFlightsResponse(ApiModel):
-    route: RouteItemResponse
-    total: int
-    items: list[FlightCatalogueItemResponse]
-
-
 class FlightDetailResponse(ApiModel):
     summary: FlightSummaryResponse
     fields: dict[str, JsonValue]
@@ -213,6 +206,7 @@ class FlightDetailResponse(ApiModel):
 
 
 class FlightGeometryResponse(ApiModel):
+    flight_number: str | None = None
     flight_key: str
     flight_id: str
     flight: GeoJsonFeatureCollection
@@ -225,6 +219,7 @@ class FlightGeometryBatchRequest(ApiModel):
 
 
 class CompactFlightGeometryItem(ApiModel):
+    flight_number: str | None = None
     flight_key: str
     flight_id: str
     trajectory: list[tuple[float, float]]

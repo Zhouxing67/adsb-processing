@@ -41,7 +41,7 @@ async function preview(page: Page, position: number) {
   await page.getByRole('region', { name: '观测记录', exact: true }).focus();
 }
 
-test('target preview submits one anchored move only on Enter and keeps action columns visible', async ({ page }) => {
+test('target preview submits one anchored move only on Enter and keeps narrow actions reachable', async ({ page }) => {
   const ui = await observations(page);
   await ui.table.locator('[data-observation-id="3"]').click();
   await preview(page, 1);
@@ -54,12 +54,16 @@ test('target preview submits one anchored move only on Enter and keeps action co
   await expect(page.getByText('待保存', { exact: true })).toHaveCount(0);
   expect(await ui.order()).toEqual(['3', '1', '2', '4']);
   await page.setViewportSize({ width: 500, height: 800 });
-  const bounds = await ui.table.locator('tbody tr').first().locator('.table-actions').evaluate(cell => {
+  const actions = ui.table.locator('tbody tr').first().locator('.table-actions');
+  await actions.scrollIntoViewIfNeeded();
+  const bounds = await actions.evaluate(cell => {
     const rect = cell.getBoundingClientRect();
     const container = cell.closest('.observations-content')!.getBoundingClientRect();
-    return { width: rect.width, right: rect.right, containerRight: container.right };
+    return { width: rect.width, left: rect.left, right: rect.right,
+      containerLeft: container.left, containerRight: container.right };
   });
   expect(bounds.width).toBeGreaterThanOrEqual(52);
+  expect(bounds.left).toBeGreaterThanOrEqual(bounds.containerLeft);
   expect(bounds.right).toBeLessThanOrEqual(bounds.containerRight + 1);
 });
 

@@ -5,7 +5,7 @@ import { QueryClient } from '@tanstack/react-query';
 
 const { api, ApiError } = await import('../src/api/client.ts');
 const { loadMapBatch } = await import('../src/features/map/mapBatch.ts');
-const { loadFlightEntry, loadRouteEntry, ensureRouteOnMap } = await import('../src/features/map/mapEntries.ts');
+const { loadFlightEntry, loadFlightEntriesBatch, loadRouteEntry, ensureRouteOnMap } = await import('../src/features/map/mapEntries.ts');
 const { updateMatchIssues } = await import('../src/features/flights/matchIssueMutation.ts');
 const { flightQueryKeys } = await import('../src/api/flightQueries.ts');
 const { routeQueryKeys } = await import('../src/api/routeQueries.ts');
@@ -31,32 +31,44 @@ function clientFor(t) {
   return client;
 }
 
-test('batch loader processes more than 50 items, limits concurrency and retains partial successes in order', async () => {
-  let active = 0;
-  let peak = 0;
+test('batch loader preserves partial successes and reports progress across chunks', async () => {
+  const progress = [];
   const result = await loadMapBatch({
-    items: Array.from({ length: 53 }, (_, index) => index), concurrency: 5, signal: new AbortController().signal,
-    getKey: String,
-    fetchEntry: async item => {
-      peak = Math.max(peak, ++active);
-      await new Promise(resolve => setImmediate(resolve));
-      active -= 1;
-      if (item === 7) throw new Error('one missing route');
-      return item;
-    },
+    items: Array.from({ length: 53 }, (_, index) => index), batchSize: 20,
+    signal: new AbortController().signal,
+    fetchBatch: async items => items.filter(item => item !== 7).map(value => ({ key: String(value), value })),
+    onProgress: done => progress.push(done),
   });
-  assert.equal(peak, 5);
   assert.equal(result.failed, 1);
-  assert.equal(result.entries.length, 52);
+  assert.deepEqual(progress, [20, 40, 53]);
   assert.deepEqual(result.entries.map(item => item.value), Array.from({ length: 53 }, (_, i) => i).filter(i => i !== 7));
 });
 
-test('cancelled batches stop scheduling and cannot commit successful in-flight results', async () => {
+test('batch loader reports failed chunks and continues loading later chunks', async () => {
+  const failure = new Error('offline chunk');
+  const errors = [];
+  const progress = [];
+  const result = await loadMapBatch({
+    items: [1, 2, 3, 4, 5], batchSize: 2, signal: new AbortController().signal,
+    fetchBatch: async items => {
+      if (items[0] === 3) throw failure;
+      return items.map(value => ({ key: String(value), value }));
+    },
+    onError: error => errors.push(error),
+    onProgress: done => progress.push(done),
+  });
+  assert.deepEqual(result.entries.map(item => item.value), [1, 2, 5]);
+  assert.equal(result.failed, 2);
+  assert.deepEqual(errors, [failure]);
+  assert.deepEqual(progress, [2, 4, 5]);
+});
+
+test('cancelled batches stop scheduling and discard in-flight results', async () => {
   const controller = new AbortController();
   let calls = 0;
   const result = await loadMapBatch({
-    items: [1, 2, 3, 4], concurrency: 1, signal: controller.signal, getKey: String,
-    fetchEntry: async item => { calls += 1; controller.abort(); return item; },
+    items: [1, 2, 3, 4], batchSize: 1, signal: controller.signal,
+    fetchBatch: async items => { calls += 1; controller.abort(); return items.map(value => ({ key: String(value), value })); },
   });
   assert.equal(calls, 1);
   assert.deepEqual(result.entries, []);
@@ -93,15 +105,17 @@ test('route ensure skips historical graphs and does not add a route after cancel
   assert.equal(useMapLayerStore.getState().routesLayer.entries.size, 0);
 });
 
-for (const mode of ['add', 'remove']) test(`${mode} issue mutation updates the issue cache and invalidates both dependent catalogues`, async t => {
+for (const mode of ['add', 'remove']) test(`${mode} issue mutation refreshes catalogue and retained-detail status without overwriting them`, async t => {
   const client = clientFor(t);
   client.setQueryData(flightQueryKeys.catalogue({}), { items: [] });
+  client.setQueryData(flightQueryKeys.detail('A', false), { summary: { is_issue: false } });
   client.setQueryData(routeQueryKeys.library({}), { items: [] });
   const response = { issue_flight_keys: mode === 'add' ? ['A'] : [], inserted: 1, deleted: 1 };
   t.mock.method(api, mode === 'add' ? 'addMatchIssues' : 'removeMatchIssues', async () => response);
   assert.equal(await updateMatchIssues(client, { mode, keys: ['A'], reason: 'review' }), response);
   assert.deepEqual(client.getQueryData(workbenchQueryKeys.issues()).flight_keys, response.issue_flight_keys);
   assert.equal(client.getQueryState(flightQueryKeys.catalogue({})).isInvalidated, true);
+  assert.equal(client.getQueryState(flightQueryKeys.detail('A', false)).isInvalidated, true);
   assert.equal(client.getQueryState(routeQueryKeys.library({})).isInvalidated, true);
 });
 
@@ -130,4 +144,18 @@ test('late geometry reads only update Query cache, never restore a cleared compa
   assert.equal(client.getQueryData(flightGeometryOptions('A1').queryKey).flight_key, 'A1');
   assert.equal(useRouteInspectionStore.getState().comparisonRouteId, null);
   assert.deepEqual(useRouteInspectionStore.getState().comparisonFlightKeys, []);
+});
+
+
+test('compact geometry preserves the same flight label as individual reads', async t => {
+  const client = clientFor(t);
+  t.mock.method(api, 'flightGeometriesBatch', async () => ({ items: [{
+    flight_key: 'A', flight_id: 'A', flight_number: 'CA123', trajectory: [], origin: null,
+    path_edges: null, match: { status: 'unmatched' },
+  }] }));
+  const batch = await loadFlightEntriesBatch(client, [{ flight_key: 'A' }], new Map());
+  assert.equal(batch[0].value.label, 'CA123');
+  const single = await loadFlightEntry(client, { flight_key: 'A' });
+  assert.equal(single.label, 'CA123');
+  assert.equal(client.getQueryData(flightQueryKeys.geometry('A')).flight_number, 'CA123');
 });

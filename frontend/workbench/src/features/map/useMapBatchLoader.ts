@@ -16,11 +16,8 @@ type MapBatchCommit<T> = (entries: Array<{ key: string; value: T }>) => void;
 interface UseMapBatchLoaderOptions<TItem, TEntry> {
   scope?: string;
   unitLabel: string;
-  concurrency?: number;
   batchSize?: number;
-  getKey(item: TItem): string;
-  fetchEntry(item: TItem, signal: AbortSignal): Promise<TEntry>;
-  fetchBatch?(items: TItem[], signal: AbortSignal): Promise<Array<{ key: string; value: TEntry }>>;
+  fetchBatch(items: TItem[], signal: AbortSignal): Promise<Array<{ key: string; value: TEntry }>>;
   onCommitAdd(entries: Array<{ key: string; value: TEntry }>): void;
   onError?(message: string): void;
 }
@@ -28,10 +25,7 @@ interface UseMapBatchLoaderOptions<TItem, TEntry> {
 export function useMapBatchLoader<TItem, TEntry>({
   scope,
   unitLabel,
-  concurrency = 5,
   batchSize,
-  getKey,
-  fetchEntry,
   fetchBatch,
   onCommitAdd,
   onError,
@@ -42,13 +36,11 @@ export function useMapBatchLoader<TItem, TEntry>({
   const mountedRef = useRef(true);
 
   const callbacksRef = useRef({
-    getKey,
-    fetchEntry,
     fetchBatch,
     onCommitAdd,
     onError,
   });
-  callbacksRef.current = { getKey, fetchEntry, fetchBatch, onCommitAdd, onError };
+  callbacksRef.current = { fetchBatch, onCommitAdd, onError };
 
   useEffect(() => {
     mountedRef.current = true;
@@ -91,10 +83,7 @@ export function useMapBatchLoader<TItem, TEntry>({
         const { entries, failed } = await loadMapBatch({
           items,
           signal: controller.signal,
-          concurrency,
           batchSize,
-          getKey: callbacks.getKey,
-          fetchEntry: callbacks.fetchEntry,
           fetchBatch: callbacks.fetchBatch,
           onProgress: done => {
             if (mountedRef.current) setAddingProgress({ done, total: items.length });
@@ -127,7 +116,7 @@ export function useMapBatchLoader<TItem, TEntry>({
         }
       }
     },
-    [unitLabel, concurrency, batchSize],
+    [unitLabel, batchSize],
   );
 
   const addItems = useCallback(

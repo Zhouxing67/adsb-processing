@@ -98,28 +98,6 @@ export function computeMaxEdgeOccupancy(
   return max;
 }
 
-export function computeSpreadSignature(
-  id: string,
-  path: PathCollectionLike | null | undefined,
-  edgeOccupants: Map<string, string[]>,
-  spreadRoutes: boolean,
-  zoom = FALLBACK_ZOOM,
-): string {
-  if (!spreadRoutes || !path) return 'off';
-  const parts: string[] = [];
-  path.features.forEach((feature, featureIndex) => {
-    if (feature.geometry.type !== 'LineString') return;
-    const { key } = canonicalSegmentKey(feature.geometry.coordinates as Array<[number, number]>);
-    if (!key) return;
-    const occupants = edgeOccupants.get(key);
-    if (!occupants || occupants.length <= 1) return;
-    const slotIndex = occupants.indexOf(traversalToken(id, featureIndex));
-    if (slotIndex >= 0) parts.push(`${featureIndex}:${key}:${slotIndex}/${occupants.length}`);
-  });
-  if (parts.length === 0) return 'none';
-  return `z=${zoom.toFixed(1)}|${parts.join('|')}`;
-}
-
 /**
  * Applies continuous parallel spreading along shared edges and single-path reversals.
  * Intermediate shared nodes use clamped miter joins so parallel lanes flow smoothly like a transit map,

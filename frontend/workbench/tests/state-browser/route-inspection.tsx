@@ -80,6 +80,7 @@ function Content({ layout }: { layout: string }) {
     <button onClick={() => mapActions.focusRoute({ routeId: 'R2', preserveView: true })}>locate manual R2</button>
     <output data-testid="category-flights">{[...categoryProjection.flights.keys()].join(',')}</output>
     <output data-testid="category-routes">{[...categoryProjection.routes.keys()].join(',')}</output>
+    <output data-testid="comparison-labels">{[...categoryProjection.comparisons.values()].map(entry => entry.label).join(',')}</output>
     <output data-testid="category-comparisons">{[...categoryProjection.comparisons.keys()].join(',')}</output>
     <output data-testid="traffic-layer-order">{deck.layers.map(layer => layer.id).join(',')}</output>
     <output data-testid="comparison-selected">{selectedComparisonKey}</output>

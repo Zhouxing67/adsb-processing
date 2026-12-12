@@ -1,3 +1,4 @@
+import { FlightCatalogueSortHead } from './FlightCatalogueCells';
 import type { FlightInspection } from './useFlightInspection';
 import { Button } from '@/components/ui/button';
 import { memo, useEffect, useRef } from 'react';
@@ -7,7 +8,6 @@ import { TableActionHead, Table, TableBody, TableHead, TableHeader, TableRow } f
 import {
   DataTableContainer,
   PaginationFooter,
-  SortableTableHead,
   TablePagination,
   ViewHeader,
 } from '@/components/ui/workbench-shell';
@@ -28,7 +28,7 @@ export const FlightPanel = memo(function FlightPanel({
 }: FlightPanelProps & { controller: ReturnType<typeof useFlightPanelController>; inspection?: FlightInspection }) {
   const {
     standClusters, catalogue, displayRows, refreshCatalogue, filters, error, setError, catalogueError,
-    issueKeys, issuesLoaded, advancedActiveCount, activeChips,
+    advancedActiveCount, activeChips,
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked,
     mutatingIssues, mapLoader, toggleFiltered,
     mutateIssues, addSelectedToMap, requestSubmit, loading,
@@ -68,7 +68,7 @@ export const FlightPanel = memo(function FlightPanel({
         filters={filters}
         catalogue={catalogue}
         standClusters={standClusters}
-        issueCount={issuesLoaded ? issueKeys.size : (catalogue?.issue_count ?? 0)}
+        issueCount={catalogue?.issue_count ?? 0}
         advancedActiveCount={advancedActiveCount}
         activeChips={activeChips}
         error={error || catalogueError}
@@ -128,17 +128,15 @@ export const FlightPanel = memo(function FlightPanel({
               <TableHead kind="identifier">机位</TableHead>
               <TableHead kind="identifier">跑道</TableHead>
               <TableHead>状态</TableHead>
-              <SortableTableHead
-                kind="numeric"
-                label="观测点"
+              <FlightCatalogueSortHead
+                column="point_count"
                 active={sort.sortBy === 'point_count'}
                 direction={sort.sortDir}
                 disabled={loading}
                 onToggle={() => toggleSort('point_count')}
               />
-              <SortableTableHead
-                kind="time"
-                label="开始时间"
+              <FlightCatalogueSortHead
+                column="start_time"
                 active={sort.sortBy === 'start_time'}
                 direction={sort.sortDir}
                 disabled={loading}
@@ -156,7 +154,6 @@ export const FlightPanel = memo(function FlightPanel({
                 retained={retained}
                 retentionLabel={retentionLabel}
                 onMap={mapFlights.has(item.flight_key)}
-                isIssue={issuesLoaded ? issueKeys.has(item.flight_key) : Boolean(item.is_issue)}
                 isInspecting={inspection ? inspection.currentKey === item.flight_key : activeDetailKey === item.flight_key}
                 onInspect={inspection ? key => inspection.source === 'table' ? inspection.select(key) : inspection.start(key) : undefined}
                 inspectionActive={Boolean(inspection)}

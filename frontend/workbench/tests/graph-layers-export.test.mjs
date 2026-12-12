@@ -163,35 +163,6 @@ test('renderMapSvg includes visible sourceEdges in bounds when no derived edges 
   assert.match(result.svg, /<polyline /);
 });
 
-test('computeSpreadSignature stays zoom-invariant when a path has no shared edges', async () => {
-  const { buildEdgeOccupants, computeSpreadSignature } = await import('../src/features/map/pathOverlay.ts');
-  const soloPath = {
-    features: [
-      { geometry: { type: 'LineString', coordinates: [[116.50, 40.00], [116.51, 40.00]] } },
-    ],
-  };
-  const sharedPath = {
-    features: [
-      { geometry: { type: 'LineString', coordinates: [[116.52, 40.00], [116.53, 40.00]] } },
-    ],
-  };
-  const occupants = buildEdgeOccupants([
-    { id: 'solo', path: soloPath },
-    { id: 'shared-a', path: sharedPath },
-    { id: 'shared-b', path: sharedPath },
-  ]);
-
-  assert.equal(
-    computeSpreadSignature('solo', soloPath, occupants, true, 16),
-    computeSpreadSignature('solo', soloPath, occupants, true, 18),
-  );
-  assert.equal(computeSpreadSignature('solo', soloPath, occupants, true, 16), 'none');
-  assert.notEqual(
-    computeSpreadSignature('shared-a', sharedPath, occupants, true, 16),
-    computeSpreadSignature('shared-a', sharedPath, occupants, true, 18),
-  );
-});
-
 test('buildDirectedArrows deduplicates same-direction segments, keeps opposite directions, and skips tiny stubs', async () => {
   const { buildDirectedArrows } = await import('../src/features/map/useDeckTrafficLayer.ts');
   const east = [[116.50, 40.00], [116.501, 40.00]];

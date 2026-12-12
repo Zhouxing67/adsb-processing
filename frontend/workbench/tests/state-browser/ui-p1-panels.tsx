@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { workbenchQueryKeys } from '@/api/workbenchQueries';
 import { routeQueryKeys } from '@/api/routeQueries';
+import { flightQueryKeys } from '@/api/flightQueries';
 import type { WorkbenchState, RouteAnomalyResult } from '@/api/types';
 import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
 import { RouteCoveragePanel } from '@/features/routes/RouteCoveragePanel';
@@ -20,7 +21,8 @@ const anomalies = { checked_count: 1, anomalous_count: 1, items: [{ ...route, re
 const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
 client.setQueryData(workbenchQueryKeys.state(), state);
 client.setQueryData(workbenchQueryKeys.issues(), { flight_keys: [], count: 0 });
-client.setQueryData(routeQueryKeys.flights('R1'), { route, items: [], total: 0 });
+client.setQueryData(routeQueryKeys.geometry('R1'), { route, path: { type: 'FeatureCollection', features: [] } });
+client.setQueryData(flightQueryKeys.catalogue({ route_id: 'R1', page: 1, page_size: 20, sort_by: 'start_time', sort_dir: 'desc' }), { items: [], total: 0, page: 0, page_size: 20, total_pages: 0 });
 client.setQueryData(routeQueryKeys.coverage(), { fine_od_rate: 0.5, effective_od_rate: 0.5, fine_covered_ods: 1,
   effective_covered_ods: 1, total_ods: 2, effective_covered_stands: 1, total_stands: 2, clustered_stands: 0,
   cluster_count: 0, covered_runways: 0, total_runways: 1, by_movement: [], uncovered_clusters: [],

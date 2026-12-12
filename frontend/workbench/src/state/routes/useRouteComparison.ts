@@ -1,8 +1,8 @@
-import { flightGeometryOptions } from '@/api/flightQueries';
-import { routeFlightsOptions } from '@/api/routeQueries';
+import { flightCatalogueOptions, flightGeometryOptions } from '@/api/flightQueries';
 import type { FlightGeometry, RouteComparisonTrajectory } from '@/api/types';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useQueries, useQuery } from '@tanstack/react-query';
+import { formatFlightLabel } from '@/domain/features';
 import { useMemo } from 'react';
 import { useRouteInspectionStore } from './useRouteInspectionStore';
 
@@ -24,7 +24,14 @@ function combineGeometries(queries: UseQueryResult<FlightGeometry>[]) {
 export function useRouteComparison() {
   const routeId = useRouteInspectionStore(store => store.comparisonRouteId);
   const selectedKeys = useRouteInspectionStore(store => store.comparisonFlightKeys);
-  const flights = useQuery({ ...routeFlightsOptions(routeId ?? ''), enabled: routeId !== null });
+  const automatic = selectedKeys === null;
+  const flights = useQuery({
+    ...flightCatalogueOptions({
+      route_id: routeId ?? '', page: 1, page_size: ROUTE_COMPARISON_LIMIT,
+      sort_by: 'start_time', sort_dir: 'desc',
+    }),
+    enabled: routeId !== null && automatic,
+  });
   const items = flights.data?.items;
   const flightKeys = useMemo(() => {
     if (routeId === null) return EMPTY_KEYS;
@@ -42,21 +49,20 @@ export function useRouteComparison() {
     flightKeys.forEach((key, slot) => {
       const geometry = geometries.data[slot];
       if (!geometry) return;
-      const item = items?.find(item => item.flight_key === key);
       resolved.set(key, {
         flightKey: key, slot, geometry,
-        label: String(item?.flight_number || item?.flight_id || geometry.flight_id),
+        label: formatFlightLabel(geometry),
       });
     });
     return resolved;
-  }, [flightKeys, items, geometries.data]);
+  }, [flightKeys, geometries.data]);
   const pendingFlightKeys = useMemo(() => {
     if (!flightKeys.length) return EMPTY_PENDING;
     return new Set(flightKeys.filter((_key, index) => geometries.fetching[index]));
   }, [flightKeys, geometries.fetching]);
   return {
     routeId, flightKeys, trajectories, pendingFlightKeys,
-    loading: flights.isFetching || geometries.fetching.some(Boolean),
-    error: flights.error ?? geometries.error,
+    loading: (automatic && flights.isFetching) || geometries.fetching.some(Boolean),
+    error: (automatic ? flights.error : null) ?? geometries.error,
   };
 }

@@ -1,14 +1,13 @@
+import { FlightIdentifierCell, FlightObservationCountCell, FlightStartTimeCell } from './FlightCatalogueCells';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { matchActionLabel, matchStatusPresentation, odStatusPresentation, SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
+import { matchActionLabel, matchStatusPresentation, odStatusPresentation } from '@/domain/statusPresentation';
 import { ODRowActions } from './ODReview';
 import type { FlightItem } from '@/api/types';
 import { Crosshair, Scan, FileText, PushPinSlash as MapPinOff, PushPin as MapPinPlus, ArrowClockwise as RotateCw } from '@phosphor-icons/react';
 import { memo } from 'react';
 
-import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { TableActionCell, TableActions, TableCell, TableCellStack, TableSecondary, TableRow } from '@/components/ui/table';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { MATCH_FAILURE_TYPE_LABELS, MATCH_CONFLICT_LABELS, MOVEMENT_LABELS as movementLabels } from '@/domain/palette';
 import { StandEditorCell } from './StandEditorCell';
@@ -22,7 +21,6 @@ interface FlightRowProps {
   retentionLabel?: string;
   checked: boolean;
   onMap: boolean;
-  isIssue: boolean;
   isInspecting: boolean;
   standOptions: string[];
   onToggleMatch(key: string, checked: boolean): void;
@@ -42,7 +40,6 @@ export const FlightRow = memo(function FlightRow({
   retentionLabel = '已不符合筛选',
   checked,
   onMap,
-  isIssue,
   isInspecting,
   standOptions,
   onToggleMatch,
@@ -76,31 +73,10 @@ export const FlightRow = memo(function FlightRow({
           onCheckedChange={next => onToggleMatch(item.flight_key, next === true)}
         />
       </TableCell>
-      <TableCell kind="identifier">
-        <div className="table-cell-content">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="xs"
-                className="table-cell-link text-foreground"
-                onClick={() => onCopyFlightId(item.flight_id)}
-              >
-                {item.flight_number || item.flight_id}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right" className="font-mono text-[11px]">
-              复制 {item.flight_id}
-            </TooltipContent>
-          </Tooltip>
-          {retained && <StatusBadge dot={false}>{retentionLabel}</StatusBadge>}
-          {isIssue && (
-            <StatusBadge dot={false} tone={SUPPLEMENTARY_STATUS.issue.tone} title={item.issue_reason || undefined}>
-              {SUPPLEMENTARY_STATUS.issue.label}
-            </StatusBadge>
-          )}
-        </div>
-      </TableCell>
+      <FlightIdentifierCell item={item} hint={`复制 ${item.flight_id}`}
+        onActivate={() => onCopyFlightId(item.flight_id)}>
+        {retained && <StatusBadge dot={false}>{retentionLabel}</StatusBadge>}
+      </FlightIdentifierCell>
       <TableCell>{movementLabels[item.movement_type] ?? '未知'}</TableCell>
       <TableCell kind="identifier">
         <TableCellStack>
@@ -127,10 +103,8 @@ export const FlightRow = memo(function FlightRow({
           </small>
         )}
       </TableCell>
-      <TableCell kind="numeric">{item.point_count}</TableCell>
-      <TableCell kind="time">
-        {item.start_time.replace('T', ' ').slice(0, 19)}
-      </TableCell>
+      <FlightObservationCountCell item={item} />
+      <FlightStartTimeCell item={item} />
       <TableActionCell>
         <TableActions>
           {onInspect && <IconActionButton inline label="巡检此航班" reveal="table" onClick={() => onInspect(item.flight_key)}><Scan className="h-3.5 w-3.5" /></IconActionButton>}

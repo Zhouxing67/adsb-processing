@@ -1,3 +1,4 @@
+import { formatFlightLabel } from '@/domain/features';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
 import { standFieldUpdate } from './flightFieldUpdates';
@@ -5,14 +6,14 @@ import { useRetainedFlightRows } from './useRetainedFlightRows';
 import { useTableMemory } from '@/features/shared/useTableMemory';
 import { api } from '@/api/client';
 import type { FlightItem } from '@/api/types';
-import { useMatchIssues, useStandClusters, useWorkbenchGraph } from '@/api/useWorkbenchQueries';
+import { useStandClusters, useWorkbenchGraph } from '@/api/useWorkbenchQueries';
 import { isAborted } from '@/features/map/mapEntries';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
-import { usePageRecovery } from '@/features/shared/usePageRecovery';
+import { useFlightCatalogue } from './useFlightCatalogue';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
 
@@ -41,7 +42,6 @@ const FLIGHT_SORT_COLUMNS: readonly FlightSortColumn[] = ['point_count', 'start_
 type ControllerOptions = Required<Pick<FlightPanelProps, 'active' | 'splitView' | 'onOpenDetail' | 'submitMatches'>>;
 
 export function useFlightPanelController({ active, splitView, onOpenDetail, submitMatches }: ControllerOptions) {
-  const { issueKeys, issuesLoaded } = useMatchIssues();
   const clusters = useStandClusters();
   const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
   const matchSelection = useMatchSelectionStore(store => store.matchSelection);
@@ -62,15 +62,13 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     () => paramsFor(filters, standClusters, page, pageSize, sort),
     [filters, standClusters, page, pageSize, sort],
   );
-  const catalogueQuery = useQuery({
-    queryKey: flightQueryKeys.catalogue(queryParams),
-    queryFn: ({ signal }) => api.catalogue(queryParams, signal),
+  const catalogueQuery = useFlightCatalogue(queryParams, setStoredPage, {
     enabled: active && Boolean(graph),
-    placeholderData: keepPreviousData,
   });
+  const changePage = catalogueQuery.changePage;
   const catalogue = catalogueQuery.data ?? null;
   const loading = catalogueQuery.isFetching;
-  const pageError = usePageRecovery(catalogueQuery.error, setStoredPage);
+  const pageError = catalogueQuery.pageError;
   const catalogueError = graphError?.message || (catalogueQuery.error && !pageError
     ? catalogueQuery.error instanceof Error ? catalogueQuery.error.message : '航班目录加载失败'
     : '');
@@ -79,8 +77,8 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const clearRetained = retained.clear;
   const setPage = useCallback((next: number) => {
     clearRetained();
-    setStoredPage(next);
-  }, [clearRetained, setStoredPage]);
+    changePage(next);
+  }, [clearRetained, changePage]);
   const refreshCatalogue = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() });
   }, [queryClient]);
@@ -172,8 +170,6 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
 
   const mapLoader = useMapBatchLoader<{ flight_key: string; label?: string }, MapFlightInput>({
     unitLabel: '航班',
-    getKey: item => item.flight_key,
-    fetchEntry: loadFlight,
     fetchBatch: loadFlightsBatch,
     batchSize: 300,
     onCommitAdd: entries => mapActions.addFlights({ entries: entries.filter(({ key }) => !useMapLayerStore.getState().flightsLayer.entries.has(key)) }),
@@ -198,7 +194,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
 
   const pendingPageItems = retained.rows
     .filter(({ item }) => !mapFlights.has(item.flight_key))
-    .map(({ item }) => ({ flight_key: item.flight_key, label: String(item.flight_number || item.flight_id) }));
+    .map(({ item }) => ({ flight_key: item.flight_key, label: formatFlightLabel(item) }));
   const canAppendPage = !loading && pendingPageItems.length > 0 && !mapLoader.addingProgress && !mapLoader.confirmDialog;
   const appendPageToMap = () => { if (canAppendPage) mapLoader.addItems(pendingPageItems); };
 
@@ -277,7 +273,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
 
   return {
     appendPageToMap, canAppendPage, clearRetained, standClusters, catalogue, displayRows: retained.rows, refreshCatalogue, filters, error: error || retained.error, setError, catalogueError,
-    issueKeys, issuesLoaded, advancedActiveCount, activeChips,
+    advancedActiveCount, activeChips,
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked,
     mutatingIssues, mapLoader, toggleFiltered: filteredSelection.toggle,
     mutateIssues, addSelectedToMap, page, requestSubmit, loading,

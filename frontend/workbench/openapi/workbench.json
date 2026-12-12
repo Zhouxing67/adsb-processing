@@ -558,6 +558,17 @@
             "title": "Flight Key",
             "type": "string"
           },
+          "flight_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flight Number"
+          },
           "match": {
             "$ref": "#/components/schemas/MatchResultResponse"
           },
@@ -2334,6 +2345,17 @@
             "title": "Flight Key",
             "type": "string"
           },
+          "flight_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flight Number"
+          },
           "match": {
             "$ref": "#/components/schemas/MatchResultResponse"
           },
@@ -3875,32 +3897,6 @@
           "uncovered_runways"
         ],
         "title": "RouteCoverageResponse",
-        "type": "object"
-      },
-      "RouteFlightsResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/FlightCatalogueItemResponse"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "route": {
-            "$ref": "#/components/schemas/RouteItemResponse"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "route",
-          "total",
-          "items"
-        ],
-        "title": "RouteFlightsResponse",
         "type": "object"
       },
       "RouteGeometryResponse": {
@@ -7614,67 +7610,6 @@
           }
         },
         "summary": "Update Route Review"
-      }
-    },
-    "/api/routes/{route_id}/flights": {
-      "get": {
-        "operationId": "route_flights_api_routes__route_id__flights_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "route_id",
-            "required": true,
-            "schema": {
-              "title": "Route Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RouteFlightsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error response"
-          }
-        },
-        "summary": "Route Flights"
       }
     },
     "/api/routes/{route_id}/geometry": {

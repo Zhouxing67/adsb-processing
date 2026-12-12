@@ -12,6 +12,7 @@ export async function updateMatchIssues(client: QueryClient, input: MatchIssueIn
   setMatchIssueKeys(client, result.issue_flight_keys);
   await Promise.all([
     client.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
+    client.invalidateQueries({ queryKey: flightQueryKeys.details() }),
     client.invalidateQueries({ queryKey: routeQueryKeys.all }),
   ]);
   return result;

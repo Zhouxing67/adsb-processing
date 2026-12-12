@@ -1,3 +1,4 @@
+import { formatFlightLabel } from '@/domain/features';
 import { selectMapCategory } from '@/state/flights/useMapViewStore';
 import { useFlightInspectionShortcuts } from './useFlightInspectionShortcuts';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
@@ -44,7 +45,7 @@ export function useFlightInspection(controller: ReturnType<typeof useFlightPanel
   });
   const metadata = useMemo(() => {
     const base: Map<string, MapFlightMeta> = tableSource ? new Map(rows.map(({ item }, slot) => [item.flight_key, {
-      label: String(item.flight_number || item.flight_id), slot, trajectoryVisible: true, pathVisible: true,
+      label: formatFlightLabel(item), slot, trajectoryVisible: true, pathVisible: true,
     }])) : manual.entries;
     return new Map([...base].map(([key, meta]) => [key, { ...meta, ...visibility[key] }]));
   }, [tableSource, rows, manual.entries, visibility]);

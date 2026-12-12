@@ -6,7 +6,8 @@ import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { routeQueryKeys, routeFlightsOptions, routeGeometryOptions } from '@/api/routeQueries';
+import { flightCatalogueOptions } from '@/api/flightQueries';
+import { routeQueryKeys, routeGeometryOptions } from '@/api/routeQueries';
 import { useMapLayerStore, useResolvedMapRoutes } from '@/state/map/useMapLayerStore';
 import { mapActions } from '@/state/map/mapActions';
 import { FlightPanel } from '@/features/flights/FlightPanel';
@@ -23,7 +24,7 @@ export function RetainedHarness() {
   const metadata = useMapLayerStore(store => store.routesLayer.entries);
   useQuery(routeGeometryOptions('R'));
   const routes = useResolvedMapRoutes(metadata);
-  const support = useQuery(routeFlightsOptions('R'));
+  const support = useQuery(flightCatalogueOptions({ route_id: 'R', page: 1, page_size: 20, sort_by: 'start_time', sort_dir: 'desc' }));
   const list = useQuery({ queryKey: routeQueryKeys.library({}), queryFn: () => api.routes({}) });
   return <>
     <output data-testid="map-support">{routes.get('R')?.geometry.route.flight_count}</output>

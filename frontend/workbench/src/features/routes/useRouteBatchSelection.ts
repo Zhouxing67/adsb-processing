@@ -21,14 +21,12 @@ export function useRouteBatchSelection({
   labelFor,
 }: UseRouteBatchSelectionOptions) {
 
-  const { loadRoute, loadRoutesBatch } = useMapEntries();
+  const { loadRoutesBatch } = useMapEntries();
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const [selectedRouteIds, setSelectedRouteIds] = useState<Set<string>>(() => new Set());
 
   const mapLoader = useMapBatchLoader<RouteLoadTarget, MapRouteInput>({
     unitLabel: '路径',
-    getKey: item => item.route_id,
-    fetchEntry: loadRoute,
     fetchBatch: loadRoutesBatch,
     batchSize: 500,
     onCommitAdd: entries => {

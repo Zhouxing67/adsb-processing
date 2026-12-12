@@ -69,6 +69,13 @@ Queries do not automatically retry or refetch on focus by default. Matching
 progress polls while active; map geometry has its own bounded loading and retry
 lifecycle, which continues after task completion.
 
+Supporting flights use the ordinary flight catalogue query with a fixed `route_id`,
+shared flight cells, sorting and pagination, without filter controls. The sidebar
+uses its own page/sort state; comparison selection stays keyed by flight and survives
+page/sort changes. Automatic comparison uses an independent first-page catalogue
+query sorted by start time descending with a page size of five. There is no separate
+supporting-flight API, cache namespace or ordering rule.
+
 Graph commands are serialized per QueryClient. Each command reads the current
 cached revision and waits for a fresh `/api/state` before releasing the command
 lock. Preview confirmations keep their explicit preview revision. A 409 cancels
@@ -91,8 +98,8 @@ Shared workflows live in focused hooks rather than duplicated panel controllers:
 
 - `features/map/mapEntries.ts` and `useMapEntries.ts` share geometry queries and
   entry construction, preserving each caller's trajectory/path visibility.
-- `useMapBatchLoader.ts` serves lists and inspection panels. It loads five entries
-  concurrently, keeps successful entries when others fail, and reports actual
+- `useMapBatchLoader.ts` serves lists and inspection panels. It uses chunked batch geometry
+  requests, keeps successful entries when others fail, and reports actual
   loaded/failed counts. More than 50 entries require confirmation, rather than
   silently truncating the selection. Cancellation stops further scheduling and
   prevents late results from reaching the map; shared Query reads retain their
@@ -174,3 +181,16 @@ lint, unit tests, build and architecture checks. The
 on PRs and pushes. Repository administrators must mark this job as required in
 branch protection to block merges; committing the workflow does not set that
 remote policy.
+
+Batch additions to the map use the flight and route batch geometry endpoints in chunks.
+The shared loader preserves partial successes, reports progress, and discards cancelled results.
+Single-item map actions continue to use the individual geometry loaders.
+
+Flight catalogues and the supporting sidebar share `useFlightCatalogue`: page failures
+retain the successful page through a passive Query observer, and selecting the failed
+page retries its read. Only successful query parameters are retained outside Query; changing
+filters, route, page size or sort prevents fallback to a different query scope.
+Flight rows and retained-detail summaries render issue flags from catalogue projections;
+issue mutations invalidate both catalogue and detail queries. Comparison labels use the
+flight number carried by both individual and compact geometry responses, so selecting
+older flights does not depend on the latest-five catalogue query.

@@ -28,7 +28,6 @@ from .schemas import (
     ODCandidate,
     ODReviewRequest,
     ODReviewResult,
-    RouteFlightsResponse,
     StandRecommendations,
 )
 from .workbench import FlightFilter, FlightWorkbench
@@ -263,19 +262,5 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
     @router.get("/api/matches")
     def match_status() -> MatchStatusResponse:
         return MatchStatusResponse.model_validate(flight_workbench.task_status())
-
-    @router.get("/api/routes/{route_id}/flights")
-    def route_flights(
-        route_id: str,
-        limit: int = Query(default=50, ge=1, le=200),
-    ) -> RouteFlightsResponse:
-        try:
-            return RouteFlightsResponse.model_validate(
-                flight_workbench.route_flights(route_id, limit=limit)
-            )
-        except KeyError as error:
-            raise HTTPException(404, "未知 route_id") from error
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
 
     return router

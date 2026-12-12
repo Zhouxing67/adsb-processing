@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import asdict, dataclass, replace
-from datetime import date, datetime
+from datetime import date
 from functools import cached_property
 from math import ceil
 from typing import Any, Literal, Sequence
@@ -15,12 +15,12 @@ from airport_surface import AirportGraph
 from flight import Flight
 from flight.catalogue import (
     STAND_COLUMNS,
+    CataloguePageRow,
     FlightMatchStatusFilter,
 )
 from flight.database import (
     FlightDatabase,
     StandRepository,
-    database_flight_key,
     flight_source_name,
     parse_flight_key,
 )
@@ -379,25 +379,10 @@ class FlightWorkbench:
         if not total_pages and page != 1:
             raise CataloguePageOutOfRange(page, 0)
 
-        reviews = self.flight_database.od_review.for_keys(
-            self.match_tasks.graph_id, [entry.flight_key for entry in page_rows]
-        )
+        rows = self._catalogue_rows(page_rows)
         stored_options = self.flight_database.catalogue.filter_options()
-        rows = []
-        with self.lock:
-            for entry in page_rows:
-                key = entry.flight_key
-                summary = entry.summary
-                item = self._summary_to_item(key, summary)
-                row = self._reviewed_summary(item, reviews.get(key, []))
-                row["start_time"] = summary.start_time.astimezone(self._display_tz).isoformat()
-                row["end_time"] = summary.end_time.astimezone(self._display_tz).isoformat()
-                row["is_issue"] = entry.is_issue
-                row["issue_reason"] = entry.issue_reason
-                match_public = entry.match_public or MatchResultItem(key).public()
-                rows.append({**row, "match": match_public})
-            stand_options = stored_options["stand_options"]
-            runway_options = stored_options["runway_options"]
+        stand_options = stored_options["stand_options"]
+        runway_options = stored_options["runway_options"]
 
         actual_page = page if total_pages else 0
         return {
@@ -421,6 +406,26 @@ class FlightWorkbench:
                 "display_timezone": self.display_timezone,
             },
         }
+
+    def _catalogue_rows(self, page_rows: Sequence[CataloguePageRow]) -> list[dict[str, Any]]:
+        """Assemble catalogue and supporting flights from the same page projection."""
+        reviews = self.flight_database.od_review.for_keys(
+            self.match_tasks.graph_id, [entry.flight_key for entry in page_rows]
+        )
+        rows: list[dict[str, Any]] = []
+        with self.lock:
+            for entry in page_rows:
+                key = entry.flight_key
+                summary = entry.summary
+                item = self._summary_to_item(key, summary)
+                row = self._reviewed_summary(item, reviews.get(key, []))
+                row["start_time"] = summary.start_time.astimezone(self._display_tz).isoformat()
+                row["end_time"] = summary.end_time.astimezone(self._display_tz).isoformat()
+                row["is_issue"] = entry.is_issue
+                row["issue_reason"] = entry.issue_reason
+                match_public = entry.match_public or MatchResultItem(key).public()
+                rows.append({**row, "match": match_public})
+        return rows
 
     def filtered_keys(
         self,
@@ -481,12 +486,17 @@ class FlightWorkbench:
         *,
         all_fields: bool = False,
     ) -> dict[str, Any]:
-        item = self._resolve_item(flight_key)
-        if item is None:
+        page_rows, _, _ = self.flight_database.catalogue.query_catalogue_page(
+            result_graph_id=self.match_tasks.graph_id, include_keys=[flight_key], limit=1,
+        )
+        if not page_rows:
             raise KeyError(f"未知 flight_key: {flight_key}")
+        item = page_rows[0].summary
+        summary = self._catalogue_rows(page_rows)[0]
+        summary.pop("match")
         columns, fields, inconsistent, records, observation_total = (
             self.flight_database.observations.detail(
-                item.movement_type,
+                item.movement,
                 item.flight_id,
             )
         )
@@ -505,16 +515,7 @@ class FlightWorkbench:
                 }
             )
         return {
-            "summary": {
-                **self._reviewed_summary(
-                    item,
-                    self.flight_database.od_review.for_keys(
-                        self.match_tasks.graph_id, [flight_key]
-                    ).get(flight_key, []),
-                ),
-                "start_time": self._display_time(item.start_time),
-                "end_time": self._display_time(item.end_time),
-            },
+            "summary": summary,
             "fields": fields,
             "inconsistent_fields": inconsistent,
             "observations": observations,
@@ -542,6 +543,7 @@ class FlightWorkbench:
         return {
             "flight_key": flight_key,
             "flight_id": item.flight_id,
+            "flight_number": item.flight_number,
             "flight": flight_geojson(flight, flight_key=flight_key),
             "path": path_geojson(path, flight_key=flight_key) if path else None,
             "match": match_public,
@@ -583,6 +585,7 @@ class FlightWorkbench:
                 {
                     "flight_key": key,
                     "flight_id": item.flight_id,
+                    "flight_number": item.flight_number,
                     "trajectory": coords,
                     "origin": coords[0] if coords else None,
                     "path_edges": path_edges,
@@ -590,42 +593,6 @@ class FlightWorkbench:
                 }
             )
         return {"items": items, "missing_keys": missing_keys}
-
-    def route_flights(self, route_id: str, *, limit: int = 50) -> dict[str, Any]:
-        if not 1 <= limit <= 200:
-            raise ValueError("limit must be between 1 and 200")
-        entry = self.routes_service.current_entry(route_id)
-        matches = self.routes_service.repository.list_flight_matches(
-            route_id, graph_id=self.routes_service.graph_id
-        )
-        keys = [database_flight_key(movement, flight_id) for movement, flight_id in matches]
-        summaries_by_key = self.flight_database.catalogue.get_by_keys(keys)
-        ordered = sorted(
-            summaries_by_key.items(),
-            key=lambda pair: (pair[1].start_time, pair[1].flight_id),
-            reverse=True,
-        )
-        issue_map = self._issue_map()
-        page_entries = ordered[:limit]
-        match_map = self.match_tasks.results_public_batch([key for key, _ in page_entries])
-        rows = []
-        with self.lock:
-            for key, summary in page_entries:
-                item = self._summary_to_item(key, summary)
-                row = asdict(item)
-                row["start_time"] = summary.start_time.astimezone(self._display_tz).isoformat()
-                row["end_time"] = summary.end_time.astimezone(self._display_tz).isoformat()
-                row["is_issue"] = key in issue_map
-                row["issue_reason"] = issue_map.get(key)
-                rows.append({**row, "match": match_map[key]})
-        return {
-            "route": self.routes_service.serialize_entry(entry),
-            "total": len(ordered),
-            "items": rows,
-        }
-
-    def _issue_map(self) -> dict[str, str | None]:
-        return self.issues_service.issue_map()
 
     def _flight(self, flight_key: str) -> Flight:
         item = self._resolve_item(flight_key)
@@ -651,6 +618,3 @@ class FlightWorkbench:
                 if flight is not None:
                     loaded[key] = flight
         return loaded
-
-    def _display_time(self, value: str) -> str:
-        return datetime.fromisoformat(value).astimezone(self._display_tz).isoformat()

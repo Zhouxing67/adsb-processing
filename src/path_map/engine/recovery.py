@@ -1,8 +1,7 @@
-"""Observation projection and matched path post-processing utilities."""
+"""Observation projection and metric point contracts."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from math import hypot
 from typing import Protocol
@@ -10,14 +9,10 @@ from typing import Protocol
 from airport_surface import AirportGraph
 from flight import Flight
 
-from ..path import DirectedEdge, EdgeId, parse_runway_refs
-
 __all__ = [
     "PointLike",
     "ProjectedPoint",
-    "parse_runway_refs",
     "project_observations",
-    "trim_runway_edges",
 ]
 
 
@@ -48,21 +43,3 @@ def project_observations(airport_graph: AirportGraph, flight: Flight) -> list[Pr
     longitude, latitude = zip(*coordinates)
     x, y = airport_graph.project.transform(longitude, latitude)
     return [ProjectedPoint(float(px), float(py)) for px, py in zip(x, y)]
-
-
-def trim_runway_edges(
-    edges: Sequence[DirectedEdge],
-    runway_edges: frozenset[EdgeId],
-    *,
-    is_departure: bool,
-) -> list[DirectedEdge]:
-    """Trim runway-roll edges on the runway side so the path ends at the interface taxiway."""
-    if is_departure:
-        end = len(edges)
-        while end > 0 and edges[end - 1].id in runway_edges:
-            end -= 1
-        return list(edges[:end])
-    start = 0
-    while start < len(edges) and edges[start].id in runway_edges:
-        start += 1
-    return list(edges[start:])

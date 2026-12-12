@@ -77,7 +77,7 @@ designator.
 | `viterbi.py` | Generic PEP 695 layered Viterbi DP engine (`StepScorer[S]` protocol and `viterbi[S]`). |
 | `edge_dtw.py` | Edge-anchored Dual-Graph DTW scoring, vectorized predecessor evaluation, and arrival/departure decoders. |
 | `matcher.py` | `Matcher` two-phase orchestration, OD boundary resolution, and `get_od()`. |
-| `recovery.py` | Observation projection, runway label parsing, and runway-roll edge trimming. |
+| `recovery.py` | Observation projection and metric point contracts; runway trimming lives on `Path`. |
 | `path.py` | `DirectedEdge`, `Path` traversal/geometry/validation, and graph-versioned `PathRecord` serialization. |
 | `batch.py` | Streaming `match_batch()`, multiprocess `ParallelBatchMatcher`, `MatchOutcome`, and `BatchStats`. |
 

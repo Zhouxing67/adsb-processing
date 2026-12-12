@@ -140,7 +140,7 @@ test('single and bulk adoption reuse review tokens and bulk accepts only ready c
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0]).toMatchObject({ bulk: false, targets: [{ flight_key: 'A', field: 'stand', token: 'single-token' }] });
   await page.getByRole('button', { name: '批量采纳机位', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('所选 2 班中，1 班符合条件');
+  await expect(page.getByRole('alertdialog')).toContainText('所选 2 班，采纳 1 班各自的候选值。');
   await page.getByRole('button', { name: '确认采纳', exact: true }).click();
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1]).toMatchObject({ bulk: true, targets: [{ flight_key: 'A', field: 'stand', token: 'ready-token' }] });

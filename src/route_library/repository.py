@@ -379,17 +379,6 @@ class RouteLibraryRepository:
             by_id = {row.route_id: _row_to_entry(row, counts.get(row.route_id, 0)) for row in rows}
             return [by_id[route_id] for route_id in deduped if route_id in by_id]
 
-    def list_flight_matches(
-        self, route_id: str, *, graph_id: str | None = None
-    ) -> list[tuple[str, str]]:
-        """Return all deduplicated ``(movement, flight_id)`` pairs matching ``route_id``."""
-        statement = select(_MR.movement, _MR.flight_id).where(_MR.route_id == route_id)
-        if graph_id is not None:
-            statement = statement.where(_MR.graph_id == graph_id)
-        with self._database.session() as session:
-            rows = session.execute(statement.order_by(_MR.movement, _MR.flight_id)).all()
-            return [(str(movement), str(flight_id)) for movement, flight_id in rows]
-
     def list_active_od_keys(self, graph_id: str) -> list[tuple[str, str, str]]:
         """Return distinct (movement, stand_ref, runway_ref) for non-rejected routes."""
         with self._database.session() as session:

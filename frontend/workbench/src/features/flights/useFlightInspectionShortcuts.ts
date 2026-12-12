@@ -9,6 +9,7 @@ import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { showError } from '@/state/notifications/useStatusStore';
+import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
 import type { useFlightPanelController } from './useFlightPanelController';
 
@@ -24,6 +25,7 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const standActive = useStandAssignStore(store => store.active);
   const { loadFlight } = useMapEntries();
   const { updateIssues } = useMatchIssueMutation();
+  const { issueKeys } = useMatchIssues();
   const busyIssue = useRef(false);
   const [editorKey, setEditorKey] = useState<string | null>(null);
   const editorTrigger = useRef<HTMLElement | null>(null);
@@ -44,7 +46,10 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const issue = async () => {
     if (!key || busyIssue.current) return;
     busyIssue.current = true;
-    try { await updateIssues({ mode: controller.issueKeys.has(key) ? 'remove' : 'add', keys: [key], reason: entry?.geometry.match.error }); }
+    const isIssue = queue.tableSource
+      ? controller.displayRows.find(row => row.item.flight_key === key)?.item.is_issue
+      : issueKeys.has(key);
+    try { await updateIssues({ mode: isIssue ? 'remove' : 'add', keys: [key], reason: entry?.geometry.match.error }); }
     finally { busyIssue.current = false; }
   };
   const mark = (advance: boolean) => {

@@ -14,8 +14,6 @@ export const routeQueryKeys = {
   anomalies: () => [...routeQueryKeys.all, 'anomalies'] as const,
   anomalyResult: (routeIds: readonly string[]) => [...routeQueryKeys.anomalies(), [...routeIds].sort()] as const,
   coverage: () => [...routeQueryKeys.all, 'coverage'] as const,
-  flightsAll: () => [...routeQueryKeys.all, 'flights'] as const,
-  flights: (routeId: string) => [...routeQueryKeys.flightsAll(), routeId] as const,
 };
 
 export function routeGeometryOptions(id: string) {
@@ -24,13 +22,6 @@ export function routeGeometryOptions(id: string) {
     queryFn: ({ signal }) => api.routeGeometry(id, signal),
     staleTime: 5 * 60_000,
     gcTime: Infinity,
-  });
-}
-
-export function routeFlightsOptions(routeId: string) {
-  return queryOptions({
-    queryKey: routeQueryKeys.flights(routeId),
-    queryFn: ({ signal }) => api.routeFlights(routeId, 50, signal),
   });
 }
 

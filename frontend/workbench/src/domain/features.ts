@@ -80,3 +80,7 @@ export function resolveEffectiveStands(
   const combined = [...new Set([...stands, ...clusterStandRefs])];
   return combined.length > 0 ? combined : [UNMATCHED_CLUSTER_STAND_SENTINEL];
 }
+
+export function formatFlightLabel(flight: { flight_number?: unknown; flight_id: string }): string {
+  return String(flight.flight_number || flight.flight_id);
+}

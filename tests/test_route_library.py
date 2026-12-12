@@ -517,8 +517,8 @@ def test_flight_count_is_idempotent_after_incremental_import(tmp_path):
     )
     assert len(entries) == 1
     assert entries[0].flight_count == 2
-    assert routes.list_flight_matches(entries[0].route_id) == [
-        ("departure", "DEP1"), ("departure", "DEP2")
+    assert database.catalogue.query_flight_keys(route_id=entries[0].route_id) == [
+        "departure:DEP1", "departure:DEP2"
     ]
 
 

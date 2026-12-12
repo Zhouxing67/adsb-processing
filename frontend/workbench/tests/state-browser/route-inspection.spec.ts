@@ -3,7 +3,17 @@ import { expect, test, type Page } from '@playwright/test';
 
 const empty = { type: 'FeatureCollection', features: [] };
 const line = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[116, 40], [116.001, 40]] } }] };
-async function setup(page: Page, count = 4, flightCount = 2, matchStatus = 'success') {
+async function supportingFlights(page: Page, routeId: string, items: unknown[], total = items.length) {
+  await page.route('**/api/flights?**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('route_id') !== routeId) return route.fallback();
+    const currentPage = Number(params.get('page') ?? 1);
+    const size = Number(params.get('page_size') ?? 20);
+    return route.fulfill({ json: { items: items.slice((currentPage - 1) * size, currentPage * size),
+      total, page: total ? currentPage : 0, page_size: size, total_pages: Math.ceil(total / size) } });
+  });
+}
+async function setup(page: Page, count = 4, flightCount = 2, matchStatus = 'success', issueKeys: string[] = []) {
   const statuses = new Map<string, string>();
   const notes = new Map<string, string | null>();
   const batches: string[][] = [];
@@ -36,7 +46,6 @@ async function setup(page: Page, count = 4, flightCount = 2, matchStatus = 'succ
     const ids = route.request().postDataJSON().route_ids as string[]; batches.push(ids);
     return route.fulfill({ json: { items: ids.map(id => ({ route: item(id), edges: [] })) } });
   });
-  await page.route('**/api/routes/*/flights?**', route => route.fulfill({ json: { items: [], total: 0 } }));
   await page.route(/\/api\/routes\/R[0-9]+$/, route => {
     const id = new URL(route.request().url()).pathname.split('/')[3];
     const body = route.request().postDataJSON();
@@ -48,7 +57,10 @@ async function setup(page: Page, count = 4, flightCount = 2, matchStatus = 'succ
     stand_position: '009', runway: '01', start_time: '2024-01-01T00:00:00Z', end_time: '2024-01-01T00:01:00Z',
     source: 'test', inconsistent_fields: [], point_count: 20, effective_point_count: 20, is_issue: false, od_candidates: [], match: { status: matchStatus } };
   const flights = Array.from({ length: flightCount }, (_, index) => ({ ...flight, flight_key: `F${index + 1}`, flight_id: `F${index + 1}`, flight_number: `F${index + 1}` }));
-  await page.route('**/api/flights?**', route => route.fulfill({ json: { items: flights, total: flightCount, page: 1, total_pages: 1, page_size: 100, graph_id: 'graph', dataset_max_points: 20, stand_options: [], runway_options: [] } }));
+  await page.route('**/api/flights?**', route => {
+    if (new URL(route.request().url()).searchParams.has('route_id')) return route.fulfill({ json: { items: [], total: 0, page: 0, page_size: 20, total_pages: 0 } });
+    return route.fulfill({ json: { items: flights, total: flightCount, page: 1, total_pages: 1, page_size: 100, graph_id: 'graph', dataset_max_points: 20, stand_options: [], runway_options: [] } });
+  });
   await page.route('**/api/flights/*/geometry', route => route.fulfill({ json: { flight_key: 'F1', flight_id: 'F1', flight: line, path: line, match: flight.match } }));
   await page.route('**/api/flights/geometry-batch', route => {
     const keys = route.request().postDataJSON().flight_keys as string[]; flightBatches.push(keys);
@@ -56,7 +68,7 @@ async function setup(page: Page, count = 4, flightCount = 2, matchStatus = 'succ
       trajectory: [[116, 40], [116.001, 40]], origin: [116, 40], path_edges: null, match: flight.match })) } });
   });
   await page.route('**/api/flight-selection?**', route => route.fulfill({ json: { flight_keys: flights.map(item => item.flight_key), count: flightCount } }));
-  await page.route('**/api/match-issues', route => route.fulfill({ json: { flight_keys: [], count: 0 } }));
+  await page.route('**/api/match-issues', route => route.fulfill({ json: { flight_keys: issueKeys, count: issueKeys.length } }));
   await page.goto('/tests/state-browser/harness.html?route-inspection');
   await expect(page.locator('tr[data-route-id]')).toHaveCount(Math.min(count, 100));
   await page.getByRole('button', { name: 'seed route canvas' }).click();
@@ -312,8 +324,8 @@ test('workspace shortcuts survive a hidden rail, protect inputs and help, and ad
 });
 
 test('support-flight button and F share a non-pinning action, including in the related panel', async ({ page }) => {
-  const { item, flight } = await setup(page);
-  await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'), items: [flight], total: 1 } }));
+  const { flight } = await setup(page);
+  await supportingFlights(page, 'R1', [flight]);
   await chooseMapSource(page, '路径', '表格投影');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await page.keyboard.press('l');
@@ -478,8 +490,8 @@ for (const table of ['route', 'flight'] as const) {
 
 
 test('category display preserves canvas metadata, isolation, comparison and camera', async ({ page }) => {
-  const { item, flight } = await setup(page);
-  await page.route('**/api/routes/R2/flights?**', route => route.fulfill({ json: { route: item('R2'), items: [flight], total: 1 } }));
+  const { flight } = await setup(page);
+  await supportingFlights(page, 'R2', [flight]);
   await page.getByRole('button', { name: 'seed page pins' }).click();
   const rail = page.getByTestId('route-rail');
   await chooseMapSource(page, '路径', '表格投影');
@@ -517,10 +529,9 @@ test('category display preserves canvas metadata, isolation, comparison and came
 
 
 test('support-flight selection is temporary and Pin explicitly appends without changing isolation', async ({ page }) => {
-  const { item, flight } = await setup(page);
+  const { flight } = await setup(page);
   await page.getByRole('button', { name: 'seed page pins' }).click();
-  await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'),
-    items: [flight, { ...flight, flight_key: 'F2', flight_id: 'F2', flight_number: 'TEST2' }], total: 555 } }));
+  await supportingFlights(page, 'R1', [flight, { ...flight, flight_key: 'F2', flight_id: 'F2', flight_number: 'TEST2' }], 555);
   await chooseMapSource(page, '路径', '表格投影');
   await page.getByTestId('route-table').locator('tr[data-route-id="R1"]').getByRole('cell').nth(2).click();
   await page.keyboard.press('l');
@@ -537,7 +548,8 @@ test('support-flight selection is temporary and Pin explicitly appends without c
   await panel.getByRole('button', { name: '取消比对', exact: true }).click();
   await expect(page.getByTestId('category-comparisons')).toBeEmpty();
   await expect(page.getByTestId('flight-manual')).toHaveText('BACKGROUND,F1,F2');
-  await expect(panel).toContainText('仅展示最近 2 / 共 555 架次');
+  await expect(panel).toContainText('555');
+  await expect(panel.getByRole('button', { name: '下一页', exact: true })).toBeEnabled();
 });
 
 
@@ -574,8 +586,8 @@ for (const kind of ['route', 'flight'] as const) {
 }
 
 test('support panel locate uses inspection focus and reveals the category without pinning or changing manual focus', async ({ page }) => {
-  const { item } = await setup(page);
-  await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'), items: [], total: 0 } }));
+  await setup(page);
+  await supportingFlights(page, 'R1', []);
   await page.getByRole('button', { name: 'seed route focus history' }).click();
   const before = await page.getByTestId('route-canvas-snapshot').textContent();
   await chooseMapSource(page, '路径', '表格投影');
@@ -653,8 +665,8 @@ test('leaving a category cancels delayed focus and later geometry never steals t
 });
 
 test('hiding the route inspection also hides support comparisons and restoring it does not refocus', async ({ page }) => {
-  const { item, flight } = await setup(page);
-  await page.route('**/api/routes/R1/flights?**', route => route.fulfill({ json: { route: item('R1'), items: [flight], total: 1 } }));
+  const { flight } = await setup(page);
+  await supportingFlights(page, 'R1', [flight]);
   const before = await page.getByTestId('route-canvas-snapshot').textContent();
   await chooseMapSource(page, '路径', '表格投影');
   await page.keyboard.press('f');
@@ -746,3 +758,133 @@ test('narrow route rails keep every card action inside the viewport and filter a
     expect((await refresh.boundingBox())!.y).toBeCloseTo(y, 0);
   }
 });
+
+
+test('support catalogue pages and sorts all records without changing comparison selection', async ({ page }) => {
+  const { flight } = await setup(page);
+  const samples = Array.from({ length: 45 }, (_, index) => ({ ...flight,
+    flight_key: `S${index + 1}`, flight_id: `S${index + 1}`, flight_number: `SUP${index + 1}`,
+    start_time: new Date(Date.UTC(2024, 0, 1, 0, index)).toISOString(),
+    point_count: index + 1, effective_point_count: 45 - index,
+  }));
+  await page.route('**/api/flights/S*/geometry', route => {
+    const key = new URL(route.request().url()).pathname.split('/')[3];
+    return route.fulfill({ json: { flight_key: key, flight_id: key, flight_number: `SUP${key.slice(1)}`,
+      flight: line, path: line, match: flight.match } });
+  });
+  const requests: URLSearchParams[] = [];
+  await page.route('**/api/flights?**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('route_id') !== 'R1') return route.fallback();
+    requests.push(params);
+    const field = params.get('sort_by');
+    const direction = params.get('sort_dir') === 'asc' ? 1 : -1;
+    const ordered = [...samples].sort((left, right) => {
+      if (field === 'start_time') return direction * left.start_time.localeCompare(right.start_time);
+      if (field === 'point_count') return direction * (left.point_count - right.point_count);
+      if (field === 'effective_point_count') return direction * (left.effective_point_count - right.effective_point_count);
+      return left.flight_id.localeCompare(right.flight_id);
+    });
+    const currentPage = Number(params.get('page') ?? 1);
+    const size = Number(params.get('page_size') ?? 20);
+    return route.fulfill({ json: { items: ordered.slice((currentPage - 1) * size, currentPage * size),
+      total: samples.length, page: currentPage, page_size: size, total_pages: Math.ceil(samples.length / size) } });
+  });
+  await chooseMapSource(page, '路径', '表格投影');
+  await page.keyboard.press('l');
+  const panel = page.getByTestId('related-panel');
+  const rows = panel.locator('tr[data-flight-key]');
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toHaveAttribute('data-flight-key', 'S45');
+  await panel.screenshot({ path: 'test-results/supporting-catalogue.png' });
+  await panel.getByRole('button', { name: 'SUP45', exact: true }).click();
+  await expect(page.getByTestId('comparison-selected')).toHaveText('S45');
+  await expect(page.getByTestId('category-comparisons')).toHaveText('S45');
+  await panel.getByRole('button', { name: '下一页', exact: true }).click();
+  await expect(rows.first()).toHaveAttribute('data-flight-key', 'S25');
+  await expect(page.getByTestId('category-comparisons')).toHaveText('S45');
+  await panel.getByRole('button', { name: 'SUP25', exact: true }).click();
+  await expect(page.getByTestId('comparison-labels')).toHaveText('SUP45,SUP25');
+  await expect(page.getByTestId('comparison-selected')).toHaveText('S25');
+  await panel.getByRole('button', { name: '尾页', exact: true }).click();
+  await expect(rows).toHaveCount(5);
+  await expect(rows.last()).toHaveAttribute('data-flight-key', 'S1');
+  await panel.getByRole('button', { name: '按有效点排序', exact: true }).click();
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toHaveAttribute('data-flight-key', 'S1');
+  expect(requests.at(-1)?.get('page')).toBe('1');
+  expect(requests.at(-1)?.get('sort_by')).toBe('effective_point_count');
+  await expect(page.getByTestId('category-comparisons')).toHaveText('S45,S25');
+  await expect(page.getByTestId('comparison-selected')).toHaveText('S25');
+  await panel.getByRole('button', { name: '清除比对（2）', exact: true }).click();
+  await expect(page.getByTestId('category-comparisons')).toBeEmpty();
+  await panel.getByRole('button', { name: '比对最近 5 条', exact: true }).click();
+  await expect(page.getByTestId('category-comparisons')).toHaveText('S45,S44,S43,S42,S41');
+  expect(requests.some(params => params.get('page_size') === '5'
+    && params.get('sort_by') === 'start_time' && params.get('sort_dir') === 'desc')).toBe(true);
+  await expect(panel.getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByTestId('flight-manual')).toBeEmpty();
+});
+
+
+for (const source of ['directory', 'support'] as const) {
+  test(`${source} keeps failed-page navigation and uses catalogue issue flags`, async ({ page }) => {
+    const { flight } = await setup(page, 4, 2, 'success', ['S1']);
+    let failedPage = 2;
+    let archived = false;
+    const samples = Array.from({ length: 45 }, (_, index) => ({ ...flight,
+      flight_key: `S${index + 1}`, flight_id: `S${index + 1}`, flight_number: `SUP${index + 1}`,
+    }));
+    await page.route('**/api/flights?**', route => {
+      const params = new URL(route.request().url()).searchParams;
+      const currentPage = Number(params.get('page') ?? 1);
+      const size = Number(params.get('page_size') ?? 20);
+      if (currentPage === failedPage) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({ json: {
+        items: samples.slice((currentPage - 1) * size, currentPage * size).map(item => ({
+          ...item, is_issue: archived && item.flight_key === 'S1', issue_reason: archived ? 'external' : null,
+        })),
+        total: 45, page: currentPage, page_size: size, total_pages: Math.ceil(45 / size),
+        issue_count: archived ? 1 : 0, graph_id: 'graph', dataset_max_points: 100,
+        graph_stand_options: [], stand_options: [], runway_options: [],
+      } });
+    });
+    if (source === 'support') {
+      await chooseMapSource(page, '路径', '表格投影');
+      await page.keyboard.press('l');
+    } else {
+      await chooseMapSource(page, '航班', '表格投影');
+      await page.getByTestId('flight-table').getByRole('button', { name: '刷新航班列表', exact: true }).click();
+    }
+    const table = page.getByTestId(source === 'support' ? 'related-panel' : 'flight-table');
+    const pageSize = table.getByRole('combobox', { name: '每页条数' });
+    await pageSize.click();
+    await page.getByRole('option', { name: '20 条/页', exact: true }).click();
+    const rows = table.locator('tr[data-flight-key]');
+    await expect(rows).toHaveCount(20);
+    const first = rows.filter({ has: page.getByRole('button', { name: 'SUP1', exact: true }) });
+    await expect(first.getByText('异常归档', { exact: true })).toHaveCount(0);
+    const refresh = table.getByRole('button', { name: source === 'support' ? '刷新支撑航班' : '刷新航班列表', exact: true });
+    archived = true;
+    await refresh.click();
+    await expect(first.getByText('异常归档', { exact: true })).toBeVisible();
+    archived = false;
+    await refresh.click();
+    await expect(first.getByText('异常归档', { exact: true })).toHaveCount(0);
+    await table.getByRole('button', { name: '下一页', exact: true }).click();
+    await expect(table.getByRole('alert')).toContainText('请求失败');
+    await expect(rows.first()).toHaveAttribute('data-flight-key', 'S1');
+    await expect(table.getByRole('spinbutton', { name: '跳转页码' })).toHaveValue('1');
+    await expect(table.getByRole('button', { name: '下一页', exact: true })).toBeEnabled();
+    failedPage = 3;
+    await table.getByRole('button', { name: '下一页', exact: true }).click();
+    await expect(rows.first()).toHaveAttribute('data-flight-key', 'S21');
+    await expect(table.getByRole('alert')).toHaveCount(0);
+    await table.getByRole('button', { name: '下一页', exact: true }).click();
+    await expect(table.getByRole('alert')).toContainText('请求失败');
+    await expect(table.getByRole('button', { name: '首页', exact: true })).toBeEnabled();
+    await table.getByRole('button', { name: '首页', exact: true }).click();
+    await expect(rows.first()).toHaveAttribute('data-flight-key', 'S1');
+    await expect(table.getByRole('alert')).toHaveCount(0);
+  });
+}

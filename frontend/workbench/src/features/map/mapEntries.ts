@@ -7,7 +7,7 @@ import {
   buildFlightFeatureCollectionFromCompact,
   buildPathFeatureCollectionFromEdges,
 } from '@/domain/edgeGeometryIndex';
-import { formatRouteOd } from '@/domain/features';
+import { formatFlightLabel, formatRouteOd } from '@/domain/features';
 import { mapActions } from '@/state/map/mapActions';
 import type { MapFlightInput, MapRouteInput } from '@/state/map/useMapLayerStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
@@ -20,7 +20,7 @@ export async function loadFlightEntry(client: QueryClient, item: FlightLoadTarge
   signal?.throwIfAborted();
   const geometry = await client.fetchQuery(flightGeometryOptions(item.flight_key));
   signal?.throwIfAborted();
-  return { label: item.label || geometry.flight_id, trajectoryVisible: true, pathVisible: item.pathVisible ?? true };
+  return { label: item.label || formatFlightLabel(geometry), trajectoryVisible: true, pathVisible: item.pathVisible ?? true };
 }
 
 export async function loadRouteEntry(client: QueryClient, item: RouteLoadTarget, signal?: AbortSignal): Promise<MapRouteInput> {
@@ -85,6 +85,7 @@ export async function loadFlightEntriesBatch(
     const geometry: FlightGeometry = {
       flight_key: compact.flight_key,
       flight_id: compact.flight_id,
+      flight_number: compact.flight_number,
       flight,
       path,
       match: compact.match,
@@ -93,7 +94,7 @@ export async function loadFlightEntriesBatch(
     return {
       key: compact.flight_key,
       value: {
-        label: target?.label || compact.flight_id,
+        label: target?.label || formatFlightLabel(compact),
         trajectoryVisible: true,
         pathVisible: target?.pathVisible ?? true,
       },

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import networkx as nx
 import pytest
 from pyproj import Proj
@@ -11,6 +13,7 @@ from path_map import (
     MapMatchingError,
     MapMatchingFailure,
     MatchConfig,
+    MatchDiagnostics,
     Matcher,
     MatchOutcome,
     ParallelBatchMatcher,
@@ -30,16 +33,18 @@ def flights_with_two_flights() -> tuple[Flight, ...]:
 
 
 def test_batch_continues_after_expected_match_failure():
-    expected_path = object()
+    expected_path = Path(AirportGraph(nx.MultiGraph(), Proj("EPSG:32650")), [])
 
     class FakeMatcher:
-        def map_flight(self, flight):
+        index = Mock(projected_edge_xy=Mock(return_value=None))
+
+        def match_with_diagnostics(self, flight):
             if flight.flight_id == "bad":
                 raise MapMatchingError(
                     MapMatchingFailure.NO_CANDIDATES,
                     "This text is deliberately unrelated to the failure code",
                 )
-            return expected_path
+            return expected_path, MatchDiagnostics("no_path")
 
     inputs = ((flight.flight_id, flight) for flight in flights_with_two_flights())
     outcomes = list(match_batch(FakeMatcher(), inputs))
@@ -57,7 +62,7 @@ def test_batch_continues_after_expected_match_failure():
 
 def test_batch_does_not_hide_programming_errors():
     class BrokenMatcher:
-        def map_flight(self, flight):
+        def match_with_diagnostics(self, flight):
             raise RuntimeError("bug")
 
     inputs = [(flight.flight_id, flight) for flight in flights_with_two_flights()]
@@ -95,10 +100,11 @@ def test_batch_infers_missing_stand_and_runway_from_path():
     arr_path = Path(airport, [("3", "2", 0), ("2", "1", 0)])
 
     class FakeMatcher:
-        airport_graph = airport
+        index = Mock(projected_edge_xy=Mock(return_value=None))
 
-        def map_flight(self, flight: Flight) -> Path:
-            return dep_path if flight.movement == "departure" else arr_path
+        def match_with_diagnostics(self, flight: Flight):
+            path = dep_path if flight.movement == "departure" else arr_path
+            return path, MatchDiagnostics("accepted")
 
     dep_missing = _make_od_test_flight("dep_no_od", "departure")
     arr_missing = _make_od_test_flight("arr_no_od", "arrival")
@@ -314,9 +320,12 @@ def test_match_outcome_factories_and_match_batch_should_stop():
     seen: list[str] = []
 
     class FakeMatcher:
-        def map_flight(self, flight: Flight):
+        index = Mock(projected_edge_xy=Mock(return_value=None))
+
+        def match_with_diagnostics(self, flight: Flight):
             seen.append(flight.flight_id)
-            return object()
+            path = Path(AirportGraph(nx.MultiGraph(), Proj("EPSG:32650")), [])
+            return path, MatchDiagnostics("no_path")
 
     flights = list(flights_with_two_flights())
     outcomes = list(

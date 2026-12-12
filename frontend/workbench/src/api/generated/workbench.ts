@@ -601,23 +601,6 @@ export interface paths {
         patch: operations["update_route_review_api_routes__route_id__patch"];
         trace?: never;
     };
-    "/api/routes/{route_id}/flights": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Route Flights */
-        get: operations["route_flights_api_routes__route_id__flights_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/routes/{route_id}/geometry": {
         parameters: {
             query?: never;
@@ -1032,6 +1015,8 @@ export interface components {
             flight_id: string;
             /** Flight Key */
             flight_key: string;
+            /** Flight Number */
+            flight_number?: string | null;
             match: components["schemas"]["MatchResultResponse"];
             /** Origin */
             origin?: [
@@ -1568,6 +1553,8 @@ export interface components {
             flight_id: string;
             /** Flight Key */
             flight_key: string;
+            /** Flight Number */
+            flight_number?: string | null;
             match: components["schemas"]["MatchResultResponse"];
             path: components["schemas"]["GeoJsonFeatureCollection"] | null;
         };
@@ -2113,14 +2100,6 @@ export interface components {
             uncovered_stands: string[];
             /** Uncovered Unclustered Stands */
             uncovered_unclustered_stands?: string[];
-        };
-        /** RouteFlightsResponse */
-        RouteFlightsResponse: {
-            /** Items */
-            items: components["schemas"]["FlightCatalogueItemResponse"][];
-            route: components["schemas"]["RouteItemResponse"];
-            /** Total */
-            total: number;
         };
         /** RouteGeometryResponse */
         RouteGeometryResponse: {
@@ -4098,48 +4077,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RouteItemResponse"];
-                };
-            };
-            /** @description Request validation error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error response */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    route_flights_api_routes__route_id__flights_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                route_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RouteFlightsResponse"];
                 };
             };
             /** @description Request validation error */

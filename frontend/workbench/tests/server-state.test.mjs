@@ -140,11 +140,11 @@ test('stand updates invalidate route lists, supporting flights and map geometrie
   const { routeQueryKeys } = await import('../src/api/routeQueries.ts');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   t.after(() => client.clear());
-  for (const key of [routeQueryKeys.library({}), routeQueryKeys.flights('R'), routeQueryKeys.geometry('R')]) {
+  for (const key of [routeQueryKeys.library({}), flightQueryKeys.catalogue({ route_id: 'R', page: 1 }), routeQueryKeys.geometry('R')]) {
     client.setQueryData(key, { marker: 'route-template' });
   }
   await invalidateAfterFlightFieldUpdate(client, ['A']);
-  for (const key of [routeQueryKeys.library({}), routeQueryKeys.flights('R'), routeQueryKeys.geometry('R')]) {
+  for (const key of [routeQueryKeys.library({}), flightQueryKeys.catalogue({ route_id: 'R', page: 1 }), routeQueryKeys.geometry('R')]) {
     assert.equal(client.getQueryState(key).isInvalidated, true);
     assert.equal(client.getQueryData(key).marker, 'route-template');
   }

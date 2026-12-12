@@ -38,7 +38,6 @@ export type RouteAnomalyItem = Api['schemas']['RouteAnomalyItemResponse'];
 export type BatchRouteReviewResponse = Api['schemas']['BatchUpdateRouteReviewResponse'];
 export type RouteGeometry = Api['schemas']['RouteGeometryResponse'];
 export type CompactRouteBatchResponse = Api['schemas']['CompactRouteBatchResponse'];
-export type RouteFlights = Api['schemas']['RouteFlightsResponse'];
 export type RouteReviewUpdate = Api['schemas']['UpdateRouteReviewRequest'];
 export type ImportRoutesRequest = Api['schemas']['ImportMatchesToRouteLibraryRequest'];
 export type ImportRoutesSummary = Api['schemas']['ImportRoutesSummaryResponse'];

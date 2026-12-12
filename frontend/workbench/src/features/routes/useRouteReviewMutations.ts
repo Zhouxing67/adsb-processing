@@ -23,7 +23,6 @@ export async function invalidateRouteCaches(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.coverage() }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.anomalies() }),
-    queryClient.invalidateQueries({ queryKey: routeQueryKeys.flightsAll() }),
     queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
   ]);
 }

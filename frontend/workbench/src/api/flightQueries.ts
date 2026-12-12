@@ -21,6 +21,13 @@ export const flightQueryKeys = {
     [...flightQueryKeys.all, 'match-status', matchRun] as const,
 };
 
+export function flightCatalogueOptions(params: FlightCatalogueQuery) {
+  return queryOptions({
+    queryKey: flightQueryKeys.catalogue(params),
+    queryFn: ({ signal }) => api.catalogue(params, signal),
+  });
+}
+
 export function flightDetailOptions(key: string, allFields = false) {
   return queryOptions({
     queryKey: flightQueryKeys.detail(key, allFields),
@@ -76,7 +83,6 @@ export async function invalidateAfterFlightFieldUpdate(queryClient: QueryClient,
   invalidateCachedFlightMatches(queryClient, flightKeys);
   const invalidations = [
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }, { throwOnError: true }),
-    queryClient.invalidateQueries({ queryKey: routeQueryKeys.flightsAll() }, { throwOnError: true }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.anomalies() }, { throwOnError: true }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.geometries() }, { throwOnError: true }),
     queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }, { throwOnError: true }),

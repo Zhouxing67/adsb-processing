@@ -21,7 +21,7 @@ flowchart TD
     Router["router.py (DirectedNetworkRouter): 有向对偶图、转角剪枝、CSR 最短路"]
     DTW["edge_dtw.py (decode_arrival_route / decode_departure_route): 打分与状态机"]
     Viterbi["viterbi.py (viterbi / StepScorer): 零业务依赖的通用分层 DP 引擎"]
-    Recovery["recovery.py: 观测点投影、跑道号解析与跑道端头裁剪"]
+    Recovery["recovery.py: 观测点投影与平面点契约"]
     PathMod["path.py (DirectedEdge / Path / PathRecord): 连续性校验与图版本持久化"]
 
     Input --> Matcher
@@ -44,7 +44,7 @@ flowchart TD
 | `viterbi.py` | 泛型分层动态规划引擎 `StepScorer[S](Protocol)` 与 `viterbi[S]()`，不耦合任何地图或航空业务概念。 |
 | `edge_dtw.py` | 边锚定对偶图 DTW 解码器：高斯发射打分、NumPy 广播矩阵转移打分、进港解码 `decode_arrival_route` 与离港单次推出折返解码 `decode_departure_route`。 |
 | `matcher.py` | `Matcher` 与 `get_od()`：串联“Phase 1 纯轨迹优先 → Phase 2 OD 边界兜底”两阶段流水线与 OD 边界构造。 |
-| `recovery.py` | `project_observations()`、`parse_runway_refs()` 与 `trim_runway_edges()` 辅助函数。 |
+| `recovery.py` | `project_observations()` 与平面点契约；跑道号解析由 `airport_surface` 提供，裁剪由 `Path` 提供。 |
 | `path.py` | `DirectedEdge`、`Path`（`Sequence` 协议、首尾连续性校验与定向几何拼接）及绑定 `graph_id` 的 `PathRecord`。 |
 | `batch.py` | 单进程流式 `match_batch()`、多进程有界并发 `ParallelBatchMatcher` 与统一统计 `BatchStats`。 |
 
@@ -149,11 +149,11 @@ flowchart LR
   1. **进港（`decode_arrival_route`）**：状态为 `DirectedEdgeId`，全程使用同一个 `ArrivalTransitionStep`，严格禁止原地掉头。
   2. **离港（`decode_departure_route`）**：第 0 层仅含 `reversed_used=False`，后续各层扩展为 `False` 与 `True` 两套状态。`DepartureTransitionStep` 仅允许三种跃迁：`False → False`、`True → True`，以及当该步参考点距机位圆心 `origin` 不超过 `max_pushback_radius_m` 时的唯一一次原地翻边跃迁 `flipped(False) → True`（扣减惩罚 $-40 / L_{\text{scale}}$）。Phase 2 中 `origin` 锚定在已知机位边几何中心 `router.edge_centroid(stand_edges)`，避免机位附近丢帧导致推出区偏移。
 
-### 4.4 路径还原与跑道截断（`edge_dtw.py` + `recovery.py` + `path.py`）
+### 4.4 路径还原与跑道截断（`edge_dtw.py` + `path.py`）
 
 1. `viterbi` 回溯出最优状态序列；离港中若相邻两步出现 `False -> True`，则在输出中插入翻面后的反向边 `(v, u, key)`。
 2. 对相邻且不同的有向边，调用 `router.route_tail(start_edge, current_edge)` 惰性补全中间跳过的边序列。
-3. `trim_runway_edges` 按进/离港方向截去首/尾连续的 `runway` 本体边，最终封装为 `Path(airport_graph, trimmed, validate=False)` 返回（持久化时可通过 `PathRecord.from_path(path)` 绑定 `graph_id`）。
+3. `Path.trim_runway_edges()` 按进/离港方向截去首/尾连续的 `runway` 本体边，最终封装为 `Path(airport_graph, trimmed, validate=False)` 返回（持久化时可通过 `PathRecord.from_path(path)` 绑定 `graph_id`）。
 
 ---
 

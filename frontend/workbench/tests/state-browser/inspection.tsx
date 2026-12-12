@@ -8,7 +8,6 @@ import type { MapRouteEntry, RouteGeometry } from '@/api/types';
 import { routeQueryKeys } from '@/api/routeQueries';
 import { useState } from 'react';
 import { useRouteComparison } from '@/state/routes/useRouteComparison';
-import { useRouteComparisonOverlay } from '@/features/routes/useRouteComparisonOverlay';
 import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useRouteLibraryController } from '@/features/routes/useRouteLibraryController';
@@ -27,7 +26,6 @@ export function InspectionHarness() {
   const comparison = useRouteComparison();
   const [referenceSnapshot, setReferenceSnapshot] = useState<typeof comparison | null>(null);
   const [renderCount, setRenderCount] = useState(0);
-  const overlay = useRouteComparisonOverlay();
   const anomalies = useRouteAnomalies();
   const review = useUpdateRouteReview();
   const client = useQueryClient();
@@ -62,8 +60,10 @@ export function InspectionHarness() {
     <output data-testid="trajectory-reference-stable">{String(referenceSnapshot?.trajectories === comparison.trajectories)}</output>
     <output data-testid="pending-reference-stable">{String(referenceSnapshot?.pendingFlightKeys === comparison.pendingFlightKeys)}</output>
     <output data-testid="keys-reference-stable">{String(referenceSnapshot?.flightKeys === comparison.flightKeys)}</output>
-    <button onClick={() => overlay.overlayTopFlights('A')}>compare A</button>
-    <button onClick={() => overlay.overlayTopFlights('B')}>compare B</button>
+    <button onClick={() => routeInspectionActions.selectComparison('A')}>compare A</button>
+    <button onClick={() => routeInspectionActions.selectComparison('B')}>compare B</button>
+    <button onClick={() => routeInspectionActions.selectComparison('A', ['A1'])}>select manual A1</button>
+    <output data-testid="comparison-error">{comparison.error?.message ?? ''}</output>
     <button onClick={() => routeInspectionActions.inspectFlights('B')}>inspect B</button>
     <button onClick={() => routeInspectionActions.inspectFlights('A')}>inspect A</button>
     <button onClick={() => mapActions.clearRoutes()}>clear routes</button>

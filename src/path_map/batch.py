@@ -208,12 +208,8 @@ def _match_one(
         runway_ref = flight.runway_ref
         # Reset timer after lazy loading so elapsed_seconds reflects matching time only.
         started = perf_counter()
-        diagnostics = None
-        if isinstance(matcher, Matcher):
-            path, diagnostics = matcher.match_with_diagnostics(flight)
-        else:
-            path = matcher.map_flight(flight)
-        if isinstance(path, Path) and (od := path.od) is not None:
+        path, diagnostics = matcher.match_with_diagnostics(flight)
+        if (od := path.od) is not None:
             if not stand_ref:
                 stand_ref = od.stand_ref
             if not runway_ref:
@@ -229,15 +225,14 @@ def _match_one(
                 )
         coverage_ratio: float | None = None
         max_gap_m: float | None = None
-        if isinstance(path, Path) and hasattr(path.airport_graph, "project"):
-            try:
-                index = getattr(matcher, "index", None)
-                edge_xy_lookup = getattr(index, "projected_edge_xy", None)
-                coverage = evaluate_path_coverage(path, flight, edge_xy_lookup=edge_xy_lookup)
-                coverage_ratio = coverage.coverage_ratio
-                max_gap_m = coverage.max_gap_m
-            except (AttributeError, KeyError, ValueError):
-                pass
+        try:
+            coverage = evaluate_path_coverage(
+                path, flight, edge_xy_lookup=matcher.index.projected_edge_xy
+            )
+            coverage_ratio = coverage.coverage_ratio
+            max_gap_m = coverage.max_gap_m
+        except (AttributeError, KeyError, ValueError):
+            pass
     except MapMatchingError as error:
         return MatchOutcome.from_matching_error(
             key,
