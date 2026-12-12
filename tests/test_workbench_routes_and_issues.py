@@ -15,7 +15,7 @@ from airport_surface import AirportGraph
 from airport_workbench.flights import FlightFilter, FlightWorkbench
 from airport_workbench.flights.application import create_flight_app
 from flight import Flight
-from flight.catalogue import FlightMatchStatusFilter
+from flight.catalogue import FlightMatchStatusFilter, FlightQuery
 from flight.match_issues import MatchIssueRepository
 from flight.match_results import FlightMatchResultRecord
 from path_map import MatchDiagnostics, Matcher, Path
@@ -139,7 +139,9 @@ def test_route_library_endpoints_list_geometry_review_and_import():
         assert imported.status_code == 200
         assert imported.json()["graph_id"] == listed["current_graph_id"]
         assert imported.json()["evaluated_flights"] == 1
-        assert store.catalogue.query_flight_keys(route_id=entry.route_id) == ["departure:F1"]
+        assert store.catalogue.query_flight_keys(
+            FlightQuery(route_id=entry.route_id)
+        ) == ["departure:F1"]
         assert routes.get(unrelated_candidate.route_id) is not None
 
 
@@ -186,7 +188,9 @@ def test_clear_graph_routes_preserves_other_graphs_and_flight_matches():
         assert match is not None
         assert match.status == "success"
         assert match.edges_json == entry.edges_json
-        assert store.catalogue.query_flight_keys(route_id=entry.route_id) == []
+        assert store.catalogue.query_flight_keys(
+            FlightQuery(route_id=entry.route_id)
+        ) == []
 
 
 @pytest.mark.parametrize("batch", [False, True])
@@ -935,12 +939,13 @@ def test_rejected_route_filter_and_manual_issue_independence():
         ).status_code == 200
         assert_filtered(client, ["F1", "F2"])
         rows, total, _ = store.catalogue.query_catalogue_page(
-            result_graph_id=route_a.graph_id,
-            rejected_route_graph_id=route_a.graph_id,
-            match_status_filter=FlightMatchStatusFilter(
-                graph_id=route_a.graph_id,
-                status="success",
+            FlightQuery(
+                rejected_route_graph_id=route_a.graph_id,
+                match_status_filter=FlightMatchStatusFilter(
+                    graph_id=route_a.graph_id, status="success",
+                ),
             ),
+            result_graph_id=route_a.graph_id,
         )
         assert total == 2
         assert {row.summary.flight_id for row in rows} == {"F1", "F2"}
@@ -1003,11 +1008,11 @@ def test_rejected_route_filter_and_manual_issue_independence():
         reloaded_old = routes.get(old_graph_route.route_id)
         assert reloaded_a is not None and reloaded_a.flight_count == 0
         assert store.catalogue.query_flight_keys(
-            route_id=route_a.route_id,
+            FlightQuery(route_id=route_a.route_id)
         ) == []
         assert reloaded_b is not None and reloaded_b.flight_count == 3
         assert store.catalogue.query_flight_keys(
-            route_id=route_b.route_id,
+            FlightQuery(route_id=route_b.route_id)
         ) == ["departure:F1", "departure:F2", "departure:F3"]
         assert reloaded_old is not None and reloaded_old.flight_count == 1
 
@@ -1024,11 +1029,11 @@ def test_rejected_route_filter_and_manual_issue_independence():
         reloaded_b = routes.get(route_b.route_id)
         assert reloaded_a is not None and reloaded_a.flight_count == 0
         assert store.catalogue.query_flight_keys(
-            route_id=route_a.route_id,
+            FlightQuery(route_id=route_a.route_id)
         ) == []
         assert reloaded_b is not None and reloaded_b.flight_count == 2
         assert store.catalogue.query_flight_keys(
-            route_id=route_b.route_id,
+            FlightQuery(route_id=route_b.route_id)
         ) == ["departure:F1", "departure:F3"]
 
         # Re-matching F1 unbinds its stale current-graph route_flight_matches entry so it
@@ -1051,7 +1056,7 @@ def test_rejected_route_filter_and_manual_issue_independence():
         reloaded_b = routes.get(route_b.route_id)
         assert reloaded_b is not None and reloaded_b.flight_count == 1
         assert store.catalogue.query_flight_keys(
-            route_id=route_b.route_id,
+            FlightQuery(route_id=route_b.route_id)
         ) == ["departure:F3"]
         assert_filtered(client, [])
 
@@ -1122,7 +1127,7 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
         reloaded_route = routes.get(route.route_id)
         assert reloaded_route is not None and reloaded_route.flight_count == 1
         assert store.catalogue.query_flight_keys(
-            route_id=route.route_id,
+            FlightQuery(route_id=route.route_id)
         ) == ["departure:F1"]
     finally:
         workbench.close()
@@ -1215,7 +1220,7 @@ def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
             fresh_summary = store.catalogue.get_by_keys([flight_key])[flight_key]
             assert fresh_summary.stand_position == "009"
             assert store.catalogue.query_flight_keys(
-                route_id=route.route_id,
+                FlightQuery(route_id=route.route_id)
             ) == ["departure:F1"]
         finally:
             release.set()
@@ -1277,7 +1282,9 @@ def test_workbench_hides_historical_routes_and_matches_without_deleting_them():
     stored = routes.get(historical.route_id)
     assert stored is not None and stored.status == RouteStatus.REJECTED
     assert store.match_results.get_by_keys(historical.graph_id, [key])[key].status == "success"
-    assert store.catalogue.query_flight_keys(route_id=historical.route_id) == ["departure:F1"]
+    assert store.catalogue.query_flight_keys(
+        FlightQuery(route_id=historical.route_id)
+    ) == ["departure:F1"]
 
 
 def test_route_catalogue_pages_preserve_od_fields_and_share_sorting(monkeypatch):
@@ -1326,6 +1333,19 @@ def test_route_catalogue_pages_preserve_od_fields_and_share_sorting(monkeypatch)
             })
             response.raise_for_status()
             expected.update({row["flight_key"]: row for row in response.json()["items"]})
+        for extra, keys in [
+            ({}, set(expected)),
+            ({"issues_only": True}, {"departure:F201"}),
+            ({"od_field": "runway"}, {"departure:F202"}),
+        ]:
+            filters = {"route_id": route.route_id, **extra}
+            selection = client.get("/api/flight-selection", params=filters)
+            selection.raise_for_status()
+            assert set(selection.json()["flight_keys"]) == keys
+            if extra:
+                page = client.get("/api/flights", params=filters)
+                page.raise_for_status()
+                assert {row["flight_key"] for row in page.json()["items"]} == keys
         assert expected["departure:F202"]["od_candidates"]
         assert expected["departure:F201"]["effective_stand"] == "009"
         assert expected["departure:F201"]["effective_runway"] == "01"
@@ -1340,9 +1360,9 @@ def test_route_catalogue_pages_preserve_od_fields_and_share_sorting(monkeypatch)
         calls = []
         query_page = store.catalogue.query_catalogue_page
 
-        def record_page(**kwargs):
+        def record_page(criteria, **kwargs):
             calls.append(kwargs)
-            return query_page(**kwargs)
+            return query_page(criteria, **kwargs)
 
         monkeypatch.setattr(store.catalogue, "query_catalogue_page", record_page)
         params = {"route_id": route.route_id, "sort_by": "start_time", "sort_dir": "desc"}

@@ -15,6 +15,7 @@ from airport_surface import (
 )
 from cli.batch_matching import BatchMatchingRunner, DatabaseDataset
 from flight import Flight, MovementType
+from flight.catalogue import FlightQuery
 from match_pipeline import import_routes_from_match_results
 from path_map import DirectedEdge, Path, PathGraphMismatch
 from route_library import (
@@ -517,7 +518,7 @@ def test_flight_count_is_idempotent_after_incremental_import(tmp_path):
     )
     assert len(entries) == 1
     assert entries[0].flight_count == 2
-    assert database.catalogue.query_flight_keys(route_id=entries[0].route_id) == [
+    assert database.catalogue.query_flight_keys(FlightQuery(route_id=entries[0].route_id)) == [
         "departure:DEP1", "departure:DEP2"
     ]
 

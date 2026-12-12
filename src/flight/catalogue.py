@@ -176,38 +176,40 @@ def _build_match_status_clause(flt: FlightMatchStatusFilter) -> ColumnElement[bo
     return persisted
 
 
-def _build_filter_clauses(
-    *,
-    movement: str | None = None,
-    query: str = "",
-    route_id: str | None = None,
-    min_points: int = 0,
-    max_points: int | None = None,
-    stands: tuple[str, ...] = (),
-    valid_stands: Sequence[str] | None = None,
-    runways: tuple[str, ...] = (),
-    start_date: date | None = None,
-    end_date: date | None = None,
-    issues_only: bool = False,
-    od_graph: str | None = None,
-    od_field: str | None = None,
-    od_state: str | None = None,
-    rejected_route_graph_id: str | None = None,
-    match_status_filter: FlightMatchStatusFilter | None = None,
-    include_keys: Sequence[str] | None = None,
-    display_timezone: str = BEIJING,
-) -> list[ColumnElement[bool]]:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FlightQuery:
+    movement: str | None = None
+    query: str = ""
+    route_id: str | None = None
+    min_points: int = 0
+    max_points: int | None = None
+    stands: tuple[str, ...] = ()
+    valid_stands: tuple[str, ...] | None = None
+    runways: tuple[str, ...] = ()
+    start_date: date | None = None
+    end_date: date | None = None
+    issues_only: bool = False
+    od_graph: str | None = None
+    od_field: str | None = None
+    od_state: str | None = None
+    rejected_route_graph_id: str | None = None
+    match_status_filter: FlightMatchStatusFilter | None = None
+    include_keys: tuple[str, ...] | None = None
+    display_timezone: str = BEIJING
+
+
+def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
     clauses: list[ColumnElement[bool]] = [
         FlightRow.start_time.is_not(None),
         FlightRow.end_time.is_not(None),
-        FlightRow.point_count >= min_points,
+        FlightRow.point_count >= criteria.min_points,
     ]
-    if movement:
-        clauses.append(FlightRow.movement == movement)
-    if max_points is not None:
-        clauses.append(FlightRow.point_count <= max_points)
+    if criteria.movement:
+        clauses.append(FlightRow.movement == criteria.movement)
+    if criteria.max_points is not None:
+        clauses.append(FlightRow.point_count <= criteria.max_points)
 
-    search = query.lower()
+    search = criteria.query.lower()
     if search:
         clauses.append(
             or_(
@@ -220,79 +222,83 @@ def _build_filter_clauses(
             )
         )
 
-    if stands:
+    if criteria.stands:
         stand = FlightRow.stand.expression
         clauses.append(
             and_(
                 FlightRow.stand_count <= 1,
-                func.coalesce(stand, "") == any_(cast(list(stands), ARRAY(Text))),
+                func.coalesce(stand, "") == any_(cast(list(criteria.stands), ARRAY(Text))),
             )
         )
 
-    if valid_stands is not None:
-        if valid_stands:
+    if criteria.valid_stands is not None:
+        if criteria.valid_stands:
             clauses.append(
                 or_(
                     FlightRow.stand_count > 1,
                     and_(
                         FlightRow.stand.is_not(None),
-                        not_(FlightRow.stand == any_(cast(list(valid_stands), ARRAY(Text)))),
+                        not_(
+                            FlightRow.stand == any_(cast(list(criteria.valid_stands), ARRAY(Text)))
+                        ),
                     ),
                 )
             )
         else:
             clauses.append(or_(FlightRow.stand_count > 1, FlightRow.stand.is_not(None)))
 
-    if runways:
+    if criteria.runways:
         clauses.append(
             func.coalesce(_effective_runway_expr(), "")
-            == any_(cast(list(runways), ARRAY(Text)))
+            == any_(cast(list(criteria.runways), ARRAY(Text)))
         )
 
-    if start_date is not None:
-        start_ts = datetime.combine(start_date, time.min, ZoneInfo(display_timezone))
+    if criteria.start_date is not None:
+        start_ts = datetime.combine(
+            criteria.start_date, time.min, ZoneInfo(criteria.display_timezone)
+        )
         clauses.append(FlightRow.start_time >= start_ts.astimezone(timezone.utc))
-    if end_date is not None:
+    if criteria.end_date is not None:
         end_ts = datetime.combine(
-            end_date + timedelta(days=1), time.min, ZoneInfo(display_timezone)
+            criteria.end_date + timedelta(days=1), time.min, ZoneInfo(criteria.display_timezone)
         )
         clauses.append(FlightRow.start_time < end_ts.astimezone(timezone.utc))
 
-    if route_id:
+    if criteria.route_id:
         route_match = select(literal(1)).where(
-            FlightMatchResultRow.route_id == route_id,
+            FlightMatchResultRow.route_id == criteria.route_id,
             FlightMatchResultRow.movement == FlightRow.movement,
             FlightMatchResultRow.flight_id == FlightRow.flight_id,
         )
-        if od_graph is not None:
-            route_match = route_match.where(FlightMatchResultRow.graph_id == od_graph)
+        if criteria.od_graph is not None:
+            route_match = route_match.where(FlightMatchResultRow.graph_id == criteria.od_graph)
         clauses.append(exists(route_match))
 
-    if od_field or od_state:
-        od_candidates = candidate_rows(od_graph)
+    if criteria.od_field or criteria.od_state:
+        od_candidates = candidate_rows(criteria.od_graph)
         c = od_candidates.c
         candidate = select(literal(1)).select_from(od_candidates).where(
-            c.graph_id == od_graph, c.flight_pk == FlightRow.flight_pk,
+            c.graph_id == criteria.od_graph, c.flight_pk == FlightRow.flight_pk,
         )
         runway = case((FlightRow.movement == "departure", FlightRow.org_runway),
                       else_=FlightRow.dst_runway)
         missing_stand = func.nullif(func.trim(FlightRow.stand), "").is_(None)
         missing_runway = func.nullif(func.trim(runway), "").is_(None)
-        if od_field:
-            candidate = candidate.where(c.field == od_field)
-            clauses.append(missing_stand if od_field == "stand" else missing_runway)
-        if od_state == "unavailable":
-            if od_field:
+        if criteria.od_field:
+            candidate = candidate.where(c.field == criteria.od_field)
+            clauses.append(missing_stand if criteria.od_field == "stand" else missing_runway)
+        if criteria.od_state == "unavailable":
+            if criteria.od_field:
                 clauses.append(~exists(candidate))
             else:
                 clauses.append(or_(
                     and_(missing_stand, ~exists(candidate.where(c.field == "stand"))),
                     and_(missing_runway, ~exists(candidate.where(c.field == "runway"))),
                 ))
-        elif od_state:
-            clauses.append(exists(candidate.where(c.state == od_state)))
+        elif criteria.od_state:
+            clauses.append(exists(candidate.where(c.state == criteria.od_state)))
 
-    if issues_only:
+    if criteria.issues_only:
         clauses.append(
             exists(
                 select(literal(1)).where(
@@ -302,7 +308,7 @@ def _build_filter_clauses(
             )
         )
 
-    if rejected_route_graph_id is not None:
+    if criteria.rejected_route_graph_id is not None:
         rl = route_library_status_table.c
         clauses.append(
             exists(
@@ -310,7 +316,7 @@ def _build_filter_clauses(
                 .select_from(FlightMatchResultRow)
                 .join(route_library_status_table, rl.route_id == FlightMatchResultRow.route_id)
                 .where(
-                    FlightMatchResultRow.graph_id == rejected_route_graph_id,
+                    FlightMatchResultRow.graph_id == criteria.rejected_route_graph_id,
                     FlightMatchResultRow.movement == FlightRow.movement,
                     FlightMatchResultRow.flight_id == FlightRow.flight_id,
                     rl.status == "rejected",
@@ -318,11 +324,11 @@ def _build_filter_clauses(
             )
         )
 
-    if match_status_filter is not None:
-        clauses.append(_build_match_status_clause(match_status_filter))
+    if criteria.match_status_filter is not None:
+        clauses.append(_build_match_status_clause(criteria.match_status_filter))
 
-    if include_keys is not None:
-        clauses.append(_key_membership_clause(include_keys))
+    if criteria.include_keys is not None:
+        clauses.append(_key_membership_clause(criteria.include_keys))
 
     return clauses
 
@@ -458,26 +464,9 @@ class FlightCatalogueRepository:
 
     def query_catalogue_page(
         self,
+        criteria: FlightQuery = FlightQuery(),
         *,
         result_graph_id: str,
-        movement: str | None = None,
-        query: str = "",
-        route_id: str | None = None,
-        min_points: int = 0,
-        max_points: int | None = None,
-        stands: tuple[str, ...] = (),
-        valid_stands: Sequence[str] | None = None,
-        runways: tuple[str, ...] = (),
-        start_date: date | None = None,
-        end_date: date | None = None,
-        issues_only: bool = False,
-        od_graph: str | None = None,
-        od_field: str | None = None,
-        od_state: str | None = None,
-        rejected_route_graph_id: str | None = None,
-        match_status_filter: FlightMatchStatusFilter | None = None,
-        include_keys: Sequence[str] | None = None,
-        display_timezone: str = BEIJING,
         sort_by: str | None = None,
         sort_dir: str | None = None,
         offset: int = 0,
@@ -486,28 +475,11 @@ class FlightCatalogueRepository:
         """Fetch paginated flights, counts, issues, and match summaries in 2 SQL statements."""
         order_by = _flight_order_by(sort_by, sort_dir)
         with self._database.session() as session:
-            if include_keys is not None and len(include_keys) == 0:
+            if criteria.include_keys == ():
                 issue_count = int(session.scalar(_issue_count_stmt()) or 0)
                 return [], 0, issue_count
 
-            clauses = _build_filter_clauses(
-                movement=movement,
-                query=query,
-                route_id=route_id,
-                min_points=min_points,
-                max_points=max_points,
-                stands=stands,
-                valid_stands=valid_stands,
-                runways=runways,
-                start_date=start_date,
-                end_date=end_date,
-                issues_only=issues_only,
-                od_graph=od_graph, od_field=od_field, od_state=od_state,
-                rejected_route_graph_id=rejected_route_graph_id,
-                match_status_filter=match_status_filter,
-                include_keys=include_keys,
-                display_timezone=display_timezone,
-            )
+            clauses = _build_filter_clauses(criteria)
             counts_row = session.execute(
                 select(
                     select(func.count())
@@ -618,47 +590,12 @@ class FlightCatalogueRepository:
 
     def query_flight_keys(
         self,
-        *,
-        movement: str | None = None,
-        query: str = "",
-        route_id: str | None = None,
-        min_points: int = 0,
-        max_points: int | None = None,
-        stands: tuple[str, ...] = (),
-        valid_stands: Sequence[str] | None = None,
-        runways: tuple[str, ...] = (),
-        start_date: date | None = None,
-        end_date: date | None = None,
-        issues_only: bool = False,
-        od_graph: str | None = None,
-        od_field: str | None = None,
-        od_state: str | None = None,
-        rejected_route_graph_id: str | None = None,
-        match_status_filter: FlightMatchStatusFilter | None = None,
-        include_keys: Sequence[str] | None = None,
-        display_timezone: str = BEIJING,
+        criteria: FlightQuery = FlightQuery(),
     ) -> list[str]:
         """Return ordered flight_keys matching filters."""
-        if include_keys is not None and len(include_keys) == 0:
+        if criteria.include_keys == ():
             return []
-        clauses = _build_filter_clauses(
-            movement=movement,
-            query=query,
-            route_id=route_id,
-            min_points=min_points,
-            max_points=max_points,
-            stands=stands,
-            valid_stands=valid_stands,
-            runways=runways,
-            start_date=start_date,
-            end_date=end_date,
-            issues_only=issues_only,
-            od_graph=od_graph, od_field=od_field, od_state=od_state,
-            rejected_route_graph_id=rejected_route_graph_id,
-            match_status_filter=match_status_filter,
-            include_keys=include_keys,
-            display_timezone=display_timezone,
-        )
+        clauses = _build_filter_clauses(criteria)
         with self._database.session() as session:
             rows = session.execute(
                 select(FlightRow.movement, FlightRow.flight_id)

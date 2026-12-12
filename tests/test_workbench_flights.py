@@ -428,7 +428,13 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
         arrival = database_flight_key("arrival", "same")
         departure = database_flight_key("departure", "same")
         criteria = {"start_date": date(2024, 6, 15), "end_date": date(2024, 6, 15), "stands": [""]}
-        assert workbench.catalogue(FlightFilter(**criteria))["total"] == 2
+        filters = FlightFilter(**criteria)
+        paged = {
+            row["flight_key"]
+            for page in (1, 2)
+            for row in workbench.catalogue(filters, page=page, page_size=1)["items"]
+        }
+        assert paged == set(workbench.filtered_keys(filters)["flight_keys"]) == {arrival, departure}
         assert workbench.catalogue(FlightFilter(end_date=date(2024, 6, 14)))["total"] == 0
         assert (
             workbench.catalogue(FlightFilter(movement_type="arrival"))["items"][0]["flight_key"]

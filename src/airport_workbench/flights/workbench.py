@@ -17,6 +17,7 @@ from flight.catalogue import (
     STAND_COLUMNS,
     CataloguePageRow,
     FlightMatchStatusFilter,
+    FlightQuery,
 )
 from flight.database import (
     FlightDatabase,
@@ -218,7 +219,8 @@ class FlightWorkbench:
         return {key: self._summary_to_item(key, summary) for key, summary in fetched.items()}
 
     def _validate_keys(self, flight_keys: Sequence[str]) -> set[str]:
-        return set(self.flight_database.catalogue.query_flight_keys(include_keys=flight_keys))
+        query = FlightQuery(include_keys=tuple(flight_keys))
+        return set(self.flight_database.catalogue.query_flight_keys(query))
 
     def close(self) -> None:
         """Stop owned matching resources; the caller retains ownership of the database."""
@@ -333,6 +335,30 @@ class FlightWorkbench:
             conflict_type=filters.conflict_type,
         )
 
+    def _flight_query(self, filters: FlightFilter) -> FlightQuery:
+        filters = filters.validate(self.dataset_max_points)
+        return FlightQuery(
+            movement=filters.movement_type,
+            query=filters.query,
+            route_id=filters.route_id,
+            min_points=filters.min_points,
+            max_points=filters.max_points,
+            stands=filters.stands,
+            valid_stands=tuple(self._graph_stand_options) if filters.invalid_stand_only else None,
+            runways=filters.runways,
+            start_date=filters.start_date,
+            end_date=filters.end_date,
+            issues_only=filters.issues_only,
+            od_graph=self.match_tasks.graph_id,
+            od_field=filters.od_field,
+            od_state=filters.od_state,
+            rejected_route_graph_id=(
+                self.routes_service.graph_id if filters.rejected_routes_only else None
+            ),
+            match_status_filter=self._match_status_filter(filters),
+            display_timezone=self.display_timezone,
+        )
+
     def catalogue(
         self,
         filters: FlightFilter = FlightFilter(),
@@ -344,30 +370,10 @@ class FlightWorkbench:
     ) -> dict[str, Any]:
         if page < 1 or page_size < 1 or page_size > 100:
             raise ValueError("page must be >= 1 and page_size must be between 1 and 100")
-        filters = filters.validate(self.dataset_max_points)
-        status_filter = self._match_status_filter(filters)
+        criteria = self._flight_query(filters)
         start = (page - 1) * page_size
         page_rows, total, issue_count = self.flight_database.catalogue.query_catalogue_page(
-            result_graph_id=self.match_tasks.graph_id,
-            movement=filters.movement_type,
-            query=filters.query,
-            route_id=filters.route_id,
-            min_points=filters.min_points,
-            max_points=filters.max_points,
-            stands=filters.stands,
-            valid_stands=self._graph_stand_options if filters.invalid_stand_only else None,
-            runways=filters.runways,
-            start_date=filters.start_date,
-            end_date=filters.end_date,
-            issues_only=filters.issues_only,
-            od_graph=self.match_tasks.graph_id,
-            od_field=filters.od_field,
-            od_state=filters.od_state,
-            rejected_route_graph_id=(
-                self.routes_service.graph_id if filters.rejected_routes_only else None
-            ),
-            match_status_filter=status_filter,
-            display_timezone=self.display_timezone,
+            criteria, result_graph_id=self.match_tasks.graph_id,
             sort_by=sort_by,
             sort_dir=sort_dir,
             offset=start,
@@ -398,8 +404,8 @@ class FlightWorkbench:
             "dataset_max_points": self.dataset_max_points,
             "dataset_min_date": self.dataset_min_date,
             "dataset_max_date": self.dataset_max_date,
-            "min_points": filters.min_points,
-            "max_points": filters.max_points,
+            "min_points": criteria.min_points,
+            "max_points": criteria.max_points,
             "graph_id": self.match_tasks.graph_id,
             "time": {
                 "input_semantics": self.input_time_semantics,
@@ -432,29 +438,7 @@ class FlightWorkbench:
         filters: FlightFilter = FlightFilter(),
     ) -> dict[str, Any]:
         """Return the fixed key set matching the currently committed filters."""
-        filters = filters.validate(self.dataset_max_points)
-        status_filter = self._match_status_filter(filters)
-        keys = self.flight_database.catalogue.query_flight_keys(
-            movement=filters.movement_type,
-            query=filters.query,
-            route_id=filters.route_id,
-            min_points=filters.min_points,
-            max_points=filters.max_points,
-            stands=filters.stands,
-            valid_stands=self._graph_stand_options if filters.invalid_stand_only else None,
-            runways=filters.runways,
-            start_date=filters.start_date,
-            end_date=filters.end_date,
-            issues_only=filters.issues_only,
-            od_graph=self.match_tasks.graph_id,
-            od_field=filters.od_field,
-            od_state=filters.od_state,
-            rejected_route_graph_id=(
-                self.routes_service.graph_id if filters.rejected_routes_only else None
-            ),
-            match_status_filter=status_filter,
-            display_timezone=self.display_timezone,
-        )
+        keys = self.flight_database.catalogue.query_flight_keys(self._flight_query(filters))
         return {"flight_keys": keys, "count": len(keys)}
 
     def review_candidates(self, keys: Sequence[str]) -> dict[str, list[dict[str, Any]]]:
@@ -487,7 +471,8 @@ class FlightWorkbench:
         all_fields: bool = False,
     ) -> dict[str, Any]:
         page_rows, _, _ = self.flight_database.catalogue.query_catalogue_page(
-            result_graph_id=self.match_tasks.graph_id, include_keys=[flight_key], limit=1,
+            FlightQuery(include_keys=(flight_key,)),
+            result_graph_id=self.match_tasks.graph_id, limit=1,
         )
         if not page_rows:
             raise KeyError(f"未知 flight_key: {flight_key}")

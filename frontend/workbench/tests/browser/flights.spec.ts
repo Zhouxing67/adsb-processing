@@ -451,7 +451,7 @@ test('OD bulk adoption confirms field-specific evidence before submitting', asyn
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await page.getByRole('checkbox', { name: '选择航班 F00', exact: true }).click();
   await page.getByRole('button', { name: '批量采纳跑道', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('1 班符合条件');
+  await expect(page.getByRole('alertdialog')).toContainText('所选 1 班，采纳 1 班各自的候选值。');
   expect(reviewed).toBeNull();
   await page.getByRole('button', { name: '确认采纳' }).click();
   await expect(page.getByText('已采纳 1 班，跳过 0 班')).toBeVisible();
