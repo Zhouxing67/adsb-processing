@@ -1,5 +1,5 @@
-"""Application settings shared by the matching entry points."""
+"""Domain-independent TOML and database settings."""
 
-from .settings import ApplicationSettings, DatabaseSettings, load_settings
+from .settings import DatabaseSettings, TomlSettings, load_toml
 
-__all__ = ["ApplicationSettings", "DatabaseSettings", "load_settings"]
+__all__ = ["DatabaseSettings", "TomlSettings", "load_toml"]

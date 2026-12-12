@@ -9,13 +9,13 @@ from typing import Annotated
 import typer
 
 from airport_surface import load_graph
-from config import load_settings
 from flight import MovementType
 from flight.catalogue import BEIJING
 from flight.database import open_flight_database
 
 from .batch_matching import BatchMatchingRunner, DatabaseDataset
 from .commands import WORKFLOW_HELP
+from .settings import load_settings
 
 match_app = typer.Typer(
     help=WORKFLOW_HELP["match"],

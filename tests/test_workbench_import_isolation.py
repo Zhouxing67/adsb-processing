@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize(
     "entry, forbidden",
     [
+        ("config", ("airport_surface", "path_map", "flight", "cli", "airport_workbench")),
         (
             "airport_workbench.graph.application",
             (

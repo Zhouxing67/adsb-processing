@@ -14,7 +14,7 @@ FRONTEND_SRC = ROOT / "frontend" / "workbench" / "src"
 ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
     "utils": set(),
     "db": set(),
-    "config": {"airport_surface", "path_map"},
+    "config": set(),
     "airport_surface": {"utils"},
     "flight": {"db", "utils"},
     "path_map": {"airport_surface", "flight"},

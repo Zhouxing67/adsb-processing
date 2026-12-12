@@ -9,12 +9,12 @@ from typing import Annotated
 import typer
 
 from airport_surface import graph_id, load_graph
-from config import load_settings
 from flight.database import open_flight_database
 from match_pipeline import import_routes_from_match_results
 from route_library.repository import RouteLibraryRepository
 
 from .commands import WORKFLOW_HELP
+from .settings import load_settings
 
 routes_app = typer.Typer(
     help=WORKFLOW_HELP["routes"],

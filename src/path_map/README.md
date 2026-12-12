@@ -18,7 +18,7 @@ From the repository root, with [local settings](../../config.example.toml) in pl
 
 ```python
 from airport_surface import load_graph
-from config import load_settings
+from cli.settings import load_settings
 from flight.flight_repository import open_flight_database
 from path_map import BatchStats, Matcher, match_batch
 

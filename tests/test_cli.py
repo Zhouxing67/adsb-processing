@@ -18,6 +18,29 @@ from cli import surface as surface_cli
 runner = CliRunner()
 
 
+def test_cli_settings_use_local_toml(tmp_path, monkeypatch):
+    from cli.settings import load_settings
+
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="Missing config.local.toml"):
+        load_settings()
+    (tmp_path / "config.local.toml").write_text(
+        """graph_path = "airport.json"
+[database]
+dsn = " test "
+[batch]
+workers = 2
+[workbench]
+port = 8080""",
+        encoding="utf-8",
+    )
+    settings = load_settings()
+    assert settings.graph_path == Path("airport.json")
+    assert settings.database.dsn == "test"
+    assert settings.batch.workers == 2
+    assert settings.workbench.port == 8080
+
+
 def test_root_help_lists_all_subcommands():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
@@ -167,7 +190,7 @@ def test_surface_export_od_dispatches_to_repository(tmp_path: Path, monkeypatch)
         graph_path=graph_file,
         database=SimpleNamespace(dsn="postgresql://test"),
     )
-    monkeypatch.setattr("config.load_settings", lambda: settings)
+    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
     monkeypatch.setattr(surface_cli, "load_graph", lambda path: ("loaded", path))
     monkeypatch.setattr("db.PostgresConnection", FakeConnection)
     monkeypatch.setattr("route_library.AirportOdRepository", FakeRepo)

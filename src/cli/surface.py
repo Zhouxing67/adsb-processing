@@ -179,9 +179,10 @@ def export_surface_od(
     ] = False,
 ) -> None:
     """Export stand and runway OD refs from an AirportGraph into PostgreSQL public.airports_od."""
-    from config import load_settings
     from db import PostgresConnection
     from route_library import AirportOdRepository
+
+    from .settings import load_settings
 
     try:
         settings = load_settings()

@@ -38,6 +38,8 @@ uv sync
 if (-not (Test-Path config.local.toml)) { Copy-Item config.example.toml config.local.toml }
 ```
 
+`cli.settings.load_settings()` 为机场图 OD 导出、路径匹配和路径库命令装配业务配置。`config` 只提供通用 TOML 读取和数据库配置校验。
+
 编辑 `config.local.toml`，配置机场图路径与数据库连接串：
 
 ```toml

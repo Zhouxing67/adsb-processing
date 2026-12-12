@@ -29,7 +29,7 @@ uv run adsb routes clear --graph data/output/airport_graph.json --yes
 
 ```python
 from airport_surface import graph_id, load_graph
-from config import load_settings
+from cli.settings import load_settings
 from db import PostgresConnection
 from route_library import RouteLibraryRepository, RouteStatus, import_batch_run
 
