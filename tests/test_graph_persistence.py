@@ -49,10 +49,24 @@ def test_geometric_crossing_and_point_do_not_change_topology():
     assert graph_id(graph) == before
 
 
-def test_save_failure_preserves_graph_and_revision(tmp_path, monkeypatch):
+@pytest.mark.parametrize("finish", [False, True])
+def test_save_failure_preserves_graph_and_revision(tmp_path, monkeypatch, finish):
+    from airport_surface import StandCluster
+
+    closed = []
     graph = topology()
     session = EditorSession(graph)
+    session.airport_graph.stand_clusters[1] = StandCluster(1)
     original = graph_id(session.airport_graph)
+    path = tmp_path / "graph.json"
+
+    def save():
+        if finish:
+            return session.finish(
+                path, lambda: closed.append(session.revision), expected_revision=0
+            )
+        return session.save(path, expected_revision=0)
+
     with monkeypatch.context() as patch:
 
         def fail(*args):
@@ -60,12 +74,15 @@ def test_save_failure_preserves_graph_and_revision(tmp_path, monkeypatch):
 
         patch.setattr("airport_workbench.graph.editor.save_graph", fail)
         with pytest.raises(OSError):
-            session.save(tmp_path / "graph.json", expected_revision=0)
+            save()
     assert session.revision == 0 and graph_id(session.airport_graph) == original
-    session.save(tmp_path / "graph.json", expected_revision=0)
-    assert session.revision == 0 and session.topology_revision == 0
-    session.save(tmp_path / "graph.json", expected_revision=0)
-    assert session.revision == 0
+    assert 1 in session.airport_graph.stand_clusters
+    assert not closed
+    assert save().revision == 1
+    assert session.airport_graph.stand_clusters == {}
+    assert closed == ([1] if finish else [])
+    assert session.topology_revision == 0
+    assert session.save(path, expected_revision=1).revision == 1
 
 
 def test_loader_rejects_non_line_source_geometry(tmp_path):

@@ -300,21 +300,24 @@ class EditorSession:
                 self.topology_revision += 1
             return CommandResult(None, self.revision)
 
+    def _save_locked(self, path: str | FilePath) -> CommandResult[FilePath]:
+        validate_edge_endpoints(self.airport_graph)
+        validate_edge_sources(self.airport_graph)
+        backup = self.airport_graph.copy()
+        try:
+            pruned = self.airport_graph.prune_empty_clusters()
+            output = save_graph(self.airport_graph, path)
+        except Exception:
+            self.airport_graph = backup
+            raise
+        if pruned:
+            self.revision += 1
+        return CommandResult(output, self.revision)
+
     def save(self, path: str | FilePath, *, expected_revision: int) -> CommandResult[FilePath]:
         """Validate and save exactly the graph version acknowledged by the caller."""
         with self._checked(expected_revision):
-            validate_edge_endpoints(self.airport_graph)
-            validate_edge_sources(self.airport_graph)
-            backup = self.airport_graph.copy()
-            pruned = self.airport_graph.prune_empty_clusters()
-            try:
-                output = save_graph(self.airport_graph, path)
-            except Exception:
-                self.airport_graph = backup
-                raise
-            if pruned:
-                self.revision += 1
-            return CommandResult(output, self.revision)
+            return self._save_locked(path)
 
     def finish(
         self,
@@ -325,19 +328,9 @@ class EditorSession:
     ) -> CommandResult[FilePath]:
         """Save and request shutdown without releasing the checked session lock."""
         with self._checked(expected_revision):
-            validate_edge_endpoints(self.airport_graph)
-            validate_edge_sources(self.airport_graph)
-            backup = self.airport_graph.copy()
-            pruned = self.airport_graph.prune_empty_clusters()
-            try:
-                output = save_graph(self.airport_graph, path)
-            except Exception:
-                self.airport_graph = backup
-                raise
-            if pruned:
-                self.revision += 1
+            result = self._save_locked(path)
             on_finish()
-            return CommandResult(output, self.revision)
+            return result
 
     def _new_node_id(self) -> str:
         reserved = (
