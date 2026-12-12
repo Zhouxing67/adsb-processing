@@ -54,7 +54,7 @@ function Content({ layout }: { layout: string }) {
     comparisonTrajectories: categoryProjection.comparisons, spreadRoutes: false, deckZoom: 16,
     hoveredTarget: null, clickedTarget: null });
   const selectedComparisonKey = useRouteInspectionStore(store => store.selectedComparisonKey);
-  const current = useRouteTableInspectionStore(store => store.currentRouteId);
+  const current = useRouteTableInspectionStore(store => store.currentKey);
   const active = useRouteTableInspectionStore(store => store.active);
   const flightActive = useFlightInspectionStore(store => store.active);
   const manual = useMapLayerStore(store => store.routesLayer);
@@ -93,13 +93,13 @@ function Content({ layout }: { layout: string }) {
     <output data-testid="flight-existing-meta">{JSON.stringify(flightManual.get('F1'))}</output>
     <output data-testid="flight-queued">{[...queued].join(',')}</output>
     <output data-testid="flight-focus">{flightProjection?.focusRequest?.seq ?? 0}</output>
-    <output data-testid="flight-trajectory">{String(flightProjection?.visibleFlights.get(flightKey ?? '')?.trajectoryVisible)}</output>
-    <output data-testid="flight-path">{String(flightProjection?.visibleFlights.get(flightKey ?? '')?.pathVisible)}</output>
+    <output data-testid="flight-trajectory">{String(flightProjection?.visibleEntries.get(flightKey ?? '')?.trajectoryVisible)}</output>
+    <output data-testid="flight-path">{String(flightProjection?.visibleEntries.get(flightKey ?? '')?.pathVisible)}</output>
     <Camera />
     <output data-testid="route-current">{current}</output><output data-testid="route-active">{String(active)}</output>
     <output data-testid="flight-active">{String(flightActive)}</output><output data-testid="route-layout">{layout}</output>
     <output data-testid="route-manual">{[...manual.entries.keys()].join(',')}</output>
-    <output data-testid="route-visible">{[...projection?.visibleRoutes.keys() ?? manual.entries.keys()].join(',')}</output>
+    <output data-testid="route-visible">{[...projection?.visibleEntries.keys() ?? manual.entries.keys()].join(',')}</output>
     <output data-testid="route-focus">{projection?.focusRequest?.seq ?? 0}</output>
     <output data-testid="route-inspected">{inspected}</output><output data-testid="route-comparison">{comparison}</output>
     <output data-testid="flight-visible">{flightProjection ? 'active' : 'inactive'}</output>

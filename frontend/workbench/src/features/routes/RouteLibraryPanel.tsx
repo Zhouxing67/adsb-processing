@@ -104,10 +104,10 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
   const { mapRoutes, data, loading, batch, sort } = ctrl;
   const tableRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!inspection?.currentRouteId) return;
+    if (!inspection?.currentKey) return;
     Array.from(tableRef.current?.querySelectorAll<HTMLElement>('tr[data-route-id]') ?? [])
-      .find(row => row.dataset.routeId === inspection.currentRouteId)?.scrollIntoView({ block: 'nearest' });
-  }, [inspection?.currentRouteId]);
+      .find(row => row.dataset.routeId === inspection.currentKey)?.scrollIntoView({ block: 'nearest' });
+  }, [inspection?.currentKey]);
   const anomalyCount = routeAnomalyResult?.anomalous_count ?? 0;
 
   return (
@@ -244,7 +244,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                   <TableRow
                     key={item.route_id}
                     data-route-id={item.route_id}
-                    data-current={inspection && inspection.currentRouteId === item.route_id}
+                    data-current={inspection && inspection.currentKey === item.route_id}
                     onClick={event => {
                       if (inspection && !(event.target as HTMLElement).closest('button,input,a,[role="checkbox"],[role="combobox"]')) {
                         if (inspection.source === 'table') inspection.select(item.route_id); else inspection.start(item.route_id);

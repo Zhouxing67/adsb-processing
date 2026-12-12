@@ -470,12 +470,18 @@ test('observation editing persists one anchored move and a hard deletion', async
   await page.getByRole('button', { name: '过滤', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
   const flightAction = page.locator('.sheet-table tbody .table-actions').first();
+  const detail = page.getByRole('button', { name: '查看观测记录', exact: true });
+  await expect(flightAction).toHaveCSS('position', 'sticky');
+  await expect(detail).toBeInViewport();
   const wideWidth = (await flightAction.boundingBox())!.width;
   await page.setViewportSize({ width: 900, height: 800 });
   const narrowBounds = await flightAction.boundingBox();
   expect(narrowBounds!.width).toBeCloseTo(wideWidth, 0);
-  await expect(page.getByRole('button', { name: '查看观测记录', exact: true })).toBeInViewport();
-  await page.getByRole('button', { name: '查看观测记录', exact: true }).click();
+  // With the rail open the table falls below the 640px sticky-action breakpoint.
+  await expect(flightAction).toHaveCSS('position', 'static');
+  await detail.scrollIntoViewIfNeeded();
+  await expect(detail).toBeInViewport();
+  await detail.click();
   const table = page.getByRole('region', { name: '观测记录', exact: true });
   const rows = table.locator('tbody tr');
   await expect(rows).toHaveCount(3);

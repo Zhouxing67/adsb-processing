@@ -40,7 +40,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
   const comparisonRouteId = useRouteInspectionStore(store => store.comparisonRouteId);
   const comparisonCount = useRouteComparison().trajectories.size;
   const routesLayer = useMapLayerStore(store => store.routesLayer);
-  const isolatedKey = tableInspection.showAllPage ? null : tableInspection.currentRouteId;
+  const { isolatedKey } = tableInspection;
   const pin = async (routeId: string, label: string) => {
     try {
       const value = await loadRoute({ route_id: routeId, label });
@@ -78,7 +78,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
           )}
           {sortedRoutes.map(([routeId, entry]) => {
             const isolated = isolatedKey === routeId;
-            const current = tableInspection.currentRouteId === routeId;
+            const current = tableInspection.currentKey === routeId;
             const retainedRow = tableInspection.source === 'table' ? tableInspection.rows.find(row => row.item.route_id === routeId && row.retained) : undefined;
             const highlighted = inspection.flashingKey === routeId;
             const slotColor = routeColors[entry.slot % routeColors.length];
@@ -127,7 +127,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                         className="h-auto min-w-0 flex-1 justify-start px-0 py-0 font-mono text-xs font-medium text-foreground hover:bg-transparent hover:text-primary"
                         aria-label={`${entry.slot + 1} ${entry.label}`}
                         onClick={() => {
-                          if (tableInspection.currentRouteId === routeId) tableInspection.focus(routeId);
+                          if (tableInspection.currentKey === routeId) tableInspection.focus(routeId);
                           tableInspection.select(routeId);
                         }}
                       >

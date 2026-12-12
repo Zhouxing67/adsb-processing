@@ -121,7 +121,7 @@ export function MapSelectionRail({
   }, [state.edges.features]);
 
   const inspection = flightInspection;
-  const isolatedKey = inspection.showAllPage ? null : inspection.currentKey;
+  const { isolatedKey } = inspection;
   const isolate = (key: string | null) => { if (key) inspection.select(key); else inspection.showAll(); };
   const sortedFlights = useMemo<Array<[string, MapFlightEntry]>>(() => inspection.source === 'table'
     ? inspection.rows.map(({ item }, slot) => [item.flight_key, inspection.entries.get(item.flight_key) ?? {

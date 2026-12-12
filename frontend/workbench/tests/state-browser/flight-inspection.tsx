@@ -17,7 +17,7 @@ const CameraProbe = memo(function CameraProbe({ projection }: { projection: Flig
   const renders = useRef(0);
   renders.current++;
   const flightsRef = useRef(new Map());
-  flightsRef.current = projection?.visibleFlights ?? new Map();
+  flightsRef.current = projection?.visibleEntries ?? new Map();
   const routesRef = useRef(new Map<string, MapRouteEntry>());
   const zoomLockedRef = useRef(false);
   const [camera, updateCamera] = useState(DEFAULT_CAMERA);
@@ -45,7 +45,7 @@ export function FlightInspectionHarness() {
     <output data-testid="inspection-isolated">{inspection.showAllPage ? 'all' : inspection.currentKey}</output>
     <output data-testid="manual-keys">{[...useMapLayerStore(store => store.flightsLayer.entries).keys()].join(',')}</output>
     <output data-testid="focus-seq">{inspection.projection?.focusRequest?.seq ?? 0}</output>
-    <output data-testid="visible-keys">{[...inspection.projection?.visibleFlights.keys() ?? []].join(',')}</output>
+    <output data-testid="visible-keys">{[...inspection.projection?.visibleEntries.keys() ?? []].join(',')}</output>
     <output data-testid="inspection-background">{String(background)}</output>
     <button onClick={() => { mapActions.setFlight({ key: 'BACKGROUND', value: { label: 'background' } }); mapActions.isolateFlight({ key: 'BACKGROUND' }); }}>add background</button>
     <button onClick={() => controller.applyFilters({ ...controller.filters, query: 'B' })}>filter B</button>

@@ -19,7 +19,7 @@ import { mapActions } from '@/state/map/mapActions';
 export function InspectionHarness() {
   const status = useStatusStore(store => store.status);
   const [railOpen, setRailOpen] = useState(false);
-  const isolated = useRouteTableInspectionStore(store => store.currentRouteId);
+  const isolated = useRouteTableInspectionStore(store => store.currentKey);
   const library = useRouteLibraryController(false, true);
   const inspection = useRouteTableInspection(library, useCallback(() => {}, []));
   const anomalyIds = useRouteInspectionStore(store => store.anomalyRouteIds);

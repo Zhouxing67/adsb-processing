@@ -359,6 +359,8 @@ test('flight shortcuts pin, toggle geometry, edit stands, and separate marking f
   await page.keyboard.press('m');
   await expect(page.getByRole('alertdialog', { name: '提交航班匹配' })).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('alertdialog', { name: '提交航班匹配' })).toHaveCount(0);
+  await expect(page.getByTestId('route-rail').getByRole('button', { name: '表格投影', exact: true })).toBeFocused();
   await expect(page.getByTestId('flight-active')).toHaveText('false');
   await page.keyboard.press('s');
   const editor = page.getByRole('dialog', { name: '编辑 F1 机位' });

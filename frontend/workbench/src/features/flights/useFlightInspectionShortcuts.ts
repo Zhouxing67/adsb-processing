@@ -1,3 +1,4 @@
+import type { InspectionNavigation } from '@/features/shared/useInspectionNavigation';
 import { useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { useMapViewStore } from '@/state/flights/useMapViewStore';
 import { useEffect, useRef, useState } from 'react';
@@ -14,10 +15,8 @@ import { useMatchIssueMutation } from './useMatchIssueMutation';
 import type { useFlightPanelController } from './useFlightPanelController';
 
 type Controller = ReturnType<typeof useFlightPanelController>;
-interface Queue {
-  keys: string[]; tableSource: boolean; loading: boolean; active: boolean; currentKey: string | null; showAllPage: boolean; entries: Map<string, MapFlightEntry>;
-  select(key: string): void; focus(key: string): void; showAll(): void; stop(): void;
-  changePage(delta: -1 | 1): void;
+interface Queue extends InspectionNavigation {
+  entries: Map<string, MapFlightEntry>;
   updateVisibility(key: string, patch: { trajectoryVisible?: boolean; pathVisible?: boolean }): void;
 }
 export function useFlightInspectionShortcuts(queue: Queue, controller: Controller) {
@@ -33,7 +32,7 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const category = useMapViewStore(store => store.category);
   const editorAvailable = queue.active && keys.includes(editorKey ?? '');
   useEffect(() => { if (!editorAvailable) setEditorKey(null); }, [editorAvailable]);
-  const key = queue.showAllPage ? null : queue.currentKey;
+  const key = queue.isolatedKey;
   const entry = key ? queue.entries.get(key) : undefined;
   const ready = Boolean(key) && !queue.loading;
   const pin = async () => {
@@ -59,8 +58,7 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
     if (advance) { const next = keys[keys.indexOf(key) + 1]; if (next) queue.select(next); }
   };
   useKeyboardShortcuts([
-    ...inspectionNavigation({ ...queue, keys, currentKey: key, loading: queue.loading,
-      page: queue.tableSource ? controller.catalogue?.page : 0, totalPages: queue.tableSource ? controller.catalogue?.total_pages : 0 }),
+    ...inspectionNavigation(queue),
     shortcut('pin', () => void pin(), ready && !useMapLayerStore.getState().flightsLayer.entries.has(key ?? '')),
     shortcut('issue', () => void issue(), ready),
     shortcut('stand', () => {

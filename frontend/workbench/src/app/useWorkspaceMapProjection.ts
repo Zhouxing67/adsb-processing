@@ -14,8 +14,8 @@ export function useWorkspaceMapProjection() {
   const route = useRouteMapProjection();
   const comparison = useRouteComparison();
   const category = useMapCategoryProjection(
-    flight?.visibleFlights ?? EMPTY_FLIGHTS,
-    route?.visibleRoutes ?? EMPTY_ROUTES,
+    flight?.visibleEntries ?? EMPTY_FLIGHTS,
+    route?.visibleEntries ?? EMPTY_ROUTES,
     (route?.visible ?? true) ? comparison.trajectories : EMPTY_COMPARISONS,
   );
   return {
