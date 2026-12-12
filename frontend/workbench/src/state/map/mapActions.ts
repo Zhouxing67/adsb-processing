@@ -37,6 +37,18 @@ function clearComparisonForMapChange(action: MapLayerAction) {
   }
 }
 
+const pendingAdds = { flights: new AbortController(), routes: new AbortController() };
+
+export function pendingMapSignal(domain: keyof typeof pendingAdds) {
+  return pendingAdds[domain].signal;
+}
+
+function clearMap(domain: keyof typeof pendingAdds) {
+  pendingAdds[domain].abort();
+  pendingAdds[domain] = new AbortController();
+  applyMapAction({ type: domain === 'flights' ? 'clear-map-flights' : 'clear-map-routes' });
+}
+
 // Map collection transitions stay in mapLayerCollection; this layer coordinates navigation and notifications.
 function applyMapAction(action: MapLayerAction) {
   if (['focus-flight', 'fit-map-flights', 'highlight-flight'].includes(action.type)) selectMapCategory('flights');
@@ -135,7 +147,7 @@ export const mapActions = {
   addFlights: (input: MapActionInput<'map-flights-batch'>) => applyMapAction({ type: 'map-flights-batch', ...input }),
   replaceFlights: (input: MapActionInput<'replace-map-flights-batch'>) => applyMapAction({ type: 'replace-map-flights-batch', ...input }),
   removeFlights: (input: MapActionInput<'remove-map-flights-batch'>) => applyMapAction({ type: 'remove-map-flights-batch', ...input }),
-  clearFlights: () => applyMapAction({ type: 'clear-map-flights' }),
+  clearFlights: () => clearMap('flights'),
   isolateFlight: (input: MapActionInput<'isolate-flight'>) => applyMapAction({ type: 'isolate-flight', ...input }),
   highlightFlight: (input: MapActionInput<'highlight-flight'>) => applyMapAction({ type: 'highlight-flight', ...input }),
   focusFlight: (input: MapActionInput<'focus-flight'>) => applyMapAction({ type: 'focus-flight', ...input }),
@@ -145,7 +157,7 @@ export const mapActions = {
   addRoutes: (input: MapActionInput<'map-routes-batch'>) => applyMapAction({ type: 'map-routes-batch', ...input }),
   replaceRoutes: (input: MapActionInput<'replace-map-routes-batch'>) => applyMapAction({ type: 'replace-map-routes-batch', ...input }),
   removeRoutes: (input: MapActionInput<'remove-map-routes-batch'>) => applyMapAction({ type: 'remove-map-routes-batch', ...input }),
-  clearRoutes: () => applyMapAction({ type: 'clear-map-routes' }),
+  clearRoutes: () => clearMap('routes'),
   isolateRoute: (input: MapActionInput<'isolate-route'>) => applyMapAction({ type: 'isolate-route', ...input }),
   highlightRoute: (input: MapActionInput<'highlight-route'>) => applyMapAction({ type: 'highlight-route', ...input }),
   focusRoute: (input: MapActionInput<'focus-route'>) => applyMapAction({ type: 'focus-route', ...input }),

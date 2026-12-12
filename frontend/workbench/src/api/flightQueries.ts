@@ -41,7 +41,6 @@ export function flightGeometryOptions(key: string) {
     queryKey: flightQueryKeys.geometry(key),
     queryFn: ({ signal }) => api.geometry(key, signal),
     staleTime: 5 * 60_000,
-    gcTime: Infinity,
   });
 }
 

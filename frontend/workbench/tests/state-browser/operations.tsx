@@ -7,6 +7,7 @@ import type { RouteAnomalyResult } from '@/api/types';
 import { flightQueryKeys } from '@/api/flightQueries';
 import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
 import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
+import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { showError, useStatusStore } from '@/state/notifications/useStatusStore';
 
@@ -60,6 +61,7 @@ export function OperationsHarness() {
     <button onClick={() => void selection.toggle(false)}>deselect results</button>
     <output data-testid="selection-checked">{String(selection.checked)}</output>
     <output data-testid="selected-keys">{[...selected].sort().join(',')}</output>
+    <button onClick={mapActions.clearRoutes}>clear routes</button>
     <output data-testid="route-count">{routes}</output>
     <output data-testid="operation-status">{status}</output>
     <output data-testid="operation-error">{error}</output>

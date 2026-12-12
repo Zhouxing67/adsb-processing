@@ -59,6 +59,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
   };
 
   const mapLoader = useMapBatchLoader({
+    domain: 'routes',
     unitLabel: '异常路径',
     fetchBatch: (items: RouteAnomalyItem[], signal) =>
       loadRoutesBatch(

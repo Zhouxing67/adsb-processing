@@ -70,7 +70,7 @@ test('all 53 anomaly routes are considered after confirmation and partial failur
   expect(requestedIds).toHaveLength(53);
 });
 
-test('cancelled anomaly loading neither schedules the remaining routes nor adds late responses', async ({ page }) => {
+for (const action of ['取消加载', 'clear routes']) test(`${action} prevents late anomaly responses from restoring the map`, async ({ page }) => {
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
   let requested = 0;
@@ -93,7 +93,7 @@ test('cancelled anomaly loading neither schedules the remaining routes nor adds 
   await page.getByRole('button', { name: '异常加入地图', exact: true }).click();
   await page.getByRole('button', { name: '继续加入' }).click();
   await expect.poll(() => requested).toBe(1);
-  await page.getByRole('button', { name: '取消加载', exact: true }).click();
+  await page.getByRole('button', { name: action, exact: true }).click();
   release();
   await expect.poll(() => fulfilled).toBe(1);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

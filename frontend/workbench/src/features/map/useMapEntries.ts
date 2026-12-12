@@ -1,3 +1,4 @@
+import { pendingMapSignal } from '@/state/map/mapActions';
 import { workbenchStateOptions } from '@/api/workbenchQueries';
 import type { EdgeCollectionLike, EdgeGeometryIndex, NodeCollectionLike } from '@/domain/edgeGeometryIndex';
 import { buildEdgeGeometryIndex } from '@/domain/edgeGeometryIndex';
@@ -47,12 +48,12 @@ export function useMapEntries(scope?: string) {
 
   const loadFlight = useCallback(
     (item: FlightLoadTarget, signal?: AbortSignal) =>
-      loadFlightEntry(client, item, combineSignals(getSignal(), signal)),
+      loadFlightEntry(client, item, AbortSignal.any([combineSignals(getSignal(), signal), pendingMapSignal('flights')])),
     [client, getSignal],
   );
   const loadRoute = useCallback(
     (item: RouteLoadTarget, signal?: AbortSignal) =>
-      loadRouteEntry(client, item, combineSignals(getSignal(), signal)),
+      loadRouteEntry(client, item, AbortSignal.any([combineSignals(getSignal(), signal), pendingMapSignal('routes')])),
     [client, getSignal],
   );
   const loadFlightsBatch = useCallback(
@@ -72,7 +73,7 @@ export function useMapEntries(scope?: string) {
     [client, getSignal],
   );
   const ensureRoute = useCallback(
-    (item: RouteLoadTarget) => ensureRouteOnMap(client, item, getSignal()),
+    (item: RouteLoadTarget) => ensureRouteOnMap(client, item, AbortSignal.any([getSignal(), pendingMapSignal('routes')])),
     [client, getSignal],
   );
   return { loadFlight, loadRoute, loadFlightsBatch, loadRoutesBatch, ensureRoute };

@@ -1,3 +1,4 @@
+import { pendingMapSignal } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -14,6 +15,7 @@ export interface PendingBulkMapConfirm {
 type MapBatchCommit<T> = (entries: Array<{ key: string; value: T }>) => void;
 
 interface UseMapBatchLoaderOptions<TItem, TEntry> {
+  domain: 'flights' | 'routes';
   scope?: string;
   unitLabel: string;
   batchSize?: number;
@@ -23,7 +25,7 @@ interface UseMapBatchLoaderOptions<TItem, TEntry> {
 }
 
 export function useMapBatchLoader<TItem, TEntry>({
-  scope,
+  domain, scope,
   unitLabel,
   batchSize,
   fetchBatch,
@@ -76,13 +78,14 @@ export function useMapBatchLoader<TItem, TEntry>({
       const controller = new AbortController();
       abortRef.current?.abort();
       abortRef.current = controller;
+      const signal = AbortSignal.any([controller.signal, pendingMapSignal(domain)]);
 
       const callbacks = callbacksRef.current;
       setAddingProgress({ done: 0, total: items.length });
       try {
         const { entries, failed } = await loadMapBatch({
           items,
-          signal: controller.signal,
+          signal,
           batchSize,
           fetchBatch: callbacks.fetchBatch,
           onProgress: done => {
@@ -94,7 +97,7 @@ export function useMapBatchLoader<TItem, TEntry>({
             }
           },
         });
-        if (!stillValid() || controller.signal.aborted) return;
+        if (!stillValid() || signal.aborted) return;
         if (entries.length === 0) {
           if (failed > 0) {
             showError(`批量加载${unitLabel}失败（${failed} 条失败）`);
@@ -109,14 +112,14 @@ export function useMapBatchLoader<TItem, TEntry>({
           abortRef.current = null;
           if (mountedRef.current) {
             setAddingProgress(null);
-            if (controller.signal.aborted) {
+            if (signal.aborted) {
               showStatus(`已取消加载${unitLabel}`);
             }
           }
         }
       }
     },
-    [unitLabel, batchSize],
+    [domain, unitLabel, batchSize],
   );
 
   const addItems = useCallback(

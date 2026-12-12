@@ -11,6 +11,8 @@ import { memo, StrictMode, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WorkbenchLifecycle } from '@/state/workbench/WorkbenchLifecycle';
+import { useRouteComparison } from '@/state/routes/useRouteComparison';
+import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore, useResolvedMapFlights } from '@/state/map/useMapLayerStore';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { useFlightSession } from '@/features/flights/useFlightSession';
@@ -43,9 +45,15 @@ function Harness() {
   const currentView = useNavigationStore(store => store.view);
   const metadata = useMapLayerStore(store => store.flightsLayer.entries);
   const resolvedFlights = useResolvedMapFlights(metadata);
+  const comparison = useRouteComparison();
   const geometryStatus = resolvedFlights.get('A')?.geometry.match.status;
   const error = useStatusStore(store => store.error);
   return <>
+    <button onClick={mapActions.clearFlights}>clear map</button>
+    <button onClick={() => routeInspectionActions.selectComparison('R', ['A'])}>compare A</button>
+    <button onClick={() => routeInspectionActions.clearComparison()}>end comparison</button>
+    <output data-testid="compared">{[...comparison.trajectories.keys()].join(',')}</output>
+    <button onClick={() => useStatusStore.getState().setError(client.getQueryData(flightQueryKeys.geometry('A')) ? 'cached' : 'released')}>probe cache</button>
     <EditorProbe /><RouteProbe />
     <button onClick={() => navigateTo('routes')}>navigate routes</button>
     <button onClick={() => routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true })}>open coverage</button>

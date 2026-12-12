@@ -11,9 +11,8 @@ import {
   replaceLayerBatch,
   upsertLayerEntry,
 } from '@/state/map/mapLayerCollection';
-import type { QueryClient } from '@tanstack/react-query';
-import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { create } from 'zustand';
 
 export interface MapFlightMeta {
@@ -123,68 +122,40 @@ export const useMapLayerStore = create<MapLayerState>(set => ({
   }),
 }));
 
-const EMPTY_FLIGHTS: Map<string, MapFlightEntry> = new Map();
-const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
 
-function useGeometryCacheVersion(domain: 'flights' | 'routes'): number {
-  const queryClient = useQueryClient();
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    return queryClient.getQueryCache().subscribe(event => {
-      if (event.type !== 'updated' && event.type !== 'added' && event.type !== 'removed') return;
-      const key = event.query.queryKey;
-      if (key[0] === domain && key[1] === 'geometry') {
-        setVersion(v => v + 1);
-      }
+// Observe both the parked manual layer and the inspection page. Single and
+// compact batch queries own fetching, so observing a page never fans out.
+function useGeometryEntries<M, G>(
+  projection: Map<string, M>,
+  manual: Map<string, M>,
+  queryKey: (key: string) => readonly string[],
+) {
+  const keys = useMemo(() => [...new Set([...projection.keys(), ...manual.keys()])], [projection, manual]);
+  const data = useQueries({
+    queries: keys.map(key => ({ queryKey: queryKey(key), enabled: false })),
+    combine: geometryData,
+  });
+  return useMemo(() => {
+    const entries = new Map<string, M & { geometry: G }>();
+    keys.forEach((key, index) => {
+      const meta = projection.get(key);
+      const geometry = data[index] as G | undefined;
+      if (meta && geometry) entries.set(key, { ...meta, geometry });
     });
-  }, [queryClient, domain]);
-  return version;
+    return entries;
+  }, [keys, data, projection]);
 }
 
-export function resolveMapFlights(
-  queryClient: QueryClient,
-  entries: Map<string, MapFlightMeta>,
-): Map<string, MapFlightEntry> {
-  if (entries.size === 0) return EMPTY_FLIGHTS;
-  const resolved = new Map<string, MapFlightEntry>();
-  for (const [key, meta] of entries) {
-    const geometry = queryClient.getQueryData<FlightGeometry>(flightQueryKeys.geometry(key));
-    if (geometry) {
-      resolved.set(key, { ...meta, geometry });
-    }
-  }
-  return resolved;
-}
-
-function resolveMapRoutes(
-  queryClient: QueryClient,
-  entries: Map<string, MapRouteMeta>,
-): Map<string, MapRouteEntry> {
-  if (entries.size === 0) return EMPTY_ROUTES;
-  const resolved = new Map<string, MapRouteEntry>();
-  for (const [routeId, meta] of entries) {
-    const geometry = queryClient.getQueryData<RouteGeometry>(routeQueryKeys.geometry(routeId));
-    if (geometry) {
-      resolved.set(routeId, { ...meta, geometry });
-    }
-  }
-  return resolved;
+function geometryData(results: { data: unknown }[]) {
+  return results.map(result => result.data);
 }
 
 export function useResolvedMapFlights(projection: Map<string, MapFlightMeta>): Map<string, MapFlightEntry> {
-  const queryClient = useQueryClient();
-  const version = useGeometryCacheVersion('flights');
-  return useMemo(() => {
-    void version;
-    return resolveMapFlights(queryClient, projection);
-  }, [queryClient, projection, version]);
+  const manual = useMapLayerStore(state => state.flightsLayer.entries);
+  return useGeometryEntries<MapFlightMeta, FlightGeometry>(projection, manual, flightQueryKeys.geometry);
 }
 
 export function useResolvedMapRoutes(projection: Map<string, MapRouteMeta>): Map<string, MapRouteEntry> {
-  const queryClient = useQueryClient();
-  const version = useGeometryCacheVersion('routes');
-  return useMemo(() => {
-    void version;
-    return resolveMapRoutes(queryClient, projection);
-  }, [queryClient, projection, version]);
+  const manual = useMapLayerStore(state => state.routesLayer.entries);
+  return useGeometryEntries<MapRouteMeta, RouteGeometry>(projection, manual, routeQueryKeys.geometry);
 }

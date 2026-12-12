@@ -26,6 +26,7 @@ export function useRouteBatchSelection({
   const [selectedRouteIds, setSelectedRouteIds] = useState<Set<string>>(() => new Set());
 
   const mapLoader = useMapBatchLoader<RouteLoadTarget, MapRouteInput>({
+    domain: 'routes',
     unitLabel: '路径',
     fetchBatch: loadRoutesBatch,
     batchSize: 500,

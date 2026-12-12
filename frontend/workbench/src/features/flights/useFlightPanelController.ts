@@ -169,6 +169,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   }, [loadFlight]);
 
   const mapLoader = useMapBatchLoader<{ flight_key: string; label?: string }, MapFlightInput>({
+    domain: 'flights',
     unitLabel: '航班',
     fetchBatch: loadFlightsBatch,
     batchSize: 300,

@@ -21,7 +21,6 @@ export function routeGeometryOptions(id: string) {
     queryKey: routeQueryKeys.geometry(id),
     queryFn: ({ signal }) => api.routeGeometry(id, signal),
     staleTime: 5 * 60_000,
-    gcTime: Infinity,
   });
 }
 

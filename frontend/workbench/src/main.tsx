@@ -22,11 +22,11 @@ const queryClient = new QueryClient({
 });
 
 queryClient.setQueryDefaults(flightQueryKeys.geometries(), {
-  gcTime: Infinity,
+  gcTime: 5 * 60_000,
   queryFn: ({ queryKey, signal }) => api.geometry(String(queryKey[2]), signal),
 });
 queryClient.setQueryDefaults(routeQueryKeys.geometries(), {
-  gcTime: Infinity,
+  gcTime: 5 * 60_000,
   queryFn: ({ queryKey, signal }) => api.routeGeometry(String(queryKey[2]), signal),
 });
 
