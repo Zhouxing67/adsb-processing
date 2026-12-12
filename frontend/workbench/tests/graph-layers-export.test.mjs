@@ -163,27 +163,6 @@ test('renderMapSvg includes visible sourceEdges in bounds when no derived edges 
   assert.match(result.svg, /<polyline /);
 });
 
-test('buildDirectedArrows deduplicates same-direction segments, keeps opposite directions, and skips tiny stubs', async () => {
-  const { buildDirectedArrows } = await import('../src/features/map/useDeckTrafficLayer.ts');
-  const east = [[116.50, 40.00], [116.501, 40.00]];
-  const west = [[116.501, 40.00], [116.50, 40.00]];
-  const north = [[116.50, 40.00], [116.50, 40.001]];
-  const tinyStub = [[116.50, 40.00], [116.50001, 40.00]];
-
-  const arrows = buildDirectedArrows([
-    { path: east },
-    { path: east },
-    { path: west },
-    { path: north },
-    { path: tinyStub },
-  ]);
-
-  assert.equal(arrows.length, 3);
-  assert.equal(Math.round(arrows[0].angle), 0);
-  assert.equal(Math.abs(Math.round(arrows[1].angle)), 180);
-  assert.equal(Math.round(arrows[2].angle), 90);
-});
-
 test('buildAirportMapSvg draws all observation dots for compact batch flights', async () => {
   const { buildFlightFeatureCollectionFromCompact } = await import('../src/domain/edgeGeometryIndex.ts');
   const { buildAirportMapSvg } = await import('../src/features/map/mapExport.ts');

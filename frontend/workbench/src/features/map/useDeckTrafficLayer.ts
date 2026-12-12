@@ -7,12 +7,10 @@ import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
 import type { RgbaColor } from '@/domain/palette';
 import type { RouteComparisonTrajectory } from '@/api/types';
 import { useMemo } from 'react';
-import { buildEdgeOccupants, BULK_TRAFFIC_THRESHOLD, FLOW_CORRIDOR_THRESHOLD } from './pathOverlay';
 import {
   buildComparisonTrafficData,
-  buildDirectedArrows,
-  buildFlightTrafficData,
-  buildRouteTrafficData,
+  flightPresentation,
+  routePresentation,
   buildTrafficHighlightData,
   type ComparisonPathDatum,
   type ComparisonPointDatum,
@@ -23,7 +21,10 @@ import {
   type TrafficTargetRef,
 } from './trafficLayerData';
 
-export { buildDirectedArrows, BULK_TRAFFIC_THRESHOLD, type DeckArrowDatum };
+function dashUnits(item: DeckPathDatum | ComparisonPathDatum): [number, number] {
+  if (!item.dash) return [0, 0];
+  return [item.dash[0] / item.width, item.dash[1] / item.width];
+}
 
 const DASH_EXTENSION = new PathStyleExtension({ dash: true });
 
@@ -71,7 +72,7 @@ function buildArrowIconLayers(
       getIcon: () => 'arrow',
       getPosition: d => d.position,
       getAngle: d => d.angle,
-      getColor: d => d.color ?? [29, 95, 167, 245],
+      getColor: d => d.color,
       getSize: sizePx,
       sizeUnits: 'pixels',
       pickable: false,
@@ -111,90 +112,13 @@ export function useDeckTrafficLayers({
   const labelStyle = useMapLabelStyle();
   const spreadZoom = deckZoom + 1;
 
-  const { visibleFlightPathCount, isBulkFlights } = useMemo(() => {
-    let visibleCount = 0;
-    let pathCount = 0;
-    for (const entry of flights.values()) {
-      if (entry.trajectoryVisible || entry.pathVisible) visibleCount += 1;
-      if (entry.pathVisible && entry.geometry.path) pathCount += 1;
-    }
-    return { visibleFlightPathCount: pathCount, isBulkFlights: visibleCount > BULK_TRAFFIC_THRESHOLD };
-  }, [flights]);
-
-  const { visibleRouteCount, isBulkRoutes } = useMemo(() => {
-    let count = 0;
-    for (const entry of routes.values()) {
-      if (entry.visible) count += 1;
-    }
-    return { visibleRouteCount: count, isBulkRoutes: count > BULK_TRAFFIC_THRESHOLD };
-  }, [routes]);
-
-  const useFlightCorridor = spreadRoutes && visibleFlightPathCount >= FLOW_CORRIDOR_THRESHOLD;
-  const useRouteCorridor = spreadRoutes && visibleRouteCount >= FLOW_CORRIDOR_THRESHOLD;
-
-  const flightEdgeOccupants = useMemo(
-    () =>
-      spreadRoutes && !useFlightCorridor && !isBulkFlights
-        ? buildEdgeOccupants(
-            [...flights.entries()]
-              .filter(([, entry]) => entry.pathVisible && Boolean(entry.geometry.path))
-              .sort((a, b) => a[1].slot - b[1].slot)
-              .map(([id, entry]) => ({ id, path: entry.geometry.path! })),
-          )
-        : new Map<string, string[]>(),
-    [flights, spreadRoutes, useFlightCorridor, isBulkFlights],
-  );
-
-  const routeEdgeOccupants = useMemo(
-    () =>
-      spreadRoutes && !useRouteCorridor && !isBulkRoutes
-        ? buildEdgeOccupants(
-            [...routes.entries()]
-              .filter(([, entry]) => entry.visible)
-              .sort((a, b) => a[1].slot - b[1].slot)
-              .map(([id, entry]) => ({ id, path: entry.geometry.path })),
-          )
-        : new Map<string, string[]>(),
-    [routes, spreadRoutes, useRouteCorridor, isBulkRoutes],
-  );
-
-  const { routeSolidData, routeDashedData, routeAllData, routeByKey, routeArrows } = useMemo(
-    () =>
-      buildRouteTrafficData(
-        routes,
-        isBulkRoutes,
-        spreadRoutes,
-        useRouteCorridor,
-        routeEdgeOccupants,
-        spreadZoom,
-      ),
-    [routes, isBulkRoutes, spreadRoutes, useRouteCorridor, routeEdgeOccupants, spreadZoom],
-  );
-
-  const { flightPathData, flightTrajData, flightDotData, flightOriginData, flightByKey, flightArrows } = useMemo(
-    () =>
-      buildFlightTrafficData(
-        flights,
-        isBulkFlights,
-        spreadRoutes,
-        useFlightCorridor,
-        flightEdgeOccupants,
-        spreadZoom,
-      ),
-    [flights, isBulkFlights, spreadRoutes, useFlightCorridor, flightEdgeOccupants, spreadZoom],
-  );
-
+  const { isBulkRoutes, useRouteCorridor, routeSolidData, routeDashedData, routeAllData, routeByKey, routeArrows } =
+    useMemo(() => routePresentation(routes, spreadRoutes, spreadZoom), [routes, spreadRoutes, spreadZoom]);
+  const { isBulkFlights, useFlightCorridor, flightPathData, flightTrajData, flightDotData, flightOriginData, flightByKey, flightArrows } =
+    useMemo(() => flightPresentation(flights, spreadRoutes, spreadZoom), [flights, spreadRoutes, spreadZoom]);
   const { comparisonPaths, comparisonDots, comparisonOrigins } = useMemo(
-    () => {
-      const data = buildComparisonTrafficData(comparisonTrajectories);
-      const activeKey = hoveredTarget?.kind === 'flight' && comparisonTrajectories.has(hoveredTarget.key)
-        ? hoveredTarget.key : selectedComparisonKey && comparisonTrajectories.has(selectedComparisonKey) ? selectedComparisonKey : null;
-      const emphasize = <T extends ComparisonPathDatum | ComparisonPointDatum>(items: T[]): T[] => items
-        .map(item => activeKey && item.key !== activeKey
-          ? { ...item, color: [...item.color.slice(0, 3), 55] as RgbaColor } : item)
-        .sort((a, b) => Number(a.key === activeKey) - Number(b.key === activeKey));
-      return { comparisonPaths: emphasize(data.comparisonPaths), comparisonDots: emphasize(data.comparisonDots), comparisonOrigins: emphasize(data.comparisonOrigins) };
-    },
+    () => buildComparisonTrafficData(comparisonTrajectories, selectedComparisonKey,
+      hoveredTarget?.kind === 'flight' ? hoveredTarget.key : undefined),
     [comparisonTrajectories, selectedComparisonKey, hoveredTarget],
   );
 
@@ -213,9 +137,8 @@ export function useDeckTrafficLayers({
           data: comparisonPaths,
           getPath: d => d.path,
           getColor: d => d.color,
-          getWidth: d => selectedComparisonKey === d.key ? 4 : 2.5,
-          updateTriggers: { getColor: [selectedComparisonKey], getWidth: [selectedComparisonKey] },
-          getDashArray: [6 / 2.5, 5 / 2.5],
+          getWidth: d => d.width,
+          getDashArray: dashUnits,
           dashJustified: true,
           extensions: [DASH_EXTENSION],
           widthUnits: 'pixels',
@@ -275,8 +198,8 @@ export function useDeckTrafficLayers({
     }
 
     if (flightTrajData.length > 0) {
-      const dashedTraj = flightTrajData.filter(d => d.dashed);
-      const solidTraj = flightTrajData.filter(d => !d.dashed);
+      const dashedTraj = flightTrajData.filter(d => d.dash);
+      const solidTraj = flightTrajData.filter(d => !d.dash);
       if (solidTraj.length > 0) {
         result.push(
           new PathLayer<DeckPathDatum>({
@@ -313,7 +236,7 @@ export function useDeckTrafficLayers({
             getPath: d => d.path,
             getColor: d => d.color,
             getWidth: d => d.width,
-            getDashArray: d => [7 / d.width, 6 / d.width],
+            getDashArray: dashUnits,
             dashJustified: true,
             extensions: [DASH_EXTENSION],
             widthUnits: 'pixels',
@@ -447,7 +370,7 @@ export function useDeckTrafficLayers({
             getPath: d => d.path,
             getColor: d => d.color,
             getWidth: d => d.width,
-            getDashArray: d => [8 / d.width, 6 / d.width],
+            getDashArray: dashUnits,
             dashJustified: true,
             extensions: [DASH_EXTENSION],
             widthUnits: 'pixels',
@@ -558,7 +481,6 @@ export function useDeckTrafficLayers({
     return result.sort((a, b) => rank(a.id) - rank(b.id));
   }, [
     labelStyle,
-    selectedComparisonKey,
     comparisonPaths,
     comparisonDots,
     comparisonOrigins,

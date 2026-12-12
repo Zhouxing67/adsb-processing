@@ -5,10 +5,9 @@ import type {
   SourceEdgeFeatureCollection,
   WorkbenchState,
 } from '../../api/types';
-import { extractFlightObservationCoords } from '../../domain/edgeGeometryIndex';
-import type { LngLat } from '../../domain/geometry';
-import { segmentScreenAngleDegrees } from '../../domain/geometry';
-import { FLIGHT_COLORS, ROUTE_COLORS, RUNWAY_INTERFACE_COLOR } from '../../domain/palette';
+import { RUNWAY_INTERFACE_COLOR, type RgbaColor } from '../../domain/palette';
+import { flightPresentation, routePresentation, buildComparisonTrafficData,
+  type DeckPathDatum, type DeckArrowDatum, type ComparisonPathDatum, type ComparisonPointDatum } from './trafficLayerData';
 import type { RouteComparisonTrajectory } from '@/api/types';
 import {
   partitionAirportGraph,
@@ -17,13 +16,7 @@ import {
   resolveParkingColor,
 } from './graphLayers';
 import { escapeHtml } from './mapFormatting';
-import {
-  applySpreadOffset,
-  buildEdgeOccupants,
-  BULK_TRAFFIC_THRESHOLD,
-  computeMaxEdgeOccupancy,
-  type PathCollectionLike,
-} from './pathOverlay';
+import type { PathCollectionLike } from './pathOverlay';
 
 export interface AirportMapExportVisibility {
   taxiways: boolean;
@@ -38,6 +31,7 @@ export interface AirportMapExportInput {
   state: WorkbenchState;
   flights: Map<string, MapFlightEntry>;
   routes: Map<string, MapRouteEntry>;
+  selectedComparisonKey?: string | null;
   comparisonTrajectories: Map<string, RouteComparisonTrajectory>;
   sourceEdges: SourceEdgeFeatureCollection | null;
   visibility: AirportMapExportVisibility;
@@ -69,13 +63,6 @@ function projectMercator(lng: number, lat: number): MercatorPoint {
     x: (lng + 180) / 360,
     y: 0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI),
   };
-}
-
-function segmentApproxMeters(a: LngLat, b: LngLat): number {
-  const meanLatRad = ((a[1] + b[1]) / 2) * (Math.PI / 180);
-  const dx = (b[0] - a[0]) * 111_320 * Math.max(0.1, Math.cos(meanLatRad));
-  const dy = (b[1] - a[1]) * 111_320;
-  return Math.hypot(dx, dy);
 }
 
 function fmt(value: number): string {
@@ -115,67 +102,8 @@ function collectGeoJsonCoords(
   }
 }
 
-function renderPathDirectionArrowsSvg(
-  displayPath: PathCollectionLike,
-  color: string,
-  toSvg: (lng: number, lat: number) => MercatorPoint,
-): string[] {
-  const total = displayPath.features.length;
-  const stride = Math.max(1, Math.ceil(total / 6));
-  const out: string[] = [];
-  displayPath.features.forEach((feature, index) => {
-    if (feature.geometry.type !== 'LineString' || (index % stride !== 0 && index !== total - 1)) {
-      return;
-    }
-    const coordinates = feature.geometry.coordinates as Array<[number, number]>;
-    if (coordinates.length < 2) return;
-    const mid = Math.max(1, Math.floor(coordinates.length / 2));
-    const prev = coordinates[mid - 1];
-    const point = coordinates[mid];
-    if (segmentApproxMeters(prev, point) < 6 && index !== total - 1) return;
-    const midLng = (prev[0] + point[0]) / 2;
-    const midLat = (prev[1] + point[1]) / 2;
-    const pt = toSvg(midLng, midLat);
-    const angle = segmentScreenAngleDegrees([prev[0], prev[1]], [point[0], point[1]]);
-    out.push(
-      `<g transform="translate(${fmt(pt.x)} ${fmt(pt.y)}) rotate(${angle.toFixed(1)})">` +
-        `<path d="M-3.5,-4.2 L3.2,0 L-3.5,4.2" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>` +
-        `<path d="M-3.5,-4.2 L3.2,0 L-3.5,4.2" fill="none" stroke="${escapeHtml(color)}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>` +
-        `</g>`,
-    );
-  });
-  return out;
-}
-
-function renderPathLinesSvg(
-  collection: PathCollectionLike,
-  toSvg: (lng: number, lat: number) => MercatorPoint,
-  attrs: {
-    stroke: string;
-    strokeWidth: number;
-    opacity: number;
-    dashArray?: string;
-  },
-): string[] {
-  const out: string[] = [];
-  const dash = attrs.dashArray ? ` stroke-dasharray="${escapeHtml(attrs.dashArray)}"` : '';
-  for (const feature of collection.features) {
-    if (feature.geometry.type === 'LineString') {
-      const coords = feature.geometry.coordinates as Array<[number, number]>;
-      if (coords.length < 2) continue;
-      out.push(
-        `<polyline fill="none" stroke="${escapeHtml(attrs.stroke)}" stroke-width="${fmt(attrs.strokeWidth)}" stroke-opacity="${fmt(attrs.opacity)}" stroke-linecap="round" stroke-linejoin="round"${dash} points="${polylinePointsAttr(coords, toSvg)}"/>`,
-      );
-    } else if (feature.geometry.type === 'MultiLineString') {
-      for (const coords of feature.geometry.coordinates as Array<Array<[number, number]>>) {
-        if (coords.length < 2) continue;
-        out.push(
-          `<polyline fill="none" stroke="${escapeHtml(attrs.stroke)}" stroke-width="${fmt(attrs.strokeWidth)}" stroke-opacity="${fmt(attrs.opacity)}" stroke-linecap="round" stroke-linejoin="round"${dash} points="${polylinePointsAttr(coords, toSvg)}"/>`,
-        );
-      }
-    }
-  }
-  return out;
+function rgb([r, g, b]: RgbaColor) {
+  return '#' + [r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('');
 }
 
 function renderFlightBadgeSvg(
@@ -355,167 +283,46 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
     layers.push(`<g id="layer-runway-interfaces">${badges.join('')}</g>`);
   }
 
-  if (flights.size > 0) {
-    let visibleFlightCount = 0;
-    for (const entry of flights.values()) {
-      if (entry.trajectoryVisible || entry.pathVisible) visibleFlightCount += 1;
-    }
-    const isBulkFlights = visibleFlightCount > BULK_TRAFFIC_THRESHOLD;
-    const effectiveSpreadFlights = spreadRoutes && !isBulkFlights;
+  const flight = flightPresentation(flights, spreadRoutes, exportZoom);
+  const route = routePresentation(routes, spreadRoutes, exportZoom);
+  const comparison = buildComparisonTrafficData(comparisonTrajectories, input.selectedComparisonKey);
 
-    const flightOccupants = effectiveSpreadFlights
-      ? buildEdgeOccupants(
-          [...flights.entries()]
-            .filter(([, entry]) => entry.pathVisible && Boolean(entry.geometry.path))
-            .sort((a, b) => a[1].slot - b[1].slot)
-            .map(([id, entry]) => ({ id, path: entry.geometry.path! })),
-        )
-      : new Map<string, string[]>();
-
-    const halos: string[] = [];
-    const strokes: string[] = [];
-    const arrows: string[] = [];
-    const trajectories: string[] = [];
-    const badges: string[] = [];
-
-    for (const [key, entry] of flights.entries()) {
-      const color = FLIGHT_COLORS[entry.slot % FLIGHT_COLORS.length];
-      if (entry.pathVisible && entry.geometry.path) {
-        const displayPath = applySpreadOffset(entry.geometry.path, key, flightOccupants, effectiveSpreadFlights, exportZoom);
-        const dense = effectiveSpreadFlights && computeMaxEdgeOccupancy(entry.geometry.path, flightOccupants) >= 5;
-        halos.push(
-          ...renderPathLinesSvg(displayPath, toSvg, {
-            stroke: '#ffffff',
-            strokeWidth: (isBulkFlights ? 5.8 : dense ? 6 : 8) * STROKE_SCALE,
-            opacity: isBulkFlights ? 0.78 : 0.9,
-          }),
-        );
-        strokes.push(
-          ...renderPathLinesSvg(displayPath, toSvg, {
-            stroke: color,
-            strokeWidth: (isBulkFlights ? 3.2 : dense ? 3.5 : 4.8) * STROKE_SCALE,
-            opacity: isBulkFlights ? 0.8 : 0.95,
-          }),
-        );
-        arrows.push(...renderPathDirectionArrowsSvg(displayPath, color, toSvg));
-      }
-      if (entry.trajectoryVisible) {
-        trajectories.push(
-          ...renderPathLinesSvg(entry.geometry.flight, toSvg, {
-            stroke: color,
-            strokeWidth: (isBulkFlights ? 2.2 : 3) * STROKE_SCALE,
-            opacity: isBulkFlights ? 0.65 : 0.9,
-            dashArray: isBulkFlights ? undefined : '8 6',
-          }),
-        );
-        if (!isBulkFlights) {
-          const obsCoords = extractFlightObservationCoords(entry.geometry.flight);
-          const firstPoint = obsCoords[0] ?? null;
-          for (const [lng, lat] of obsCoords) {
-            const pt = toSvg(lng, lat);
-            trajectories.push(
-              `<circle cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="${fmt(4 * STROKE_SCALE)}" fill="#ffffff" stroke="${escapeHtml(color)}" stroke-width="2"/>`,
-            );
-          }
-          if (firstPoint) {
-            badges.push(renderFlightBadgeSvg(toSvg(firstPoint[0], firstPoint[1]), String(entry.slot + 1), color, 11));
-          }
-        }
-      }
-    }
-    const combined = [...halos, ...strokes, ...arrows, ...trajectories, ...badges];
-    if (combined.length) layers.push(`<g id="layer-flights">${combined.join('')}</g>`);
+  function line(item: DeckPathDatum | ComparisonPathDatum, halo = false) {
+    const outline = halo && 'haloWidth' in item;
+    const width = outline ? item.haloWidth : item.width;
+    const alpha = outline ? item.haloAlpha : item.color[3];
+    const dash = !outline && item.dash ? item.dash.join(' ') : '';
+    return `<polyline fill="none" stroke="${outline ? '#ffffff' : rgb(item.color)}" stroke-width="${fmt(width * STROKE_SCALE)}" stroke-opacity="${fmt(alpha / 255)}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ''} points="${polylinePointsAttr(item.path, toSvg)}"/>`;
   }
-
-  if (comparisonTrajectories.size > 0) {
-    const items: string[] = [];
-    for (const entry of comparisonTrajectories.values()) {
-      const color = FLIGHT_COLORS[entry.slot % FLIGHT_COLORS.length];
-      items.push(
-        ...renderPathLinesSvg(entry.geometry.flight, toSvg, {
-          stroke: color,
-          strokeWidth: 2.5 * STROKE_SCALE,
-          opacity: 0.78,
-          dashArray: '6 5',
-        }),
-      );
-      let firstPoint: [number, number] | null = null;
-      for (const feature of entry.geometry.flight.features) {
-        if (feature.geometry.type === 'Point') {
-          const [lng, lat] = feature.geometry.coordinates as [number, number];
-          if (!firstPoint) firstPoint = [lng, lat];
-          const pt = toSvg(lng, lat);
-          items.push(
-            `<circle cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="${fmt(3.5 * STROKE_SCALE)}" fill="#ffffff" fill-opacity="0.95" stroke="${escapeHtml(color)}" stroke-width="1.5"/>`,
-          );
-        }
-      }
-      if (firstPoint) {
-        items.push(renderFlightBadgeSvg(toSvg(firstPoint[0], firstPoint[1]), String(entry.slot + 1), color, 10, 0.9));
-      }
-    }
-    if (items.length) layers.push(`<g id="layer-comparisons">${items.join('')}</g>`);
+  function paths(data: DeckPathDatum[], arrows: DeckArrowDatum[], corridor: boolean) {
+    const halos = corridor ? [] : data.map(item => line(item, true));
+    return [...halos, ...data.map(item => line(item)), ...arrows.map(arrow => {
+      const pt = toSvg(...arrow.position);
+      return `<path transform="translate(${fmt(pt.x)} ${fmt(pt.y)}) rotate(${fmt(-arrow.angle)})" d="M-4,-5 L5,0 L-4,5 L-1,0Z" fill="${rgb(arrow.color)}" stroke="#ffffff" stroke-width="1"/>`;
+    })];
   }
-
-  if (routes.size > 0) {
-    let visibleRouteCount = 0;
-    for (const entry of routes.values()) {
-      if (entry.visible) visibleRouteCount += 1;
-    }
-    const isBulkRoutes = visibleRouteCount > BULK_TRAFFIC_THRESHOLD;
-    const effectiveSpreadRoutes = spreadRoutes && !isBulkRoutes;
-
-    const routeOccupants = effectiveSpreadRoutes
-      ? buildEdgeOccupants(
-          [...routes.entries()]
-            .filter(([, entry]) => entry.visible)
-            .sort((a, b) => a[1].slot - b[1].slot)
-            .map(([id, entry]) => ({ id, path: entry.geometry.path })),
-        )
-      : new Map<string, string[]>();
-
-    const halos: string[] = [];
-    const strokes: string[] = [];
-    const arrows: string[] = [];
-
-    for (const [routeId, entry] of routes.entries()) {
-      if (!entry.visible) continue;
-      const color = ROUTE_COLORS[entry.slot % ROUTE_COLORS.length];
-      const route = entry.geometry.route;
-      const rejected = route.status === 'rejected';
-      const verified = route.status === 'verified' || route.status === 'manual';
-      const dense = effectiveSpreadRoutes && computeMaxEdgeOccupancy(entry.geometry.path, routeOccupants) >= 5;
-      const displayPath = applySpreadOffset(entry.geometry.path, routeId, routeOccupants, effectiveSpreadRoutes, exportZoom);
-      halos.push(
-        ...renderPathLinesSvg(displayPath, toSvg, {
-          stroke: '#ffffff',
-          strokeWidth: (dense ? 5.6 : verified ? 8.5 : 7.2) * STROKE_SCALE,
-          opacity: rejected ? 0.5 : 0.88,
-        }),
-      );
-      strokes.push(
-        ...renderPathLinesSvg(displayPath, toSvg, {
-          stroke: color,
-          strokeWidth: (dense ? (rejected ? 2.6 : 3.2) : verified ? 5.2 : rejected ? 3.5 : 4.4) * STROKE_SCALE,
-          opacity: rejected ? 0.65 : 0.95,
-          dashArray: rejected ? '8 6' : undefined,
-        }),
-      );
-      arrows.push(...renderPathDirectionArrowsSvg(displayPath, color, toSvg));
-    }
-    const combined = [...halos, ...strokes, ...arrows];
-    if (combined.length) layers.push(`<g id="layer-routes">${combined.join('')}</g>`);
+  function dot(item: ComparisonPointDatum & { radius?: number }) {
+    const pt = toSvg(...item.position);
+    return `<circle cx="${fmt(pt.x)}" cy="${fmt(pt.y)}" r="${item.radius ?? 3.5}" fill="#ffffff" stroke="${rgb(item.color)}" stroke-opacity="${fmt(item.color[3] / 255)}" stroke-width="1.5"/>`;
   }
+  function badge(item: ComparisonPointDatum) {
+    return renderFlightBadgeSvg(toSvg(...item.position), item.label ?? '', rgb(item.color), 9, item.color[3] / 255);
+  }
+  function group(id: string, items: string[]) {
+    if (items.length) layers.push(`<g id="layer-${id}">${items.join('')}</g>`);
+  }
+  group('routes', paths(route.routeAllData, route.routeArrows, route.useRouteCorridor));
+  group('flights', [...paths(flight.flightPathData, flight.flightArrows, flight.useFlightCorridor),
+    ...flight.flightTrajData.map(item => line(item)),
+    ...flight.flightDotData.map(dot), ...flight.flightOriginData.map(badge)]);
+  group('comparisons', [...comparison.comparisonPaths.map(item => line(item)),
+    ...comparison.comparisonDots.map(dot), ...comparison.comparisonOrigins.map(badge)]);
 
   const svg = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
     `<rect width="${width}" height="${height}" fill="#ffffff"/>`,
-    ...layers.sort((a, b) => {
-      const rank = (svg: string) => svg.startsWith('<g id="layer-comparisons"') ? 2
-        : svg.startsWith('<g id="layer-flights"') ? 1 : 0;
-      return rank(a) - rank(b);
-    }),
+    ...layers,
     `</svg>`,
   ].join('');
 

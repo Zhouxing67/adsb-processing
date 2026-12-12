@@ -11,7 +11,7 @@ import {
 import type { RouteComparisonTrajectory } from '@/api/types';
 import { escapeHtml } from './mapFormatting';
 import {
-  applySpreadOffset,
+  applySpreadOffset, buildEdgeOccupants, BULK_TRAFFIC_THRESHOLD, FLOW_CORRIDOR_THRESHOLD,
   buildFlowCorridorEdges,
   computeMaxEdgeOccupancy,
   mergeCorridorChains,
@@ -32,7 +32,7 @@ export interface DeckPathDatum extends TrafficPickBase {
   haloAlpha: number;
   width: number;
   haloWidth: number;
-  dashed: boolean;
+  dash: [number, number] | null;
 }
 
 export interface DeckOriginDatum extends TrafficPickBase {
@@ -48,6 +48,8 @@ export interface DeckObservationDotDatum extends TrafficPickBase {
 }
 
 export interface ComparisonPathDatum extends TrafficPickBase {
+  dash: [number, number];
+  width: number;
   path: Array<[number, number]>;
   color: RgbaColor;
 }
@@ -61,7 +63,7 @@ export interface ComparisonPointDatum extends TrafficPickBase {
 export interface DeckArrowDatum {
   position: [number, number];
   angle: number;
-  color?: RgbaColor;
+  color: RgbaColor;
 }
 
 export interface TrafficTargetRef {
@@ -76,35 +78,7 @@ function approxMeters(a: [number, number], b: [number, number]): number {
   return Math.hypot(dx, dy);
 }
 
-/**
- * Deduplicates direction arrows by directed segment so dense bulk overlays show clean
- * taxiway flow direction without stacking hundreds of arrows on the same edge.
- */
-export function buildDirectedArrows(paths: ReadonlyArray<{ path: Array<[number, number]> }>): DeckArrowDatum[] {
-  const seen = new Set<string>();
-  const arrows: DeckArrowDatum[] = [];
-  for (const { path } of paths) {
-    if (path.length < 2) continue;
-    const totalSegs = path.length - 1;
-    const stride = Math.max(1, Math.ceil(totalSegs / 8));
-    for (let i = 0; i < totalSegs; i += 1) {
-      if (i % stride !== 0 && i !== totalSegs - 1) continue;
-      const prev = path[i];
-      const next = path[i + 1];
-      if (approxMeters(prev, next) < 8) continue;
-      const key = `${prev[0].toFixed(5)},${prev[1].toFixed(5)}->${next[0].toFixed(5)},${next[1].toFixed(5)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      arrows.push({
-        position: [(prev[0] + next[0]) / 2, (prev[1] + next[1]) / 2],
-        angle: -segmentScreenAngleDegrees(prev, next) || 0,
-      });
-    }
-  }
-  return arrows;
-}
-
-export function buildSpacedArrows(
+function buildSpacedArrows(
   paths: ReadonlyArray<{ path: Array<[number, number]>; color: RgbaColor }>,
   minSpacingMeters = 120,
 ): DeckArrowDatum[] {
@@ -193,7 +167,7 @@ function buildCorridorPathData(
       haloAlpha: 0,
       width,
       haloWidth: 0,
-      dashed: false,
+      dash: null,
     });
   }
 
@@ -203,7 +177,36 @@ function buildCorridorPathData(
   };
 }
 
-export function buildRouteTrafficData(
+const DENSE_EDGE_THRESHOLD = 4;
+
+function pathMode(items: Array<{ id: string; slot: number; path: PathCollectionLike }>, spread: boolean, bulk: boolean) {
+  const corridor = spread && items.length >= FLOW_CORRIDOR_THRESHOLD;
+  const occupants = spread && !corridor && !bulk
+    ? buildEdgeOccupants(items.sort((a, b) => a.slot - b.slot))
+    : new Map<string, string[]>();
+  return { corridor, occupants };
+}
+
+export function routePresentation(routes: Map<string, MapRouteEntry>, spread: boolean, zoom: number) {
+  const items = [...routes].filter(([, entry]) => entry.visible)
+    .map(([id, entry]) => ({ id, slot: entry.slot, path: entry.geometry.path }));
+  const isBulkRoutes = items.length > BULK_TRAFFIC_THRESHOLD;
+  const { corridor, occupants } = pathMode(items, spread, isBulkRoutes);
+  return { isBulkRoutes, useRouteCorridor: corridor,
+    ...buildRouteTrafficData(routes, isBulkRoutes, spread, corridor, occupants, zoom) };
+}
+
+export function flightPresentation(flights: Map<string, MapFlightEntry>, spread: boolean, zoom: number) {
+  const visible = [...flights].filter(([, entry]) => entry.trajectoryVisible || entry.pathVisible);
+  const items = visible.flatMap(([id, entry]) => entry.pathVisible && entry.geometry.path
+    ? [{ id, slot: entry.slot, path: entry.geometry.path }] : []);
+  const isBulkFlights = visible.length > BULK_TRAFFIC_THRESHOLD;
+  const { corridor, occupants } = pathMode(items, spread, isBulkFlights);
+  return { isBulkFlights, useFlightCorridor: corridor,
+    ...buildFlightTrafficData(flights, isBulkFlights, spread, corridor, occupants, zoom) };
+}
+
+function buildRouteTrafficData(
   routes: Map<string, MapRouteEntry>,
   isBulkRoutes: boolean,
   spreadRoutes: boolean,
@@ -227,7 +230,7 @@ export function buildRouteTrafficData(
       !useCorridor &&
       !isBulkRoutes &&
       spreadRoutes &&
-      computeMaxEdgeOccupancy(entry.geometry.path, routeEdgeOccupants) >= 4;
+      computeMaxEdgeOccupancy(entry.geometry.path, routeEdgeOccupants) >= DENSE_EDGE_THRESHOLD;
     const alpha = rejected ? (isBulkRoutes ? 135 : 165) : isBulkRoutes ? 200 : 242;
     const haloAlpha = rejected ? 120 : isBulkRoutes ? 200 : 225;
     const color = hexToRgba(hex, alpha);
@@ -272,7 +275,7 @@ export function buildRouteTrafficData(
         haloAlpha,
         width,
         haloWidth,
-        dashed: rejected,
+        dash: rejected ? [8, 6] : null,
       };
       if (!useCorridor) {
         routeAllData.push(datum);
@@ -304,7 +307,7 @@ export function buildRouteTrafficData(
   };
 }
 
-export function buildFlightTrafficData(
+function buildFlightTrafficData(
   flights: Map<string, MapFlightEntry>,
   isBulkFlights: boolean,
   spreadRoutes: boolean,
@@ -333,7 +336,7 @@ export function buildFlightTrafficData(
         !useCorridor &&
         !isBulkFlights &&
         spreadRoutes &&
-        computeMaxEdgeOccupancy(entry.geometry.path, flightEdgeOccupants) >= 4;
+        computeMaxEdgeOccupancy(entry.geometry.path, flightEdgeOccupants) >= DENSE_EDGE_THRESHOLD;
       const displayPath =
         !useCorridor && !isBulkFlights && spreadRoutes
           ? applySpreadOffset(entry.geometry.path, key, flightEdgeOccupants, true, spreadZoom)
@@ -353,7 +356,7 @@ export function buildFlightTrafficData(
           haloAlpha: isBulkFlights ? 200 : 230,
           width,
           haloWidth,
-          dashed: false,
+          dash: null,
         };
         if (!useCorridor) {
           flightPathData.push(datum);
@@ -378,7 +381,7 @@ export function buildFlightTrafficData(
               haloAlpha: 160,
               width: isBulkFlights ? 2.2 : 3.0,
               haloWidth: isBulkFlights ? 4.4 : 5.4,
-              dashed: !isBulkFlights,
+              dash: isBulkFlights ? null : [7, 6],
             };
             flightTrajData.push(datum);
             bucket.push(datum);
@@ -445,7 +448,7 @@ export function buildFlightTrafficData(
   };
 }
 
-export function buildComparisonTrafficData(comparisonTrajectories: Map<string, RouteComparisonTrajectory>) {
+export function buildComparisonTrafficData(comparisonTrajectories: Map<string, RouteComparisonTrajectory>, selected: string | null = null, hovered?: string) {
   const comparisonPaths: ComparisonPathDatum[] = [];
   const comparisonDots: ComparisonPointDatum[] = [];
   const comparisonOrigins: ComparisonPointDatum[] = [];
@@ -459,7 +462,7 @@ export function buildComparisonTrafficData(comparisonTrajectories: Map<string, R
     for (const feature of entry.geometry.flight.features) {
       if (feature.geometry.type === 'LineString') {
         const coords = feature.geometry.coordinates as Array<[number, number]>;
-        if (coords.length >= 2) comparisonPaths.push({ ...pick, path: coords, color: lineColor });
+        if (coords.length >= 2) comparisonPaths.push({ ...pick, path: coords, color: lineColor, dash: [6, 5], width: selected === entry.flightKey ? 4 : 2.5 });
       }
     }
     const obsCoords = extractFlightObservationCoords(entry.geometry.flight);
@@ -480,7 +483,15 @@ export function buildComparisonTrafficData(comparisonTrajectories: Map<string, R
     }
   }
 
-  return { comparisonPaths, comparisonDots, comparisonOrigins };
+  const active = hovered && comparisonTrajectories.has(hovered) ? hovered : selected;
+  const emphasize = <T extends ComparisonPathDatum | ComparisonPointDatum>(items: T[]): T[] => {
+    if (!active || !comparisonTrajectories.has(active)) return items;
+    return items.map(item => item.key === active ? item
+      : { ...item, color: [...item.color.slice(0, 3), 55] as RgbaColor })
+      .sort((a, b) => Number(a.key === active) - Number(b.key === active));
+  };
+  return { comparisonPaths: emphasize(comparisonPaths), comparisonDots: emphasize(comparisonDots),
+    comparisonOrigins: emphasize(comparisonOrigins) };
 }
 
 export function buildTrafficHighlightData(

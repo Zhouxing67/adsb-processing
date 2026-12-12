@@ -25,7 +25,7 @@ export const MapWorkspacePane = memo(function MapWorkspacePane({ active, view, l
     try {
       const { exportAirportMap } = await import('@/features/map/mapExport');
       await exportAirportMap({ state: view.state, flights: view.flights, routes: view.routes ?? new Map(),
-        comparisonTrajectories: view.comparisonTrajectories ?? new Map(), sourceEdges: view.sourceEdges ?? null,
+        selectedComparisonKey: view.selectedComparisonKey, comparisonTrajectories: view.comparisonTrajectories ?? new Map(), sourceEdges: view.sourceEdges ?? null,
         visibility: { taxiways: view.showTaxiways ?? true, runways: view.showRunways ?? true,
           runwayInterfaces: view.showRunwayInterfaces ?? false, parking: view.showParking ?? true,
           intermediateNodes: view.showIntermediateNodes ?? false, sourceEdges: view.showSourceEdges ?? false },
