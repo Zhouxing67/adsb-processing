@@ -586,7 +586,9 @@ def test_label_conflict_filter_counts_and_selects_before_pagination():
             assert len(page["items"]) == 1
             item = page["items"][0]
             detail = workbench.detail(item["flight_key"])
-            assert item["match"]["diagnostics"] == detail["match"]["diagnostics"]
+            geometry = workbench.geometry(item["flight_key"])
+            compact = workbench.geometries_batch([item["flight_key"]])["items"][0]
+            assert item["match"] == detail["match"] == geometry["match"] == compact["match"]
             selected = workbench.filtered_keys(filters)
             assert set(selected["flight_keys"]) == {
                 database_flight_key("departure", i) for i in expected

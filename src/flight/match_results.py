@@ -47,6 +47,29 @@ class FlightMatchResultRecord:
     diagnostics: dict[str, Any] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class FlightMatchSummary:
+    graph_id: str | None = None
+    status: str = "unmatched"
+    config: Mapping[str, Any] = field(default_factory=dict)
+    reason: str | None = None
+    error_kind: str | None = None
+    failure_type: str | None = None
+    diagnostics: dict[str, Any] | None = None
+    elapsed_seconds: float = 0.0
+    updated_at: datetime | None = None
+    has_edges: bool = False
+
+    @classmethod
+    def from_record(cls, record: FlightMatchResultRecord, *, has_edges: bool) -> FlightMatchSummary:
+        return cls(
+            graph_id=record.graph_id, status=record.status, config=record.config,
+            reason=record.reason, error_kind=record.error_kind, failure_type=record.failure_type,
+            diagnostics=record.diagnostics, elapsed_seconds=record.elapsed_seconds,
+            updated_at=record.updated_at, has_edges=has_edges,
+        )
+
+
 def _row_to_record(row: FlightMatchResultRow) -> FlightMatchResultRecord:
     return FlightMatchResultRecord(
         graph_id=row.graph_id,

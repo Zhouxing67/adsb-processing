@@ -30,6 +30,7 @@ from sqlalchemy.orm import aliased
 from db import PostgresConnection
 
 from .keys import split_flight_keys
+from .match_results import FlightMatchSummary
 from .models import FlightSummary
 from .od_candidates import candidate_rows
 from .tables import (
@@ -139,7 +140,7 @@ class CataloguePageRow:
     summary: FlightSummary
     is_issue: bool
     issue_reason: str | None
-    match_public: dict[str, Any] | None
+    match: FlightMatchSummary
 
 
 def _build_match_status_clause(flt: FlightMatchStatusFilter) -> ColumnElement[bool]:
@@ -368,28 +369,16 @@ def _mapping_to_summary(row: Any) -> FlightSummary:
     )
 
 
-def _mapping_to_match_public(flight_key: str, row: Any) -> dict[str, Any] | None:
-    mr_status = row["mr_status"]
-    if mr_status is None:
-        return None
-    raw_config = row["mr_config_json"]
-    mr_updated_at = row["mr_updated_at"]
-    return {
-        "flight_key": flight_key,
-        "graph_id": str(row["mr_graph_id"]) if row["mr_graph_id"] is not None else None,
-        "config": dict(raw_config) if isinstance(raw_config, dict) else {},
-        "status": str(mr_status),
-        "diagnostics": row["mr_diagnostics"],
-        "error": str(row["mr_reason"]) if row["mr_reason"] is not None else None,
-        "error_kind": str(row["mr_error_kind"]) if row["mr_error_kind"] is not None else None,
-        "failure_type": (
-            str(row["mr_failure_type"]) if row["mr_failure_type"] is not None else None
-        ),
-        "elapsed_seconds": float(row["mr_elapsed_seconds"] or 0.0),
-        "task_id": None,
-        "updated_at": mr_updated_at.isoformat() if mr_updated_at is not None else None,
-        "has_path": bool(row["mr_has_edges"]) and str(mr_status) == "success",
-    }
+def _match_summary(row: Any) -> FlightMatchSummary:
+    if row["mr_status"] is None:
+        return FlightMatchSummary()
+    return FlightMatchSummary(
+        graph_id=row["mr_graph_id"], status=row["mr_status"],
+        config=row["mr_config_json"] or {}, diagnostics=row["mr_diagnostics"],
+        reason=row["mr_reason"], error_kind=row["mr_error_kind"],
+        failure_type=row["mr_failure_type"], elapsed_seconds=float(row["mr_elapsed_seconds"] or 0),
+        updated_at=row["mr_updated_at"], has_edges=bool(row["mr_has_edges"]),
+    )
 
 
 class FlightCatalogueRepository:
@@ -585,7 +574,7 @@ class FlightCatalogueRepository:
                         FlightMatchResultRow.updated_at.label("mr_updated_at"),
                         and_(
                             FlightMatchResultRow.edges_json.is_not(None),
-                            FlightMatchResultRow.edges_json != "",
+                            func.btrim(FlightMatchResultRow.edges_json, " []\t\n\r") != "",
                         ).label("mr_has_edges"),
                     )
                     .select_from(page_cte)
@@ -622,7 +611,7 @@ class FlightCatalogueRepository:
                     issue_reason=(
                         str(row["issue_reason"]) if row["issue_reason"] is not None else None
                     ),
-                    match_public=_mapping_to_match_public(flight_key, row),
+                    match=_match_summary(row),
                 )
             )
         return items, total, issue_count

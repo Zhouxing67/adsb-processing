@@ -35,7 +35,7 @@ from ..routes.issues_service import MatchIssueService
 from ..routes.service import RouteLibraryService
 from ..shared.errors import ActiveMatchConflict, CataloguePageOutOfRange
 from ..shared.serializers import flight_geojson, path_geojson
-from .match_result_store import MatchResultItem
+from .match_result_store import public_match
 from .match_tasks import FlightMatchTasks
 from .schemas import StandRecommendations
 from .stand_recommendations import StandGeometryIndex
@@ -423,7 +423,7 @@ class FlightWorkbench:
                 row["end_time"] = summary.end_time.astimezone(self._display_tz).isoformat()
                 row["is_issue"] = entry.is_issue
                 row["issue_reason"] = entry.issue_reason
-                match_public = entry.match_public or MatchResultItem(key).public()
+                match_public = public_match(key, entry.match)
                 rows.append({**row, "match": match_public})
         return rows
 
@@ -493,7 +493,7 @@ class FlightWorkbench:
             raise KeyError(f"未知 flight_key: {flight_key}")
         item = page_rows[0].summary
         summary = self._catalogue_rows(page_rows)[0]
-        summary.pop("match")
+        match_public = summary.pop("match")
         columns, fields, inconsistent, records, observation_total = (
             self.flight_database.observations.detail(
                 item.movement,
@@ -502,7 +502,6 @@ class FlightWorkbench:
         )
         fields = {name: to_json_value(value) for name, value in fields.items()}
         inconsistent = to_json_value(inconsistent)
-        match_public = self.match_tasks.result_public(flight_key)
         default_names = [col for col in self._DEFAULT_OBSERVATION_COLUMNS if col in columns]
         column_names = columns if all_fields else default_names
         observations = []
@@ -531,14 +530,9 @@ class FlightWorkbench:
             raise KeyError("未知 flight_key")
         flight = self.flight_database.observations.flight(item.movement_type, item.flight_id)
         result = self.match_tasks.get_result(flight_key)
-        valid = (
-            result is not None
-            and result.status == "success"
-            and result.graph_id == self.match_tasks.graph_id
-        )
-        path = result.path if valid and result is not None else None
+        path = result.path if result else None
         match_public = (
-            result.public() if result is not None else MatchResultItem(flight_key).public()
+            public_match(flight_key, result.summary) if result else public_match(flight_key)
         )
         return {
             "flight_key": flight_key,
@@ -579,7 +573,7 @@ class FlightWorkbench:
             if match_entry is not None:
                 match_public, path_edges = match_entry
             else:
-                match_public = MatchResultItem(key).public()
+                match_public = public_match(key)
                 path_edges = None
             items.append(
                 {

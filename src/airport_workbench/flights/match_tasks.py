@@ -82,9 +82,6 @@ class FlightMatchTasks:
     def result_public(self, flight_key: str) -> dict[str, Any]:
         return self._store.result_public(flight_key)
 
-    def results_public_batch(self, flight_keys: Sequence[str]) -> dict[str, dict[str, Any]]:
-        return self._store.results_public_batch(flight_keys)
-
     def submit(self, flight_keys: Sequence[str], *, force: bool = False) -> dict[str, Any]:
         keys = list(dict.fromkeys(flight_keys))
         if not keys:

@@ -196,18 +196,19 @@ test('match one flight directly from the map sidebar', async ({ page }) => {
   await page.getByRole('button', { name: '加入地图', exact: true }).first().click();
   await page.getByRole('button', { name: '地图', exact: true }).click();
   const chip = page.locator('.selected-chip').first();
-  const match = chip.getByRole('button', { name: /^匹配路径 / });
+  const match = chip.getByRole('button', { name: '匹配 F00', exact: true });
   const submitted = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/matches');
   await match.click();
   await page.getByRole('alertdialog', { name: '提交航班匹配' }).getByRole('button', { name: '确认提交', exact: true }).click();
   expect((await submitted).postDataJSON().flight_keys).toHaveLength(1);
   // The fixture has no runway. The failed result must reach the map and allow retry.
-  await expect(match).toBeEnabled();
+  const retry = chip.getByRole('button', { name: '重试 F00', exact: true });
+  await expect(retry).toBeEnabled();
   await expect(chip).toContainText('失败');
-  await expect(match).not.toHaveClass(/text-destructive/);
+  await expect(retry).not.toHaveClass(/text-destructive/);
   await chip.hover({ position: { x: 3, y: 3 } });
-  await match.hover();
-  await expect(page.getByRole('tooltip')).toContainText('重新匹配');
+  await retry.hover();
+  await expect(page.getByRole('tooltip')).toContainText('重试');
   await expect(page.locator('.map-view')).toBeVisible();
 });
 
