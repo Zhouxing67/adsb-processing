@@ -81,6 +81,8 @@ uv run scripts/ingest_csv_to_postgres.py --config ingest.toml
 
 ---
 
+**导入后核对匹配结果**。重新导入或跨月补充观测点后，受影响航班的旧匹配可能已过时。请在工作台对这些航班强制重算，或重新运行完整批量匹配并省略 `--resume`，再核对路径库和导出结果。普通提交和断点续跑都可能跳过旧结果。
+
 ## 4. 本地连接配置
 
 在仓库根目录配置 `config.local.toml`（详见 [部署与运维指南](operations.md#12-从零部署步骤windows)）：

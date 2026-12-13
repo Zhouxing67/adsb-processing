@@ -93,7 +93,7 @@ connection.close()
 
 ### 导入覆盖与保护规则
 
-- **默认替换（`replace_candidates=True`）**：在同一写事务内先删除 `graph_id = 当前图 AND status = 'candidate'` 的记录，再对本批路径执行 `ON CONFLICT (route_id) DO NOTHING`。因此旧算法残留的未审校候选会被清干净，而人工已标记的 `verified` / `rejected` / `manual` 记录以及其他 `graph_id` 的数据均不会被覆盖或删除。
+- **默认替换（`replace_candidates=True`）**：若本批没有任何可入库路径，保留旧候选。否则在同一写事务内先删除 `graph_id = 当前图 AND status = 'candidate'` 的记录，再对本批路径执行 `ON CONFLICT (route_id) DO NOTHING`。因此旧算法残留的未审校候选会被清干净，而人工已标记的 `verified` / `rejected` / `manual` 记录以及其他 `graph_id` 的数据均不会被覆盖或删除。
 - **增量追加（`--append`）**：不删除已有 `candidate`，仅插入新 `route_id`。
 - 若匹配结果缺少 `stand_ref`，该航班会被跳过并计入 `skipped_missing_od`。
 

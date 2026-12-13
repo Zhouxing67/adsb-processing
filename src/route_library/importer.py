@@ -116,7 +116,10 @@ def import_matched_paths(
             )
 
     entries = list(unique_entries.values())
-    if replace_candidates:
+    if not entries:
+        # Failed matches and incomplete OD pairs cannot safely replace a library.
+        deleted = inserted = existing = 0
+    elif replace_candidates:
         deleted, inserted, existing = repository.replace_candidates(
             graph_identity, entries, flight_matches=flight_matches
         )

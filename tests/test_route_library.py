@@ -319,6 +319,10 @@ def test_import_skips_legacy_match_rows_without_stand_ref(tmp_path):
         (DatabaseDataset("departure", MovementType.DEPARTURE, database),),
         output_dir,
     ).run()
+    routes = RouteLibraryRepository(database.postgres)
+    first = import_routes_from_match_results(airport_graph, database.match_results, routes)
+    assert first.inserted_routes == 1
+    candidate = routes.find_by_od(graph_id=graph_id(airport_graph))[0]
     # Strip stand_ref to simulate a match result without stand OD.
     from dataclasses import replace
 
@@ -328,13 +332,13 @@ def test_import_skips_legacy_match_rows_without_stand_ref(tmp_path):
     ]
 
     database.match_results.upsert_many(stored_rows)
-    routes = RouteLibraryRepository(database.postgres)
     summary = import_routes_from_match_results(airport_graph, database.match_results, routes)
     assert summary.matched_rows == 1
     assert summary.skipped_missing_od == 1
     assert summary.unique_routes == 0
     assert summary.deleted_candidates == 0
     assert summary.inserted_routes == 0
+    assert routes.get(candidate.route_id) is not None
 
 
 def test_replace_candidates_only_clears_same_graph_candidates(tmp_path):

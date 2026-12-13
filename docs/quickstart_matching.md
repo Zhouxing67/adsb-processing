@@ -59,6 +59,8 @@
 .venv\Scripts\adsb.exe routes clear --graph data/graphs/zbaa_final.json
 ```
 
+CLI 默认替换时，若没有匹配记录会报错。若记录全部失败或缺少必要字段等导致可导入路径为零，则保留原候选。只要有可导入路径，默认模式仍会替换当前图的全部旧候选。需要保留旧候选时用 `--append`。
+
 工作台内的「导入路径库」始终采用**增量模式**（保留已有 `candidate`）；清空路径库前建议先备份。
 
 ---
