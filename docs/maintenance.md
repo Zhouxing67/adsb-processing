@@ -64,9 +64,12 @@ flowchart TB
 > **测试数据库隔离红线（必读）**：
 > 涉及数据库的自动化测试（`tests/flight_database_fixture.py` 中的 `reset_test_database()`）会执行 `TRUNCATE TABLE ... RESTART IDENTITY CASCADE` **清空全部 7 张业务表**。
 > 默认连接 `DEFAULT_TEST_DATABASE_DSN`（`127.0.0.1:5432/adsb_test`），可通过环境变量 `ADSB_TEST_DATABASE_DSN` 覆盖。
+> 仓库根目录存在 `config.local.toml` 时，测试夹具会在写入前核对工作台配置。同名库需要通过 PostgreSQL 的 `pg_control_system()` 确认属于不同集群。无法确认时停止，请改用独立异名测试库。该保护不覆盖配置之外的其他业务库。
 > **运行任何数据库测试前，必须同时核对主机、端口与库名**，确保它与 `config.local.toml` 中的真实业务库不是同一个实例——**切勿仅凭数据库名称（例如都叫 `adsb_test` 但端口不同，或反之）判断两者是否隔离**。
 
 Windows 环境下直接调用 `.venv\Scripts\` 入口（避免 `uv run pytest` 触发同步或网络检查）：
+
+备份恢复集成测试默认跳过。完整验收时另设 `ADSB_BACKUP_TEST_DSN` 指向具备建库权限的测试服务器。测试会新建随机命名的演练库，结束时清理。
 
 | 检查项 | 命令 | 适用改动范围 |
 |---|---|---|

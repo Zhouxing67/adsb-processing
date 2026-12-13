@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import tomllib
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
@@ -68,9 +69,38 @@ def _utc_or_none(value: datetime | None) -> datetime | None:
     return value.astimezone(timezone.utc)
 
 
+def _cluster_id(connection: psycopg.Connection) -> int:
+    return next(connection.execute("SELECT system_identifier FROM pg_control_system()"))[0]
+
+
+def _check_test_target(connection: psycopg.Connection) -> None:
+    """Guard both pytest and browser fixtures before any schema or data mutation."""
+    config = REPO_ROOT / "config.local.toml"
+    if not config.exists():
+        return
+    try:
+        settings = tomllib.loads(config.read_text(encoding="utf-8"))
+        live = _psycopg_dsn(settings["database"]["dsn"].strip())
+        database = psycopg.conninfo.conninfo_to_dict(live).get("dbname")
+        if database and database != connection.info.dbname:
+            return
+        # Multiple ports (e.g. SSH tunnels) can lead to the same cluster.
+        with psycopg.connect(live, connect_timeout=4) as workbench:
+            if connection.info.dbname != workbench.info.dbname:
+                return
+            if _cluster_id(connection) != _cluster_id(workbench):
+                return
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, psycopg.Error):
+        raise RuntimeError(
+            "无法确认测试库隔离，请检查配置并将 ADSB_TEST_DATABASE_DSN 指向独立异名测试库。"
+        ) from None
+    raise RuntimeError("测试目标是工作台业务库，已拒绝建表和清空数据。")
+
+
 def reset_test_database(dsn: str | None = None) -> str:
     resolved = dsn or test_database_dsn()
     with psycopg.connect(_psycopg_dsn(resolved)) as connection:
+        _check_test_target(connection)
         apply_core_schema(connection)
         with connection.cursor() as cur:
             cur.execute(
