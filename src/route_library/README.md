@@ -12,15 +12,15 @@
 ```powershell
 # 默认模式：先清理当前 graph_id 下旧的 candidate 记录，再导入本批去重路径
 # （完整保留已人工审校的 verified / rejected / manual 记录及其他 graph_id 的数据）
-uv run adsb routes import --graph data/output/airport_graph.json
+uv run adsb routes import --graph data/graphs/zbaa_final.json
 
 # 增量追加模式：保留已有 candidate，仅追加本次新出现的路径
-uv run adsb routes import --graph data/output/airport_graph.json --append
+uv run adsb routes import --graph data/graphs/zbaa_final.json --append
 
 # 清空指定图的全部路径，显示数量后确认；保留航班匹配结果
-uv run adsb routes clear --graph data/output/airport_graph.json
+uv run adsb routes clear --graph data/graphs/zbaa_final.json
 # 脚本中跳过确认
-uv run adsb routes clear --graph data/output/airport_graph.json --yes
+uv run adsb routes clear --graph data/graphs/zbaa_final.json --yes
 ```
 
 ## Python 常用入口
@@ -31,15 +31,16 @@ uv run adsb routes clear --graph data/output/airport_graph.json --yes
 from airport_surface import graph_id, load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
-from route_library import RouteLibraryRepository, RouteStatus, import_batch_run
+from match_pipeline import import_routes_from_match_results
+from route_library import RouteLibraryRepository, RouteStatus
 
 settings = load_settings()
 connection = PostgresConnection(settings.database.dsn, read_only=False)
 routes_repo = RouteLibraryRepository(connection)
 airport_graph = load_graph(settings.graph_path)
 
-# 1. 导入一批匹配结果
-summary = import_batch_run("outputs/path_map/<run_id>", routes_repo)
+# 1. 从 PostgreSQL 持久化匹配结果导入路径库
+summary = import_routes_from_match_results(connection, airport_graph)
 
 # 2. 按 OD 分组键索引查询
 routes = routes_repo.find_by_od(

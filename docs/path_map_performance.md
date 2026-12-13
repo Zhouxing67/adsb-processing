@@ -10,9 +10,9 @@
 
 | 层次 | 模块 | 原实现瓶颈 | 现实现机制 | 主要收益 |
 |---|---|---|---|---|
-| 图路由层 | [router.py](../src/path_map/router.py) | NetworkX 纯 Python 单源 Dijkstra + `maxsize=4096` LRU 淘汰抖动（占冷启动 93.4%） | 静态 CSR 稀疏矩阵 + `scipy.sparse.csgraph.dijkstra` + 按索引无淘汰懒缓存 | 单次最短路 ~8.2ms → ~0.21ms（~40×） |
-| 转移评分层 | [edge_dtw.py](../src/path_map/edge_dtw.py) | Viterbi 每层 `M × K` 双重 Python 循环与 `dict.get()` | `_SourceBucket`/`_TargetBucket` 分桶 + NumPy 矩阵广播与 `argmax` | 消除内层 Python 循环，热缓存吞吐 ~2× |
-| 空间召回层 | [candidates.py](../src/path_map/candidates.py), [matcher.py](../src/path_map/matcher.py) | 逐点 `STRtree.query` + 逐边 `point.distance(line)` | 整条轨迹一次批量 `STRtree.query` + C 层向量化 `shapely.distance` | 候选召回 ~5.4×，减少 Python/C 跨界 |
+| 图路由层 | [router.py](../src/path_map/engine/router.py) | NetworkX 纯 Python 单源 Dijkstra + `maxsize=4096` LRU 淘汰抖动（占冷启动 93.4%） | 静态 CSR 稀疏矩阵 + `scipy.sparse.csgraph.dijkstra` + 按索引无淘汰懒缓存 | 单次最短路 ~8.2ms → ~0.21ms（~40×） |
+| 转移评分层 | [edge_dtw.py](../src/path_map/engine/edge_dtw.py) | Viterbi 每层 `M × K` 双重 Python 循环与 `dict.get()` | `_SourceBucket`/`_TargetBucket` 分桶 + NumPy 矩阵广播与 `argmax` | 消除内层 Python 循环，热缓存吞吐 ~2× |
+| 空间召回层 | [candidates.py](../src/path_map/engine/candidates.py), [matcher.py](../src/path_map/matcher.py) | 逐点 `STRtree.query` + 逐边 `point.distance(line)` | 整条轨迹一次批量 `STRtree.query` + C 层向量化 `shapely.distance` | 候选召回 ~5.4×，减少 Python/C 跨界 |
 | 并行跑批层 | [batch.py](../src/path_map/batch.py) | 单进程串行受限于 Python GIL | `ParallelBatchMatcher` 多进程流式池 + 轻量 `spawn` 序列化 + 有界并发窗口 | 8 核稳态吞吐达 ~965 航班/秒 |
 
 ---
@@ -21,7 +21,7 @@
 
 ### 2.1 对偶图最短路：CSR 稀疏矩阵 + Cython Dijkstra + 按索引懒缓存
 
-在 [router.py](../src/path_map/router.py) 中，`DirectedNetworkRouter` 负责在转角剪枝后的有向对偶线图上提供任意两有向边之间的最短路距离与路径回溯。
+在 [router.py](../src/path_map/engine/router.py) 中，`DirectedNetworkRouter` 负责在转角剪枝后的有向对偶线图上提供任意两有向边之间的最短路距离与路径回溯。
 
 **原瓶颈**：
 - 每次缓存未命中均调用 `nx.single_source_dijkstra_path_length()`，纯 Python 字典嵌套与权重回调导致单次耗时 ~8.2ms。
@@ -79,7 +79,7 @@ class DirectedNetworkRouter:
 
 ### 2.2 Viterbi 转移评分：分桶 + NumPy 矩阵向量化
 
-在 [edge_dtw.py](../src/path_map/edge_dtw.py) 中，每一观测层最多包含 32（进港）或 64（出港积状态）个候选状态。
+在 [edge_dtw.py](../src/path_map/engine/edge_dtw.py) 中，每一观测层最多包含 32（进港）或 64（出港积状态）个候选状态。
 
 **原瓶颈**：
 - 对当前层每个目标状态逐一遍历上一层源状态并在 Python 字典中查表，60 条航班即产生近 12 万次转移函数调用。
@@ -122,7 +122,7 @@ def _best_predecessors_matrix(
     return best_scores, best_indices
 ```
 
-出港解码器 `DepartureTransitionStep.best_predecessors()` 利用同一矩阵函数，每层仅执行两次批量评分（`False -> False` 与 `True -> True ∪ flipped(False) -> True`），同时保持 [viterbi.py](../src/path_map/viterbi.py) 通用 `StepScorer[S]` 协议不变。
+出港解码器 `DepartureTransitionStep.best_predecessors()` 利用同一矩阵函数，每层仅执行两次批量评分（`False -> False` 与 `True -> True ∪ flipped(False) -> True`），同时保持 [viterbi.py](../src/path_map/engine/viterbi.py) 通用 `StepScorer[S]` 协议不变。
 
 ---
 
@@ -132,8 +132,8 @@ def _best_predecessors_matrix(
 - 对每个轨迹点分别调用 `STRtree.query(point, ...)`，再在 Python 循环中对每条候选边逐一调用 `point.distance(line)`，产生大量 Python/GEOS 包装器开销。
 
 **现实现**：
-1. [recovery.py](../src/path_map/recovery.py) 的 `project_observations()` 对整条轨迹一次性调用 `pyproj.Transformer.transform(longitude, latitude)` 完成坐标投影。
-2. [candidates.py](../src/path_map/candidates.py) 的 `CandidateIndex.candidates_batch()` 将全部观测点封装为数组，一次性完成批量 `STRtree.query(..., predicate="dwithin")` 与 C 层向量化 `shapely.distance()`，再按观测点分桶排序取 Top-K。单点 `candidates()` 保留供 `get_od()` 短路查找使用。
+1. [recovery.py](../src/path_map/engine/recovery.py) 的 `project_observations()` 对整条轨迹一次性调用 `pyproj.Transformer.transform(longitude, latitude)` 完成坐标投影。
+2. [candidates.py](../src/path_map/engine/candidates.py) 的 `CandidateIndex.candidates_batch()` 将全部观测点封装为数组，一次性完成批量 `STRtree.query(..., predicate="dwithin")` 与 C 层向量化 `shapely.distance()`，再按观测点分桶排序取 Top-K。单点 `candidates()` 保留供 `get_od()` 短路查找使用。
 3. [matcher.py](../src/path_map/matcher.py) 在 `Matcher` 实例生命周期内复用 `CandidateIndex`、`@cached_property` 懒构建的 `_directed_router` 与 `lru_cache` 缓存的 `_runway_boundary`；解码路径直接构造 `Path(..., validate=False)`，跳过已由对偶图拓扑保证的重复校验。
 
 ```python
@@ -181,7 +181,7 @@ class CandidateIndex:
 
 ### 2.4 批量多进程并行：面向 Windows `spawn` 优化的流式进程池
 
-在 [batch.py](../src/path_map/batch.py) 中，`ParallelBatchMatcher` 为 CLI 离线跑批（[batch_matching.py](../src/cli/batch_matching.py)）和工作台后台批量任务（[flight_match_tasks.py](../src/airport_workbench/flight_match_tasks.py)）提供统一的并行执行引擎。
+在 [batch.py](../src/path_map/batch.py) 中，`ParallelBatchMatcher` 为 CLI 离线跑批（[batch_matching.py](../src/cli/batch_matching.py)）和工作台后台批量任务（[flight_match_tasks.py](../src/airport_workbench/flights/match_tasks.py)）提供统一的并行执行引擎。
 
 **关键工程设计**：
 1. **轻量图初始化（规避不可 pickle 字段）**：`AirportGraph` 的 OSM 溯源字段（`source_nodes` / `source_edges`）含只读 `MappingProxyType` 无法直接 pickle，且匹配阶段并不需要。主进程仅向 worker `initializer` 传递 `(airport_graph.graph, airport_graph.projection.srs)`（ZBAA 约 950KB，重建耗时 ~60ms），每个 worker 进程启动时构建一次 `Matcher` 并预热 `_directed_router`，后续跨 chunk 持续复用热 Dijkstra 缓存。

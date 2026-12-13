@@ -19,7 +19,7 @@ From the repository root, with [local settings](../../config.example.toml) in pl
 ```python
 from airport_surface import load_graph
 from cli.settings import load_settings
-from flight.flight_repository import open_flight_database
+from flight import open_flight_database
 from path_map import BatchStats, Matcher, match_batch
 
 settings = load_settings()
@@ -72,24 +72,24 @@ designator.
 | Module | Responsibility |
 |---|---|
 | `models.py` | `MatchConfig` defaults, `FlightOD`, `MapMatchingFailure`, and `MapMatchingError`. |
-| `candidates.py` | Projected edge geometries, `STRtree` spatial index, and vectorized batch candidate recall. |
-| `router.py` | Directed dual line-graph, local tangent turn pruning, CSR Dijkstra distance cache, and lazy `route_tail` reconstruction. |
-| `viterbi.py` | Generic PEP 695 layered Viterbi DP engine (`StepScorer[S]` protocol and `viterbi[S]`). |
-| `edge_dtw.py` | Edge-anchored Dual-Graph DTW scoring, vectorized predecessor evaluation, and arrival/departure decoders. |
+| `engine/candidates.py` | Projected edge geometries, `STRtree` spatial index, and vectorized batch candidate recall. |
+| `engine/router.py` | Directed dual line-graph, local tangent turn pruning, CSR Dijkstra distance cache, and lazy `route_tail` reconstruction. |
+| `engine/viterbi.py` | Generic PEP 695 layered Viterbi DP engine (`StepScorer[S]` protocol and `viterbi[S]`). |
+| `engine/edge_dtw.py` | Edge-anchored Dual-Graph DTW scoring, vectorized predecessor evaluation, and arrival/departure decoders. |
 | `matcher.py` | `Matcher` two-phase orchestration, OD boundary resolution, and `get_od()`. |
-| `recovery.py` | Observation projection and metric point contracts; runway trimming lives on `Path`. |
+| `engine/recovery.py` | Observation projection and metric point contracts; runway trimming lives on `Path`. |
 | `path.py` | `DirectedEdge`, `Path` traversal/geometry/validation, and graph-versioned `PathRecord` serialization. |
 | `batch.py` | Streaming `match_batch()`, multiprocess `ParallelBatchMatcher`, `MatchOutcome`, and `BatchStats`. |
 
 PostgreSQL connection pooling is in [`db/connection.py`](../db/connection.py), and
-flight queries live in [`flight/flight_repository.py`](../flight/flight_repository.py).
+flight queries live in [`flight/database.py`](../flight/database.py).
 The batch runner owns files and console reports. The workbench owns task queues
 and HTTP responses. Both share the same configuration model and summary fields.
 
-Workbench routes are registered in [`airport_workbench/app.py`](../airport_workbench/app.py).
+Workbench routes are registered in [`airport_workbench/flights/application.py`](../airport_workbench/flights/application.py).
 Add SQL-backed query methods to `FlightDatabase`; keep HTTP parameter handling
 and responses in the route. Session-specific matching state is managed by
-[`airport_workbench/flights.py`](../airport_workbench/flights.py).
+[`airport_workbench/flights/`](../airport_workbench/flights/).
 
 ### Reproducible matching
 

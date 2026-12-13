@@ -1,6 +1,6 @@
 # Workbench frontend
 
-Vite bundles the React, TypeScript, and Leaflet frontend. FastAPI provides the
+Vite bundles the React, TypeScript, and deck.gl frontend. FastAPI provides the
 API and serves the production build.
 
 ## Build and run
@@ -30,14 +30,14 @@ adjust the proxy target in `vite.config.ts` for that development session.
 
 The frontend has one React root and one startup path. Startup reads
 `GET /api/state` and composes the interface for the current backend mode. React
-owns the complete document below `#root`; Leaflet is isolated behind `MapView`
+owns the complete document below `#root`; deck.gl is isolated behind `MapView`
 and never owns application state.
 
 | Module | Responsibility |
 |---|---|
 | `app/App.tsx` | Application composition, graph tools, topology, feature details, and mode navigation. |
 | `app/useWorkspaceLayout.ts` | Workspace, rail, main-view and split-view transitions. |
-| `state/workbench/` | Page navigation, owned page-step registrations and root startup/unload lifecycle. |
+| `state/workbench/` | Root startup and unload lifecycle helpers. |
 | `state/editor/` | Selector-based editor tool, feature selection, focus, panels and unsaved state. |
 | `state/routes/` | Route inspection panels and their mutual-exclusion rules. |
 | `state/map/` | Focused Zustand map collections, observation location, shared transitions and named map actions. |
@@ -46,7 +46,7 @@ and never owns application state.
 | `api/workbenchQueries.ts` | Query definitions for the workbench snapshot and match issue collection. |
 | `api/useWorkbenchQueries.ts` | Focused server-data subscriptions, including cluster and issue selections. |
 | `features/graph-editor/useGraphCommands.ts` | Graph mutations, revision synchronization and conflict handling. |
-| `features/map/MapView.tsx` | Leaflet lifecycle and graph rendering; traffic and preview layers live in dedicated hooks. |
+| `features/map/MapView.tsx` | deck.gl viewport lifecycle and graph rendering; traffic and preview layers live in dedicated hooks. |
 | `features/flights/FlightPanel.tsx`, `FlightRow.tsx`, `useFlightPanelController.ts` | Catalogue composition, row presentation and catalogue workflows respectively. |
 | `features/routes/` | Route-library filtering, coverage review, anomaly review, and batch actions. |
 | `domain/properties.ts` and `domain/geometry.ts` | Shared editable-field validation and geometry calculations. |
@@ -60,7 +60,7 @@ coordinate editor selection, navigation, route inspection and map updates withou
 making consumers subscribe to unrelated state. Architecture tests prohibit broad
 store subscriptions and enforce a 500-line limit for every TSX component; the
 oversized-component allowlist is empty. Graph commands belong to the graph
-feature. Leaflet instances and layers stay in refs.
+feature. deck.gl viewport instances and layer refs stay isolated inside map hooks.
 
 Server snapshots belong to TanStack Query. Workbench state has an infinite stale
 time because graph commands explicitly refresh it. Other queries default to a

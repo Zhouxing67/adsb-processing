@@ -1,114 +1,111 @@
-# 主线三：路径匹配运行指南（Batch 与 Workbench）
+# 主线三：路径匹配、人工审校与科研导出指南
 
-本主线是项目的核心任务：从磁盘加载 [主线一](quickstart_airport_surface.md) 产出的机场图（`graph_path`），连接 [主线二](quickstart_data_source.md) 搭建的 PostgreSQL 数据源（`database.dsn`），完成航班地面滑行路径匹配、结果汇总与路径库沉淀。
+本主线从本地加载 [主线一](quickstart_airport_surface.md) 产出的机场图（`graph_path`），连接 [主线二](quickstart_data_source.md) 的 PostgreSQL 业务库（`database.dsn`），完成批量路径匹配、人工审校、路径库管理以及科研成果导出。
 
-> 算法原理见 [匹配算法](path_map.md)；编程接口见 [匹配模块开发指南](../src/path_map/README.md) 与 [路径库模块指南](../src/route_library/README.md)；总览入口见 [快速上手总览](quickstart.md)。
-
-| 子模块 | 入口命令 | 定位与适用场景 |
-|---|---|---|
-| **Batch（离线批处理）** | `uv run adsb match batch` | 离线匹配全部或限量航班，写出本地结果。随后可用 adsb routes import 导入路径库。 |
-| **Workbench（航班工作台）** | `uv run adsb match workbench` | 交互可视化与管理：筛选航班、地图对比轨迹、人工编辑机位、路径库审校与异常归档汇总。 |
+> 算法原理见 [路径匹配算法](path_map.md)；表格巡检细节见 [航班与路径表格巡检](flight_inspection.md)；快捷键见 [工作台快捷键](keyboard_shortcuts.md)。
 
 ---
 
-## 1. 前置检查
+## 1. 离线批量路径匹配（Batch）
 
-确认仓库根目录的 `config.local.toml` 已指向有效的机场图与数据库连接串：
+### 1.1 运行命令与主要参数
 
-```toml
-graph_path = 'data/graphs/zbaa_final.json'
+```powershell
+# 全量匹配进港与离港航班
+.venv\Scripts\adsb.exe match batch
 
-[database]
-dsn = 'postgresql+psycopg://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb'
+# 小规模验证（进、离港各最多 10 条）
+.venv\Scripts\adsb.exe match batch --limit 10
+
+# 中断后续跑（跳过当前 graph_id 下已有匹配结果的航班）
+.venv\Scripts\adsb.exe match batch --resume
 ```
 
-- 若连接远程服务器 PostgreSQL，请先开启 SSH 端口转发（`ssh -L 5432:127.0.0.1:5432 user@server`）。
-- 仅运行 **Batch** 不需要构建前端；使用 **Workbench** 前需先构建浏览器前端：
-  ```powershell
-  pnpm --dir frontend/workbench install --frozen-lockfile
-  pnpm --dir frontend/workbench build
-  ```
+主要命令行参数（均在 `adsb match batch --help` 中定义）：
+
+| 参数 | 说明 |
+|---|---|
+| `--graph <路径>` | 覆盖 `config.local.toml` 中的 `graph_path`。 |
+| `--output <目录>` | 覆盖 `[batch].output_dir`（默认 `outputs/path_map`）。 |
+| `--limit <N>` | 进、离港各自最多处理的航班数；`0` 生成零航班报告；省略为全量。 |
+| `--workers <N>` | 多进程工作数；省略为自动（最多 12），设 `1` 串行运行便于排查。 |
+| `--progress-interval <N>` | 每处理 N 条刷新进度（默认 100，`0` 关闭）。 |
+| `--resume` | 跳过当前 `graph_id` 下在 `public.flight_match_results` 已有记录的航班（含失败记录与旧配置结果）。 |
+
+算法超参数在 `config.local.toml` 的 `[matching]` 节配置，详见 `config.example.toml` 与 [路径匹配算法 §6](path_map.md#6-参数配置与批量执行)。
+
+### 1.2 结果检查、失败状态与重算影响
+
+- **持久化与本地报告**：每条航班的匹配状态（`matched` / `failed`）、有向边序列与诊断信息直接写入 PostgreSQL `public.flight_match_results`；全部完成后按北京时间在 `outputs/path_map/<YYYYMMDD_HHMMSS>/summary.json` 输出汇总（成功率、失败分类、耗时）。
+- **常见失败状态**：缺机位/跑道边界、轨迹点过少、无有效候选边、转角约束下不可达等（详见 [路径匹配算法 §5](path_map.md#5-失败分类与已知限制)）。
+- **重新匹配的影响**：
+  - 工作台普通提交仅跳过正在匹配的航班，以及当前图下配置一致且已成功的航班；强制重算会覆盖旧结果。
+  - **重算会清除对应航班在 `public.flight_match_results` 上与 `route_library` 的旧关联（`route_id`）**，但不会删除 `route_library` 中已审核的路径状态与备注。重算完成后再执行路径库导入即可重新建立关联。请避免同时运行批处理重算与路径库导入。
 
 ---
 
-## 2. Batch：离线批量匹配与路径库入库
+## 2. 路径库生成与维护
 
-### 2.1 运行批量匹配
-
-```powershell
-uv run adsb match batch
-```
-
-- 批处理以只读连接依次处理进港和离港，按 `flight_id` 顺序读取输入。默认按 CPU 数选择 1–12 个工作进程，多进程结果按完成批次写出。默认每处理 100 条刷新进度，传 `--progress-interval 0` 可关闭进度输出；正常匹配失败会记录原因并继续下一条。
-- **小规模快速验证**：可直接传 `--limit 10`（或在 `config.local.toml` 的 `[batch]` 中设置 `limit = 10`；进、离港各最多 10 条；设为 `0` 生成零航班报告；省略则处理全量）。
-
-批处理结果直接持久化写入 PostgreSQL `public.flight_match_results` 表，同时按北京时间在 `outputs/path_map/<YYYYMMDD_HHMMSS>/` 输出本地汇总报告 `summary.json`（包含进港、离港的成功率、失败分类、耗时等统计）。
-
-#### 续跑与重算
-
-- 中断后用 `adsb match batch --resume` 续跑。当前图下已有结果的航班都会跳过，包括失败记录和旧配置的结果。
-- 工作台普通提交只跳过正在匹配的航班，以及当前图下配置相同且匹配成功的航班。强制重算仍会跳过正在匹配的航班。
-- 算法升级不会自动使历史结果失效。要应用新版算法，可在工作台强制重算选定航班，或运行不带 `--resume` 的批处理。
-- 重算会清除对应航班与路径库的旧关联。完成后再导入路径库以重新关联，已审核路径的状态和备注会保留。请避免同时执行导入和重算。
-
-### 2.2 将批处理结果导入路径库（PostgreSQL 持久化）
-
-批处理完成后，从 `public.flight_match_results` 将当前图版本下匹配成功的去重路径导入 `public.route_library`（按 `(graph_id, movement, stand_ref, runway_ref)` 索引）：
+将 `public.flight_match_results` 中当前 `graph_id` 匹配成功的去重路径写入 `public.route_library`：
 
 ```powershell
-# 默认模式：替换当前 graph_id 下旧的 candidate 路径，保留已审校/手动路径
-uv run adsb routes import
+# 默认模式：替换当前 graph_id 下旧的 candidate 路径，保留 verified / rejected / manual 记录
+.venv\Scripts\adsb.exe routes import
 
-# 指定机场图文件或增量追加模式（保留已有 candidate，仅追加新路径）
-uv run adsb routes import --graph data/output/airport_graph.json --append
+# 增量追加模式：保留已有 candidate，仅插入新路径
+.venv\Scripts\adsb.exe routes import --graph data/graphs/zbaa_final.json --append
+
+# 清空指定 graph_id 全部路径（含已审校与手动路径，保留航班匹配结果；不可撤销）
+.venv\Scripts\adsb.exe routes clear --graph data/graphs/zbaa_final.json
 ```
 
-导入器按机场图的 `graph_id` 读取已持久化匹配结果，校验有向边序列并建立关联。导入完成后，命令会输出新增路径数和已有路径数。
-
-清空指定图的全部路径（含已审校和手动路径），保留航班匹配结果和其他图数据：
-
-```powershell
-uv run adsb routes clear --graph data/output/airport_graph.json
-# 脚本中跳过确认
-uv run adsb routes clear --graph data/output/airport_graph.json --yes
-```
-
-`--graph` 必填。命令显示图 ID 和路径数量，默认需确认；删除不可撤销。
+工作台内的「导入路径库」始终采用**增量模式**（保留已有 `candidate`）；清空路径库前建议先备份。
 
 ---
 
-## 3. Workbench：可视化、路径库管理与结果汇总
+## 3. 工作台人工审校与分析
 
-### 3.1 启动航班工作台
+双击 [`启动工作台.bat`](../启动工作台.bat)（或运行 `.venv\Scripts\adsb.exe match workbench`）打开航班工作台。工作台模式下**机场图为只读**。
 
-```powershell
-uv run adsb match workbench
-```
-
-默认自动在浏览器打开 `http://127.0.0.1:8765/`（可通过 `--host` / `--port` / `--no-browser` 或 `config.local.toml` 的 `[workbench]` 调整）。此模式下机场图为**只读**。
-
-### 3.2 核心操作
-
-1. **筛选与汇总**：在「航班」页按航班号/ID、进出港、匹配状态、观测点数、机位、日期起止、验证航班或异常归档筛选（查询与分页直接下推 PostgreSQL 执行）。
-2. **提交匹配任务**：勾选待匹配航班（支持跨页、本页或当前筛选全部结果），点击「匹配所选航班」提交，界面实时展示等待/运行中/成功/失败汇总。
-3. **地图轨迹对比**：将航班加入地图，对比虚线原始 ADS-B 轨迹与实线匹配路径；点击「并排」可同时浏览列表与地图。
-4. **观测详情**：点击「详情」查看按时间排序的观测点（默认每页 100 条），支持单点地图定位及展开全部字段。
-5. **机位人工编辑**：机位列支持行内编辑，保存时在同一事务内更新 `public.flights.stand` 并清理当前图上的旧匹配结果，地图与缓存同步刷新。
-6. **路径库审校与异常归档**：在路径库审校候选路径，在航班面板的「更多筛选」中通过「异常路径」查看匹配成功且已关联驳回路径的航班。异常归档由手工管理。工作台始终增量入库，已有候选路径会保留。CLI 的 `adsb routes import` 默认替换旧候选，传 `--append` 可增量入库。
-
-> 匹配任务队列与临时路径缓存在服务端内存中，关闭浏览器标签页不会中断任务；按 `Ctrl+C` 停止服务时，正在处理的航班会完成、排队任务取消。重启后需重新提交内存匹配任务，但已提交的**机位编辑、路径库审校与异常归档**均已持久化在 PostgreSQL 中。
+- **航班筛选与巡检**：在「航班」页按航班号/ID、进出港、匹配状态、机位、日期范围、观测点数或异常归档筛选（下推 PostgreSQL 分页）。通过表头「巡检航班」或行操作进入**表格巡检**分屏，使用方向键、`PageUp/PageDown`、`C` 定位、`Esc` 展示全部快速核查。
+- **手动地图集合 vs 表格巡检**：
+  - **手动地图集合**由显式加图或 `P` / `Shift+P`（Pin）维护，跨筛选保留；
+  - **表格巡检**仅实时投影当前表格页与暂留行，**不会污染手动地图集合**，退出巡检即恢复原有手动画布（详见 [航班与路径表格巡检](flight_inspection.md)）。
+- **机位编辑与 OD 审校**：
+  - 行内编辑或侧栏批量修改机位时，后端在同一事务内更新 `public.flights.stand`、清理该机位旧补全决定，并清除当前图上的旧匹配结果（需重新匹配）。
+  - **OD 审校**：采纳候选机位/跑道会直接写入 `public.flights` 对应空字段，并在 `od_review` 中记录审校决定与撤销信息；驳回仅记录决定不改写字段。
+- **匹配异常记录**：可将存在问题的航班加入或移出 `public.match_issues`（快捷键 `I`），便于后续集中复核。
+- **路径库审核与轨迹比对**：在路径表或路径巡检中按 `V` 通过、`X` 驳回（`Shift+V/X` 审校并下一条），编辑备注；按 `L` 打开关联支撑航班侧栏，按 `F` 叠加前 5 条支撑航班轨迹进行比对（不隐式加入手动画布）。
 
 ---
 
-## 4. 相关配置项速查（`config.local.toml`）
+## 4. 科研成果导出
 
-| 配置项 | 默认值 | 用途 |
-|---|---|---|
-| `graph_path` | `data/graphs/zbaa_final.json` | 批处理与工作台共用的机场图路径。 |
-| `database.dsn` | 必填 | PostgreSQL 连接串。 |
-| `batch.output_dir` | `outputs/path_map` | 批量匹配报告输出父目录。 |
-| `batch.limit` | 不限制 | 进港与离港各自的航班数上限。 |
-| `workbench.host` / `port` | `127.0.0.1` / `8765` | 航班工作台监听地址与端口。 |
-| `workbench.open_browser` | `true` | 启动时自动打开浏览器。 |
-| `workbench.display_timezone` | `Asia/Shanghai` | 航班目录与日期筛选使用的时区。 |
-| `matching.*` | `MatchConfig` 默认值 | 算法参数，详见 [匹配算法 §6](path_map.md#6-参数配置与批量执行)。 |
+### 4.1 地图导出（SVG / 高分辨率 PNG）
+
+在工作台地图顶部工具栏点击 **「导出图片」**：
+
+- **导出 SVG**：按实际 Mercator 投影输出矢量图（长边逻辑基准 `2400px`），适合论文排版与二次精修。
+- **导出 PNG**：离屏渲染高分辨率位图（默认 2× SVG 尺寸，长边上限 `8192px`），适合报告与演示文稿。
+- **比例尺与图例**：菜单中勾选 **「附带比例尺与图例」** 时，系统按当前导出投影比例与参考纬度计算精确地面比例尺，并根据当前可见内容生成对应语义图例（出现 6 条及以上同向聚合走廊时自动附带对数频次色带）。
+- **多路径展示与聚合走廊**：导出与实时地图共用同一渲染模型。开启「分束」时，1–5 条路径按边错位展开，6 条及以上自动聚合为对数频次热力走廊。
+- **导出内容与当前状态的严格一致性**：导出画面直接取自当前工作台投影，受以下状态共同影响——左侧「图层」开关（滑行道、跑道、跑道接口、机位、机位标号、中间节点、来源边）、「仅显示当前分类」开关、当前表格筛选与巡检投影（或手动地图集合）、逐条显隐/隔离状态以及支撑航班比对选择与高亮。**导出仅在浏览器本地下载文件，不修改数据库或机场图。**
+
+### 4.2 OD 数据导出
+
+- **机场图 OD 字典写入数据库**：运行 `.venv\Scripts\adsb.exe surface export-od` 将当前机场图的机位与跑道编号同步到 `public.airports_od`。
+- **去重机位清单导出 CSV**：在 DataGrip 或 `psql` 中执行 `sql/export/list_distinct_stands.sql` 并将结果导出为 CSV。
+
+---
+
+## 5. 持久化操作与备份建议速查
+
+| 操作 | 修改内容与保存位置 | 是否覆盖已有结果 | 能否撤销 / 恢复 | 建议先备份？ |
+|---|---|---|---|---|
+| 批量匹配（`match batch` / 工作台提交） | 写入 `public.flight_match_results`；批处理另写 `outputs/path_map/.../summary.json` | 不带 `--resume` 或强制重算会覆盖旧匹配并清除 `route_id` 关联 | 不可直接撤销，但可重跑或从备份恢复 | 全量重算前建议备份 |
+| 导入路径库（`routes import` / 工作台导入） | 写入 `public.route_library` 并更新匹配结果 `route_id` | CLI 默认替换旧 `candidate`（保留已审校/手动）；`--append` 与工作台仅增量追加 | 新增可清理，已替换的 `candidate` 需重导 | 常规导入无需；重大换图前建议备份 |
+| 清空路径库（`routes clear` / 页面清空） | 删除指定 `graph_id` 在 `public.route_library` 的**全部**路径 | **是（含 `verified`/`rejected`/`manual` 与备注）** | **不可撤销**，只能从备份恢复 | **必须先备份** |
+| 机位人工编辑 | 更新 `public.flights.stand`、`od_review`，并清除当前图旧匹配结果 | 覆盖该航班旧机位与旧匹配 | 不可自动撤销（需手工改回并重匹配） | 批量修改机位前建议备份 |
+| OD 候选采纳 / 驳回 | 采纳写入 `public.flights` 空字段并记入 `od_review` | 仅填充空字段 | 支持在界面撤销采纳 | 否（单步可撤） |
+| 路径审核状态 / 备注 / 异常归档 | 更新 `public.route_library` 或 `public.match_issues` | 更新当前记录状态或备注 | 可在界面重新修改 | 阶段性审校完成后及时备份 |
+| 地图 SVG / PNG 导出 | 浏览器下载到本地文件 | 否 | 不涉及库内数据 | 否 |

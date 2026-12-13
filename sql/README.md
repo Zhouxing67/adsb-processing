@@ -7,6 +7,8 @@
 | 路径 | 用途 |
 |---|---|
 | `schema/create_core_tables.sql` | 核心业务表显式 DDL（单一事实来源：`flights`、`adsb_observations`、`ingest_batches`、`route_library`、`flight_match_results`、`match_issues`、`airports_od`）。 |
+| `schema/create_recovery_database.sql` | `adsb backup restore` 创建隔离恢复库时使用的可信 DDL 模板。 |
+| `schema/migrate_od_completion.sql` | 历史 OD 补全视图迁移脚本（幂等，将旧视图已采纳值回填至 `flights` 并移除旧视图）。 |
 | `analysis/analyze_surface_thresholds.sql` | 只读查询地速、高度分布和各阈值的保留率。 |
 | `maintenance/prune_surface_observations.sql` | 全库删除超阈值观测，再删除有效点少于 6 个的航班及其观测，默认提交。 |
 | `export/list_distinct_stands.sql` | 查询去重机位清单，结果可导出为 CSV。 |
