@@ -1,7 +1,7 @@
 import type { LayerSettings } from '@/features/surface/Inspector';
 import type { MainView } from '@/state/workbench/types';
 import type { DragEvent } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 type SelectView = (view: MainView) => void;
 interface WorkspaceLayoutOptions {
@@ -26,7 +26,6 @@ export function useWorkspaceLayout({ topologyOpen, hasRightContext }: WorkspaceL
     spreadRoutes: true,
     colorByCluster: false,
   });
-  const workspaceRef = useRef<HTMLElement>(null);
 
   const showRightRail = rightOpen && hasRightContext;
   const shellLeft = leftOpen;
@@ -41,7 +40,7 @@ export function useWorkspaceLayout({ topologyOpen, hasRightContext }: WorkspaceL
   useEffect(() => { if (topologyOpen) setLeftOpen(true); }, [topologyOpen]);
   useEffect(() => { setRightOpen(hasRightContext); }, [hasRightContext]);
   return { zoomLocked, setZoomLocked, leftOpen, setLeftOpen, rightOpen, setRightOpen,
-    layers, setLayers, workspaceRef, showRightRail, shellLeft, gridTemplateColumns };
+    layers, setLayers, showRightRail, shellLeft, gridTemplateColumns };
 }
 
 export function useGraphWorkspaceLayout(options: WorkspaceLayoutOptions) {

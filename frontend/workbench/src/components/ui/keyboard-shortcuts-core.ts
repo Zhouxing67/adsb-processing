@@ -26,7 +26,7 @@ export interface KeyboardShortcutBinding {
   onTrigger(event: KeyboardEvent): void;
 }
 
-export interface ShortcutRegistration {
+interface ShortcutRegistration {
   id: number;
   scope: ShortcutScope;
   contexts?: readonly string[];
@@ -41,7 +41,7 @@ const SCOPE_PRIORITY: Record<ShortcutScope, number> = {
   global: 0,
 };
 
-export interface ShortcutKeyEventLike {
+interface ShortcutKeyEventLike {
   key: string;
   ctrlKey: boolean;
   metaKey: boolean;
@@ -67,12 +67,12 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return false;
 }
 
-export function isInsideModalDialog(target: EventTarget | null): boolean {
+function isInsideModalDialog(target: EventTarget | null): boolean {
   if (!isElementLike(target) || typeof target.closest !== 'function') return false;
   return Boolean(target.closest('[role="dialog"], [role="alertdialog"]'));
 }
 
-export function isButtonTarget(target: EventTarget | null): boolean {
+function isButtonTarget(target: EventTarget | null): boolean {
   if (!isElementLike(target)) return false;
   if (target.tagName === 'BUTTON') return true;
   return typeof target.closest === 'function' && Boolean(target.closest('button'));
@@ -104,7 +104,6 @@ export class ShortcutRegistry {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getVersion = () => this.version;
   setContext(context: string) { if (this.context !== context) { this.context = context; this.refresh(); } }
-  getContext = () => this.context;
   refresh() {
     const signature = JSON.stringify([this.context, this.orderedEntries().map(entry => [entry.scope, entry.contexts,
       entry.getBindings().map(binding => [binding.id, binding.key, binding.mod, binding.alt, binding.shift, binding.label, binding.category, binding.enabled, binding.repeat])])]);

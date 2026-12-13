@@ -114,7 +114,7 @@ export const ROUTE_ANOMALY_LABELS: Record<string, string> = {
   invalid_reversal: '异常折返',
 };
 
-export const STAND_CLUSTER_COLORS = [
+const STAND_CLUSTER_COLORS = [
   '#147a6e',
   '#c86428',
   '#be185d',

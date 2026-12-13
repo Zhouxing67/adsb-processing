@@ -13,10 +13,6 @@ export function Empty({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
   );
 }
 
-export function EmptyTitle({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn('m-0 text-[13px] font-medium text-foreground', className)} {...props} />;
-}
-
 export function EmptyDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
   return <p className={cn('m-0 text-xs text-muted-foreground', className)} {...props} />;
 }

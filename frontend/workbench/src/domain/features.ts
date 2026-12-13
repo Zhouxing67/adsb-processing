@@ -50,7 +50,7 @@ export function isSameEdge(
   );
 }
 
-export function edgeCanonicalKey(edge: Pick<EdgeIdentity, 'u' | 'v' | 'key'>): string {
+function edgeCanonicalKey(edge: Pick<EdgeIdentity, 'u' | 'v' | 'key'>): string {
   const [a, b] = edge.u <= edge.v ? [edge.u, edge.v] : [edge.v, edge.u];
   return `${a}\0${b}\0${edge.key}`;
 }

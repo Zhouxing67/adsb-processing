@@ -31,7 +31,7 @@ export function canonicalSegmentKey(coordinates: ReadonlyArray<LngLat>): { key: 
   return a <= b ? { key: `${a}|${b}`, reversed: false } : { key: `${b}|${a}`, reversed: true };
 }
 
-export interface PolylineOffsetOptions {
+interface PolylineOffsetOptions {
   /** Signed left-normal offset in meters along the travel direction of the segment. */
   offsetMeters: number;
   /** Optional explicit start point override (e.g. miter join with previous shared edge). */
@@ -185,13 +185,13 @@ export function offsetPolylineSegment(
   });
 }
 
-export interface ConnectedEdgeAngleInput {
+interface ConnectedEdgeAngleInput {
   u: string;
   v: string;
   coordinates: ReadonlyArray<LngLat>;
 }
 
-export interface ConnectedEdgeAngleResult {
+interface ConnectedEdgeAngleResult {
   sharedNodeId: string;
   interiorDegrees: number;
   turnDegrees: number;

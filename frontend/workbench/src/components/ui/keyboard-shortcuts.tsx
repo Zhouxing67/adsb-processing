@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { globalShortcutRegistry } from './keyboard-shortcuts-core';
 import type { KeyboardShortcutBinding, ShortcutScope } from './keyboard-shortcuts-core';
 
-export type { KeyboardShortcutBinding, ShortcutScope } from './keyboard-shortcuts-core';
+export type { KeyboardShortcutBinding } from './keyboard-shortcuts-core';
 
 let listenerAttached = false;
 
@@ -31,7 +31,7 @@ function syncGlobalListener() {
   }
 }
 
-export interface UseKeyboardShortcutsOptions {
+interface UseKeyboardShortcutsOptions {
   enabled?: boolean;
   scope?: ShortcutScope;
   contexts?: readonly string[];
@@ -57,17 +57,4 @@ export function useKeyboardShortcuts(
     };
   }, [enabled, scope, contextsKey]);
   useEffect(() => { globalShortcutRegistry.refresh(); });
-}
-
-interface KeyboardShortcutsProps {
-  enabled?: boolean;
-  scope?: ShortcutScope;
-  contexts?: readonly string[];
-  bindings: KeyboardShortcutBinding[];
-}
-
-/** Declarative shared keyboard-shortcut listener component. */
-export function KeyboardShortcuts({ enabled = true, scope = 'global', contexts, bindings }: KeyboardShortcutsProps) {
-  useKeyboardShortcuts(bindings, { enabled, scope, contexts });
-  return null;
 }

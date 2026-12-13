@@ -28,7 +28,7 @@ export function WorkspaceShell({ layout, hasRightContext, headerActions, hasUnsa
       hasUnsavedChanges={hasUnsavedChanges} actions={headerActions}
       onLeft={() => layout.setLeftOpen(value => !value)} onRight={() => layout.setRightOpen(value => !value)} />
     {left}
-    <main ref={layout.workspaceRef} className={cn('workspace relative z-[1] row-start-2 min-h-0 min-w-0',
+    <main className={cn('workspace relative z-[1] row-start-2 min-h-0 min-w-0',
       shellLeft ? 'col-start-2' : 'col-start-1', splitterResizing && 'splitter-resizing')}
       {...mainInteractions}>
       {children}

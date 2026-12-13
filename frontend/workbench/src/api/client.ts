@@ -1,7 +1,7 @@
 import type { BatchRouteReviewResponse, CompactRouteBatchResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, FlightGeometryBatchResponse, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
 import type { components as Api, paths as Paths, operations as Operations } from './generated/workbench';
 
-export type ApiErrorDetail = Api['schemas']['ErrorDetail'];
+type ApiErrorDetail = Api['schemas']['ErrorDetail'];
 type PostOperation<P extends keyof Paths> = Paths[P] extends { post: infer Operation } ? Operation : never;
 type PostRequest<P extends keyof Paths> = PostOperation<P> extends {
   requestBody: { content: { 'application/json': infer Body } };
@@ -39,7 +39,7 @@ function errorDetail(value: unknown): ApiErrorDetail | undefined {
   if (typeof detail.code !== 'string' || typeof detail.message !== 'string' || !detail.context || typeof detail.context !== 'object') return undefined;
   return detail as ApiErrorDetail;
 }
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (response.status === 204) return undefined as T;
   const payload = await response.json().catch(() => null) as { detail?: unknown } | null;

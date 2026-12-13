@@ -7,7 +7,7 @@ interface GeometryFeatureCollection {
   }>;
 }
 
-export type CompactEdgeTuple = [string, string, number];
+type CompactEdgeTuple = [string, string, number];
 
 export interface EdgeFeatureLike {
   geometry: {
@@ -25,7 +25,7 @@ export interface EdgeCollectionLike {
   features: ReadonlyArray<EdgeFeatureLike>;
 }
 
-export interface NodeFeatureLike {
+interface NodeFeatureLike {
   geometry: {
     type: 'Point';
     coordinates: [number, number];
@@ -41,7 +41,7 @@ export interface NodeCollectionLike {
 
 export type EdgeGeometryIndex = Map<string, Array<[number, number]>>;
 
-export function directedEdgeKey(u: string | number, v: string | number, key: number): string {
+function directedEdgeKey(u: string | number, v: string | number, key: number): string {
   return `${String(u)}|${String(v)}|${key}`;
 }
 

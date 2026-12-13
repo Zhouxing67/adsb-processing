@@ -8,9 +8,9 @@ export interface LabelCandidate extends LabelPoint {
   priority: number;
   required: boolean;
 }
-export interface LabelPlacement extends LabelCandidate { box: LabelRect; corner: number; leader: boolean }
+interface LabelPlacement extends LabelCandidate { box: LabelRect; corner: number; leader: boolean }
 export interface LabelSegment { from: [number, number]; to: [number, number] }
-export interface LabelLayoutOptions {
+interface LabelLayoutOptions {
   width: number; height: number; gap: number; pointGap: number;
   points: LabelPoint[]; segments: LabelSegment[]; background: LabelRect[];
   previous?: ReadonlyMap<string, number>;

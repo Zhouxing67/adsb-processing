@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type MapCategory = 'flights' | 'routes' | 'layers';
+type MapCategory = 'flights' | 'routes' | 'layers';
 
 interface MapViewState {
   category: MapCategory;

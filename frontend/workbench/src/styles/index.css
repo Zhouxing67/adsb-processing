@@ -9,7 +9,6 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
-  --color-input: var(--input);
   --color-ring: var(--ring);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
@@ -23,7 +22,6 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
-  --color-brand-red: var(--brand-red);
   --color-accent-amber: var(--accent-amber);
   --color-accent-teal: var(--accent-teal);
   --color-border-strong: var(--border-strong);
@@ -42,11 +40,9 @@
   --radius-sm: var(--radius-small);
   --radius-md: var(--radius-control);
   --radius-lg: var(--radius-surface);
-  --radius-xl: calc(var(--radius) + 4px);
 }
 
 :root {
-  --radius: 0.5rem;
   --radius-small: 4px;
   --radius-control: 6px;
   --radius-item: 6px;
@@ -97,10 +93,8 @@
   --border: #e2e8f0;
   --border-strong: #cbd5e1;
   --surface-hover: #e2e8f0;
-  --input: #e2e8f0;
   --ring: var(--primary);
   --canvas: #eef2f6;
-  --brand-red: #b91c1c;
   --status-success: var(--accent-teal);
   --status-success-soft: #f0f6f5;
   --status-success-border: #c5deda;

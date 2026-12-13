@@ -2,7 +2,6 @@ import type { components as Api } from './generated/workbench';
 
 export type PointGeometry = Api['schemas']['PointGeometry'];
 export type LineGeometry = Api['schemas']['LineStringGeometry'];
-export type GeoJsonFeatureCollection = Api['schemas']['GeoJsonFeatureCollection'];
 export interface GeoFeature<G, P = Record<string, unknown>> { type: 'Feature'; geometry: G; properties: P }
 
 export type ODCandidate = Api['schemas']['ODCandidate'];
@@ -13,7 +12,6 @@ export type NodeProperties = Api['schemas']['NodeProperties'];
 export type EdgeProperties = Api['schemas']['EdgeProperties'];
 export type SourceEdgeFeature = Api['schemas']['SourceEdgeFeature'];
 export type SourceEdgeFeatureCollection = Api['schemas']['SourceEdgeFeatureCollection'];
-export type SourceEdgesResponse = Api['schemas']['SourceEdgesResponse'];
 export type DeriveSourcePreview = Api['schemas']['DeriveSourcePreviewResponse'];
 export type DeriveEndpointPreview = Api['schemas']['DeriveEndpointPreviewResponse'];
 export type DeriveEndpointSpec = Api['schemas']['DeriveEndpointSpecRequest'];

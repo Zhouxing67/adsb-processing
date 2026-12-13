@@ -53,7 +53,7 @@ export type MapLayerAction =
   | { type: 'fit-map-routes'; preserveView?: boolean }
   | { type: 'toggle-map-routes-group' };
 
-export interface MapHoverTarget {
+interface MapHoverTarget {
   kind: 'flight' | 'route';
   key: string;
 }
