@@ -580,7 +580,17 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
         wb.match_tasks.active_keys = frozenset()
         assert wb.backfill(tokens, "runway") == 1
         assert wb.backfill(tokens, "both") == 0
-        assert repo.get_by_keys(graph, keys) == before
+        after = repo.get_by_keys(graph, keys)
+        from dataclasses import replace
+
+        assert {k: replace(v, diagnostics=None) for k, v in after.items()} == {
+            k: replace(v, diagnostics=None) for k, v in before.items()
+        }
+        assert after[keys[1]].diagnostics["phase1_result"] == "accepted"  # type: ignore[index]
+        assert after[keys[1]].diagnostics["conflicts"] == []  # type: ignore[index]
+        assert after[keys[2]].diagnostics["conflicts"] == ["runway"]  # type: ignore[index]
+        assert after[keys[3]].diagnostics == before[keys[3]].diagnostics
+        assert after[keys[0]].diagnostics["conflicts"] == ["stand"]  # type: ignore[index]
         with wb.flight_database.postgres.session() as session:
             rows = session.execute(text(
                 "SELECT flight_id,stand,org_runway,dst_runway FROM public.flights "

@@ -35,8 +35,12 @@ function useBackfill() {
       if (updated) throw new Error(`已回填 ${updated} 班，剩余批次请刷新核对`, { cause: error });
       throw error;
     } finally {
-      await Promise.all([flightQueryKeys.catalogues(), flightQueryKeys.details(), flightQueryKeys.od()]
-        .map(queryKey => client.invalidateQueries({ queryKey })));
+      await Promise.all([
+        flightQueryKeys.catalogues(),
+        flightQueryKeys.details(),
+        flightQueryKeys.geometries(),
+        flightQueryKeys.od(),
+      ].map(queryKey => client.invalidateQueries({ queryKey })));
     }
   };
 }

@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import and_, select, tuple_
 
@@ -15,6 +15,41 @@ from .tables import FlightMatchResultRow as Match
 from .tables import FlightRow
 
 type ODField = Literal["stand", "runway", "both"]
+
+
+def reconcile_backfill_diagnostics(
+    diagnostics: Mapping[str, Any] | None,
+    *,
+    stand: str | None,
+    runway: str | None,
+    fallback_stand: str | None = None,
+    fallback_runway: str | None = None,
+) -> dict[str, Any] | None:
+    """Re-evaluate endpoint conflict diagnostics against updated flight labels."""
+    if diagnostics is None:
+        return None
+    evidence = dict(diagnostics)
+    phase1 = evidence.get("phase1_result")
+    if phase1 == "incomplete_od":
+        evidence["reported_stand"] = stand
+        evidence["reported_runway"] = runway
+        return evidence
+    if phase1 not in ("accepted", "label_conflict"):
+        return evidence
+    decoded_stand = evidence.get("stand") or fallback_stand
+    decoded_runways = evidence.get("runways") or tuple(
+        part.strip() for part in str(fallback_runway or "").upper().split("/") if part.strip()
+    )
+    conflicts: list[str] = []
+    if stand and stand != decoded_stand:
+        conflicts.append("stand")
+    if runway and runway not in decoded_runways:
+        conflicts.append("runway")
+    evidence["reported_stand"] = stand
+    evidence["reported_runway"] = runway
+    evidence["conflicts"] = conflicts
+    evidence["phase1_result"] = "label_conflict" if conflicts else "accepted"
+    return evidence
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,5 +163,14 @@ class ODBackfill:
                     if flight.od_review:
                         flight.od_review = history
                     flight.updated_at = datetime.now(UTC)
+                    if match.diagnostics is not None:
+                        final_runway = flight.org_runway if departure else flight.dst_runway
+                        match.diagnostics = reconcile_backfill_diagnostics(
+                            match.diagnostics,
+                            stand=flight.stand,
+                            runway=final_runway,
+                            fallback_stand=match.stand_ref,
+                            fallback_runway=match.runway_ref,
+                        )
                     updated += 1
         return updated
