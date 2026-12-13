@@ -18,6 +18,16 @@ from cli import doctor as doctor_mod
 runner = CliRunner()
 
 
+def test_invalid_dsn_scheme_never_echoes_credentials(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.local.toml").write_text(
+        "[database]\ndsn='postgre://user:SECRET@localhost/live'\n"
+    )
+    result, settings = doctor_mod.check_config()
+    assert settings is None and result.status == "fail"
+    assert "SECRET" not in result.detail
+
+
 def _write_minimal_graph(path: Path) -> None:
     import networkx as nx
     from pyproj import Proj

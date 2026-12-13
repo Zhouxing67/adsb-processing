@@ -27,7 +27,7 @@ def normalize_postgres_dsn(dsn: str) -> str:
         return "postgresql+psycopg://" + cleaned.removeprefix("postgresql://")
     if cleaned.startswith("postgres://"):
         return "postgresql+psycopg://" + cleaned.removeprefix("postgres://")
-    raise ValueError(f"Unsupported database DSN scheme (expected postgresql://): {dsn!r}")
+    raise ValueError("Unsupported database DSN scheme (expected postgresql://)")
 
 
 class ConnectionProvider(Protocol):
