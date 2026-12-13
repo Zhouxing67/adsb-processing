@@ -9,6 +9,14 @@ import { useMemo } from 'react';
 
 type EdgeFeature = GeoFeature<LineGeometry, EdgeProperties>;
 
+function clusterContextOverlays(edges: readonly EdgeFeature[]): MapPreviewLine[] {
+  return edges.map(edge => ({
+    geometry: edge.geometry,
+    color: MAP_OVERLAY_COLORS.clusterContext,
+    emphasis: false,
+  }));
+}
+
 interface UseStandFocusActionsOptions {
   state: WorkbenchState | null;
   onShowMap?(): void;
@@ -46,11 +54,7 @@ export function useStandFocusActions({
   const clusterHighlightOverlays: MapPreviewLine[] = useMemo(() => {
     if (!reviewedCluster || reviewedClusterEdges.length === 0) return [];
     const selectedEdge = selectedFeature && !isNodeFeature(selectedFeature) ? selectedFeature : null;
-    const overlays: MapPreviewLine[] = reviewedClusterEdges.map(edge => ({
-      geometry: edge.geometry,
-      color: MAP_OVERLAY_COLORS.clusterContext,
-      emphasis: false,
-    }));
+    const overlays = clusterContextOverlays(reviewedClusterEdges);
     if (selectedEdge && reviewedClusterEdges.some(edge => isSameEdge(edge.properties, selectedEdge.properties))) {
       overlays.push({
         geometry: selectedEdge.geometry,
@@ -62,13 +66,7 @@ export function useStandFocusActions({
   }, [reviewedCluster, reviewedClusterEdges, selectedFeature]);
 
   const focusEdgesOnMap = (matchedEdges: EdgeFeature[], statusText: string) => {
-    setMapHighlight({
-      overlays: matchedEdges.map(edge => ({
-        geometry: edge.geometry,
-        color: MAP_OVERLAY_COLORS.clusterContext,
-        emphasis: false,
-      })),
-    });
+    setMapHighlight({ overlays: clusterContextOverlays(matchedEdges) });
     if (matchedEdges.length > 0) {
       surfaceBrowseActions.selectFeature({ value: matchedEdges[0], focus: true });
       onShowMap?.();
@@ -92,13 +90,7 @@ export function useStandFocusActions({
     const cluster = (state.stand_clusters ?? []).find(item => item.c_id === clusterId);
     if (!cluster) return;
     const matched = matchClusterEdges(state.edges.features, cluster);
-    setMapHighlight({
-      overlays: matched.map(edge => ({
-        geometry: edge.geometry,
-        color: MAP_OVERLAY_COLORS.clusterContext,
-        emphasis: false,
-      })),
-    });
+    setMapHighlight({ overlays: clusterContextOverlays(matched) });
     if (matched.length > 0) {
       surfaceBrowseActions.focusFeature(matched[0]);
       onShowMap?.();

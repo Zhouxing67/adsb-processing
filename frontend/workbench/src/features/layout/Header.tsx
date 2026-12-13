@@ -17,8 +17,7 @@ interface HeaderProps {
 }
 
 export function Header({ hasUnsavedChanges = false, actions, leftOpen, rightOpen, showRightToggle = true, onLeft, onRight }: HeaderProps) {
-  const workbenchState = useWorkbenchState();
-  const state = workbenchState;
+  const state = useWorkbenchState();
   return (
     <header className="relative z-[1200] col-span-full row-start-1 flex h-14 items-center gap-2.5 border-b border-border bg-background px-4">
       <IconActionButton

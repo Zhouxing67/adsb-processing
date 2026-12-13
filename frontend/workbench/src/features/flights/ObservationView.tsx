@@ -6,6 +6,7 @@ import { ArrowLeft, Trash } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { formatFlightLabel } from '@/domain/features';
 import { MATCH_CONFLICT_LABELS, MATCH_FALLBACK_LABELS, MATCH_STAGE_LABELS } from '@/domain/palette';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Badge } from '@/components/ui/badge';
@@ -114,7 +115,7 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
         </Button>
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <h2 className="m-0 truncate text-[15px] font-semibold text-foreground">
-            {current.summary.flight_number || current.summary.flight_id}
+            {formatFlightLabel(current.summary)}
           </h2>
           <span className="text-xs text-muted-foreground tabular-nums">{current.observation_total} 个观测点</span>
         </div>

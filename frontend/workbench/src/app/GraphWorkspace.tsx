@@ -1,7 +1,7 @@
 import { useGraphWorkspaceLayout } from './useWorkspaceLayout';
 import { useEffect } from 'react';
 import { globalShortcutRegistry } from '@/components/ui/keyboard-shortcuts-core';
-import { Spinner } from '@/components/ui/spinner';
+import { LoadingOverlay } from '@/components/ui/workbench-shell';
 import { GraphLeftRail } from '@/features/graph-editor/GraphLeftRail';
 import { GraphHeaderActions } from '@/features/graph-editor/GraphHeaderActions';
 import { useGraphCommands, useGraphBusy } from '@/features/graph-editor/useGraphCommands';
@@ -53,7 +53,7 @@ export function GraphWorkspace() {
         onFocusClusterEdge={surfaceBrowseActions.focusFeature} onCloseClusterReview={() => focus.handleReviewCluster(null)}
         />}
       footer={<GraphStatusBar />}
-      overlay={busy && <div className="absolute inset-0 z-[1500] grid cursor-wait place-items-center bg-background/35"><Spinner className="h-7 w-7" /></div>}>
+      overlay={busy && <LoadingOverlay className="z-[1500] cursor-wait bg-background/35" />}>
       <GraphMapPane active state={state} layers={layout.layers} showSourceEdges={showSourceEdges} sourceEdges={sourceEdges}
         graphEditing={layout.graphEditing} zoomLocked={layout.zoomLocked} angleEdges={topology.angleEdges}
         highlightOverlays={highlightOverlays} suppressIncidentHighlight={Boolean(topology.mapHighlight.suppressIncident)}

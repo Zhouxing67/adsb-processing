@@ -183,7 +183,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
           onAddSelectedToMap={ctrl.addSelectedToMap}
           onRemoveSelectedFromMap={ctrl.removeSelectedFromMap}
           onCancelAddToMap={batch.cancelAddToMap}
-          onDetectSelectedAnomalies={() => void ctrl.detectSelectedAnomalies()}
+          onDetectSelectedAnomalies={ctrl.detectSelectedAnomalies}
           onBatchReview={ctrl.applyBatchReview}
         />
       )}

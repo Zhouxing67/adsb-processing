@@ -41,12 +41,11 @@ interface FeatureDetailsProps {
 }
 
 export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) {
-  const selectedFeature = useSurfaceBrowseStore(store => store.selected);
+  const feature = useSurfaceBrowseStore(store => store.selected);
   const detailsOpen = useSurfaceBrowseStore(store => store.detailsOpen);
   const workbenchState = useWorkbenchState();
   const editing = useSurfaceEditing();
   const graphBusy = editing?.busy ?? false;
-  const feature = selectedFeature;
   const attributes = feature?.properties.editable_attributes ?? {};
   const [aeroway, setAeroway] = useState('');
   const [name, setName] = useState('');

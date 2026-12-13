@@ -79,16 +79,12 @@ export function useFlightSession() {
     setMatchRun('');
   }, []);
 
-  const handleError = useCallback((message: string) => {
-    showError(message);
-  }, []);
-
   useMatchPolling({
     matchRun,
     onProgress: setProgress,
     onComplete: handleComplete,
     onStop: handleStop,
-    onError: handleError,
+    onError: showError,
   });
 
   return {

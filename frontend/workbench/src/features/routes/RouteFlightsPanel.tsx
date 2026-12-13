@@ -114,29 +114,34 @@ function RouteFlightsCatalogue({
     return ready;
   };
 
-  const handleOverlayTop = async () => {
+  const handleOverlayTop = () => {
     if (!route || !data?.total) return;
-    await toggleTopFlights(routeId);
+    toggleTopFlights(routeId);
   };
 
-  const selectFlight = async (item: FlightItem) => {
+  const selectFlight = (item: FlightItem) => {
     routeInspectionActions.selectComparisonFlight(item.flight_key);
-    if (!comparisonFlightKeys.includes(item.flight_key)) await toggleSingleFlight(routeId, item);
+    if (!comparisonFlightKeys.includes(item.flight_key)) toggleSingleFlight(routeId, item);
   };
   const pinFlight = async (item: FlightItem) => {
     setPinning(item.flight_key);
     try {
       const value = await loadFlight({ ...item, label: formatFlightLabel(item) });
       if (!useMapLayerStore.getState().flightsLayer.entries.has(item.flight_key)) mapActions.setFlight({ key: item.flight_key, value });
-    } catch (error) { showError(error instanceof Error ? error.message : String(error)); }
-    finally { setPinning(null); }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        showError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      setPinning(current => (current === item.flight_key ? null : current));
+    }
   };
-  const handleToggleFlight = async (item: FlightItem) => {
-    await toggleSingleFlight(routeId, item);
+  const handleToggleFlight = (item: FlightItem) => {
+    toggleSingleFlight(routeId, item);
   };
 
   useKeyboardShortcuts([
-    shortcut('compare', () => void handleOverlayTop(), !batchLoading && Boolean(data?.total)),
+    shortcut('compare', handleOverlayTop, !batchLoading && Boolean(data?.total)),
     shortcut('related', onClose),
   ], { scope: 'inspection', contexts: ['route-flights'] });
 

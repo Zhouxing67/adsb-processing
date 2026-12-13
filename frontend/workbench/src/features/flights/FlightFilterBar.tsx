@@ -79,14 +79,17 @@ interface FlightFilterBarProps {
   onRefresh?(): void;
 }
 
-function draftWithDatasetBounds(filters: FlightFilters, catalogue: FlightCatalogue | null): DraftFilters {
+function draftWithDatasetBounds(
+  filters: FlightFilters,
+  datasetMaxPoints: number | null,
+  datasetMinDate: string,
+  datasetMaxDate: string,
+): DraftFilters {
   const next = toFlightDraft(filters);
-  if (catalogue) {
-    if (next.maximum === '') next.maximum = String(catalogue.dataset_max_points);
-    if (!next.start && !next.end && catalogue.dataset_min_date && catalogue.dataset_max_date) {
-      next.start = catalogue.dataset_min_date;
-      next.end = catalogue.dataset_max_date;
-    }
+  if (next.maximum === '' && datasetMaxPoints !== null) next.maximum = String(datasetMaxPoints);
+  if (!next.start && !next.end && datasetMinDate && datasetMaxDate) {
+    next.start = datasetMinDate;
+    next.end = datasetMaxDate;
   }
   return next;
 }
@@ -104,24 +107,17 @@ export const FlightFilterBar = memo(function FlightFilterBar({
   onReset,
   onRefresh,
 }: FlightFilterBarProps) {
-  const [draft, setDraft] = useState<DraftFilters>(() => draftWithDatasetBounds(filters, catalogue));
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [datePickerOpen, setDatePickerOpen] = useState(false);
-
   const datasetMaxPoints = catalogue?.dataset_max_points ?? null;
   const datasetMinDate = catalogue?.dataset_min_date ?? '';
   const datasetMaxDate = catalogue?.dataset_max_date ?? '';
+  const [draft, setDraft] = useState<DraftFilters>(() =>
+    draftWithDatasetBounds(filters, datasetMaxPoints, datasetMinDate, datasetMaxDate),
+  );
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
 
   useEffect(() => {
-    setDraft(() => {
-      const next = toFlightDraft(filters);
-      if (next.maximum === '' && datasetMaxPoints !== null) next.maximum = String(datasetMaxPoints);
-      if (!next.start && !next.end && datasetMinDate && datasetMaxDate) {
-        next.start = datasetMinDate;
-        next.end = datasetMaxDate;
-      }
-      return next;
-    });
+    setDraft(draftWithDatasetBounds(filters, datasetMaxPoints, datasetMinDate, datasetMaxDate));
   }, [filters, datasetMaxPoints, datasetMinDate, datasetMaxDate]);
 
   const handleValidateAndApply = () => {

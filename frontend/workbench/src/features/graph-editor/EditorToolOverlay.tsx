@@ -1,7 +1,7 @@
 import { useGraphBusy } from '@/features/graph-editor/useGraphCommands';
 import { useEditorStore } from '@/state/editor/useEditorStore';
 import { PlusCircle, Selection as SquareDashedMousePointer } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import type { EdgeIdentity, NodeId, StandCluster } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
@@ -69,12 +69,6 @@ export function EditorToolOverlay({
   const targetStillExists =
     targetClusterId !== '' && standClusters.some(cluster => String(cluster.c_id) === targetClusterId);
   const effectiveTargetClusterId = targetStillExists ? targetClusterId : '';
-
-  useEffect(() => {
-    if (targetClusterId !== '' && !targetStillExists) {
-      setTargetClusterId('');
-    }
-  }, [targetClusterId, targetStillExists]);
 
   if (editorTool !== 'collapse' && editorTool !== 'draw' && editorTool !== 'cluster') return null;
 

@@ -48,6 +48,11 @@ export const FlightPanel = memo(function FlightPanel({
   const editableStandOptions = catalogue?.graph_stand_options?.length
     ? catalogue.graph_stand_options
     : (catalogue?.stand_options ?? []);
+  const toggleSelectPage = () => {
+    const keys = (catalogue?.items ?? []).map(item => item.flight_key);
+    if (!keys.length) return;
+    (allPageSelected ? matchSelectionActions.removeSelection : matchSelectionActions.mergeSelection)(keys);
+  };
 
   return (
     <section
@@ -90,11 +95,7 @@ export const FlightPanel = memo(function FlightPanel({
         addingProgress={mapLoader.addingProgress}
         tracking={tracking}
         progress={progress}
-        onTogglePage={() => {
-          const keys = (catalogue?.items ?? []).map(item => item.flight_key);
-          if (!keys.length) return;
-          (allPageSelected ? matchSelectionActions.removeSelection : matchSelectionActions.mergeSelection)(keys);
-        }}
+        onTogglePage={toggleSelectPage}
         onToggleAllResults={next => {
           void toggleFiltered(next);
         }}
@@ -116,11 +117,7 @@ export const FlightPanel = memo(function FlightPanel({
                   aria-label="全选本页航班"
                   disabled={!catalogue?.items.length}
                   checked={Boolean(catalogue?.items.length) && allPageSelected}
-                  onCheckedChange={() => {
-                    const keys = (catalogue?.items ?? []).map(item => item.flight_key);
-                    if (!keys.length) return;
-                    (allPageSelected ? matchSelectionActions.removeSelection : matchSelectionActions.mergeSelection)(keys);
-                  }}
+                  onCheckedChange={toggleSelectPage}
                 />
               </TableHead>
               <TableHead>航班</TableHead>

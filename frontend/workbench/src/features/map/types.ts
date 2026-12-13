@@ -2,7 +2,8 @@ import type { Layer } from '@deck.gl/core';
 import type { NumberedObservationPick } from './deckViewport';
 import type { TrafficTargetRef } from './trafficLayerData';
 import type { RouteComparisonTrajectory } from '@/api/types';
-import type { FocusFeatureRequest, FocusFlightRequest } from '@/state/workbench/types';
+import type { FocusRequest } from '@/state/map/mapLayerCollection';
+import type { FocusFeatureRequest } from '@/state/workbench/types';
 import type {
   LineGeometry,
   MapFlightEntry,
@@ -75,8 +76,8 @@ export interface MapViewProps {
   flightFocusScope?: string;
   routeFocusEnabled?: boolean;
   flightFocusEnabled?: boolean;
-  focusFlightRequest?: FocusFlightRequest | null;
-  focusRouteRequest?: FocusFlightRequest | null;
+  focusFlightRequest?: FocusRequest | null;
+  focusRouteRequest?: FocusRequest | null;
   focusFeatureRequest?: FocusFeatureRequest | null;
   fitMapVersion?: number;
   fitRoutesVersion?: number;

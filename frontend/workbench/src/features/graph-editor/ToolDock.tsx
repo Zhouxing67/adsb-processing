@@ -21,16 +21,6 @@ const tools: Array<{ key: EditorTool; shortcut: string; label: string; icon: Com
   { key: 'delete', shortcut: shortcutActions.toolDelete.key, label: '删除', icon: Trash2 },
 ];
 
-const toolMessages: Record<EditorTool, string> = {
-  inspect: '查看',
-  split: '分割点',
-  draw: '绘制连接',
-  derive: '来源构造',
-  collapse: '简化拓扑',
-  cluster: '机位聚类',
-  delete: '删除',
-};
-
 interface ToolDockProps {
   onResetSelection?(): void;
 }
@@ -42,24 +32,22 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
   const { runGraphCommand } = useGraphCommands();
   const canEdit = Boolean(workbenchState?.capabilities.can_edit_graph);
   const canUndo = Boolean(workbenchState?.can_undo);
-  const busy = graphBusy;
-  const activeTool = editorTool;
 
   useKeyboardShortcuts(
     [
       {
         ...shortcutActions.graphUndo, id: 'graphUndo',
         onTrigger: () => {
-          if (canUndo && !busy) void runGraphCommand('/api/undo');
+          if (canUndo && !graphBusy) void runGraphCommand('/api/undo');
         },
       },
       {
         ...shortcutActions.graphSave, id: 'graphSave',
         onTrigger: () => {
-          if (!busy) void runGraphCommand('/api/save');
+          if (!graphBusy) void runGraphCommand('/api/save');
         },
       },
-      ...(activeTool !== 'inspect'
+      ...(editorTool !== 'inspect'
         ? [
             {
               key: 'Escape',
@@ -67,7 +55,7 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
               category: '编辑工具',
               onTrigger: () => {
                 editorActions.setTool('inspect');
-                showStatus(toolMessages.inspect);
+                showStatus(tools[0].label);
                 onResetSelection?.();
               },
             },
@@ -79,7 +67,7 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
         category: '编辑工具',
         onTrigger: () => {
           editorActions.setTool(item.key);
-          showStatus(toolMessages[item.key]);
+          showStatus(item.label);
         },
       })),
     ],
@@ -111,7 +99,7 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
               )}
               onClick={() => {
                 editorActions.setTool(tool.key);
-                showStatus(toolMessages[tool.key]);
+                showStatus(tool.label);
               }}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />

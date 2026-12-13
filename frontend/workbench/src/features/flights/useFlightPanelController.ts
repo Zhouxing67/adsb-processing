@@ -75,7 +75,8 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const catalogueError = graphError?.message || (catalogueQuery.error && !pageError
     ? catalogueQuery.error instanceof Error ? catalogueQuery.error.message : '航班目录加载失败'
     : '');
-  const retentionScope = JSON.stringify([graph, paramsFor(filters, standClusters), pageSize, sort]);
+  const selectionParams = paramsFor(filters, standClusters);
+  const retentionScope = JSON.stringify([graph, selectionParams, pageSize, sort]);
   const retained = useRetainedFlightRows(retentionScope, catalogue?.items ?? [], catalogueQuery.isSuccess && !catalogueQuery.isPlaceholderData && !loading);
   const clearRetained = retained.clear;
   const setPage = useCallback((next: number) => {
@@ -90,7 +91,6 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     [catalogue, matchSelection],
   );
 
-  const selectionParams = paramsFor(filters, standClusters);
   const filteredSelection = useFilteredSelection({
     queryKey: flightQueryKeys.filteredSelection(selectionParams),
     fetchKeys: async signal => {
@@ -104,13 +104,6 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   });
 
   const getSelected = filteredSelection.getSelected;
-
-  const invalidateCatalogues = useCallback(
-    async () => {
-      await queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() });
-    },
-    [queryClient],
-  );
 
   useEffect(() => {
     mounted.current = true;
@@ -259,7 +252,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
       const keys = dialog.keys.filter(key => selected.includes(key));
       if (!keys.length) return;
       await submitMatches(keys, dialog.force);
-      await invalidateCatalogues();
+      await refreshCatalogue();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '任务提交失败');
     }

@@ -117,7 +117,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
             variant="outline"
             size="sm"
             disabled={addingAll}
-            onClick={() => void addAllToMap()}
+            onClick={addAllToMap}
           >
             {addingAll ? <Spinner className="h-3 w-3" /> : <MapPinPlus className="h-3.5 w-3.5" />}
             <span>异常加入地图</span>
@@ -126,7 +126,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
             variant="destructive-outline"
             size="sm"
             disabled={rejecting || rejectableIds.length === 0}
-            onClick={() => void rejectAll()}
+            onClick={rejectAll}
           >
             <Ban className="h-3.5 w-3.5" />
             <span>

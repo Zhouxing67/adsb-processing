@@ -20,7 +20,7 @@ import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { InspectionStepper, InspectionSourceSwitch, MapRailFooter } from '@/components/ui/inspection-stepper';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { IconActionButton } from '@/components/ui/workbench-shell';
-import { isParkingEdgeFeature } from '@/domain/features';
+import { formatFlightLabel, isParkingEdgeFeature } from '@/domain/features';
 import type { LayerSettings } from '@/features/surface/Inspector';
 import { Inspector } from '@/features/surface/Inspector';
 import { FLOW_CORRIDOR_THRESHOLD } from '@/features/map/pathOverlay';
@@ -125,7 +125,7 @@ export function MapSelectionRail({
   const isolate = (key: string | null) => { if (key) inspection.select(key); else inspection.showAll(); };
   const sortedFlights = useMemo<Array<[string, MapFlightEntry]>>(() => inspection.source === 'table'
     ? inspection.rows.map(({ item }, slot) => [item.flight_key, inspection.entries.get(item.flight_key) ?? {
-      label: String(item.flight_number || item.flight_id), slot, trajectoryVisible: true, pathVisible: true,
+      label: formatFlightLabel(item), slot, trajectoryVisible: true, pathVisible: true,
       geometry: { flight_key: item.flight_key, flight_id: item.flight_id,
         flight: { type: 'FeatureCollection', features: [] }, path: null, match: item.match },
     }])

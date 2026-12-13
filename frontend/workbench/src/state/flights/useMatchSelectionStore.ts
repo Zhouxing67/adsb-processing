@@ -1,58 +1,41 @@
 import { create } from 'zustand';
 
-type MatchSelectionAction =
-  | { type: 'toggle-match'; key: string; checked: boolean }
-  | { type: 'set-match-selection'; keys: string[] }
-  | { type: 'merge-match-selection'; keys: string[] }
-  | { type: 'remove-match-selection'; keys: string[] };
-
 interface MatchSelectionState {
   matchSelection: Set<string>;
-  dispatchMatchSelection(action: MatchSelectionAction): void;
 }
 
-export const useMatchSelectionStore = create<MatchSelectionState>(set => ({
+export const useMatchSelectionStore = create<MatchSelectionState>(() => ({
   matchSelection: new Set(),
-  dispatchMatchSelection: action => set(state => {
-    switch (action.type) {
-      case 'toggle-match': {
-        const has = state.matchSelection.has(action.key);
-        if (action.checked === has) return state;
-        const next = new Set(state.matchSelection);
-        if (action.checked) next.add(action.key);
-        else next.delete(action.key);
-        return { matchSelection: next };
-      }
-      case 'set-match-selection':
-        return { matchSelection: new Set(action.keys) };
-      case 'merge-match-selection': {
-        let changed = false;
-        const next = new Set(state.matchSelection);
-        for (const key of action.keys) {
-          if (!next.has(key)) {
-            next.add(key);
-            changed = true;
-          }
-        }
-        return changed ? { matchSelection: next } : state;
-      }
-      case 'remove-match-selection': {
-        const removed = new Set(action.keys);
-        let changed = false;
-        const next = new Set<string>();
-        for (const key of state.matchSelection) {
-          if (removed.has(key)) changed = true;
-          else next.add(key);
-        }
-        return changed ? { matchSelection: next } : state;
-      }
-    }
-  }),
 }));
 
 export const matchSelectionActions = {
-  toggleMatch: (input: { key: string; checked: boolean }) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'toggle-match', ...input }),
-  setSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'set-match-selection', keys }),
-  mergeSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'merge-match-selection', keys }),
-  removeSelection: (keys: string[]) => useMatchSelectionStore.getState().dispatchMatchSelection({ type: 'remove-match-selection', keys }),
+  toggleMatch: ({ key, checked }: { key: string; checked: boolean }) => useMatchSelectionStore.setState(state => {
+    if (checked === state.matchSelection.has(key)) return state;
+    const next = new Set(state.matchSelection);
+    if (checked) next.add(key);
+    else next.delete(key);
+    return { matchSelection: next };
+  }),
+  setSelection: (keys: string[]) => useMatchSelectionStore.setState({ matchSelection: new Set(keys) }),
+  mergeSelection: (keys: string[]) => useMatchSelectionStore.setState(state => {
+    let changed = false;
+    const next = new Set(state.matchSelection);
+    for (const key of keys) {
+      if (!next.has(key)) {
+        next.add(key);
+        changed = true;
+      }
+    }
+    return changed ? { matchSelection: next } : state;
+  }),
+  removeSelection: (keys: string[]) => useMatchSelectionStore.setState(state => {
+    const removed = new Set(keys);
+    let changed = false;
+    const next = new Set<string>();
+    for (const key of state.matchSelection) {
+      if (removed.has(key)) changed = true;
+      else next.add(key);
+    }
+    return changed ? { matchSelection: next } : state;
+  }),
 };

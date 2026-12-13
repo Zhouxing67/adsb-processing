@@ -8,7 +8,7 @@ import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { PAIR_PREVIEW_COLORS } from '@/domain/palette';
+import { MAP_OVERLAY_COLORS, PAIR_PREVIEW_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/types';
 import { X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -146,7 +146,7 @@ function StandardGraphDialog({
     if (choice < 0) {
       overlays.push({
         geometry: { type: 'Point', coordinates: dialog.preview.manual_position },
-        color: '#1d5fa7',
+        color: MAP_OVERLAY_COLORS.clusterContext,
         emphasis: hoveredSplitIndex === null || hoveredSplitIndex < 0,
       });
     } else {
@@ -154,7 +154,7 @@ function StandardGraphDialog({
       if (selectedCandidate) {
         overlays.push({
           geometry: { type: 'Point', coordinates: selectedCandidate.position },
-          color: '#1d5fa7',
+          color: MAP_OVERLAY_COLORS.clusterContext,
           emphasis: hoveredSplitIndex === null || hoveredSplitIndex === choice,
         });
       }
@@ -167,7 +167,7 @@ function StandardGraphDialog({
       if (hoveredPoint) {
         overlays.push({
           geometry: { type: 'Point', coordinates: hoveredPoint },
-          color: '#c86428',
+          color: MAP_OVERLAY_COLORS.hoveredEdge,
           emphasis: true,
           dashed: true,
         });

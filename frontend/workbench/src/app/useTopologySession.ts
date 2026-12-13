@@ -1,6 +1,6 @@
 import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import type { SelectedFeature } from '@/api/types';
-import { isNodeFeature } from '@/domain/features';
+import { isNodeFeature, isSameEdge } from '@/domain/features';
 import type { AngleMeasureEdge } from '@/features/surface/TopologyPanel';
 import { EMPTY_MAP_HIGHLIGHT } from '@/features/map/types';
 import type { MapHighlightState } from '@/features/map/types';
@@ -17,14 +17,12 @@ export function useTopologySession(topologyOpen: boolean) {
   useEffect(() => {
     const wasOpen = prevTopologyOpenRef.current;
     prevTopologyOpenRef.current = topologyOpen;
-    if (!topologyOpen) {
+    if (wasOpen && !topologyOpen) {
       setAngleMeasureActive(false);
       setAngleEdges([]);
       setMapHighlight(EMPTY_MAP_HIGHLIGHT);
       setReviewedClusterId(null);
-      if (wasOpen) {
-        surfaceBrowseActions.selectFeature({ value: null });
-      }
+      surfaceBrowseActions.selectFeature({ value: null });
     }
   }, [topologyOpen]);
 
@@ -45,12 +43,7 @@ export function useTopologySession(topologyOpen: boolean) {
     if (!topologyOpen || !angleMeasureActive) return false;
     if (!isNodeFeature(feature)) {
       setAngleEdges(current => {
-        if (
-          current.length === 1 &&
-          current[0].properties.u === feature.properties.u &&
-          current[0].properties.v === feature.properties.v &&
-          current[0].properties.key === feature.properties.key
-        ) {
+        if (current.length === 1 && isSameEdge(current[0].properties, feature.properties)) {
           return current;
         }
         return current.length === 1 ? [current[0], feature] : [feature];
