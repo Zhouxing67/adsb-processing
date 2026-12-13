@@ -22,7 +22,10 @@ from airport_surface import load_graph
 from airport_workbench.frontend import FRONTEND_BUILD_HINT, validate_frontend_dist
 from db import PostgresConnection, normalize_postgres_dsn
 
+from .commands import WORKFLOW_HELP
 from .settings import ApplicationSettings, load_settings
+
+doctor_app = typer.Typer(help=WORKFLOW_HELP["doctor"])
 
 type CheckStatus = Literal["pass", "fail", "skip"]
 
@@ -314,3 +317,9 @@ def run_doctor() -> int:
         if item.hint:
             typer.echo(f"- {item.name}：{item.hint}")
     return 1
+
+
+@doctor_app.callback(invoke_without_command=True)
+def doctor_command() -> None:
+    """Check Python, config, airport graph, PostgreSQL, frontend build, and port."""
+    raise typer.Exit(code=run_doctor())

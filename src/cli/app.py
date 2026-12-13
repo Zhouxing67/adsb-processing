@@ -27,12 +27,10 @@ class WorkflowGroup(TyperGroup):
         name, command, remaining = super().resolve_command(ctx, args)
         if name is None or command is None:
             return name, command, remaining
-        if name in WORKFLOW_HELP:
-            module = import_module(f"cli.{name}")
-            workflow = typer.main.get_command(getattr(module, f"{name}_app"))
-            workflow.name = name
-            return name, workflow, remaining
-        return name, command, remaining
+        module = import_module(f"cli.{name}")
+        workflow = typer.main.get_command(getattr(module, f"{name}_app"))
+        workflow.name = name
+        return name, workflow, remaining
 
 
 app = typer.Typer(
@@ -49,14 +47,6 @@ app = typer.Typer(
 @app.callback()
 def root() -> None:
     """Dispatch commands without importing unselected workflows."""
-
-
-@app.command("doctor")
-def doctor() -> None:
-    """Check Python, config, airport graph, PostgreSQL, frontend build, and port."""
-    from .doctor import run_doctor
-
-    raise typer.Exit(code=run_doctor())
 
 
 def main() -> None:
