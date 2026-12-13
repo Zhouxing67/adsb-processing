@@ -2,6 +2,20 @@
 
 项目使用 ADS-B 地面观测和机场路网，估计航班经过的有向边序列。当前工作流以首都机场（ZBAA）为例。Python 依赖由 `uv` 管理，浏览器工作台由独立的 Vite + `pnpm` 项目构建，数据持久化与并发访问由 **PostgreSQL** 提供支持。
 
+## 日常使用（Windows）
+
+1. **首次运行前准备**：在仓库根目录执行 `uv sync` 安装 Python 依赖；复制 `config.example.toml` 为 `config.local.toml` 并填写 `[database].dsn` 与 `graph_path`；确认 PostgreSQL 已执行 `sql/schema/create_core_tables.sql` 建表；如首次部署或前端更新后，执行 `pnpm --dir frontend/workbench build` 构建静态资源。
+2. **日常启动**：直接双击根目录的 `启动工作台.bat`（无需 Node.js、pnpm 或手动打开终端，服务就绪后自动打开浏览器）。
+3. **环境自检**：在仓库根目录执行 `.venv\Scripts\adsb.exe doctor`，一次检查 Python 环境、配置、机场图、PostgreSQL 连接与核心表、前端构建产物及端口可用性。
+4. **正常退出**：在启动终端窗口按 `Ctrl+C`，等待服务优雅关闭后窗口自动退出；异常退出时窗口会暂停保留错误信息。
+5. **重新构建前端**（仅前端代码变动时需要）：执行 `pnpm --dir frontend/workbench build`。
+6. **常见启动失败处理**：
+   - 缺少配置或字段错误：对照 `config.example.toml` 检查 `config.local.toml`。
+   - 机场图缺失或损坏：核对 `config.local.toml` 中的 `graph_path`。
+   - PostgreSQL 无法连接或缺少核心表：确认数据库服务已启动，并执行 `sql/schema/create_core_tables.sql`。
+   - 缺少前端构建产物：执行 `pnpm --dir frontend/workbench build`。
+   - 端口被占用：关闭占用端口的进程，或在 `config.local.toml` 中调整 `[workbench].port`。
+
 ## 快速开始
 
 项目分为 **机场图处理**、**数据源管理**、**路径匹配（Batch / Workbench）** 三条相对独立的主线。新电脑首次部署请先阅读 **[快速上手总览](docs/quickstart.md)**，再按需进入对应主线指南：
@@ -14,6 +28,7 @@
 
 | 任务 | 命令 | 说明 |
 |---|---|---|
+| 环境自检 | `.venv\Scripts\adsb.exe doctor` | 只读检查 Python、配置、机场图、PostgreSQL、前端构建产物与端口。 |
 | 导入原始 CSV | `uv run scripts/ingest_csv_to_postgres.py --config ingest.toml` | 独立单文件脚本（DuckDB `spatial` + `psycopg`，首次运行自动生成默认 `ingest.toml`；支持 `--dry-run`）。 |
 | 构建前端 | `pnpm --dir frontend/workbench build` | 编译浏览器工作台静态资源（首次或前端更新后执行）。 |
 | 航班工作台 | `uv run adsb match workbench` | 筛选航班、编辑机位、提交匹配、轨迹对比与路径库审校（机场图只读）。 |
