@@ -10,7 +10,7 @@ import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionSto
 import type { MapFlightEntry, WorkbenchState } from '@/api/types';
 import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { mapActions } from '@/state/map/mapActions';
-import { showError, showStatus } from '@/state/notifications/useStatusStore';
+import { showStatus } from '@/state/notifications/useStatusStore';
 import { Eye, EyeSlash as EyeOff, Stack as Layers, Airplane as Plane, Path as Route, Tag } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
@@ -59,7 +59,7 @@ export function MapSelectionRail({
   const inspectionRoutesVisible = useRouteTableInspectionStore(store => store.visible);
   const routeInspection = useRouteWorkspaceInspection();
   const { issueKeys } = useMatchIssues();
-  const { loadFlight } = useMapEntries();
+  const { pinFlight } = useMapEntries();
   const { updateIssues } = useMatchIssueMutation();
   const flightsLayer = useMapLayerStore(store => store.flightsLayer);
   const standAssign = useStandAssignStore(
@@ -93,13 +93,6 @@ export function MapSelectionRail({
   const updateMapEntry = (key: string, patch: Partial<MapFlightMeta>) => {
     useFlightInspectionStore.getState().updateVisibility(key, patch);
   };
-  const pinFlight = async (key: string, label: string) => {
-    try {
-      const value = await loadFlight({ flight_key: key, label });
-      if (!useMapLayerStore.getState().flightsLayer.entries.has(key)) mapActions.setFlight({ key, value });
-    } catch (error) { showError(error instanceof Error ? error.message : '航班加载失败'); }
-  };
-
   const openDetail = async (key: string) => {
     setLoadingDetailKey(key);
     try {

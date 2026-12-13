@@ -1,7 +1,7 @@
 import { showStatus } from '@/state/notifications/useStatusStore';
 import type { QueryKey } from '@tanstack/react-query';
 import { hashKey, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 export interface FilteredKeys { keys: string[]; count: number }
 interface Options {
@@ -57,12 +57,13 @@ export function useFilteredSelection(options: Options) {
   useEffect(() => {
     if (query.error) current.current.options.onError(`选择校验失败：${query.error.message}`);
   }, [query.error, query.errorUpdatedAt]);
+  const validKeys = useMemo(() => new Set(query.data?.keys), [query.data?.keys]);
+  const { selected, refreshing } = options;
   useEffect(() => {
-    if (!query.isSuccess || query.isFetching || options.refreshing || committedIdentity.current !== identity) return;
-    const valid = new Set(query.data.keys);
-    const removed = [...options.selected].filter(key => !valid.has(key));
-    if (removed.length) options.remove(removed);
-  }, [identity, options, query.data, query.isSuccess, query.isFetching]);
+    if (!query.isSuccess || query.isFetching || refreshing || committedIdentity.current !== identity) return;
+    const removed = [...selected].filter(key => !validKeys.has(key));
+    if (removed.length) current.current.options.remove(removed);
+  }, [identity, selected, refreshing, validKeys, query.isSuccess, query.isFetching]);
 
   const getSelected = useCallback((): string[] | null => {
     const snapshot = current.current;
@@ -93,9 +94,12 @@ export function useFilteredSelection(options: Options) {
       if (live()) snapshot.options.onError(`选择校验失败：${error instanceof Error ? error.message : '选择失败'}`);
     }
   }, [client]);
-  const validKeys = new Set(query.data?.keys);
-  const blocked = Boolean(options.selected.size) && (options.refreshing || query.isPending || query.isFetching || query.isError
-    || committedIdentity.current !== identity || [...options.selected].some(key => !validKeys.has(key)));
-  const checked = validKeys.size > 0 && !blocked && [...validKeys].every(key => options.selected.has(key));
+  const invalidSelection = useMemo(() => {
+    for (const key of selected) if (!validKeys.has(key)) return true;
+    return false;
+  }, [selected, validKeys]);
+  const blocked = selected.size > 0 && (refreshing || query.isPending || query.isFetching || query.isError
+    || committedIdentity.current !== identity || invalidSelection);
+  const checked = validKeys.size > 0 && !blocked && validKeys.size === selected.size;
   return { checked, toggle, blocked: Boolean(blocked), getSelected };
 }

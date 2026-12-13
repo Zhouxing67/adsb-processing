@@ -5,16 +5,14 @@ import { useRef } from 'react';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { inspectionNavigation, shortcut } from '@/features/shared/inspectionShortcuts';
 import { useMapEntries } from '@/features/map/useMapEntries';
-import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
-import { showError } from '@/state/notifications/useStatusStore';
 import type { useRouteLibraryController } from './useRouteLibraryController';
 
 export function useRouteInspectionShortcuts(queue: InspectionNavigation, controller: ReturnType<typeof useRouteLibraryController>) {
   const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
-  const { loadRoute } = useMapEntries();
+  const { pinRoute } = useMapEntries();
   const busy = useRef(false);
   const keys = queue.keys;
   const category = useMapViewStore(store => store.category);
@@ -36,16 +34,9 @@ export function useRouteInspectionShortcuts(queue: InspectionNavigation, control
       if (saved && advance && next && state.currentKey === key && latest.current.revision === revision) state.select(next);
     } finally { busy.current = false; }
   };
-  const pin = async () => {
-    if (!key || useMapLayerStore.getState().routesLayer.entries.has(key)) return;
-    try {
-      const value = await loadRoute({ route_id: key });
-      if (!useMapLayerStore.getState().routesLayer.entries.has(key)) mapActions.setRoute({ routeId: key, value });
-    } catch (error) { showError(error instanceof Error ? error.message : '路径加载失败'); }
-  };
   useKeyboardShortcuts([
     ...inspectionNavigation(queue),
-    shortcut('pin', () => void pin(), ready && !useMapLayerStore.getState().routesLayer.entries.has(key ?? '')),
+    shortcut('pin', () => { if (key) void pinRoute(key); }, ready && !useMapLayerStore.getState().routesLayer.entries.has(key ?? '')),
     shortcut('verify', () => void review('verified', false), ready && !controller.savingReview),
     shortcut('reject', () => void review('rejected', false), ready && !controller.savingReview),
     shortcut('verifyNext', () => void review('verified', true), ready && !controller.savingReview),

@@ -8,7 +8,6 @@ import { useMemo } from 'react';
 import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import type { MapRouteEntry } from '@/api/types';
 import { mapActions } from '@/state/map/mapActions';
-import { showError } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { Prohibit as Ban, Check, Eye, Airplane as Plane, PushPin, PushPinSlash } from '@phosphor-icons/react';
 
@@ -31,7 +30,7 @@ interface MapRouteListProps {
 }
 
 export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) {
-  const { loadRoute } = useMapEntries();
+  const { pinRoute } = useMapEntries();
   const sortedRoutes = useMemo<Array<[string, MapRouteEntry]>>(() => tableInspection.source === 'table'
     ? tableInspection.rows.map(({ item }, slot) => [item.route_id, tableInspection.entries.get(item.route_id) ?? {
       label: formatRouteOd(item), slot, visible: true, geometry: { route: item, path: { type: 'FeatureCollection', features: [] } },
@@ -41,12 +40,6 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
   const comparisonCount = useRouteComparison().trajectories.size;
   const routesLayer = useMapLayerStore(store => store.routesLayer);
   const { isolatedKey } = tableInspection;
-  const pin = async (routeId: string, label: string) => {
-    try {
-      const value = await loadRoute({ route_id: routeId, label });
-      if (!useMapLayerStore.getState().routesLayer.entries.has(routeId)) mapActions.setRoute({ routeId, value });
-    } catch (error) { showError(error instanceof Error ? error.message : '路径加载失败'); }
-  };
   const handleIsolateRoute = (routeId: string | null) => {
     if (routeId) tableInspection.select(routeId); else tableInspection.showAll();
   };
@@ -170,7 +163,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                       label={tableInspection.source === 'table' ? `${routesLayer.entries.has(routeId) ? '已加入地图' : '加入地图'} ${entry.label}` : `移出地图 ${entry.label}`}
                       tooltip={tableInspection.source === 'table' ? routesLayer.entries.has(routeId) ? '已加入地图' : shortcutHint('pin') : '移出地图'}
                       disabled={tableInspection.source === 'table' && routesLayer.entries.has(routeId)}
-                      onClick={() => tableInspection.source === 'table' ? void pin(routeId, entry.label) : mapActions.setRoute({ routeId, value: null })}
+                      onClick={() => tableInspection.source === 'table' ? void pinRoute(routeId, entry.label) : mapActions.setRoute({ routeId, value: null })}
                     >
                       {tableInspection.source === 'table' ? <PushPin className="h-3 w-3" /> : <PushPinSlash />}
                     </IconActionButton>

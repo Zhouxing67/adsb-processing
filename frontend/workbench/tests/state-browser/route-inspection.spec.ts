@@ -890,3 +890,78 @@ for (const source of ['directory', 'support'] as const) {
     await expect(table.getByRole('alert')).toHaveCount(0);
   });
 }
+
+
+test('late geometry respects a hidden inspection and does not move the camera', async ({ page }) => {
+  const { item } = await setup(page);
+  await chooseMapSource(page, '路径', '表格投影');
+  await expect(page.getByTestId('route-visible')).toHaveText('R1');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/routes/R2/geometry', async route => {
+    await gate;
+    await route.fulfill({ json: { route: item('R2'), path: line } });
+  });
+  await page.getByRole('button', { name: 'pan route camera' }).click();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('route-current')).toHaveText('R2');
+  const rail = page.getByTestId('route-rail');
+  await rail.getByRole('button', { name: '隐藏地图路径图层' }).click();
+  release();
+  await expect(page.getByTestId('route-loaded')).toContainText('R2');
+  await expect(rail.getByRole('button', { name: '显示地图路径图层' })).toBeVisible();
+  await expect(page.getByTestId('route-camera')).toContainText('"longitude":110');
+  await rail.getByRole('button', { name: '显示地图路径图层' }).click();
+  await expect(page.getByTestId('route-visible')).toHaveText('R2');
+  await expect(page.getByTestId('route-camera')).toContainText('"longitude":110');
+});
+
+test('support comparison can be cleared while pending or after the catalogue empties', async ({ page }) => {
+  const { flight } = await setup(page);
+  await supportingFlights(page, 'R1', [flight]);
+  await chooseMapSource(page, '路径', '表格投影');
+  await page.keyboard.press('l');
+  const panel = page.getByTestId('related-panel');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/flights/F1/geometry', async route => {
+    await gate;
+    await route.fulfill({ json: { flight_key: 'F1', flight_id: 'F1', flight: line } });
+  });
+  const add = panel.getByRole('button', { name: '参与比对', exact: true });
+  await add.click();
+  const clear = panel.getByRole('button', { name: /清除比对/ });
+  await clear.click({ timeout: 2000 });
+  await expect(page.getByTestId('route-comparison')).toBeEmpty();
+  release();
+  await add.click();
+  await expect(page.getByTestId('category-comparisons')).toHaveText('F1');
+  await supportingFlights(page, 'R1', []);
+  await panel.getByRole('button', { name: '刷新支撑航班' }).click();
+  await expect(panel.locator('tbody tr')).toHaveCount(0);
+  await expect(clear).toBeEnabled();
+  await page.keyboard.press('f');
+  await expect(page.getByTestId('route-comparison')).toBeEmpty();
+});
+
+test('overview stepper and keyboard both enter at the first or last route', async ({ page }) => {
+  await setup(page);
+  await chooseMapSource(page, '路径', '表格投影');
+  const rail = page.getByTestId('route-rail');
+  const all = rail.getByRole('button', { name: '全部', exact: true });
+  const visible = page.getByTestId('route-visible');
+  await expect(visible).toHaveText('R1');
+  await all.click();
+  await expect(visible).toHaveText('R1,R2,R3,R4');
+  await rail.getByRole('button', { name: '上一条', exact: true }).click();
+  await expect(visible).toHaveText('R4');
+  await all.click();
+  await rail.getByRole('button', { name: '下一条', exact: true }).click();
+  await expect(visible).toHaveText('R1');
+  await all.click();
+  await page.keyboard.press('ArrowUp');
+  await expect(visible).toHaveText('R4');
+  await all.click();
+  await page.keyboard.press('ArrowDown');
+  await expect(visible).toHaveText('R1');
+});

@@ -32,7 +32,7 @@ export function createInspectionStore<V extends object>() {
     start: key => set(state => ({ visible: true, active: true, currentKey: key ?? state.currentKey, showAllPage: false })),
     select: currentKey => set({ currentKey, showAllPage: false }),
     reconcile: currentKey => set({ currentKey }),
-    showAll: () => set({ showAllPage: true }),
+    showAll: () => set({ showAllPage: true, focusRequest: null }),
     updateVisibility: (key, patch) => set(state => ({ visibility: {
       ...state.visibility, [key]: { ...state.visibility[key], ...patch },
     } })),

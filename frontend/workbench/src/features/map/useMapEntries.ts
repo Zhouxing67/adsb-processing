@@ -1,4 +1,6 @@
-import { pendingMapSignal } from '@/state/map/mapActions';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
+import { showError } from '@/state/notifications/useStatusStore';
+import { mapActions, pendingMapSignal } from '@/state/map/mapActions';
 import { workbenchStateOptions } from '@/api/workbenchQueries';
 import type { EdgeCollectionLike, EdgeGeometryIndex, NodeCollectionLike } from '@/domain/edgeGeometryIndex';
 import { buildEdgeGeometryIndex } from '@/domain/edgeGeometryIndex';
@@ -8,6 +10,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { FlightLoadTarget, RouteLoadTarget } from './mapEntries';
 import {
   ensureRouteOnMap,
+  isAborted,
   loadFlightEntriesBatch,
   loadFlightEntry,
   loadRouteEntriesBatch,
@@ -76,5 +79,22 @@ export function useMapEntries(scope?: string) {
     (item: RouteLoadTarget) => ensureRouteOnMap(client, item, AbortSignal.any([getSignal(), pendingMapSignal('routes')])),
     [client, getSignal],
   );
-  return { loadFlight, loadRoute, loadFlightsBatch, loadRoutesBatch, ensureRoute };
+  const pinFlight = async (key: string, label?: string) => {
+    const onMap = () => useMapLayerStore.getState().flightsLayer.entries.has(key);
+    if (onMap()) return;
+    try {
+      const value = await loadFlight({ flight_key: key, label });
+      if (!onMap()) mapActions.setFlight({ key, value });
+    } catch (error) {
+      if (!isAborted(error)) showError(error instanceof Error ? error.message : '航班加载失败');
+    }
+  };
+  const pinRoute = async (routeId: string, label?: string) => {
+    try {
+      await ensureRoute({ route_id: routeId, label });
+    } catch (error) {
+      if (!isAborted(error)) showError(error instanceof Error ? error.message : '路径加载失败');
+    }
+  };
+  return { loadFlight, loadRoute, loadFlightsBatch, loadRoutesBatch, ensureRoute, pinFlight, pinRoute };
 }

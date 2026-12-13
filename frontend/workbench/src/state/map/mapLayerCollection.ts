@@ -63,21 +63,6 @@ export function addLayerBatch<TEntry extends { slot: number }>(
   };
 }
 
-export function replaceLayerBatch<TEntry extends { slot: number }>(
-  collection: MapLayerCollection<TEntry>,
-  items: Array<{ key: string; value: MapLayerInput<TEntry> }>,
-): MapLayerCollection<TEntry> {
-  const next = new Map<string, TEntry>();
-  items.forEach(({ key, value }, index) => {
-    next.set(key, { ...value, slot: value.slot ?? index } as TEntry);
-  });
-  return {
-    ...collection,
-    entries: next,
-    highlighted: null,
-  };
-}
-
 export function removeLayerBatch<TEntry extends { slot: number }>(
   collection: MapLayerCollection<TEntry>,
   keys: string[],

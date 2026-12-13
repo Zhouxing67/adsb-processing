@@ -36,8 +36,8 @@ import { FLIGHT_COLORS as colors } from '@/domain/palette';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { routeGeometryOptions } from '@/api/routeQueries';
-import { useRouteComparison } from '@/state/routes/useRouteComparison';
-import { ROUTE_COMPARISON_LIMIT, useRouteComparisonOverlay } from './useRouteComparisonOverlay';
+import { ROUTE_COMPARISON_LIMIT, useRouteComparison } from '@/state/routes/useRouteComparison';
+import { isAborted } from '@/features/map/mapEntries';
 
 interface RouteFlightsPanelProps {
   routeId: string;
@@ -58,21 +58,20 @@ function RouteFlightsCatalogue({
 }: RouteFlightsPanelProps) {
   const inspection = useRouteWorkspaceInspection();
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
-  const comparisonRouteId = useRouteInspectionStore(store => store.comparisonRouteId);
-  const { trajectories: comparisonTrajectories, flightKeys: comparisonFlightKeys, pendingFlightKeys } = useRouteComparison();
+  const comparison = useRouteComparison();
+  const isCurrentComparison = comparison.routeId === routeId;
+  const comparisonFlightKeys = isCurrentComparison ? comparison.flightKeys : [];
+  const comparisonError = isCurrentComparison ? comparison.error : null;
+  useEffect(() => {
+    if (comparisonError) showError(comparisonError.message);
+  }, [comparisonError]);
   const autoOverlayOnStep = useRouteInspectionStore(store => store.autoOverlayOnStep);
   const queryClient = useQueryClient();
   const selectedKey = useRouteInspectionStore(store => store.selectedComparisonKey);
   const selectedRow = useRef<HTMLTableRowElement>(null);
   const [pinning, setPinning] = useState<string | null>(null);
   const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
-  const { loadFlight, ensureRoute } = useMapEntries(routeId);
-  const {
-    loadingRouteId,
-    toggleTopFlights,
-    toggleSingleFlight,
-  } = useRouteComparisonOverlay();
-
+  const { pinFlight, ensureRoute } = useMapEntries(routeId);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [sort, setSort] = useState<TableSortState<FlightCatalogueSortColumn>>({
@@ -96,10 +95,10 @@ function RouteFlightsCatalogue({
   const items = data?.items ?? [];
   const loading = flightsQuery.isFetching;
   const error = routeQuery.error?.message || (!pageError ? flightsQuery.error?.message : '') || '';
-  const batchLoading = loadingRouteId === routeId;
-
-  const isCurrentComparison = comparisonRouteId === routeId;
-  const overlaidCount = isCurrentComparison ? comparisonTrajectories.size : 0;
+  const batchLoading = isCurrentComparison && comparison.loading;
+  const canToggle = isCurrentComparison || Boolean(route && data?.total);
+  const comparisonLabel = comparisonFlightKeys.length
+    ? `清除比对（${comparisonFlightKeys.length}）` : '清除比对';
   const routeOnMap = route ? mapRoutes.has(route.route_id) : false;
 
   const ensureRouteOnMap = async (target: RouteItem, focus = false) => {
@@ -108,39 +107,38 @@ function RouteFlightsCatalogue({
       inspection.focus(target.route_id);
       return true;
     }
-    const ready = await ensureRoute({ ...target, label: formatRouteOd(target) });
-    if (ready && focus) mapActions.focusRoute({ routeId: target.route_id, preserveView: splitView });
-    return ready;
+    try {
+      const ready = await ensureRoute({ ...target, label: formatRouteOd(target) });
+      if (ready && focus) mapActions.focusRoute({ routeId: target.route_id, preserveView: splitView });
+      return ready;
+    } catch (error) {
+      if (!isAborted(error)) showError(error instanceof Error ? error.message : '路径加载失败');
+      return false;
+    }
   };
 
   const handleOverlayTop = () => {
-    if (!route || !data?.total) return;
-    toggleTopFlights(routeId);
+    if (canToggle) routeInspectionActions.toggleTopComparison(routeId);
   };
 
+  const handleToggleFlight = (item: FlightItem) => {
+    routeInspectionActions.toggleComparisonFlight(routeId, item.flight_key, comparisonFlightKeys);
+  };
   const selectFlight = (item: FlightItem) => {
     routeInspectionActions.selectComparisonFlight(item.flight_key);
-    if (!comparisonFlightKeys.includes(item.flight_key)) toggleSingleFlight(routeId, item);
+    if (!comparisonFlightKeys.includes(item.flight_key)) handleToggleFlight(item);
   };
-  const pinFlight = async (item: FlightItem) => {
+  const handlePin = async (item: FlightItem) => {
     setPinning(item.flight_key);
     try {
-      const value = await loadFlight({ ...item, label: formatFlightLabel(item) });
-      if (!useMapLayerStore.getState().flightsLayer.entries.has(item.flight_key)) mapActions.setFlight({ key: item.flight_key, value });
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) {
-        showError(error instanceof Error ? error.message : String(error));
-      }
+      await pinFlight(item.flight_key, formatFlightLabel(item));
     } finally {
       setPinning(current => (current === item.flight_key ? null : current));
     }
   };
-  const handleToggleFlight = (item: FlightItem) => {
-    toggleSingleFlight(routeId, item);
-  };
 
   useKeyboardShortcuts([
-    shortcut('compare', handleOverlayTop, !batchLoading && Boolean(data?.total)),
+    shortcut('compare', handleOverlayTop, canToggle),
     shortcut('related', onClose),
   ], { scope: 'inspection', contexts: ['route-flights'] });
 
@@ -200,16 +198,16 @@ function RouteFlightsCatalogue({
 
           <ControlGroup>
             <Button
-              variant={overlaidCount > 0 ? 'secondary' : 'default'}
+              variant={isCurrentComparison ? 'secondary' : 'default'}
               size="sm"
-              disabled={batchLoading || !data?.total}
-              title={shortcutHint('compare', overlaidCount > 0 ? '清除比对' : '叠加支撑航班')}
+              disabled={!canToggle}
+              title={shortcutHint('compare', isCurrentComparison ? '清除比对' : '叠加支撑航班')}
               onClick={handleOverlayTop}
             >
               {batchLoading ? <Spinner className="h-3 w-3" /> : <Layers className="h-3.5 w-3.5" />}
               <span>
-                {overlaidCount > 0
-                  ? `清除比对（${overlaidCount}）`
+                {isCurrentComparison
+                  ? comparisonLabel
                   : (data?.total ?? 0) <= ROUTE_COMPARISON_LIMIT
                     ? `比对全部（${data?.total ?? 0}）`
                     : `比对最近 ${ROUTE_COMPARISON_LIMIT} 条`}
@@ -260,10 +258,10 @@ function RouteFlightsCatalogue({
             </TableHeader>
             <TableBody>
               {items.map(item => {
-                const comparisonEntry = isCurrentComparison ? comparisonTrajectories.get(item.flight_key) : undefined;
+                const comparisonEntry = isCurrentComparison ? comparison.trajectories.get(item.flight_key) : undefined;
                 const desiredSlot = isCurrentComparison ? comparisonFlightKeys.indexOf(item.flight_key) : -1;
-                const pending = isCurrentComparison && pendingFlightKeys.has(item.flight_key) && !comparisonEntry;
-                const overlaid = Boolean(comparisonEntry) || pending;
+                const pending = isCurrentComparison && comparison.pendingFlightKeys.has(item.flight_key) && !comparisonEntry;
+                const overlaid = desiredSlot >= 0;
                 const slotColor = desiredSlot >= 0 ? colors[desiredSlot % colors.length] : undefined;
                 return (
                   <TableRow key={item.flight_key} data-flight-key={item.flight_key}
@@ -295,7 +293,7 @@ function RouteFlightsCatalogue({
                           busy={pinning === item.flight_key}
                           label={mapFlights.has(item.flight_key) ? '已加入地图' : '加入地图'}
                           disabled={mapFlights.has(item.flight_key) || pinning === item.flight_key}
-                          onClick={() => void pinFlight(item)}><PushPin /></IconActionButton>
+                          onClick={() => void handlePin(item)}><PushPin /></IconActionButton>
                       </TableActions>
                     </TableActionCell>
                   </TableRow>

@@ -6,10 +6,8 @@ import type { MapFlightEntry } from '@/api/types';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { inspectionNavigation, shortcut } from '@/features/shared/inspectionShortcuts';
 import { useMapEntries } from '@/features/map/useMapEntries';
-import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
-import { showError } from '@/state/notifications/useStatusStore';
 import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
 import type { useFlightPanelController } from './useFlightPanelController';
@@ -22,7 +20,7 @@ interface Queue extends InspectionNavigation {
 export function useFlightInspectionShortcuts(queue: Queue, controller: Controller) {
   const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const standActive = useStandAssignStore(store => store.active);
-  const { loadFlight } = useMapEntries();
+  const { pinFlight } = useMapEntries();
   const { updateIssues } = useMatchIssueMutation();
   const { issueKeys } = useMatchIssues();
   const busyIssue = useRef(false);
@@ -35,13 +33,6 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const key = queue.isolatedKey;
   const entry = key ? queue.entries.get(key) : undefined;
   const ready = Boolean(key) && !queue.loading;
-  const pin = async () => {
-    if (!key || useMapLayerStore.getState().flightsLayer.entries.has(key)) return;
-    try {
-      const value = await loadFlight({ flight_key: key, label: entry?.label });
-      if (!useMapLayerStore.getState().flightsLayer.entries.has(key)) mapActions.setFlight({ key, value });
-    } catch (error) { showError(error instanceof Error ? error.message : '航班加载失败'); }
-  };
   const issue = async () => {
     if (!key || busyIssue.current) return;
     busyIssue.current = true;
@@ -59,7 +50,7 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   };
   useKeyboardShortcuts([
     ...inspectionNavigation(queue),
-    shortcut('pin', () => void pin(), ready && !useMapLayerStore.getState().flightsLayer.entries.has(key ?? '')),
+    shortcut('pin', () => { if (key) void pinFlight(key, entry?.label); }, ready && !useMapLayerStore.getState().flightsLayer.entries.has(key ?? '')),
     shortcut('issue', () => void issue(), ready),
     shortcut('stand', () => {
       editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;

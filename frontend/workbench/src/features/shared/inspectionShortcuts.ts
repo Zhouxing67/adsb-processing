@@ -8,7 +8,7 @@ export function shortcut(action: ShortcutAction, onTrigger: () => void, enabled 
 export function inspectionNavigation(options: InspectionNavigation): KeyboardShortcutBinding[] {
   const { keys, isolatedKey: currentKey, loading, select, showAll, focus, changePage, page, totalPages } = options;
   const index = keys.indexOf(currentKey ?? '');
-  const step = (delta: -1 | 1) => options.step(delta, index);
+  const { step } = options;
   const canPrev = !loading && keys.length > 0 && index !== 0;
   const canNext = !loading && keys.length > 0 && index !== keys.length - 1;
   return [shortcut('previous', () => step(-1), canPrev), shortcut('previousAlt', () => step(-1), canPrev),

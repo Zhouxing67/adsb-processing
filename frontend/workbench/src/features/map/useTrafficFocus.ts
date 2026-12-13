@@ -20,7 +20,8 @@ export function useTrafficFocus<T>({ entries, targetEntries, request, fitVersion
     const changedSource = previous !== null && previous.scope !== scope;
     const newFit = fitVersion > 0 && previous?.fitVersion !== fitVersion;
     const newRequest = request != null && previous?.request !== request;
-    const pending = changedSource || !enabled ? null
+    const cancelled = !request && previous?.pending?.key != null;
+    const pending = changedSource || !enabled || (cancelled && !newFit) ? null
       : newRequest ? { key: request.key } : newFit ? {} : previous?.pending ?? null;
     state.current = { scope, request, fitVersion, pending };
     if (!pending || !enabled) return;

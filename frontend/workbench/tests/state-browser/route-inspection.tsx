@@ -99,11 +99,12 @@ function Content({ layout }: { layout: string }) {
     <output data-testid="route-current">{current}</output><output data-testid="route-active">{String(active)}</output>
     <output data-testid="flight-active">{String(flightActive)}</output><output data-testid="route-layout">{layout}</output>
     <output data-testid="route-manual">{[...manual.entries.keys()].join(',')}</output>
+    <output data-testid="route-loaded">{[...projection?.entries.keys() ?? []].join(',')}</output>
     <output data-testid="route-visible">{[...projection?.visibleEntries.keys() ?? manual.entries.keys()].join(',')}</output>
     <output data-testid="route-focus">{projection?.focusRequest?.seq ?? 0}</output>
     <output data-testid="route-inspected">{inspected}</output><output data-testid="route-comparison">{comparison}</output>
     <output data-testid="flight-visible">{flightProjection ? 'active' : 'inactive'}</output>
-    <button onClick={() => { mapActions.setRoute({ routeId: 'BACKGROUND', value: { label: 'background', visible: true } }); mapActions.isolateRoute({ routeId: 'BACKGROUND' }); }}>seed route canvas</button>
+    <button onClick={() => { mapActions.setRoute({ routeId: 'BACKGROUND', value: { label: 'background', visible: true } }); }}>seed route canvas</button>
     <button onClick={() => {
       mapActions.setRoute({ routeId: 'R2', value: { label: 'original route', visible: false } });
       mapActions.addFlights({ entries: [

@@ -8,7 +8,6 @@ import {
   createMapLayerCollection,
   highlightLayerEntry,
   removeLayerBatch,
-  replaceLayerBatch,
   upsertLayerEntry,
 } from '@/state/map/mapLayerCollection';
 import { useQueries } from '@tanstack/react-query';
@@ -34,24 +33,18 @@ export type MapRouteInput = MapLayerInput<MapRouteMeta>;
 export type MapLayerAction =
   | { type: 'map-flight'; key: string; value: MapFlightInput | null }
   | { type: 'map-flights-batch'; entries: Array<{ key: string; value: MapFlightInput }> }
-  | { type: 'replace-map-flights-batch'; entries: Array<{ key: string; value: MapFlightInput }>; isolateFirst?: boolean; preserveView?: boolean }
-  | { type: 'remove-map-flights-batch'; flightKeys: string[] }
   | { type: 'clear-map-flights' }
   | { type: 'isolate-flight'; key: string | null }
   | { type: 'highlight-flight'; key: string | null }
   | { type: 'focus-flight'; key: string; preserveView?: boolean }
   | { type: 'fit-map-flights'; preserveView?: boolean }
-  | { type: 'toggle-map-flights-group' }
   | { type: 'map-route'; routeId: string; value: MapRouteInput | null }
   | { type: 'map-routes-batch'; entries: Array<{ routeId: string; value: MapRouteInput }> }
-  | { type: 'replace-map-routes-batch'; entries: Array<{ routeId: string; value: MapRouteInput }>; isolateFirst?: boolean; preserveView?: boolean }
   | { type: 'remove-map-routes-batch'; routeIds: string[] }
   | { type: 'clear-map-routes' }
-  | { type: 'isolate-route'; routeId: string | null }
   | { type: 'highlight-route'; routeId: string | null }
   | { type: 'focus-route'; routeId: string; preserveView?: boolean }
-  | { type: 'fit-map-routes'; preserveView?: boolean }
-  | { type: 'toggle-map-routes-group' };
+  | { type: 'fit-map-routes'; preserveView?: boolean };
 
 interface MapHoverTarget {
   kind: 'flight' | 'route';
@@ -59,8 +52,8 @@ interface MapHoverTarget {
 }
 
 type MapCollectionAction = Exclude<MapLayerAction, { type:
-  | 'isolate-flight' | 'focus-flight' | 'fit-map-flights' | 'toggle-map-flights-group'
-  | 'isolate-route' | 'focus-route' | 'fit-map-routes' | 'toggle-map-routes-group'
+  | 'isolate-flight' | 'focus-flight' | 'fit-map-flights'
+  | 'focus-route' | 'fit-map-routes'
 }>;
 
 interface MapLayerState {
@@ -87,10 +80,6 @@ export const useMapLayerStore = create<MapLayerState>(set => ({
         return { flightsLayer: upsertLayerEntry(state.flightsLayer, action.key, action.value) };
       case 'map-flights-batch':
         return { flightsLayer: addLayerBatch(state.flightsLayer, action.entries) };
-      case 'replace-map-flights-batch':
-        return { flightsLayer: replaceLayerBatch(state.flightsLayer, action.entries) };
-      case 'remove-map-flights-batch':
-        return { flightsLayer: removeLayerBatch(state.flightsLayer, action.flightKeys) };
       case 'clear-map-flights':
         return { flightsLayer: clearLayerCollection(state.flightsLayer) };
       case 'highlight-flight':
@@ -101,13 +90,6 @@ export const useMapLayerStore = create<MapLayerState>(set => ({
         if (!action.entries.length) return state;
         return {
           routesLayer: addLayerBatch(
-            state.routesLayer,
-            action.entries.map(({ routeId, value }) => ({ key: routeId, value })),
-          ),
-        };
-      case 'replace-map-routes-batch':
-        return {
-          routesLayer: replaceLayerBatch(
             state.routesLayer,
             action.entries.map(({ routeId, value }) => ({ key: routeId, value })),
           ),

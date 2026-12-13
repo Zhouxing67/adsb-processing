@@ -52,10 +52,15 @@ export function useInspectionNavigation<V, Entry extends object>({
 
   useEffect(() => { focused.current = null; }, [source]);
   useEffect(() => {
-    if (!currentKey || !entries.has(currentKey) || focused.current === currentKey) return;
+    if (showAllPage || !currentKey) {
+      focused.current = null;
+      return;
+    }
+    if (!entries.has(currentKey) || focused.current === currentKey) return;
     focused.current = currentKey;
-    focus(currentKey, false);
-  }, [currentKey, entries, focus, source]);
+    // Late geometry must not reveal a hidden group or zoom into a page overview.
+    if (visible) focus(currentKey, false);
+  }, [currentKey, entries, focus, source, visible, showAllPage]);
   useEffect(() => {
     if (loading || currentIndex >= 0) return;
     const next = keys[0] ?? null;
@@ -75,7 +80,8 @@ export function useInspectionNavigation<V, Entry extends object>({
   const select = useCallback((key: string) => {
     if (!latest.current.loading && latest.current.keys.includes(key)) useStore.getState().select(key);
   }, [useStore]);
-  const step = (delta: -1 | 1, from = currentIndex) => {
+  const step = (delta: -1 | 1) => {
+    const from = showAllPage ? -1 : currentIndex;
     const key = keys[from < 0 ? (delta > 0 ? 0 : keys.length - 1) : from + delta];
     if (key) select(key);
   };

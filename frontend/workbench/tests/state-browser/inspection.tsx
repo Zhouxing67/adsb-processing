@@ -43,7 +43,7 @@ export function InspectionHarness() {
         });
         mapActions.setRoute({ routeId: key, value: { label: key } });
       }
-      mapActions.isolateRoute({ routeId: 'R1' });
+      useRouteTableInspectionStore.getState().select('R1');
       selectMapCategory('routes');
       setRailOpen(true);
     }}>open inspection rail</button>

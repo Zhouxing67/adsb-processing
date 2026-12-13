@@ -72,7 +72,7 @@ test('route comparison trajectories stay isolated from flightsLayer and clear on
   mapActions.setFlight({ key: 'user-flight', value: { label: 'CA1001', trajectoryVisible: true, pathVisible: true } });
   mapActions.setRoute({ routeId: 'R1', value: { label: 'R1', visible: true } });
   mapActions.setRoute({ routeId: 'R2', value: { label: 'R2', visible: true } });
-  mapActions.isolateRoute({ routeId: 'R1' });
+  mapActions.focusRoute({ routeId: 'R1' });
 
   routeInspectionActions.selectComparison('R1', ['cmp-1', 'cmp-2']);
 
@@ -82,7 +82,7 @@ test('route comparison trajectories stay isolated from flightsLayer and clear on
   assert.equal(useRouteInspectionStore.getState().comparisonFlightKeys.length, 2);
 
   // Switching to another route automatically clears R1 comparison trajectories while keeping user flights intact
-  mapActions.isolateRoute({ routeId: 'R2' });
+  mapActions.focusRoute({ routeId: 'R2' });
   assert.equal(useRouteInspectionStore.getState().comparisonRouteId, null);
   assert.equal(useRouteInspectionStore.getState().comparisonFlightKeys.length, 0);
   assert.deepEqual([...useMapLayerStore.getState().flightsLayer.entries.keys()], ['user-flight']);
