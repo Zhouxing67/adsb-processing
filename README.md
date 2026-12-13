@@ -16,6 +16,30 @@
    - 缺少前端构建产物：执行 `pnpm --dir frontend/workbench build`。
    - 端口被占用：关闭占用端口的进程，或在 `config.local.toml` 中调整 `[workbench].port`。
 
+## 备份与恢复（Windows）
+
+完成一轮审校或准备升级前，保存机场图，等批量任务结束，双击 **`备份工作台.bat`**。看到“备份已校验”后，将 `outputs/backups/` 下新生成的 ZIP 复制一份到另一块磁盘。文件名中的时间为 UTC。备份不会自动删除，含未加密的航班数据，请妥善保管。
+
+备份包含当前 `graph_path` 的机场图和同一数据库快照中的 7 张业务表，覆盖航班、轨迹点、导入记录、异常、路径库、匹配结果及 OD 字典。机位、OD 审核、路径状态和备注随表保存。未保存的编辑、其他图、导出文件、数据库角色和 `config.local.toml` 不包含在内。请另外安全保管配置和对应版本的项目代码。
+
+在仓库根目录用 PowerShell 操作。以下示例先备份，再离线校验选定的文件。已有备份时可跳过第一行，并将文件名换成实际路径。
+
+```powershell
+.venv\Scripts\adsb.exe backup create
+$zip = 'outputs/backups/adsb-20261213-061851-780832Z.zip'
+.venv\Scripts\adsb.exe backup verify $zip
+```
+
+**恢复到新库**。仅使用自己保存的可信备份。准备同版本代码和有效的 `config.local.toml`，确认连接指向预期的 PostgreSQL 服务器。账号需要能连接维护库 `postgres` 并有建库权限。原业务库或图文件丢失时仍可恢复。
+
+```powershell
+.venv\Scripts\adsb.exe backup restore $zip --new-db adsb_recovered
+```
+
+1. 命令会先校验，再新建 `adsb_recovered`，按项目内的 `sql/schema/create_core_tables.sql` 建表并导入。机场图单独写入 `data/recovered/adsb_recovered.json`。已有同名库或图时拒绝覆盖。导入中断会回滚表和数据，可能留下空库。若提示失败，保持原配置，检查原因后换新库名重试。
+2. 成功后先退出工作台，保留原配置副本。在 `config.local.toml` 顶部、所有分组之前设置或替换 `graph_path = 'data/recovered/adsb_recovered.json'`，再将 `[database].dsn` 中的库名改为 `adsb_recovered`。主机、端口和凭据保持不变。
+3. 运行 `.venv\Scripts\adsb.exe doctor`，确认目标库、图和核心表正确，再启动工作台检查近期审校成果。需要切回时，退出工作台并还原原配置即可。两个数据库的后续编辑相互独立。
+
 ## 快速开始
 
 项目分为 **机场图处理**、**数据源管理**、**路径匹配（Batch / Workbench）** 三条相对独立的主线。新电脑首次部署请先阅读 **[快速上手总览](docs/quickstart.md)**，再按需进入对应主线指南：

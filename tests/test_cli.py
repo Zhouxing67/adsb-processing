@@ -44,7 +44,7 @@ port = 8080""",
 def test_root_help_lists_all_subcommands():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
-    for name in ("surface", "match", "routes"):
+    for name in ("surface", "match", "routes", "doctor", "backup"):
         assert name in result.output
 
 
