@@ -213,6 +213,12 @@ test('match one flight directly from the map sidebar', async ({ page }) => {
 });
 
 test('all filtered flights can be displayed without a ten-flight cap', async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/flights?**', async route => {
+    await pending;
+    await route.continue();
+  });
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   const detailRequests: string[] = [];
@@ -226,7 +232,13 @@ test('all filtered flights can be displayed without a ten-flight cap', async ({ 
       batchRequests.push(request.postDataJSON().flight_keys);
     }
   });
-  await page.getByRole('checkbox', { name: '选择全部结果', exact: true }).click();
+  const selectAll = page.getByRole('checkbox', { name: '选择全部结果', exact: true });
+  try {
+    await expect(selectAll).toBeDisabled();
+  } finally {
+    release();
+  }
+  await selectAll.click();
   await expect(page.getByText('已选 23 条')).toBeVisible();
   await page.getByRole('button', { name: '所选加入地图', exact: true }).click();
   await expect(page.locator('.map-selection .selected-chip')).toHaveCount(23);
@@ -258,6 +270,9 @@ test('cross-page select all excludes flights outside the filter', async ({ page 
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(5);
   await page.getByRole('checkbox', { name: '选择本页航班' }).click();
   await expect(page.getByRole('checkbox', { name: '选择本页航班' })).toBeChecked();
+  // Let page-selection validation finish before intercepting the select-all request.
+  // Otherwise TanStack Query may share the request already in flight.
+  await expect(page.getByRole('button', { name: '所选加入地图', exact: true })).toBeEnabled();
 
   let releaseSelection!: () => void;
   const selectionPending = new Promise<void>(resolve => { releaseSelection = resolve; });
@@ -645,6 +660,8 @@ test('N toggles observation numbers and a map point opens its table without chan
   await page.getByRole('button', { name: '加入地图', exact: true }).click();
   await page.getByRole('button', { name: '地图', exact: true }).click();
   const map = page.locator('#map');
+  // N operates on the current flight, which is assigned after geometry arrives.
+  await expect(map).toHaveAttribute('data-origin-badges', '1');
   await expect(map).toHaveAttribute('data-observation-numbers', 'false');
   await expect(map).toHaveAttribute('data-observation-number-count', '0');
   await expect(page.getByRole('button', { name: /显示序号/ })).toHaveCount(0);

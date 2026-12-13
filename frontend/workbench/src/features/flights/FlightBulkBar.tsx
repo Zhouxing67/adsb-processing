@@ -49,6 +49,7 @@ interface FlightBulkBarProps {
   selectedCount: number;
   allPageSelected: boolean;
   allResultsChecked: boolean;
+  resultsDisabled: boolean;
   mutatingIssues: boolean;
   standOptions: string[];
   addingProgress: { done: number; total: number } | null;
@@ -72,6 +73,7 @@ export function FlightBulkBar({
   selectedCount,
   allPageSelected,
   allResultsChecked,
+  resultsDisabled,
   mutatingIssues,
   standOptions,
   addingProgress,
@@ -101,6 +103,7 @@ export function FlightBulkBar({
           <Label className="inline-flex cursor-pointer items-center gap-1.5 font-normal text-foreground">
             <Checkbox
               aria-label="选择全部结果"
+              disabled={resultsDisabled}
               checked={allResultsChecked}
               onCheckedChange={checked => onToggleAllResults(checked === true)}
             />

@@ -167,6 +167,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
 
       {data && (
         <RouteBulkBar
+          resultsDisabled={ctrl.resultsDisabled}
           selectionBlocked={ctrl.selectionBlocked}
           selectedCount={batch.selectedRouteIds.size}
           selectedOnMapCount={batch.selectedOnMapCount}

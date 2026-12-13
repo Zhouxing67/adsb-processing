@@ -271,7 +271,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   return {
     appendPageToMap, canAppendPage, clearRetained, standClusters, catalogue, displayRows: retained.rows, refreshCatalogue, filters, error: error || retained.error, setError, catalogueError,
     advancedActiveCount, activeChips,
-    applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked,
+    applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked, resultsDisabled: filteredSelection.resultsDisabled,
     mutatingIssues, mapLoader, toggleFiltered: filteredSelection.toggle,
     mutateIssues, addSelectedToMap, page, requestSubmit, loading,
     sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand,

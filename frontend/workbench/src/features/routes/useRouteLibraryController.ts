@@ -231,7 +231,7 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
   return {
     appendPageToMap, canAppendPage, clearRetained, displayRows: retained.rows, mapRoutes, standClusters, draft, setDraft, filters, page, setPage, pageSize, setPageSize,
     sort, toggleSort, busyRouteId: mapMutation.isPending ? mapMutation.variables?.route_id : null, data, loading, error, batch,
-    allResultsChecked: filteredSelection.checked, toggleAllResults: filteredSelection.toggle,
+    allResultsChecked: filteredSelection.checked, resultsDisabled: filteredSelection.resultsDisabled, toggleAllResults: filteredSelection.toggle,
     detectingAnomalies: detection.isPending || anomaliesQuery.isFetching,
     detectSelectedAnomalies, anomalousIdSet,
     savingReview: reviewMutation.isPending, batchSavingReview: batchReviewMutation.isPending,

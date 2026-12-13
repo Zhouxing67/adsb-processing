@@ -101,5 +101,5 @@ export function useFilteredSelection(options: Options) {
   const blocked = selected.size > 0 && (refreshing || query.isPending || query.isFetching || query.isError
     || committedIdentity.current !== identity || invalidSelection);
   const checked = validKeys.size > 0 && !blocked && validKeys.size === selected.size;
-  return { checked, toggle, blocked: Boolean(blocked), getSelected };
+  return { checked, toggle, resultsDisabled: Boolean(refreshing), blocked: Boolean(blocked), getSelected };
 }

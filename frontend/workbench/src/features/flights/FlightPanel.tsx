@@ -85,6 +85,7 @@ export const FlightPanel = memo(function FlightPanel({
 
       <FlightBulkBar
         reviewActions={<ODBulk selection={matchSelection} disabled={selectionBlocked || tracking} getSelected={getSelected} />}
+        resultsDisabled={controller.resultsDisabled}
         selectionBlocked={selectionBlocked}
         getSelected={getSelected}
         selectedCount={matchSelection.size}

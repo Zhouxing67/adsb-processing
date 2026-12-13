@@ -44,7 +44,7 @@ export function OperationsHarness() {
     <ODBulk selection={new Set(['A', 'B'])} getSelected={() => ['A', 'B']} />
 
     <RouteBulkBar selectedCount={2} selectedOnMapCount={0} selectablePageCount={2} totalFilteredCount={2}
-      allPageSelected allResultsChecked addingProgress={null} onTogglePage={() => {}} onToggleAllResults={() => {}}
+      allPageSelected allResultsChecked resultsDisabled={false} addingProgress={null} onTogglePage={() => {}} onToggleAllResults={() => {}}
       onClearSelection={() => {}} onAddSelectedToMap={() => {}} onReplacePageToMap={() => {}}
       onRemoveSelectedFromMap={() => {}} onCancelAddToMap={() => {}} onDetectSelectedAnomalies={() => {}}
       onBatchReview={async (status, note) => { setReview(JSON.stringify({ status, note })); return true; }} />

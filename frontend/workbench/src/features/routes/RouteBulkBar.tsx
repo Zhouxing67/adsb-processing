@@ -20,6 +20,7 @@ interface RouteBulkBarProps {
   totalFilteredCount: number;
   allPageSelected: boolean;
   allResultsChecked: boolean;
+  resultsDisabled: boolean;
   addingProgress: { done: number; total: number } | null;
   detectingAnomalies?: boolean;
   batchSavingReview?: boolean;
@@ -41,6 +42,7 @@ export function RouteBulkBar({
   totalFilteredCount,
   allPageSelected,
   allResultsChecked,
+  resultsDisabled,
   addingProgress,
   detectingAnomalies = false,
   batchSavingReview = false,
@@ -83,7 +85,7 @@ export function RouteBulkBar({
         <Label className="inline-flex cursor-pointer items-center gap-1.5 font-normal text-foreground">
           <Checkbox
             aria-label="选择全部结果"
-            disabled={totalFilteredCount === 0}
+            disabled={resultsDisabled || totalFilteredCount === 0}
             checked={totalFilteredCount > 0 && allResultsChecked}
             onCheckedChange={checked => onToggleAllResults(checked === true)}
           />

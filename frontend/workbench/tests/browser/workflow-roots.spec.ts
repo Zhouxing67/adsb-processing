@@ -2,6 +2,12 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import ts from 'typescript';
 
+// Stop polling before closing the context used by in-flight route.fetch calls.
+test.afterEach(async ({ page }) => {
+  await page.goto('about:blank');
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
 type Workflow = 'graph' | 'flight';
 type Fault = false | 'root' | 'topology' | 'routes';
 const layoutNames = { graph: 'useGraphWorkspaceLayout', flight: 'useFlightWorkspaceLayout' };
