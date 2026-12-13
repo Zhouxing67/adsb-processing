@@ -59,9 +59,10 @@ class TransactionConnection:
 class PostgresConnection:
     """Manage a pooled SQLAlchemy Engine for PostgreSQL."""
 
-    def __init__(self, dsn: str) -> None:
+    def __init__(self, dsn: str, *, connect_timeout: int | None = None) -> None:
         self.dsn = normalize_postgres_dsn(dsn)
         self.database_error: type[Exception] = SQLAlchemyError
+        connect_args = {"connect_timeout": connect_timeout} if connect_timeout is not None else {}
         self._engine = create_engine(
             self.dsn,
             poolclass=QueuePool,
@@ -69,6 +70,7 @@ class PostgresConnection:
             max_overflow=8,
             pool_pre_ping=False,
             pool_recycle=300,
+            connect_args=connect_args,
         )
 
     def close(self) -> None:

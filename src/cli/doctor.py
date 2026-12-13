@@ -1,0 +1,316 @@
+"""Read-only environment diagnostics for the ADS-B workbench (`adsb doctor`)."""
+
+from __future__ import annotations
+
+import errno
+import importlib.util
+import json
+import re
+import socket
+import sys
+import tomllib
+import unicodedata
+from dataclasses import dataclass
+from typing import Literal
+
+import typer
+from pydantic import ValidationError
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+
+from airport_surface import load_graph
+from airport_workbench.frontend import FRONTEND_BUILD_HINT, validate_frontend_dist
+from db import PostgresConnection, normalize_postgres_dsn
+
+from .settings import ApplicationSettings, load_settings
+
+type CheckStatus = Literal["pass", "fail", "skip"]
+
+_RUNTIME_MODULES = (
+    "numpy",
+    "scipy",
+    "networkx",
+    "shapely",
+    "pyproj",
+    "fastapi",
+    "uvicorn",
+    "pydantic_settings",
+    "psycopg",
+    "sqlalchemy",
+    "typer",
+    "loky",
+)
+
+_REQUIRED_TABLES: dict[str, tuple[str, ...]] = {
+    "flights": ("flight_pk", "movement", "flight_id", "stand", "od_review"),
+    "adsb_observations": ("observation_id", "flight_pk", "ts", "longitude", "latitude"),
+    "flight_match_results": (
+        "graph_id",
+        "movement",
+        "flight_id",
+        "status",
+        "diagnostics",
+        "route_id",
+    ),
+    "route_library": ("route_id", "graph_id", "movement", "stand_ref", "runway_ref"),
+    "match_issues": ("issue_id", "movement", "flight_id"),
+}
+
+_DSN_CRED_RE = re.compile(r"(postgres(?:ql)?(?:\+\w+)?://)([^/@\s]+)@", re.IGNORECASE)
+_PWD_PARAM_RE = re.compile(r"(password\s*=\s*)([^\s&;'\"]+)", re.IGNORECASE)
+
+_STATUS_TAG: dict[CheckStatus, str] = {
+    "pass": "[通过]",
+    "fail": "[失败]",
+    "skip": "[跳过]",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class CheckResult:
+    name: str
+    status: CheckStatus
+    detail: str
+    hint: str = ""
+
+
+def redact_secrets(message: str) -> str:
+    """Remove credentials from PostgreSQL DSNs or libpq connection error text."""
+    cleaned = _DSN_CRED_RE.sub(r"\1***@", message)
+    return _PWD_PARAM_RE.sub(r"\1***", cleaned)
+
+
+def format_config_error(error: Exception) -> tuple[str, str]:
+    """Return a concise, credential-safe (detail, hint) pair for configuration errors."""
+    if isinstance(error, tomllib.TOMLDecodeError):
+        return (
+            f"config.local.toml 语法错误：{redact_secrets(str(error))}",
+            "请检查 config.local.toml 的 TOML 语法（引号、方括号与键值格式）。",
+        )
+    if isinstance(error, ValidationError):
+        parts: list[str] = []
+        for item in error.errors():
+            loc = ".".join(str(segment) for segment in item.get("loc", ())) or "config"
+            msg = redact_secrets(str(item.get("msg", "配置无效")))
+            parts.append(f"{loc}: {msg}")
+        summary = "；".join(parts[:3])
+        if len(parts) > 3:
+            summary += f" 等 {len(parts)} 项"
+        return summary, "请对照 config.example.toml 修正 config.local.toml 中的异常字段。"
+    raw = str(error)
+    if "Missing config.local.toml" in raw:
+        return (
+            "缺少 config.local.toml",
+            "请复制 config.example.toml 为 config.local.toml，并填写 [database].dsn。",
+        )
+    return redact_secrets(raw), "请检查 config.local.toml 配置。"
+
+
+def check_python() -> CheckResult:
+    version = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    if not ((3, 13) <= sys.version_info[:2] < (3, 14)):
+        return CheckResult(
+            "Python",
+            "fail",
+            f"{version}（需要 >=3.13,<3.14）",
+            "请使用 Python 3.13 并重新执行 uv sync。",
+        )
+    missing = [name for name in _RUNTIME_MODULES if importlib.util.find_spec(name) is None]
+    if missing:
+        return CheckResult(
+            "Python",
+            "fail",
+            f"{version}，缺少依赖：{', '.join(missing)}",
+            "请在项目根目录执行 uv sync 安装运行依赖。",
+        )
+    return CheckResult("Python", "pass", f"{version} ({sys.executable})")
+
+
+def check_config() -> tuple[CheckResult, ApplicationSettings | None]:
+    try:
+        settings = load_settings()
+        normalize_postgres_dsn(settings.database.dsn)
+    except (OSError, TypeError, ValueError, ValidationError, tomllib.TOMLDecodeError) as error:
+        detail, hint = format_config_error(error)
+        return CheckResult("配置", "fail", detail, hint), None
+    return CheckResult("配置", "pass", "config.local.toml"), settings
+
+
+def check_graph(settings: ApplicationSettings | None) -> CheckResult:
+    if settings is None:
+        return CheckResult("机场图", "skip", "配置加载失败")
+    path = settings.graph_path
+    if not path.is_file():
+        return CheckResult(
+            "机场图",
+            "fail",
+            f"未找到文件：{path}",
+            "请检查 config.local.toml 中的 graph_path 是否指向有效的机场图 JSON。",
+        )
+    try:
+        airport_graph = load_graph(path)
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+        return CheckResult(
+            "机场图",
+            "fail",
+            f"无法加载 {path.name}：{error}",
+            "请确认机场图 JSON 完整未损坏，或使用已知正常的图文件。",
+        )
+    airport = airport_graph.metadata.airport or path.stem
+    nodes = airport_graph.graph.number_of_nodes()
+    edges = airport_graph.graph.number_of_edges()
+    return CheckResult("机场图", "pass", f"{airport}（{nodes} 节点，{edges} 边）")
+
+
+def _safe_db_target(dsn: str) -> str:
+    try:
+        url = make_url(normalize_postgres_dsn(dsn))
+        host = url.host or "127.0.0.1"
+        port = url.port or 5432
+        database = url.database or ""
+        return f"{host}:{port}/{database}" if database else f"{host}:{port}"
+    except Exception:
+        return "PostgreSQL"
+
+
+def check_database(settings: ApplicationSettings | None) -> tuple[CheckResult, CheckResult]:
+    if settings is None:
+        return (
+            CheckResult("PostgreSQL", "skip", "配置加载失败"),
+            CheckResult("数据表", "skip", "配置加载失败"),
+        )
+    target = _safe_db_target(settings.database.dsn)
+    connection: PostgresConnection | None = None
+    try:
+        connection = PostgresConnection(settings.database.dsn, connect_timeout=5)
+        with connection.session() as session:
+            rows = session.execute(
+                text(
+                    "SELECT table_name, column_name "
+                    "FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND table_name = ANY(:tables)"
+                ),
+                {"tables": list(_REQUIRED_TABLES)},
+            ).fetchall()
+    except Exception as error:
+        reason = redact_secrets(str(error).splitlines()[0]) if str(error) else "无法连接数据库"
+        return (
+            CheckResult(
+                "PostgreSQL",
+                "fail",
+                f"无法连接 {target}（{reason}）",
+                "请检查 PostgreSQL 服务是否已启动，以及 config.local.toml 中的 [database].dsn。",
+            ),
+            CheckResult("数据表", "skip", "数据库连接失败"),
+        )
+    finally:
+        if connection is not None:
+            connection.close()
+
+    existing: dict[str, set[str]] = {}
+    for table_name, column_name in rows:
+        existing.setdefault(str(table_name), set()).add(str(column_name))
+
+    missing_tables = [t for t in _REQUIRED_TABLES if t not in existing]
+    missing_columns: list[str] = []
+    for table, required_cols in _REQUIRED_TABLES.items():
+        if table in existing:
+            absent = [col for col in required_cols if col not in existing[table]]
+            if absent:
+                missing_columns.append(f"{table}({', '.join(absent)})")
+
+    if missing_tables or missing_columns:
+        issues: list[str] = []
+        if missing_tables:
+            issues.append(f"缺少表：{', '.join(missing_tables)}")
+        if missing_columns:
+            issues.append(f"缺少字段：{', '.join(missing_columns)}")
+        return (
+            CheckResult("PostgreSQL", "pass", target),
+            CheckResult(
+                "数据表",
+                "fail",
+                "；".join(issues),
+                "请在目标数据库执行 sql/schema/create_core_tables.sql 初始化或补齐核心表。",
+            ),
+        )
+    return (
+        CheckResult("PostgreSQL", "pass", target),
+        CheckResult("数据表", "pass", "核心表完整"),
+    )
+
+
+def check_frontend() -> CheckResult:
+    ok, detail = validate_frontend_dist()
+    if ok:
+        return CheckResult("前端", "pass", detail)
+    return CheckResult("前端", "fail", detail, f"请在项目根目录执行：{FRONTEND_BUILD_HINT}")
+
+
+def check_port(settings: ApplicationSettings | None) -> CheckResult:
+    if settings is None:
+        return CheckResult("端口", "skip", "配置加载失败")
+    host = settings.workbench.host
+    port = settings.workbench.port
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return CheckResult(
+            "端口",
+            "fail",
+            f"无法解析地址 {host}:{port}",
+            "请检查 config.local.toml 中的 [workbench].host 配置。",
+        )
+    family, socktype, proto, _, sockaddr = infos[0]
+    with socket.socket(family, socktype, proto) as sock:
+        try:
+            sock.bind(sockaddr)
+        except OSError as error:
+            if error.errno in {errno.EADDRINUSE, 10048, 10013}:
+                return CheckResult(
+                    "端口",
+                    "fail",
+                    f"{host}:{port} 已被占用",
+                    "请关闭占用端口的程序，或在 config.local.toml 中修改 [workbench].port。",
+                )
+            return CheckResult(
+                "端口",
+                "fail",
+                f"无法绑定 {host}:{port}（{error.strerror or error}）",
+                "请检查 config.local.toml 中的 [workbench].host 与 port 配置。",
+            )
+    return CheckResult("端口", "pass", f"{host}:{port}")
+
+
+def collect_doctor_results() -> list[CheckResult]:
+    py_res = check_python()
+    cfg_res, settings = check_config()
+    graph_res = check_graph(settings)
+    db_res, tables_res = check_database(settings)
+    fe_res = check_frontend()
+    port_res = check_port(settings)
+    return [py_res, cfg_res, graph_res, db_res, tables_res, fe_res, port_res]
+
+
+def _pad_label(label: str, width: int = 12) -> str:
+    display_width = sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in label)
+    return label + " " * max(1, width - display_width)
+
+
+def run_doctor() -> int:
+    results = collect_doctor_results()
+    typer.echo("ADS-B Workbench\n")
+    for item in results:
+        tag = _STATUS_TAG[item.status]
+        typer.echo(f"{tag} {_pad_label(item.name)}{item.detail}")
+
+    failures = [item for item in results if item.status == "fail"]
+    typer.echo("")
+    if not failures:
+        typer.echo("环境正常，可启动工作台。")
+        return 0
+
+    for item in failures:
+        if item.hint:
+            typer.echo(f"- {item.name}：{item.hint}")
+    return 1
