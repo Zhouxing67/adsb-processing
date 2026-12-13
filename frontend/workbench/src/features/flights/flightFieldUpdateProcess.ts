@@ -6,7 +6,7 @@ export interface FlightFieldUpdateDefinition<Value> {
   normalize(value: Value): Value;
   updateOne(key: string, value: Value): Promise<unknown>;
   updateMany(keys: string[], value: Value): Promise<FlightFieldBatchResult>;
-  refresh(client: QueryClient, completedKeys: string[], value?: Value): Promise<void>;
+  refresh(client: QueryClient, completedKeys: string[]): Promise<void>;
 }
 export interface FlightFieldUpdateRequest<Value> {
   mode: 'single' | 'batch';
@@ -67,7 +67,7 @@ export async function executeFlightFieldUpdate<Value>(
     if (write.failedError !== null) {
       try { effects.onPartialFailure?.(result); } catch (error) { result.refreshError ??= error; }
     }
-    try { await definition.refresh(client, result.completedKeys, request.value); }
+    try { await definition.refresh(client, result.completedKeys); }
     catch (error) { result.refreshError ??= error; }
   }
   if (write.failedError !== null) {

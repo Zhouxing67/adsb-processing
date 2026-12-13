@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RoadHorizon } from '@phosphor-icons/react';
-import { flightDetailOptions } from '@/api/flightQueries';
+import { flightODOptions } from '@/api/flightQueries';
 import type { FlightItem } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -251,21 +251,15 @@ export function RailFlightRunwayPopover({
   const [open, setOpen] = useState(false);
   /** undefined = follow resolved currentRunway; '' = clear; non-empty = runway ref */
   const [draft, setDraft] = useState<string | undefined>(undefined);
-  const detailQuery = useQuery({
-    ...flightDetailOptions(flightKey),
+  const odQuery = useQuery({
+    ...flightODOptions(flightKey),
     enabled: open && currentRunway === undefined,
   });
   const resolvedRunway = currentRunway !== undefined
     ? currentRunway
-    : detailQuery.data
-      ? (detailQuery.data.summary.runway ?? null)
-      : undefined;
-  const effectiveValue = draft !== undefined
-    ? draft
-    : resolvedRunway !== undefined
-      ? (resolvedRunway ?? '')
-      : null;
-  const loadingCurrent = open && currentRunway === undefined && detailQuery.isLoading;
+    : odQuery.isFetching || odQuery.isError ? undefined : odQuery.data?.runway;
+  const effectiveValue = resolvedRunway === undefined ? null : draft ?? resolvedRunway ?? '';
+  const loadingCurrent = open && currentRunway === undefined && odQuery.isFetching;
 
   const process = useFlightFieldUpdateProcess(runwayFieldUpdate, {
     successMessage: (_result, request) => `已将 ${label} 跑道修改为 ${request.value ?? '空跑道'}`,
@@ -273,7 +267,7 @@ export function RailFlightRunwayPopover({
   const saving = process.isPending;
 
   const handleSave = async () => {
-    if (effectiveValue === null || saving) return;
+    if (resolvedRunway === undefined || effectiveValue === null || saving) return;
     try {
       await process.saveOne(flightKey, effectiveValue);
       setOpen(false);
@@ -317,7 +311,7 @@ export function RailFlightRunwayPopover({
               {loadingCurrent
                 ? '读取中…'
                 : resolvedRunway === undefined
-                  ? ''
+                  ? '读取失败'
                   : resolvedRunway || '无跑道'}
             </span>
           </div>

@@ -162,20 +162,16 @@ test('Enter on Cancel never submits in table, rail, or batch runway editors; man
     batchWrites += 1;
     return route.fulfill({ json: { updated: 2 } });
   });
-  await page.route('**/api/flights/M3?*', route => {
-    detailRequests.push('M3');
-    return route.fulfill({
-      json: {
-        summary: { flight_key: 'M3', flight_id: 'M3', runway: '18L' },
-        fields: {},
-        inconsistent_fields: {},
-        observations: [],
-        observation_columns: [],
-        observation_total: 0,
-        all_fields: false,
-        match: { status: 'unmatched' },
-      },
-    });
+  await page.route('**/api/flights/M*?all_fields=*', route => {
+    detailRequests.push(route.request().url());
+    return route.abort();
+  });
+  const reads: string[] = [];
+  await page.route('**/api/od-backfill/preview', route => {
+    const [key] = route.request().postDataJSON().flight_keys;
+    reads.push(key);
+    const runway = key === 'M1' ? (singleWrites > 1 ? '19' : '01') : key === 'M2' ? null : '18L';
+    return route.fulfill({ json: [{ flight_key: key, runway }] });
   });
 
   await page.goto('/tests/state-browser/harness.html?field-process');
@@ -219,11 +215,11 @@ test('Enter on Cancel never submits in table, rail, or batch runway editors; man
   await expect(tableDialog).toHaveCount(0);
   expect(singleWrites).toBe(1);
 
-  // 5. Manual rail reads from existing Query cache (0 detail fetches for M1/M2), distinguishes empty vs unloaded, and refreshes after edit
+  expect(reads).toEqual([]);
   await page.getByRole('button', { name: 'seed manual runway cache' }).click();
   expect(detailRequests).toEqual([]);
 
-  // M1 has cached runway '01' -> pre-selected; update to '19' -> cache refreshes immediately
+  // M1 ignores obsolete cache contents and reads '01' -> pre-selected; update to '19' -> cache refreshes immediately
   await page.getByRole('button', { name: '修改 M1 跑道' }).click();
   const m1Dialog = page.getByRole('dialog', { name: '编辑 M1 跑道' });
   await expect(m1Dialog.getByRole('radio', { name: '01', exact: true })).toBeChecked();
@@ -234,7 +230,7 @@ test('Enter on Cancel never submits in table, rail, or batch runway editors; man
   await expect(m1Dialog.getByRole('radio', { name: '19', exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
 
-  // M2 has cached runway null (confirmed empty) -> pre-selects 清空跑道 and displays 无跑道
+  // M2 has runway null (confirmed empty) -> pre-selects 清空跑道 and displays 无跑道
   await page.getByRole('button', { name: '修改 M2 跑道' }).click();
   const m2Dialog = page.getByRole('dialog', { name: '编辑 M2 跑道' });
   await expect(m2Dialog).toContainText('无跑道');
@@ -242,10 +238,11 @@ test('Enter on Cancel never submits in table, rail, or batch runway editors; man
   await page.keyboard.press('Escape');
   expect(detailRequests).toEqual([]);
 
-  // M3 is NOT in cache -> lazily fetches detail only when opened, then pre-selects '18L'
+  // M3 lazily fetches OD only when opened, then pre-selects '18L'
   await page.getByRole('button', { name: '修改 M3 跑道' }).click();
   const m3Dialog = page.getByRole('dialog', { name: '编辑 M3 跑道' });
   await expect(m3Dialog.getByRole('radio', { name: '18L', exact: true })).toBeChecked();
-  expect(detailRequests).toEqual(['M3']);
+  expect(detailRequests).toEqual([]);
+  expect(reads).toContain('M3');
   await page.keyboard.press('Escape');
 });

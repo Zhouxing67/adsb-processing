@@ -1,7 +1,6 @@
 import { api } from '@/api/client';
 import {
   invalidateAfterFlightFieldUpdate,
-  syncCachedFlightRunways,
   updateRunwaysInBatches,
   updateStandsInBatches,
 } from '@/api/flightQueries';
@@ -20,8 +19,5 @@ export const runwayFieldUpdate: FlightFieldUpdateDefinition<string | null> = {
   normalize: value => value?.trim().toUpperCase() || null,
   updateOne: api.updateRunway,
   updateMany: updateRunwaysInBatches,
-  refresh: async (client, completedKeys, value) => {
-    if (value !== undefined) syncCachedFlightRunways(client, completedKeys, value);
-    await invalidateAfterFlightFieldUpdate(client, completedKeys);
-  },
+  refresh: invalidateAfterFlightFieldUpdate,
 };

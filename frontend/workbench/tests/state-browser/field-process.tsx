@@ -1,8 +1,8 @@
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { extractGraphRunwayOptions } from '@/domain/features';
-import { flightGeometryOptions, flightQueryKeys, readCachedFlightRunways } from '@/api/flightQueries';
+import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { RailFlightStandPopover } from '@/features/flights/RailFlightStandPopover';
 import { RailStandAssignPanel } from '@/features/flights/RailStandAssignPanel';
@@ -32,21 +32,6 @@ export function FieldProcessHarness() {
   const isolated = useFlightInspectionStore(store => store.currentKey);
   const error = useStatusStore(store => store.error);
   const queryClient = useQueryClient();
-  const subscribeFlightCache = useCallback((onStoreChange: () => void) => (
-    queryClient.getQueryCache().subscribe(event => {
-      const key = event.query.queryKey;
-      if (key[0] === 'flights' && (key[1] === 'catalogue' || key[1] === 'detail')) onStoreChange();
-    })
-  ), [queryClient]);
-  const manualKeys = useMemo(() => ['M1', 'M2', 'M3'], []);
-  const manualSnapshot = useSyncExternalStore(
-    subscribeFlightCache,
-    () => JSON.stringify([...readCachedFlightRunways(queryClient, manualKeys)]),
-  );
-  const manualRunways = useMemo(
-    () => new Map<string, string | null>(JSON.parse(manualSnapshot) as Array<[string, string | null]>),
-    [manualSnapshot],
-  );
   const geomQuery = useQuery(flightGeometryOptions('A'));
 
   useKeyboardShortcuts([{
@@ -99,14 +84,14 @@ export function FieldProcessHarness() {
     <button onClick={() => {
       queryClient.setQueryData(flightQueryKeys.catalogue({ page: 1 }), {
         items: [
-          { flight_key: 'M1', runway: '01' },
+          { flight_key: 'M1', runway: '36R' },
           { flight_key: 'M2', runway: null },
         ],
       });
     }}>seed manual runway cache</button>
-    <RailFlightRunwayPopover flightKey="M1" label="M1" currentRunway={manualRunways.get('M1')} runwayOptions={runwayOptions} />
-    <RailFlightRunwayPopover flightKey="M2" label="M2" currentRunway={manualRunways.get('M2')} runwayOptions={runwayOptions} />
-    <RailFlightRunwayPopover flightKey="M3" label="M3" currentRunway={manualRunways.get('M3')} runwayOptions={runwayOptions} />
+    <RailFlightRunwayPopover flightKey="M1" label="M1" runwayOptions={runwayOptions} />
+    <RailFlightRunwayPopover flightKey="M2" label="M2" runwayOptions={runwayOptions} />
+    <RailFlightRunwayPopover flightKey="M3" label="M3" runwayOptions={runwayOptions} />
     <output data-testid="runway-match-status">{geomQuery.data?.match.status ?? 'none'}</output>
     <output data-testid="shortcut-hits">{shortcutHits}</output>
     <button onClick={() => {

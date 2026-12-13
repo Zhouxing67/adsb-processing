@@ -154,26 +154,3 @@ test('runwayFieldUpdate normalizes codes and extractGraphRunwayOptions splits bi
   assert.deepEqual(submitted, [[['A', 'B'], '19'], [['C'], '19']]);
   assert.deepEqual(batchResult, { updated: 3, completedKeys: ['A', 'B', 'C'], failedError: null });
 });
-
-test('readCachedFlightRunways and syncCachedFlightRunways distinguish unloaded vs empty and keep inactive caches fresh', async t => {
-  const { flightQueryKeys, readCachedFlightRunways, syncCachedFlightRunways } = await import('../src/api/flightQueries.ts');
-  const client = new QueryClient();
-  t.after(() => client.clear());
-
-  client.setQueryData(flightQueryKeys.catalogue({ page: 1 }), {
-    items: [
-      { flight_key: 'A', runway: '01' },
-      { flight_key: 'B', runway: null },
-    ],
-  });
-  const before = readCachedFlightRunways(client, ['A', 'B', 'C']);
-  assert.equal(before.get('A'), '01');
-  assert.equal(before.get('B'), null);
-  assert.equal(before.has('C'), false);
-
-  syncCachedFlightRunways(client, ['A', 'B'], '19');
-  const after = readCachedFlightRunways(client, ['A', 'B', 'C']);
-  assert.equal(after.get('A'), '19');
-  assert.equal(after.get('B'), '19');
-  assert.equal(after.has('C'), false);
-});
