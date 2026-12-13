@@ -310,3 +310,233 @@ test('buildAirportMapSvg exports stand labels, source edge parity, highlights, a
     'ZBAA-graph-sources-20260301-080509.svg',
   );
 });
+
+function parseScaleLabelToMeters(label) {
+  const m = label.trim().match(/^([\d.]+)\s*(cm|m|km)$/);
+  assert.ok(m, `unexpected scale label: ${label}`);
+  const value = Number(m[1]);
+  if (m[2] === 'km') return value * 1000;
+  if (m[2] === 'cm') return value / 100;
+  return value;
+}
+
+function parseHexRgb(hex) {
+  const clean = hex.replace('#', '');
+  return [
+    Number.parseInt(clean.slice(0, 2), 16),
+    Number.parseInt(clean.slice(2, 4), 16),
+    Number.parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function sampleSvgGradientRgb(stops, pct) {
+  if (pct <= stops[0].offset) return stops[0].rgb;
+  if (pct >= stops[stops.length - 1].offset) return stops[stops.length - 1].rgb;
+  for (let i = 0; i < stops.length - 1; i += 1) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    if (pct <= b.offset) {
+      const t = b.offset > a.offset ? (pct - a.offset) / (b.offset - a.offset) : 0;
+      return [
+        Math.round(a.rgb[0] + (b.rgb[0] - a.rgb[0]) * t),
+        Math.round(a.rgb[1] + (b.rgb[1] - a.rgb[1]) * t),
+        Math.round(a.rgb[2] + (b.rgb[2] - a.rgb[2]) * t),
+      ];
+    }
+  }
+  return stops[stops.length - 1].rgb;
+}
+
+test('scale bar ground distance strictly matches SVG Mercator pixel distance across local to regional scales', async () => {
+  const { buildAirportMapSvg } = await import('../src/features/map/mapExport.ts');
+  const EARTH_CIRC_M = 2 * Math.PI * 6_378_137;
+  const lat = 40.075;
+  const metersPerDegLng = (EARTH_CIRC_M * Math.cos((lat * Math.PI) / 180)) / 360;
+
+  // Cover local stand (20 m), short trajectory (150 m), full airport (3,000 m), regional extent (60,000 m)
+  for (const groundSpanM of [20, 150, 3000, 60000]) {
+    const dLng = groundSpanM / metersPerDegLng;
+    const state = {
+      graph_id: 'ZBAA',
+      nodes: { type: 'FeatureCollection', features: [] },
+      edges: {
+        type: 'FeatureCollection',
+        features: [makeEdge('a', 'b', 'taxiway', [[116.58, lat], [116.58 + dLng, lat]])],
+      },
+      stand_clusters: [],
+    };
+    const res = buildAirportMapSvg({
+      state,
+      flights: new Map(),
+      routes: new Map(),
+      comparisonTrajectories: new Map(),
+      sourceEdges: null,
+      visibility: { taxiways: true, runways: false, runwayInterfaces: false, parking: false, intermediateNodes: false, sourceEdges: false },
+      colorByCluster: false,
+      spreadRoutes: false,
+      includeAnnotations: true,
+    });
+
+    // Extract actual drawn polyline pixel span
+    const ptsMatch = res.svg.match(/id="layer-taxiways"[^>]*><polyline[^>]*points="([\d.]+),([\d.]+) ([\d.]+),([\d.]+)"/);
+    assert.ok(ptsMatch, `missing taxiway polyline for ${groundSpanM}m`);
+    const segPx = Math.hypot(Number(ptsMatch[3]) - Number(ptsMatch[1]), Number(ptsMatch[4]) - Number(ptsMatch[2]));
+    const actualMetersPerPx = groundSpanM / segPx;
+
+    // Extract scale bar line length and text label
+    const scaleGroup = res.svg.match(/<g id="annotation-scale-bar"[^>]*>([\s\S]*?)<\/g>/);
+    assert.ok(scaleGroup, `missing scale bar for ${groundSpanM}m`);
+    const lineMatch = scaleGroup[1].match(/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)"/);
+    const labelMatch = scaleGroup[1].match(/<text[^>]*>([^<]+)<\/text>/);
+    assert.ok(lineMatch && labelMatch);
+    const barPx = Number(lineMatch[3]) - Number(lineMatch[1]);
+    const labelMeters = parseScaleLabelToMeters(labelMatch[1]);
+    const scaleBarMetersPerPx = labelMeters / barPx;
+
+    // Scale bar ratio must strictly match actual SVG Mercator ground-meters-per-pixel (<0.5% tolerance)
+    const relError = Math.abs(scaleBarMetersPerPx - actualMetersPerPx) / actualMetersPerPx;
+    assert.ok(
+      relError < 0.005,
+      `scale bar mismatch at ${groundSpanM}m: label=${labelMatch[1]} (${barPx.toFixed(2)}px -> ${scaleBarMetersPerPx.toFixed(4)} m/px) vs actual ${actualMetersPerPx.toFixed(4)} m/px`,
+    );
+
+    // Label mantissa must be one of {1, 2, 2.5, 5} * 10^n
+    const exp = Math.floor(Math.log10(labelMeters));
+    const mantissa = Math.round((labelMeters / Math.pow(10, exp)) * 100) / 100;
+    assert.ok([1, 2, 2.5, 5].includes(mantissa), `unexpected mantissa ${mantissa} for ${labelMatch[1]}`);
+  }
+});
+
+test('corridor legend gradient matches shared log1p color mapping for counts 1, 2, mid, max, max=1, and dual corridors', async () => {
+  const { buildAirportMapSvg } = await import('../src/features/map/mapExport.ts');
+  const { corridorFrequencyRatio, sampleCorridorColor } = await import('../src/features/map/trafficLayerData.ts');
+
+  const seg = coords => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: {} });
+  const makeRoute = (id, slot, segs) => [id, {
+    label: id, slot, visible: true,
+    geometry: { route: { status: 'verified', total_length_m: 100, edge_count: segs.length, flight_count: 1 }, path: { type: 'FeatureCollection', features: segs.map(seg) } },
+  }];
+
+  // Build 12 routes producing edge counts 12 (trunk), 4 (branch A), 2 (branch B), 1 (branch C)
+  const eTrunk = [[116.580, 40.070], [116.584, 40.072]];
+  const eBrA = [[116.584, 40.072], [116.590, 40.076]];
+  const eBrB = [[116.584, 40.072], [116.590, 40.073]];
+  const eBrC = [[116.584, 40.072], [116.590, 40.070]];
+  const eBrD = [[116.584, 40.072], [116.590, 40.068]];
+  const routes = new Map([
+    ...Array.from({ length: 4 }, (_, i) => makeRoute(`A${i}`, i, [eTrunk, eBrA])),
+    ...Array.from({ length: 2 }, (_, i) => makeRoute(`B${i}`, 4 + i, [eTrunk, eBrB])),
+    makeRoute('C0', 6, [eTrunk, eBrC]),
+    ...Array.from({ length: 5 }, (_, i) => makeRoute(`D${i}`, 7 + i, [eTrunk, eBrD])),
+  ]);
+
+  const emptyState = { graph_id: 'ZBAA', nodes: { type: 'FeatureCollection', features: [] }, edges: { type: 'FeatureCollection', features: [] }, stand_clusters: [] };
+  const res = buildAirportMapSvg({
+    state: emptyState,
+    flights: new Map(),
+    routes,
+    comparisonTrajectories: new Map(),
+    sourceEdges: null,
+    visibility: { taxiways: false, runways: false, runwayInterfaces: false, parking: false, intermediateNodes: false, sourceEdges: false },
+    colorByCluster: false,
+    spreadRoutes: true,
+    includeAnnotations: true,
+  });
+
+  // Parse gradient stops from SVG
+  const gradMatch = res.svg.match(/<linearGradient id="corridor-heatmap"[^>]*>([\s\S]*?)<\/linearGradient>/);
+  assert.ok(gradMatch, 'missing corridor-heatmap gradient');
+  const stops = [...gradMatch[1].matchAll(/<stop offset="([\d.]+)%" stop-color="(#[0-9a-f]{6})"\/>/g)]
+    .map(m => ({ offset: Number(m[1]), rgb: parseHexRgb(m[2]) }));
+  assert.ok(stops.length >= 2);
+
+  // Verify color mapping at counts 1, 2, 4, 12 against shared sampleCorridorColor
+  const maxCount = 12;
+  const rMin = corridorFrequencyRatio(1, maxCount);
+  for (const count of [1, 2, 4, 12]) {
+    const expected = sampleCorridorColor(count, maxCount);
+    const pct = ((corridorFrequencyRatio(count, maxCount) - rMin) / (1 - rMin)) * 100;
+    const sampled = sampleSvgGradientRgb(stops, pct);
+    for (let ch = 0; ch < 3; ch += 1) {
+      assert.ok(
+        Math.abs(sampled[ch] - expected[ch]) <= 2,
+        `count=${count} channel ${ch}: gradient=${sampled[ch]} vs expected=${expected[ch]}`,
+      );
+    }
+    const hex = '#' + expected.map(v => v.toString(16).padStart(2, '0')).join('');
+    assert.ok(res.svg.includes(`stroke="${hex}"`), `rendered SVG missing corridor stroke ${hex} for count=${count}`);
+  }
+
+  // Case maxCount = 1 (6 disjoint routes)
+  const disjointRoutes = new Map(
+    Array.from({ length: 6 }, (_, i) => makeRoute(`U${i}`, i, [[[116.58, 40.07 + i * 0.001], [116.59, 40.07 + i * 0.001]]])),
+  );
+  const resOne = buildAirportMapSvg({
+    state: emptyState,
+    flights: new Map(),
+    routes: disjointRoutes,
+    comparisonTrajectories: new Map(),
+    sourceEdges: null,
+    visibility: { taxiways: false, runways: false, runwayInterfaces: false, parking: false, intermediateNodes: false, sourceEdges: false },
+    colorByCluster: false,
+    spreadRoutes: true,
+    includeAnnotations: true,
+  });
+  const gradOne = resOne.svg.match(/<linearGradient id="corridor-heatmap"[^>]*>([\s\S]*?)<\/linearGradient>/);
+  assert.ok(gradOne);
+  const oneColor = '#' + sampleCorridorColor(1, 1).map(v => v.toString(16).padStart(2, '0')).join('');
+  assert.ok(gradOne[1].includes(`offset="0.00%" stop-color="${oneColor}"`));
+  assert.ok(gradOne[1].includes(`offset="100.00%" stop-color="${oneColor}"`));
+
+  // Dual corridor (both route corridor and flight corridor) + narrow vertical canvas layout (no overlap, in-bounds)
+  const narrowState = {
+    graph_id: 'ZBAA',
+    nodes: { type: 'FeatureCollection', features: [] },
+    edges: {
+      type: 'FeatureCollection',
+      features: [makeEdge('n1', 'n2', 'runway', [[116.580, 40.060], [116.5805, 40.090]])],
+    },
+    stand_clusters: [],
+  };
+  const narrowFlights = new Map(
+    Array.from({ length: 6 }, (_, i) => [`F${i}`, {
+      label: `F${i}`, slot: i, trajectoryVisible: false, pathVisible: true,
+      geometry: { flight: { type: 'FeatureCollection', features: [] }, path: { type: 'FeatureCollection', features: [seg([[116.580, 40.060], [116.5805, 40.090]])] } },
+    }]),
+  );
+  const narrowRoutes = new Map(
+    Array.from({ length: 6 }, (_, i) => makeRoute(`NR${i}`, i, [[[116.580, 40.060], [116.5805, 40.090]]])),
+  );
+  const resNarrow = buildAirportMapSvg({
+    state: narrowState,
+    flights: narrowFlights,
+    routes: narrowRoutes,
+    comparisonTrajectories: new Map(),
+    sourceEdges: null,
+    visibility: { taxiways: false, runways: true, runwayInterfaces: false, parking: false, intermediateNodes: false, sourceEdges: false },
+    colorByCluster: false,
+    spreadRoutes: true,
+    includeAnnotations: true,
+  });
+  assert.match(resNarrow.svg, /id="annotation-corridor-legend"/);
+  assert.match(resNarrow.svg, /id="annotation-flight-corridor-legend"/);
+  assert.match(resNarrow.svg, /id="annotation-scale-bar"/);
+
+  const boxes = ['annotation-corridor-legend', 'annotation-flight-corridor-legend', 'annotation-scale-bar'].map(id => {
+    const m = resNarrow.svg.match(new RegExp(`<g id="${id}"[^>]*><rect x="([\\d.]+)" y="([\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"`));
+    assert.ok(m, `missing box for ${id}`);
+    return { id, x: Number(m[1]), y: Number(m[2]), w: Number(m[3]), h: Number(m[4]) };
+  });
+  for (const box of boxes) {
+    assert.ok(box.x >= 0 && box.x + box.w <= resNarrow.width + 0.5, `${box.id} overflows canvas width`);
+    assert.ok(box.y >= 0 && box.y + box.h <= resNarrow.height + 0.5, `${box.id} overflows canvas height`);
+  }
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const overlaps = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+      assert.equal(overlaps, false, `${a.id} overlaps ${b.id} on narrow vertical canvas`);
+    }
+  }
+});

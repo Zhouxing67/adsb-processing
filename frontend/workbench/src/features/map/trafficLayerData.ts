@@ -127,7 +127,7 @@ export const HEATMAP_STOPS: ReadonlyArray<{ t: number; rgb: readonly [number, nu
   { t: 1.0, rgb: [200, 50, 40] },   // crimson-orange (hottest corridor)
 ];
 
-function sampleHeatmapRgb(t: number): [number, number, number] {
+export function sampleHeatmapRgb(t: number): [number, number, number] {
   const clamped = Math.max(0, Math.min(1, t));
   for (let i = 0; i < HEATMAP_STOPS.length - 1; i += 1) {
     const a = HEATMAP_STOPS[i];
@@ -141,6 +141,16 @@ function sampleHeatmapRgb(t: number): [number, number, number] {
   return [last[0], last[1], last[2]];
 }
 
+export function corridorFrequencyRatio(count: number, maxCount: number): number {
+  const logMax = Math.log1p(Math.max(1, maxCount));
+  if (logMax <= 0) return 1;
+  return Math.max(0, Math.min(1, Math.log1p(Math.max(0, count)) / logMax));
+}
+
+export function sampleCorridorColor(count: number, maxCount: number): [number, number, number] {
+  return sampleHeatmapRgb(corridorFrequencyRatio(count, maxCount));
+}
+
 function buildCorridorPathData(
   kind: 'route' | 'flight',
   items: Array<{ id: string; path: PathCollectionLike }>,
@@ -149,10 +159,9 @@ function buildCorridorPathData(
   const { edges, maxCount } = buildFlowCorridorEdges(items);
   const chains = mergeCorridorChains(edges);
   const corridorData: DeckPathDatum[] = [];
-  const logMax = Math.log1p(maxCount);
 
   for (const chain of chains) {
-    const ratio = logMax > 0 ? Math.log1p(chain.count) / logMax : 1;
+    const ratio = corridorFrequencyRatio(chain.count, maxCount);
     const width = 1.6 + ratio * 1.9;
     const rgb = sampleHeatmapRgb(ratio);
     const alpha = Math.round(165 + ratio * 85);
