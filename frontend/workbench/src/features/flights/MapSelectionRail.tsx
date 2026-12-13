@@ -12,7 +12,9 @@ import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { mapActions } from '@/state/map/mapActions';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import { Eye, EyeSlash as EyeOff, Stack as Layers, Airplane as Plane, Path as Route, Tag } from '@phosphor-icons/react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { readCachedFlightRunways } from '@/api/flightQueries';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
 
 import { Button } from '@/components/ui/button';
@@ -70,6 +72,13 @@ export function MapSelectionRail({
       queuedKeys: store.queuedKeys,
     })),
   );
+  const queryClient = useQueryClient();
+  const subscribeFlightCache = useCallback((onStoreChange: () => void) => (
+    queryClient.getQueryCache().subscribe(event => {
+      const key = event.query.queryKey;
+      if (key[0] === 'flights' && (key[1] === 'catalogue' || key[1] === 'detail')) onStoreChange();
+    })
+  ), [queryClient]);
   const tab = useMapViewStore(store => store.category);
   const onlyCurrentCategory = useMapViewStore(store => store.onlyCurrentCategory);
   const [loadingDetailKey, setLoadingDetailKey] = useState<string | null>(null);
@@ -133,6 +142,28 @@ export function MapSelectionRail({
     return sortedFlights.filter(([key]) => allowed.has(key));
   }, [sortedFlights, standAssign.active, standAssign.scopedKeys]);
   const displayedFlightKeys = useMemo(() => displayedFlights.map(([key]) => key), [displayedFlights]);
+  const manualRunwaySnapshot = useSyncExternalStore(
+    subscribeFlightCache,
+    () => (
+      inspection.source === 'manual'
+        ? JSON.stringify([...readCachedFlightRunways(queryClient, displayedFlightKeys)])
+        : ''
+    ),
+  );
+  const cachedManualRunways = useMemo(
+    () => (
+      manualRunwaySnapshot
+        ? new Map<string, string | null>(JSON.parse(manualRunwaySnapshot) as Array<[string, string | null]>)
+        : new Map<string, string | null>()
+    ),
+    [manualRunwaySnapshot],
+  );
+  const tableRunways = useMemo(
+    () => (inspection.source === 'table'
+      ? new Map(inspection.rows.map(row => [row.item.flight_key, row.item.runway ?? null]))
+      : new Map<string, string | null>()),
+    [inspection.source, inspection.rows],
+  );
   const mapFlightInspection = useRailInspection({
     sortedEntries: displayedFlights,
     isolatedKey: isolatedKey,
@@ -241,8 +272,8 @@ export function MapSelectionRail({
                   runwayOptions={graphRunwayOptions}
                   currentRunway={
                     inspection.source === 'table'
-                      ? (inspection.rows.find(row => row.item.flight_key === key)?.item.runway ?? null)
-                      : undefined
+                      ? tableRunways.get(key)
+                      : cachedManualRunways.get(key)
                   }
                   setItemRef={mapFlightInspection.setItemRef}
                   onUpdateEntry={updateMapEntry}

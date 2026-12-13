@@ -1,5 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { RoadHorizon } from '@phosphor-icons/react';
+import { flightDetailOptions } from '@/api/flightQueries';
 import type { FlightItem } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -56,10 +58,17 @@ function RunwayOptionList({
 }
 
 function submitOnEnter(event: KeyboardEvent, canSave: boolean, onSave: () => void) {
-  if (event.key === 'Enter' && canSave) {
-    event.preventDefault();
-    onSave();
-  }
+  if (
+    event.key !== 'Enter'
+    || event.repeat
+    || event.nativeEvent.isComposing
+    || event.keyCode === 229
+    || !canSave
+  ) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('button:not([role="radio"])')) return;
+  event.preventDefault();
+  onSave();
 }
 
 interface RunwayEditorCellProps {
@@ -240,18 +249,35 @@ export function RailFlightRunwayPopover({
   runwayOptions,
 }: RailFlightRunwayPopoverProps) {
   const [open, setOpen] = useState(false);
-  /** null = not yet chosen (when currentRunway is unknown); '' = clear; non-empty = runway ref */
-  const [value, setValue] = useState<string | null>(null);
+  /** undefined = follow resolved currentRunway; '' = clear; non-empty = runway ref */
+  const [draft, setDraft] = useState<string | undefined>(undefined);
+  const detailQuery = useQuery({
+    ...flightDetailOptions(flightKey),
+    enabled: open && currentRunway === undefined,
+  });
+  const resolvedRunway = currentRunway !== undefined
+    ? currentRunway
+    : detailQuery.data
+      ? (detailQuery.data.summary.runway ?? null)
+      : undefined;
+  const effectiveValue = draft !== undefined
+    ? draft
+    : resolvedRunway !== undefined
+      ? (resolvedRunway ?? '')
+      : null;
+  const loadingCurrent = open && currentRunway === undefined && detailQuery.isLoading;
+
   const process = useFlightFieldUpdateProcess(runwayFieldUpdate, {
     successMessage: (_result, request) => `已将 ${label} 跑道修改为 ${request.value ?? '空跑道'}`,
   });
   const saving = process.isPending;
 
   const handleSave = async () => {
-    if (value === null || saving) return;
+    if (effectiveValue === null || saving) return;
     try {
-      await process.saveOne(flightKey, value);
+      await process.saveOne(flightKey, effectiveValue);
       setOpen(false);
+      setDraft(undefined);
     } catch {
       // The process reports failure; retain draft for retry.
     }
@@ -262,7 +288,7 @@ export function RailFlightRunwayPopover({
       open={open}
       onOpenChange={nextOpen => {
         setOpen(nextOpen);
-        if (nextOpen) setValue(currentRunway !== undefined ? (currentRunway ?? '') : null);
+        if (nextOpen) setDraft(undefined);
       }}
     >
       <PopoverTrigger asChild>
@@ -283,17 +309,23 @@ export function RailFlightRunwayPopover({
           role="dialog"
           aria-label={`编辑 ${label} 跑道`}
           className="w-52 space-y-3"
-          onKeyDown={event => submitOnEnter(event, !saving && value !== null, () => void handleSave())}
+          onKeyDown={event => submitOnEnter(event, !saving && effectiveValue !== null, () => void handleSave())}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-foreground">修改跑道</span>
-            {currentRunway && <span className="font-mono text-[11px] text-muted-foreground">{currentRunway}</span>}
+            <span className="font-mono text-[11px] text-muted-foreground">
+              {loadingCurrent
+                ? '读取中…'
+                : resolvedRunway === undefined
+                  ? ''
+                  : resolvedRunway || '无跑道'}
+            </span>
           </div>
           <RunwayOptionList
-            value={value === null ? '__unset__' : value || '__empty__'}
+            value={effectiveValue === null ? '__unset__' : effectiveValue || '__empty__'}
             runwayOptions={runwayOptions}
-            currentValue={currentRunway}
-            onSelect={setValue}
+            currentValue={resolvedRunway}
+            onSelect={setDraft}
           />
           <PopoverFooter>
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
@@ -302,7 +334,7 @@ export function RailFlightRunwayPopover({
             <Button
               variant="default"
               size="sm"
-              disabled={value === null || saving}
+              disabled={effectiveValue === null || saving}
               onClick={() => void handleSave()}
             >
               保存

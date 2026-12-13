@@ -1,7 +1,7 @@
 import { routeQueryKeys } from './routeQueries';
 import type { FlightCatalogueQuery, FlightSelectionQuery } from '@/api/client';
 import { api } from '@/api/client';
-import type { FlightGeometry } from '@/api/types';
+import type { FlightCatalogue, FlightDetail, FlightGeometry } from '@/api/types';
 import type { QueryClient } from '@tanstack/react-query';
 import { queryOptions } from '@tanstack/react-query';
 
@@ -74,6 +74,54 @@ function invalidateCachedFlightMatches(queryClient: QueryClient, flightKeys: str
       };
     });
   }
+}
+
+/** Read known runway values from existing detail/catalogue caches without issuing network requests. */
+export function readCachedFlightRunways(
+  queryClient: QueryClient,
+  flightKeys: readonly string[],
+): Map<string, string | null> {
+  const result = new Map<string, string | null>();
+  if (!flightKeys.length) return result;
+  const wanted = new Set(flightKeys);
+  for (const [, detail] of queryClient.getQueriesData<FlightDetail>({ queryKey: flightQueryKeys.details() })) {
+    const key = detail?.summary.flight_key;
+    if (key && wanted.has(key) && !result.has(key)) {
+      result.set(key, detail.summary.runway ?? null);
+    }
+  }
+  if (result.size === wanted.size) return result;
+  for (const [, catalogue] of queryClient.getQueriesData<FlightCatalogue>({ queryKey: flightQueryKeys.catalogues() })) {
+    if (!catalogue?.items) continue;
+    for (const item of catalogue.items) {
+      if (wanted.has(item.flight_key) && !result.has(item.flight_key)) {
+        result.set(item.flight_key, item.runway ?? null);
+      }
+    }
+    if (result.size === wanted.size) break;
+  }
+  return result;
+}
+
+/** Patch already-cached catalogue/detail runway values so inactive views stay fresh after manual rail edits. */
+export function syncCachedFlightRunways(
+  queryClient: QueryClient,
+  flightKeys: readonly string[],
+  runway: string | null,
+) {
+  if (!flightKeys.length) return;
+  const target = new Set(flightKeys);
+  queryClient.setQueriesData<FlightCatalogue>({ queryKey: flightQueryKeys.catalogues() }, existing => {
+    if (!existing?.items?.some(item => target.has(item.flight_key))) return existing;
+    return {
+      ...existing,
+      items: existing.items.map(item => (target.has(item.flight_key) ? { ...item, runway } : item)),
+    };
+  });
+  queryClient.setQueriesData<FlightDetail>({ queryKey: flightQueryKeys.details() }, existing => {
+    if (!existing || !target.has(existing.summary.flight_key)) return existing;
+    return { ...existing, summary: { ...existing.summary, runway } };
+  });
 }
 
 /** Synchronize cached geometries, details, and catalogues after flight field mutations. */

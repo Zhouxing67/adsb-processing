@@ -147,3 +147,105 @@ test('runway editors support inline, rail, batch, retry retention, shortcut bloc
   await page.keyboard.press('Escape');
   await expect(tableDialog).toHaveCount(0);
 });
+
+test('Enter on Cancel never submits in table, rail, or batch runway editors; manual rail reads and refreshes cached runways', async ({ page }) => {
+  let singleWrites = 0;
+  let batchWrites = 0;
+  const detailRequests: string[] = [];
+
+  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
+  await page.route('**/api/flights/*/runway', route => {
+    singleWrites += 1;
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/flights/runways/batch', route => {
+    batchWrites += 1;
+    return route.fulfill({ json: { updated: 2 } });
+  });
+  await page.route('**/api/flights/M3?*', route => {
+    detailRequests.push('M3');
+    return route.fulfill({
+      json: {
+        summary: { flight_key: 'M3', flight_id: 'M3', runway: '18L' },
+        fields: {},
+        inconsistent_fields: {},
+        observations: [],
+        observation_columns: [],
+        observation_total: 0,
+        all_fields: false,
+        match: { status: 'unmatched' },
+      },
+    });
+  });
+
+  await page.goto('/tests/state-browser/harness.html?field-process');
+
+  // 1. Table inline editor: focus Cancel and press Enter -> closes with 0 writes
+  await page.getByTitle('修改跑道').click();
+  const tableDialog = page.getByRole('dialog', { name: '编辑 A 跑道' });
+  await tableDialog.getByRole('radio', { name: '19', exact: true }).click();
+  const tableCancel = tableDialog.getByRole('button', { name: '取消', exact: true });
+  await tableCancel.focus();
+  await page.keyboard.press('Enter');
+  await expect(tableDialog).toHaveCount(0);
+  expect(singleWrites).toBe(0);
+
+  // 2. Rail editor: focus Cancel and press Enter -> closes with 0 writes
+  await page.getByRole('button', { name: '修改 A 跑道' }).click();
+  const railDialog = page.getByRole('dialog', { name: '编辑 A 跑道' });
+  await railDialog.getByRole('radio', { name: '19', exact: true }).click();
+  const railCancel = railDialog.getByRole('button', { name: '取消', exact: true });
+  await railCancel.focus();
+  await page.keyboard.press('Enter');
+  await expect(railDialog).toHaveCount(0);
+  expect(singleWrites).toBe(0);
+
+  // 3. Batch editor: focus Cancel and press Enter -> closes with 0 writes
+  await page.getByRole('button', { name: '批量修改跑道' }).click();
+  const batchDialog = page.getByRole('dialog', { name: '批量修改跑道' });
+  await batchDialog.getByRole('radio', { name: '36R', exact: true }).click();
+  const batchCancel = batchDialog.getByRole('button', { name: '取消', exact: true });
+  await batchCancel.focus();
+  await page.keyboard.press('Enter');
+  await expect(batchDialog).toHaveCount(0);
+  expect(batchWrites).toBe(0);
+
+  // 4. Pressing Enter on Save button submits exactly once (no double submit)
+  await page.getByTitle('修改跑道').click();
+  await tableDialog.getByRole('radio', { name: '19', exact: true }).click();
+  const tableSave = tableDialog.getByRole('button', { name: '保存', exact: true });
+  await tableSave.focus();
+  await page.keyboard.press('Enter');
+  await expect(tableDialog).toHaveCount(0);
+  expect(singleWrites).toBe(1);
+
+  // 5. Manual rail reads from existing Query cache (0 detail fetches for M1/M2), distinguishes empty vs unloaded, and refreshes after edit
+  await page.getByRole('button', { name: 'seed manual runway cache' }).click();
+  expect(detailRequests).toEqual([]);
+
+  // M1 has cached runway '01' -> pre-selected; update to '19' -> cache refreshes immediately
+  await page.getByRole('button', { name: '修改 M1 跑道' }).click();
+  const m1Dialog = page.getByRole('dialog', { name: '编辑 M1 跑道' });
+  await expect(m1Dialog.getByRole('radio', { name: '01', exact: true })).toBeChecked();
+  await m1Dialog.getByRole('radio', { name: '19', exact: true }).click();
+  await m1Dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(m1Dialog).toHaveCount(0);
+  await page.getByRole('button', { name: '修改 M1 跑道' }).click();
+  await expect(m1Dialog.getByRole('radio', { name: '19', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
+
+  // M2 has cached runway null (confirmed empty) -> pre-selects 清空跑道 and displays 无跑道
+  await page.getByRole('button', { name: '修改 M2 跑道' }).click();
+  const m2Dialog = page.getByRole('dialog', { name: '编辑 M2 跑道' });
+  await expect(m2Dialog).toContainText('无跑道');
+  await expect(m2Dialog.getByRole('radio', { name: '清空跑道' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  expect(detailRequests).toEqual([]);
+
+  // M3 is NOT in cache -> lazily fetches detail only when opened, then pre-selects '18L'
+  await page.getByRole('button', { name: '修改 M3 跑道' }).click();
+  const m3Dialog = page.getByRole('dialog', { name: '编辑 M3 跑道' });
+  await expect(m3Dialog.getByRole('radio', { name: '18L', exact: true })).toBeChecked();
+  expect(detailRequests).toEqual(['M3']);
+  await page.keyboard.press('Escape');
+});
