@@ -11,19 +11,14 @@ import sys
 import tomllib
 import unicodedata
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import typer
-from pydantic import ValidationError
-from sqlalchemy import text
-from sqlalchemy.engine import make_url
-
-from airport_surface import load_graph
-from airport_workbench.frontend import FRONTEND_BUILD_HINT, validate_frontend_dist
-from db import PostgresConnection, normalize_postgres_dsn
 
 from .commands import WORKFLOW_HELP
-from .settings import ApplicationSettings, load_settings
+
+if TYPE_CHECKING:
+    from .settings import ApplicationSettings
 
 doctor_app = typer.Typer(help=WORKFLOW_HELP["doctor"])
 
@@ -59,8 +54,10 @@ _REQUIRED_TABLES: dict[str, tuple[str, ...]] = {
     "match_issues": ("issue_id", "movement", "flight_id"),
 }
 
-_DSN_CRED_RE = re.compile(r"(postgres(?:ql)?(?:\+\w+)?://)([^/@\s]+)@", re.IGNORECASE)
-_PWD_PARAM_RE = re.compile(r"(password\s*=\s*)([^\s&;'\"]+)", re.IGNORECASE)
+_DSN_CRED_RE = re.compile(r"(postgres(?:ql)?(?:\+\w+)?://)([^\n\r/]+)@", re.IGNORECASE)
+_PWD_SINGLE_QUOTED_RE = re.compile(r"(password\s*=\s*)'(?:\\.|''|[^'])*'", re.IGNORECASE)
+_PWD_DOUBLE_QUOTED_RE = re.compile(r'(password\s*=\s*)"(?:\\.|""|[^"])*"', re.IGNORECASE)
+_PWD_UNQUOTED_RE = re.compile(r"(password\s*=\s*)([^\s&;,'\"]+)", re.IGNORECASE)
 
 _STATUS_TAG: dict[CheckStatus, str] = {
     "pass": "[通过]",
@@ -80,7 +77,42 @@ class CheckResult:
 def redact_secrets(message: str) -> str:
     """Remove credentials from PostgreSQL DSNs or libpq connection error text."""
     cleaned = _DSN_CRED_RE.sub(r"\1***@", message)
-    return _PWD_PARAM_RE.sub(r"\1***", cleaned)
+    cleaned = _PWD_SINGLE_QUOTED_RE.sub(r"\1'***'", cleaned)
+    cleaned = _PWD_DOUBLE_QUOTED_RE.sub(r'\1"***"', cleaned)
+    return _PWD_UNQUOTED_RE.sub(r"\1***", cleaned)
+
+
+def summarize_db_error(error: Exception) -> str:
+    """Return a safe, credential-free summary for database connection/query failures."""
+    orig = getattr(error, "orig", None)
+    sqlstate = str(getattr(orig, "sqlstate", "") or "")
+    text_lower = redact_secrets(str(error)).lower()
+
+    if sqlstate == "28P01" or "password authentication failed" in text_lower:
+        return "数据库认证失败（用户名或密码错误）"
+    if sqlstate == "3D000" or ("database" in text_lower and "does not exist" in text_lower):
+        return "目标数据库不存在"
+    if (
+        sqlstate == "42P01"
+        or "undefinedtable" in text_lower
+        or ("relation" in text_lower and "does not exist" in text_lower)
+        or "不存在" in text_lower
+    ):
+        return "缺少必要数据表"
+    if sqlstate == "42703" or "undefinedcolumn" in text_lower:
+        return "数据表缺少必要字段"
+    if "timeout" in text_lower or "timed out" in text_lower:
+        return "数据库连接超时"
+    if (
+        "connection refused" in text_lower
+        or "could not connect" in text_lower
+        or "failed to resolve" in text_lower
+        or "name or service not known" in text_lower
+        or "cannot assign requested address" in text_lower
+    ):
+        return "无法连接到 PostgreSQL 服务"
+    cause_name = type(orig or error).__name__
+    return f"数据库连接或查询失败（{cause_name}）"
 
 
 def format_config_error(error: Exception) -> tuple[str, str]:
@@ -90,16 +122,21 @@ def format_config_error(error: Exception) -> tuple[str, str]:
             f"config.local.toml 语法错误：{redact_secrets(str(error))}",
             "请检查 config.local.toml 的 TOML 语法（引号、方括号与键值格式）。",
         )
-    if isinstance(error, ValidationError):
-        parts: list[str] = []
-        for item in error.errors():
-            loc = ".".join(str(segment) for segment in item.get("loc", ())) or "config"
-            msg = redact_secrets(str(item.get("msg", "配置无效")))
-            parts.append(f"{loc}: {msg}")
-        summary = "；".join(parts[:3])
-        if len(parts) > 3:
-            summary += f" 等 {len(parts)} 项"
-        return summary, "请对照 config.example.toml 修正 config.local.toml 中的异常字段。"
+    if hasattr(error, "errors") and callable(error.errors):
+        raw_errors = error.errors()
+        if isinstance(raw_errors, list):
+            parts: list[str] = []
+            for item in raw_errors:
+                if not isinstance(item, dict):
+                    continue
+                loc = ".".join(str(segment) for segment in item.get("loc", ())) or "config"
+                msg = redact_secrets(str(item.get("msg", "配置无效")))
+                parts.append(f"{loc}: {msg}")
+            if parts:
+                summary = "；".join(parts[:3])
+                if len(parts) > 3:
+                    summary += f" 等 {len(parts)} 项"
+                return summary, "请对照 config.example.toml 修正 config.local.toml 中的异常字段。"
     raw = str(error)
     if "Missing config.local.toml" in raw:
         return (
@@ -107,6 +144,10 @@ def format_config_error(error: Exception) -> tuple[str, str]:
             "请复制 config.example.toml 为 config.local.toml，并填写 [database].dsn。",
         )
     return redact_secrets(raw), "请检查 config.local.toml 配置。"
+
+
+def _missing_runtime_modules() -> list[str]:
+    return [name for name in _RUNTIME_MODULES if importlib.util.find_spec(name) is None]
 
 
 def check_python() -> CheckResult:
@@ -118,7 +159,7 @@ def check_python() -> CheckResult:
             f"{version}（需要 >=3.13,<3.14）",
             "请使用 Python 3.13 并重新执行 uv sync。",
         )
-    missing = [name for name in _RUNTIME_MODULES if importlib.util.find_spec(name) is None]
+    missing = _missing_runtime_modules()
     if missing:
         return CheckResult(
             "Python",
@@ -131,9 +172,16 @@ def check_python() -> CheckResult:
 
 def check_config() -> tuple[CheckResult, ApplicationSettings | None]:
     try:
+        from db import normalize_postgres_dsn
+
+        from .settings import load_settings
+    except ImportError as error:
+        return CheckResult("配置", "skip", f"缺少运行依赖（{error.name or error}）"), None
+
+    try:
         settings = load_settings()
         normalize_postgres_dsn(settings.database.dsn)
-    except (OSError, TypeError, ValueError, ValidationError, tomllib.TOMLDecodeError) as error:
+    except (OSError, TypeError, ValueError, tomllib.TOMLDecodeError) as error:
         detail, hint = format_config_error(error)
         return CheckResult("配置", "fail", detail, hint), None
     return CheckResult("配置", "pass", "config.local.toml"), settings
@@ -151,6 +199,11 @@ def check_graph(settings: ApplicationSettings | None) -> CheckResult:
             "请检查 config.local.toml 中的 graph_path 是否指向有效的机场图 JSON。",
         )
     try:
+        from airport_surface import load_graph
+    except ImportError as error:
+        return CheckResult("机场图", "skip", f"缺少运行依赖（{error.name or error}）")
+
+    try:
         airport_graph = load_graph(path)
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
         return CheckResult(
@@ -167,6 +220,10 @@ def check_graph(settings: ApplicationSettings | None) -> CheckResult:
 
 def _safe_db_target(dsn: str) -> str:
     try:
+        from sqlalchemy.engine import make_url
+
+        from db import normalize_postgres_dsn
+
         url = make_url(normalize_postgres_dsn(dsn))
         host = url.host or "127.0.0.1"
         port = url.port or 5432
@@ -176,16 +233,31 @@ def _safe_db_target(dsn: str) -> str:
         return "PostgreSQL"
 
 
+def _open_postgres_connection(dsn: str, *, connect_timeout: int):
+    from db import PostgresConnection
+
+    return PostgresConnection(dsn, connect_timeout=connect_timeout)
+
+
 def check_database(settings: ApplicationSettings | None) -> tuple[CheckResult, CheckResult]:
     if settings is None:
         return (
             CheckResult("PostgreSQL", "skip", "配置加载失败"),
             CheckResult("数据表", "skip", "配置加载失败"),
         )
-    target = _safe_db_target(settings.database.dsn)
-    connection: PostgresConnection | None = None
     try:
-        connection = PostgresConnection(settings.database.dsn, connect_timeout=5)
+        from sqlalchemy import text
+    except ImportError as error:
+        reason = f"缺少运行依赖（{error.name or error}）"
+        return (
+            CheckResult("PostgreSQL", "skip", reason),
+            CheckResult("数据表", "skip", reason),
+        )
+
+    target = _safe_db_target(settings.database.dsn)
+    connection = None
+    try:
+        connection = _open_postgres_connection(settings.database.dsn, connect_timeout=5)
         with connection.session() as session:
             rows = session.execute(
                 text(
@@ -195,13 +267,19 @@ def check_database(settings: ApplicationSettings | None) -> tuple[CheckResult, C
                 ),
                 {"tables": list(_REQUIRED_TABLES)},
             ).fetchall()
+    except ImportError as error:
+        reason = f"缺少运行依赖（{error.name or error}）"
+        return (
+            CheckResult("PostgreSQL", "skip", reason),
+            CheckResult("数据表", "skip", reason),
+        )
     except Exception as error:
-        reason = redact_secrets(str(error).splitlines()[0]) if str(error) else "无法连接数据库"
+        summary = summarize_db_error(error)
         return (
             CheckResult(
                 "PostgreSQL",
                 "fail",
-                f"无法连接 {target}（{reason}）",
+                f"无法连接 {target}（{summary}）",
                 "请检查 PostgreSQL 服务是否已启动，以及 config.local.toml 中的 [database].dsn。",
             ),
             CheckResult("数据表", "skip", "数据库连接失败"),
@@ -244,6 +322,8 @@ def check_database(settings: ApplicationSettings | None) -> tuple[CheckResult, C
 
 
 def check_frontend() -> CheckResult:
+    from airport_workbench.frontend import FRONTEND_BUILD_HINT, validate_frontend_dist
+
     ok, detail = validate_frontend_dist()
     if ok:
         return CheckResult("前端", "pass", detail)

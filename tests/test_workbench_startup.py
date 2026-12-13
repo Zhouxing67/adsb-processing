@@ -144,7 +144,7 @@ def test_match_workbench_fails_cleanly_on_missing_frontend_and_redacts_db_secret
 ) -> None:
     graph_file = tmp_path / "zbaa.json"
     graph_file.write_text("{}", encoding="utf-8")
-    secret = "MY_DB_SECRET_123"
+    secret = "MY 'DB' \"SECRET\" @123"
     settings = SimpleNamespace(
         graph_path=graph_file,
         database=SimpleNamespace(dsn=f"postgresql+psycopg://u:{secret}@127.0.0.1:5432/adsb"),

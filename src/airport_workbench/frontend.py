@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse, HTMLResponse
-from fastapi.staticfiles import StaticFiles
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 FRONTEND_BUILD_HINT = "pnpm --dir frontend/workbench build"
 
@@ -16,24 +16,38 @@ FRONTEND_BUILD_HINT = "pnpm --dir frontend/workbench build"
 class _AssetRefParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
-        self.refs: list[str] = []
+        self.script_refs: list[str] = []
+        self.asset_refs: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr_map = dict(attrs)
         if tag == "script" and attr_map.get("src"):
-            self.refs.append(attr_map["src"] or "")
+            ref = (attr_map["src"] or "").strip()
+            if ref:
+                self.script_refs.append(ref)
+                self.asset_refs.append(ref)
         elif tag == "link" and attr_map.get("href"):
             rel = (attr_map.get("rel") or "").lower()
             if "stylesheet" in rel or "modulepreload" in rel:
-                self.refs.append(attr_map["href"] or "")
+                ref = (attr_map["href"] or "").strip()
+                if ref:
+                    self.asset_refs.append(ref)
 
 
 def frontend_dist_dir() -> Path:
     return Path(__file__).with_name("web_dist")
 
 
+def _local_asset_relpath(raw_ref: str) -> str | None:
+    parsed = urlsplit(raw_ref.strip())
+    if parsed.scheme or parsed.netloc or not parsed.path:
+        return None
+    rel_path = parsed.path.lstrip("/")
+    return rel_path or None
+
+
 def validate_frontend_dist(directory: Path | None = None) -> tuple[bool, str]:
-    """Verify web_dist/index.html and all referenced local JS/CSS assets exist."""
+    """Verify web_dist/index.html is readable UTF-8, non-empty, and has valid local assets."""
     root = directory if directory is not None else frontend_dist_dir()
     if not root.is_dir():
         return False, f"缺少前端构建目录：{root.name}"
@@ -42,18 +56,24 @@ def validate_frontend_dist(directory: Path | None = None) -> tuple[bool, str]:
         return False, "缺少前端入口文件：web_dist/index.html"
     try:
         html = index_file.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return False, "前端入口文件编码损坏：web_dist/index.html"
     except OSError as error:
         return False, f"无法读取 web_dist/index.html：{error}"
 
+    if not html.strip():
+        return False, "前端入口文件为空：web_dist/index.html"
+
     parser = _AssetRefParser()
     parser.feed(html)
+    local_scripts = [p for ref in parser.script_refs if (p := _local_asset_relpath(ref))]
+    if not local_scripts:
+        return False, "前端入口文件缺少必要脚本引用：web_dist/index.html"
+
     root_resolved = root.resolve()
     missing: list[str] = []
-    for raw_ref in parser.refs:
-        parsed = urlsplit(raw_ref.strip())
-        if parsed.scheme or parsed.netloc or not parsed.path:
-            continue
-        rel_path = parsed.path.lstrip("/")
+    for raw_ref in parser.asset_refs:
+        rel_path = _local_asset_relpath(raw_ref)
         if not rel_path:
             continue
         candidate = (root / rel_path).resolve()
@@ -68,6 +88,9 @@ def validate_frontend_dist(directory: Path | None = None) -> tuple[bool, str]:
 
 
 def mount_frontend(app: FastAPI) -> None:
+    from fastapi.responses import FileResponse, HTMLResponse
+    from fastapi.staticfiles import StaticFiles
+
     directory = frontend_dist_dir()
 
     @app.get("/", include_in_schema=False)

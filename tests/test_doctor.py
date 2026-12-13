@@ -96,7 +96,11 @@ def test_doctor_passes_in_isolated_healthy_environment(tmp_path: Path, monkeypat
     )
 
     monkeypatch.setattr(
-        doctor_mod, "PostgresConnection", _fake_db_with_columns(_all_required_column_rows()),
+        doctor_mod,
+        "_open_postgres_connection",
+        lambda dsn, *, connect_timeout: _fake_db_with_columns(_all_required_column_rows())(
+            dsn, connect_timeout=connect_timeout,
+        ),
     )
     monkeypatch.setattr(frontend_mod, "__file__", str(tmp_path / "frontend.py"))
 
@@ -168,16 +172,15 @@ def test_doctor_reports_missing_and_corrupted_graph(tmp_path: Path) -> None:
 
 
 def test_doctor_reports_db_connection_failure_without_leaking_credentials(monkeypatch) -> None:
-    secret = "SUPER_SECRET_PWD_999"
+    secret = "p@ss 'w\"o rd' #999"
 
-    class FailingConn:
-        def __init__(self, dsn: str, *, connect_timeout: int | None = None) -> None:
-            raise RuntimeError(
-                f"connection failed for postgresql+psycopg://admin:{secret}@127.0.0.1:5432/adsb "
-                f"password={secret}"
-            )
+    def failing_open(dsn: str, *, connect_timeout: int):
+        raise RuntimeError(
+            f"connection failed for postgresql+psycopg://admin:{secret}@127.0.0.1:5432/adsb "
+            f"password='{secret}' password=\"{secret}\" password=raw_secret_token"
+        )
 
-    monkeypatch.setattr(doctor_mod, "PostgresConnection", FailingConn)
+    monkeypatch.setattr(doctor_mod, "_open_postgres_connection", failing_open)
     settings = SimpleNamespace(
         database=SimpleNamespace(dsn=f"postgresql+psycopg://admin:{secret}@127.0.0.1:5432/adsb"),
     )
@@ -185,7 +188,28 @@ def test_doctor_reports_db_connection_failure_without_leaking_credentials(monkey
     assert db_res.status == "fail"
     assert tbl_res.status == "skip"
     assert secret not in db_res.detail
+    assert "raw_secret_token" not in db_res.detail
+    assert "admin" not in db_res.detail
     assert secret not in db_res.hint
+    assert "数据库连接或查询失败（RuntimeError）" in db_res.detail
+
+
+def test_redact_secrets_and_summarize_db_error_cover_quoted_and_special_passwords() -> None:
+    raw = (
+        "postgresql+psycopg://u:p@ss 'w\"d'!@127.0.0.1:5432/adsb "
+        "host=127.0.0.1 password='a b\\'c ''d''!@#' "
+        'password="x y\\"z" password=plain!@#123'
+    )
+    cleaned = doctor_mod.redact_secrets(raw)
+    for leaked in ("p@ss", "w\"d", "a b", "x y", "plain!@#123"):
+        assert leaked not in cleaned, cleaned
+
+    auth_err = RuntimeError(
+        "FATAL: password authentication failed for user 'u' password='s p\"a\\'c'"
+    )
+    summary = doctor_mod.summarize_db_error(auth_err)
+    assert summary == "数据库认证失败（用户名或密码错误）"
+    assert "s p" not in summary
 
 
 def test_doctor_reports_missing_tables_and_columns(monkeypatch) -> None:
@@ -195,7 +219,13 @@ def test_doctor_reports_missing_tables_and_columns(monkeypatch) -> None:
         ("flights", "flight_id"),
         # missing stand, od_review, and other tables
     ]
-    monkeypatch.setattr(doctor_mod, "PostgresConnection", _fake_db_with_columns(partial_rows))
+    monkeypatch.setattr(
+        doctor_mod,
+        "_open_postgres_connection",
+        lambda dsn, *, connect_timeout: _fake_db_with_columns(partial_rows)(
+            dsn, connect_timeout=connect_timeout,
+        ),
+    )
     settings = SimpleNamespace(
         database=SimpleNamespace(dsn="postgresql+psycopg://u:p@127.0.0.1:5432/adsb"),
     )
@@ -224,6 +254,76 @@ def test_doctor_reports_missing_frontend_index_and_referenced_assets(
     assert res.status == "fail"
     assert "assets/missing.js" in res.detail
     assert "pnpm --dir frontend/workbench build" in res.hint
+
+    # Empty / whitespace-only index.html
+    (dist_dir / "index.html").write_text("   \n\t  ", encoding="utf-8")
+    res_empty = doctor_mod.check_frontend()
+    assert res_empty.status == "fail"
+    assert "为空" in res_empty.detail
+    assert "pnpm --dir frontend/workbench build" in res_empty.hint
+
+    # Corrupted UTF-8 bytes in index.html
+    (dist_dir / "index.html").write_bytes(b"\xff\xfe\x80\x81")
+    res_corrupt = doctor_mod.check_frontend()
+    assert res_corrupt.status == "fail"
+    assert "编码损坏" in res_corrupt.detail
+    assert "pnpm --dir frontend/workbench build" in res_corrupt.hint
+
+    # Valid HTML but missing any local entry script reference
+    (dist_dir / "index.html").write_text(
+        "<!doctype html><html><body><div>no scripts</div>"
+        '<script src="https://cdn.example.com/app.js"></script></body></html>',
+        encoding="utf-8",
+    )
+    res_no_script = doctor_mod.check_frontend()
+    assert res_no_script.status == "fail"
+    assert "缺少必要脚本引用" in res_no_script.detail
+    assert "pnpm --dir frontend/workbench build" in res_no_script.hint
+
+
+def test_doctor_runs_when_runtime_dependencies_are_missing(tmp_path: Path) -> None:
+    graph_file = tmp_path / "zbaa.json"
+    graph_file.write_text("{}", encoding="utf-8")
+    (tmp_path / "config.local.toml").write_text(
+        f'graph_path = "{graph_file.as_posix()}"\n'
+        '[database]\ndsn = "postgresql+psycopg://u:p@127.0.0.1:5432/adsb"\n',
+        encoding="utf-8",
+    )
+    script = (
+        "import importlib.abc, importlib.util, sys\n"
+        "BLOCKED = {'sqlalchemy', 'fastapi', 'scipy'}\n"
+        "class Blocker(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, fullname, path=None, target=None):\n"
+        "        root = fullname.split('.')[0]\n"
+        "        if root in BLOCKED:\n"
+        "            raise ModuleNotFoundError(f'No module named {fullname!r}', name=fullname)\n"
+        "        return None\n"
+        "sys.meta_path.insert(0, Blocker())\n"
+        "_orig_find_spec = importlib.util.find_spec\n"
+        "def _patched_find_spec(name, package=None):\n"
+        "    if name.split('.')[0] in BLOCKED:\n"
+        "        return None\n"
+        "    return _orig_find_spec(name, package)\n"
+        "importlib.util.find_spec = _patched_find_spec\n"
+        "from typer.testing import CliRunner\n"
+        "from cli import app\n"
+        "res = CliRunner().invoke(app, ['doctor'])\n"
+        "print(res.output)\n"
+        "assert res.exit_code == 1, res.exit_code\n"
+        "assert '[失败] Python' in res.output\n"
+        "assert 'fastapi' in res.output and 'scipy' in res.output and 'sqlalchemy' in res.output\n"
+        "assert '[跳过] PostgreSQL' in res.output\n"
+        "assert '[跳过] 数据表' in res.output\n"
+        "assert '前端' in res.output\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 def test_doctor_detects_occupied_port() -> None:

@@ -124,7 +124,7 @@ def run_workbench(
     from airport_workbench.flights.server import open_flight_workbench
     from airport_workbench.frontend import FRONTEND_BUILD_HINT, validate_frontend_dist
 
-    from .doctor import format_config_error, redact_secrets
+    from .doctor import format_config_error, redact_secrets, summarize_db_error
 
     try:
         settings = load_settings()
@@ -174,10 +174,9 @@ def run_workbench(
                 match_workers=wb.match_workers,
             )
         except database.database_error as error:
-            safe_msg = redact_secrets(str(error).splitlines()[0])
-            typer.secho(f"PostgreSQL: {safe_msg}", fg=typer.colors.RED, err=True)
-            lowered = safe_msg.lower()
-            if "does not exist" in lowered or "undefinedtable" in lowered or "不存在" in lowered:
+            summary = summarize_db_error(error)
+            typer.secho(f"PostgreSQL: {summary}", fg=typer.colors.RED, err=True)
+            if "数据表" in summary:
                 typer.echo(
                     "请确认已在目标数据库执行 sql/schema/create_core_tables.sql 初始化核心表。",
                     err=True,
