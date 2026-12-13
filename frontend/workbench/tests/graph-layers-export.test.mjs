@@ -218,3 +218,95 @@ test('buildAirportMapSvg draws all observation dots for compact batch flights', 
   const observationDots = result.svg.match(/<circle cx="[^"]+" cy="[^"]+" r="[^"]+" fill="#ffffff"/g) ?? [];
   assert.equal(observationDots.length, 4);
 });
+
+test('buildAirportMapSvg exports stand labels, source edge parity, highlights, and optional annotations', async () => {
+  const { buildAirportMapSvg, buildExportFilename } = await import('../src/features/map/mapExport.ts');
+  const { SOURCE_EDGE_COLORS } = await import('../src/domain/palette.ts');
+  const state = {
+    graph_id: 'ZBAA',
+    nodes: {
+      type: 'FeatureCollection',
+      features: [
+        makeNode('n1', 116.584, 40.072, { degree: 2 }),
+        makeNode('n2', 116.590, 40.074, { degree: 1 }),
+      ],
+    },
+    edges: {
+      type: 'FeatureCollection',
+      features: [
+        {
+          ...makeEdge('n1', 'n2', 'parking_position', [[116.584, 40.072], [116.590, 40.074]], 1),
+          properties: { id: { u: 'n1', v: 'n2', key: 0 }, u: 'n1', v: 'n2', key: 0, aeroway: 'parking_position', ref: '201', cluster_id: 1 },
+        },
+      ],
+    },
+    stand_clusters: [],
+  };
+  const sourceEdges = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: [[116.584, 40.072], [116.588, 40.072]] },
+        properties: { source_id: 'src-manual', source_type: 'manual', derived_edge_count: 1 },
+      },
+      {
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: [[116.588, 40.072], [116.590, 40.074]] },
+        properties: { source_id: 'src-selected', source_type: 'osm', derived_edge_count: 1 },
+      },
+    ],
+  };
+
+  const hiddenRoute = new Map([
+    ['r-hidden', { label: '01 -> 201', slot: 0, visible: false, geometry: { route: { status: 'verified' }, path: { features: [] } } }],
+  ]);
+
+  const res = buildAirportMapSvg({
+    state,
+    flights: new Map(),
+    routes: hiddenRoute,
+    comparisonTrajectories: new Map(),
+    sourceEdges,
+    selectedSourceEdgeId: 'src-selected',
+    highlightOverlays: [{ geometry: { type: 'LineString', coordinates: [[116.584, 40.072], [116.590, 40.074]] }, color: '#db2777', emphasis: true }],
+    visibility: { taxiways: true, runways: true, runwayInterfaces: false, parking: true, standLabels: true, intermediateNodes: false, sourceEdges: true },
+    colorByCluster: true,
+    spreadRoutes: true,
+    includeAnnotations: true,
+  });
+
+  // Stand labels exported
+  assert.match(res.svg, /id="layer-stand-labels"/);
+  assert.match(res.svg, />201<\/text>/);
+  // Manual source edge uses amber; selected source edge uses cobalt
+  assert.ok(res.svg.includes(`stroke="${SOURCE_EDGE_COLORS.manual}"`));
+  assert.ok(res.svg.includes(`stroke="${SOURCE_EDGE_COLORS.selected}"`));
+  // Highlight overlay exported
+  assert.match(res.svg, /id="layer-highlights"/);
+  // Hidden route does not dim base graph (edge opacity stays ~0.82 instead of 0.34)
+  assert.match(res.svg, /id="layer-parking-edges"[^>]*>.*stroke-opacity="0\.82"/);
+  // Optional scale bar exported when includeAnnotations=true
+  assert.match(res.svg, /id="layer-annotations"/);
+  assert.match(res.svg, /id="annotation-scale-bar"/);
+
+  // Semantic filename convention
+  const fixedDate = new Date(2026, 2, 1, 8, 5, 9);
+  assert.equal(
+    buildExportFilename(
+      {
+        state,
+        flights: new Map(),
+        routes: hiddenRoute,
+        comparisonTrajectories: new Map(),
+        sourceEdges,
+        visibility: { taxiways: true, runways: true, runwayInterfaces: false, parking: true, intermediateNodes: false, sourceEdges: true },
+        colorByCluster: false,
+        spreadRoutes: true,
+      },
+      'svg',
+      fixedDate,
+    ),
+    'ZBAA-graph-sources-20260301-080509.svg',
+  );
+});

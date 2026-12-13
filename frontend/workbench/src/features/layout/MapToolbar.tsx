@@ -1,6 +1,8 @@
 import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { FloatingToolbar, ToolbarSeparator } from '@/components/ui/control-layout';
+import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import type { MapExportFormat } from '@/features/map/mapExport';
@@ -15,7 +17,7 @@ interface MapToolbarProps {
   spreadRoutes?: boolean;
   onToggleSpreadRoutes?(): void;
   exporting?: boolean;
-  onExportImage?(format: MapExportFormat): void;
+  onExportImage?(format: MapExportFormat, options?: { includeAnnotations: boolean }): void;
 }
 
 export function MapToolbar({
@@ -31,10 +33,11 @@ export function MapToolbar({
   const searchOpen = useSurfaceBrowseStore(store => store.searchOpen);
   const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const [exportOpen, setExportOpen] = useState(false);
+  const [includeAnnotations, setIncludeAnnotations] = useState(true);
 
   const handleExport = (format: MapExportFormat) => {
     setExportOpen(false);
-    onExportImage?.(format);
+    onExportImage?.(format, { includeAnnotations });
   };
   return (
     <FloatingToolbar className="map-tools z-[800]">
@@ -99,7 +102,7 @@ export function MapToolbar({
                 <Download className="h-4 w-4" />
               </IconActionButton>
             </PopoverTrigger>
-            <PopoverContent align="start" padding="menu" className="w-36">
+            <PopoverContent align="start" padding="menu" className="w-44">
               <div className="workbench-menu-list">
                 <Button
                   variant="ghost"
@@ -119,6 +122,14 @@ export function MapToolbar({
                   <FileCode2 className="h-3.5 w-3.5 shrink-0 text-accent-teal" />
                   <span>导出 SVG</span>
                 </Button>
+                <div className="my-1 border-t border-border" />
+                <Label className="flex cursor-pointer items-center gap-2 px-2 py-1 text-xs font-normal text-muted-foreground hover:text-foreground">
+                  <Checkbox
+                    checked={includeAnnotations}
+                    onCheckedChange={checked => setIncludeAnnotations(checked === true)}
+                  />
+                  <span>附带比例尺与图例</span>
+                </Label>
               </div>
             </PopoverContent>
           </Popover>

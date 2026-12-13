@@ -120,7 +120,7 @@ function lerpRgb(
   ];
 }
 
-const HEATMAP_STOPS: ReadonlyArray<{ t: number; rgb: readonly [number, number, number] }> = [
+export const HEATMAP_STOPS: ReadonlyArray<{ t: number; rgb: readonly [number, number, number] }> = [
   { t: 0.0, rgb: [148, 173, 200] }, // cool slate-blue (low frequency)
   { t: 0.35, rgb: [20, 122, 110] }, // teal (moderate flow)
   { t: 0.7, rgb: [217, 119, 6] },   // amber (busy trunk)
@@ -145,7 +145,7 @@ function buildCorridorPathData(
   kind: 'route' | 'flight',
   items: Array<{ id: string; path: PathCollectionLike }>,
   unitLabel: string,
-): { corridorData: DeckPathDatum[]; corridorArrows: DeckArrowDatum[] } {
+): { corridorData: DeckPathDatum[]; corridorArrows: DeckArrowDatum[]; maxCount: number } {
   const { edges, maxCount } = buildFlowCorridorEdges(items);
   const chains = mergeCorridorChains(edges);
   const corridorData: DeckPathDatum[] = [];
@@ -174,6 +174,7 @@ function buildCorridorPathData(
   return {
     corridorData,
     corridorArrows: [],
+    maxCount,
   };
 }
 
@@ -288,13 +289,14 @@ function buildRouteTrafficData(
   }
 
   if (useCorridor) {
-    const { corridorData, corridorArrows } = buildCorridorPathData('route', corridorInputs, '路径');
+    const { corridorData, corridorArrows, maxCount } = buildCorridorPathData('route', corridorInputs, '路径');
     return {
       routeSolidData: corridorData,
       routeDashedData: [] as DeckPathDatum[],
       routeAllData: corridorData,
       routeByKey,
       routeArrows: corridorArrows,
+      corridorMaxCount: maxCount,
     };
   }
 
@@ -304,6 +306,7 @@ function buildRouteTrafficData(
     routeAllData,
     routeByKey,
     routeArrows: isBulkRoutes ? [] : buildSpacedArrows(routeAllData, 140),
+    corridorMaxCount: 0,
   };
 }
 
@@ -427,7 +430,7 @@ function buildFlightTrafficData(
   }
 
   if (useCorridor && corridorInputs.length > 0) {
-    const { corridorData, corridorArrows } = buildCorridorPathData('flight', corridorInputs, '航班路径');
+    const { corridorData, corridorArrows, maxCount } = buildCorridorPathData('flight', corridorInputs, '航班路径');
     return {
       flightPathData: corridorData,
       flightTrajData,
@@ -435,6 +438,7 @@ function buildFlightTrafficData(
       flightOriginData,
       flightByKey,
       flightArrows: corridorArrows,
+      corridorMaxCount: maxCount,
     };
   }
 
@@ -445,6 +449,7 @@ function buildFlightTrafficData(
     flightOriginData,
     flightByKey,
     flightArrows: isBulkFlights ? [] : buildSpacedArrows(flightPathData, 140),
+    corridorMaxCount: 0,
   };
 }
 
