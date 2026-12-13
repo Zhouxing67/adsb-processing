@@ -112,11 +112,11 @@ def _bearing_from_runway_end(
     return _bearing_deg(best_dx, best_dy)
 
 
-def _bearing_from_track(flight: Flight, *, is_departure: bool) -> float | None:
-    rows = flight.rows
-    ordered = reversed(rows) if is_departure else iter(rows)
-    for row in ordered:
-        raw = row.get("track")
+def runway_track_sample(flight: Flight, *, is_departure: bool) -> tuple[int, float] | None:
+    """Only the first valid track at the runway end can affect direction inference."""
+    indices = range(len(flight.observations))
+    for index in reversed(indices) if is_departure else indices:
+        raw = flight.observations[index].metadata.get("track")
         if raw is None:
             continue
         try:
@@ -124,7 +124,7 @@ def _bearing_from_track(flight: Flight, *, is_departure: bool) -> float | None:
         except (TypeError, ValueError):
             continue
         if math.isfinite(value):
-            return value % 360.0
+            return index, value % 360.0
     return None
 
 
@@ -168,7 +168,8 @@ def infer_single_runway_ref(
     if bearing is None:
         bearing = _bearing_from_runway_end(observations, is_departure=is_departure)
     if bearing is None:
-        bearing = _bearing_from_track(flight, is_departure=is_departure)
+        sample = runway_track_sample(flight, is_departure=is_departure)
+        bearing = sample[1] if sample else None
     if bearing is None:
         return fallback
 

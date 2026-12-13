@@ -590,3 +590,24 @@ def test_pipeline_strategy_chunking_and_cancellation(monkeypatch):
         stats = session.run(inputs(), resolve_identity=identity, should_stop=lambda: True)
         assert stats.counts.total() == 0
         assert chunk_sizes == [4, 1, 32]
+
+
+@pytest.mark.parametrize(("movement", "expected"), [("arrival", "01"), ("departure", "19")])
+def test_worker_preserves_runway_end_track_when_motion_is_ambiguous(movement, expected):
+    from flight_builders import make_flight
+
+    from path_map.batch import _RawMatchInput
+    from path_map.engine.runway_direction import infer_single_runway_ref
+    from tests.test_path_map import straight_od_graph
+
+    airport, transform = straight_od_graph()
+    flight = make_flight(
+        "stationary", [transform.transform(450_020, 4_428_000)] * 4,
+        movement=movement,
+        observation_metadata=[{"track": "bad"}, {"track": 10}, {"track": 190}, {"track": None}],
+    )
+    worker = _RawMatchInput.from_flight("stationary", flight).to_flight()
+    for sample in (flight, worker):
+        assert infer_single_runway_ref(
+            airport, sample, ["01", "19"], is_departure=movement == "departure"
+        ) == expected

@@ -75,7 +75,8 @@ def _build_emission_layers(
     def _append_boundary(
         edges: Iterable[DirectedEdgeId], ref_point: PointLike, label: str
     ) -> None:
-        valid = {edge: 0.0 for edge in edges}
+        # Viterbi keeps the first maximum. Never let hash order decide a tie.
+        valid = {edge: 0.0 for edge in sorted(edges)}
         if not valid:
             raise nx.NetworkXNoPath(f"No usable {label} boundary edges")
         emission_layers.append(valid)

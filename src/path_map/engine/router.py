@@ -174,7 +174,7 @@ class DirectedNetworkRouter:
 
     def edge_centroid(self, edges: Iterable[DirectedEdgeId]) -> ProjectedPoint:
         """Return the mean endpoint coordinate of the given directed edges."""
-        points = [self._geoms[edge].start for edge in edges]
+        points = [self._geoms[edge].start for edge in sorted(edges)]
         return ProjectedPoint(
             sum(point.x for point in points) / len(points),
             sum(point.y for point in points) / len(points),

@@ -7,10 +7,9 @@ from datetime import datetime, timedelta, timezone
 from itertools import groupby
 from typing import Any, Literal
 
-from sqlalchemy import BigInteger, Text, any_, cast, delete, func, select, update
+from sqlalchemy import BigInteger, Select, Text, any_, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import RowMapping
-from sqlalchemy.orm import Session
 
 from db import ConnectionProvider
 
@@ -23,7 +22,6 @@ _OBS = adsb_observations_table.c
 
 type LonLat = tuple[float, float]
 type Trajectory = list[LonLat]
-type TrajectoriesByPk = dict[int, Trajectory]
 
 OBSERVATION_COLUMNS = [
     "timestamp",
@@ -133,20 +131,12 @@ def _build_flight(flight_row: FlightRow, obs_rows: Iterable[RowMapping]) -> Flig
     )
 
 
-def _load_coordinates_by_pk(
-    session: Session,
-    pks: Sequence[int],
-) -> TrajectoriesByPk:
-    """Fetch time-ordered ``(longitude, latitude)`` sequences grouped by ``flight_pk``."""
-    obs_rows = session.execute(
+def _ordered_coordinates(pks: Sequence[int]) -> Select:
+    return (
         select(_OBS.flight_pk, _OBS.longitude, _OBS.latitude)
         .where(_OBS.flight_pk == any_(cast(list(pks), ARRAY(BigInteger))))
         .order_by(_OBS.flight_pk, _OBS.ts, _OBS.observation_id)
-    ).all()
-    return {
-        fpk: [(float(row[1]), float(row[2])) for row in group]
-        for fpk, group in groupby(obs_rows, key=lambda r: int(r[0]))
-    }
+    )
 
 
 class FlightObservationRepository:
@@ -189,30 +179,29 @@ class FlightObservationRepository:
             if not flight_rows:
                 return {}
             pk_to_row = {row.flight_pk: row for row in flight_rows}
-            pks = list(pk_to_row.keys())
-            coords_by_pk = _load_coordinates_by_pk(session, pks)
+            query = _ordered_coordinates(list(pk_to_row)).add_columns(_OBS.track)
             result: dict[str, Flight] = {}
-            for fpk, coords in coords_by_pk.items():
+            for fpk, points in groupby(session.execute(query), key=lambda r: int(r[0])):
                 row = pk_to_row[fpk]
-                if coords:
-                    result[row.flight_id] = Flight(
-                        flight_id=row.flight_id,
-                        movement=movement,
-                        observations=tuple(
-                            FlightObservation(
-                                flight_id=row.flight_id,
-                                timestamp=_EPOCH_UTC,
-                                longitude=lon,
-                                latitude=lat,
-                            )
-                            for lon, lat in coords
-                        ),
-                        org_runway=row.org_runway,
-                        dst_runway=row.dst_runway,
-                        dep_stand_position=row.stand if movement == "departure" else None,
-                        arr_stand_position=row.stand if movement == "arrival" else None,
-                        od_error=_od_error_for_row(row),
-                    )
+                result[row.flight_id] = Flight(
+                    flight_id=row.flight_id,
+                    movement=movement,
+                    observations=tuple(
+                        FlightObservation(
+                            flight_id=row.flight_id,
+                            timestamp=_EPOCH_UTC,
+                            longitude=float(lon),
+                            latitude=float(lat),
+                            metadata={"track": track} if track is not None else {},
+                        )
+                        for _, lon, lat, track in points
+                    ),
+                    org_runway=row.org_runway,
+                    dst_runway=row.dst_runway,
+                    dep_stand_position=row.stand if movement == "departure" else None,
+                    arr_stand_position=row.stand if movement == "arrival" else None,
+                    od_error=_od_error_for_row(row),
+                )
             return result
 
     def trajectories_batch(
@@ -232,7 +221,11 @@ class FlightObservationRepository:
             if not flight_rows:
                 return {}
             pk_to_fid = {int(fpk): str(fid) for fpk, fid in flight_rows}
-            coords_by_pk = _load_coordinates_by_pk(session, list(pk_to_fid.keys()))
+            rows = session.execute(_ordered_coordinates(list(pk_to_fid)))
+            coords_by_pk = {
+                fpk: [(float(lon), float(lat)) for _, lon, lat in group]
+                for fpk, group in groupby(rows, key=lambda r: int(r[0]))
+            }
             return {fid: coords_by_pk.get(fpk, []) for fpk, fid in pk_to_fid.items()}
 
     def detail(

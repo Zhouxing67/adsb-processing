@@ -22,7 +22,7 @@ from pyproj import Proj
 from airport_surface import AirportGraph
 from flight import Flight, FlightObservation
 
-from .engine.runway_direction import infer_single_runway_ref
+from .engine.runway_direction import infer_single_runway_ref, runway_track_sample
 from .matcher import Matcher
 from .models import MapMatchingError, MatchConfig, MatchDiagnostics
 from .path import EdgeId, Path
@@ -360,6 +360,7 @@ class _RawMatchInput:
     od_error: str | None
     longitudes: array[float]
     latitudes: array[float]
+    track_sample: tuple[int, float] | None
 
     @classmethod
     def from_flight(cls, key: str, flight: Flight) -> _RawMatchInput:
@@ -373,6 +374,7 @@ class _RawMatchInput:
             dep_stand_position=flight.dep_stand_position,
             arr_stand_position=flight.arr_stand_position,
             od_error=flight.od_error,
+            track_sample=runway_track_sample(flight, is_departure=flight.movement == "departure"),
             longitudes=array("d", (point.longitude for point in obs)),
             latitudes=array("d", (point.latitude for point in obs)),
         )
@@ -388,6 +390,9 @@ class _RawMatchInput:
             )
             for lon, lat in zip(self.longitudes, self.latitudes)
         )
+        if self.track_sample is not None:
+            index, track = self.track_sample
+            observations[index].metadata["track"] = track
         return Flight(
             flight_id=flight_id,
             movement=self.movement,

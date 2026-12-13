@@ -9,7 +9,7 @@ from math import floor
 import numpy as np
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph
+from airport_surface import AirportGraph, canonical_edge_id
 
 from ..path import EdgeId
 from .recovery import PointLike
@@ -63,7 +63,9 @@ class CandidateIndex:
         seg_y1: list[float] = []
         seg_edge_idx: list[int] = []
 
-        for u, v, key in airport_graph.graph.edges(keys=True):
+        # Index order breaks equal-distance ties and orders equal-cost router neighbors.
+        edges = airport_graph.graph.edges(keys=True)
+        for u, v, key in sorted(map(canonical_edge_id, edges)):
             if u == v:
                 continue
             line = airport_graph.project_shape(airport_graph.oriented_edge_geometry(u, v, key))

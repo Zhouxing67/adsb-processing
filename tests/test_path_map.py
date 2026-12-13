@@ -238,6 +238,7 @@ def test_database_flight_matches_using_its_od(
         start_time=datetime(2025, 12, 31, 16, 0, 0, tzinfo=timezone.utc),
         step_seconds=1,
         number="CA123",
+        observation_metadata=[{}, {"track": 190.0}, {}],
         sche_dep=datetime(2026, 1, 1, tzinfo=timezone.utc),
         **{stand_column: "009", runway_column: "01"},
     )
@@ -258,6 +259,7 @@ def test_database_flight_matches_using_its_od(
         assert matcher.map_flight(full_flight).edge_ids == expected
 
         flight = next(database.observations.iterate(movement, None))
+        assert flight.observations[1].metadata["track"] == 190.0
         assert (flight.stand_ref, flight.runway_ref) == ("009", "01")
         assert matcher.map_flight(flight).edge_ids == expected
     finally:
@@ -852,3 +854,41 @@ def test_phase2_rejects_path_terminating_on_intersecting_other_runway():
         matcher.map_flight(flight)
 
     assert exc_info.value.code is MapMatchingFailure.NO_LEGAL_PATH
+
+
+def _decode_tied_arrival():
+    from path_map.engine.candidates import Candidate, CandidateIndex
+    from path_map.engine.edge_dtw import decode_arrival_route
+    from path_map.engine.router import DirectedNetworkRouter
+
+    airport, transform = straight_airport_graph()
+    graph = airport.graph
+    # Two equally good boundary edges, followed by two equal-length taxiways.
+    graph.add_node("4", pos=graph.nodes["1"]["pos"])
+    graph.add_edge("4", "2", key=0, geometry=graph.edges["1", "2", 0]["geometry"])
+    graph.add_edge("2", "3", key=0, geometry=graph.edges["2", "3", 1]["geometry"])
+    graph.add_node("5", pos=transform.transform(450_030, 4_428_000))
+    end = LineString([graph.nodes[n]["pos"] for n in ("3", "5")])
+    graph.add_edge("3", "5", key=0, geometry=end)
+    router = DirectedNetworkRouter(CandidateIndex(airport))
+    route = decode_arrival_route(
+        [[Candidate(0, ("3", "5", 0), 0.0)]], [Point(0, 0)], router, 5.0,
+        start_edges=frozenset({("4", "2", 0), ("1", "2", 0)}),
+    )
+    return [edge.id for edge in route]
+
+
+def test_tied_arrival_and_shortest_path_ignore_hash_seed():
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "from tests.test_path_map import _decode_tied_arrival; "
+        "import json; print(json.dumps(_decode_tied_arrival()))"
+    )
+    for seed in ("1", "2"):
+        output = subprocess.check_output(
+            [sys.executable, "-c", code], env={**os.environ, "PYTHONHASHSEED": seed}, text=True
+        )
+        assert json.loads(output) == [["1", "2", 0], ["2", "3", 0], ["3", "5", 0]]

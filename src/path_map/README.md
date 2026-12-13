@@ -90,3 +90,12 @@ Workbench routes are registered in [`airport_workbench/app.py`](../airport_workb
 Add SQL-backed query methods to `FlightDatabase`; keep HTTP parameter handling
 and responses in the route. Session-specific matching state is managed by
 [`airport_workbench/flights.py`](../airport_workbench/flights.py).
+
+### Reproducible matching
+
+Equal scores keep the first state. Boundary edges use directed tuple order;
+observation candidates use distance, then canonical edge ID, with the canonical
+direction first. Stable index order also fixes neighbor order for equal-cost
+route reconstruction. Track is only a fallback for ambiguous runway motion.
+Workers carry the first finite track from the runway end (last for departures,
+first for arrivals). It does not enter the path score.
