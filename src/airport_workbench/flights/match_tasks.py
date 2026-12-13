@@ -76,7 +76,9 @@ class FlightMatchTasks:
     def compact_results_batch(self, flight_keys: Sequence[str]) -> dict[str, CompactResultEntry]:
         return self._store.compact_results_batch(flight_keys)
 
-    def submit(self, flight_keys: Sequence[str], *, force: bool = False) -> dict[str, Any]:
+    def submit(
+        self, flight_keys: Sequence[str], *, force: bool = False, trajectory_only: bool = False
+    ) -> dict[str, Any]:
         keys = list(dict.fromkeys(flight_keys))
         if not keys:
             raise ValueError("至少选择一条航班")
@@ -87,7 +89,9 @@ class FlightMatchTasks:
         with self.lock:
             if self._closing.is_set():
                 raise ValueError("航班工作台正在关闭")
-            stored_success = set() if force else self._pipeline.current_success_keys(keys)
+            stored_success = (
+                set() if force or trajectory_only else self._pipeline.current_success_keys(keys)
+            )
             pending: list[str] = []
             skipped: list[dict[str, str]] = []
             for key in keys:
@@ -108,7 +112,7 @@ class FlightMatchTasks:
                 self.active_keys = frozenset(pending)
                 self._tracker.begin(len(pending))
                 try:
-                    self.executor.submit(self._run, tuple(pending))
+                    self.executor.submit(self._run, tuple(pending), trajectory_only)
                 except Exception as error:
                     self.active_keys = frozenset()
                     self._tracker.finish(str(error))
@@ -147,7 +151,7 @@ class FlightMatchTasks:
         with self.lock:
             self._tracker.record(stats)
 
-    def _run(self, keys: tuple[str, ...]) -> None:
+    def _run(self, keys: tuple[str, ...], trajectory_only: bool) -> None:
         error_message: str | None = None
         try:
             with self.lock:
@@ -156,6 +160,7 @@ class FlightMatchTasks:
                 self._inputs(keys),
                 resolve_identity=self._identity,
                 total_hint=len(keys),
+                trajectory_only=trajectory_only,
                 should_stop=self._closing.is_set,
                 capture_system_errors=True,
                 on_progress=self._progress,

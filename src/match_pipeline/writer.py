@@ -161,10 +161,14 @@ class AsyncMatchResultWriter:
         if self._error is not None:
             raise self._error
 
-    def add_outcome(self, movement: str, flight_id: str, outcome: MatchOutcome) -> None:
+    def add_outcome(
+        self, movement: str, flight_id: str, outcome: MatchOutcome,
+        *, trajectory_only: bool = False,
+    ) -> None:
         """Build a record and enqueue a batch asynchronously once ``batch_size`` is reached."""
         self._check_error()
-        record = self._writer.build_from_outcome(movement, flight_id, outcome)
+        config = {**self._writer.config, "trajectory_only": True} if trajectory_only else None
+        record = self._writer.build_from_outcome(movement, flight_id, outcome, config=config)
         self._pending.append(record)
         if len(self._pending) >= self._writer.batch_size:
             self.enqueue_pending()

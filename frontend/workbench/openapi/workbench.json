@@ -2894,6 +2894,11 @@
             "default": false,
             "title": "Force",
             "type": "boolean"
+          },
+          "trajectory_only": {
+            "default": false,
+            "title": "Trajectory Only",
+            "type": "boolean"
           }
         },
         "title": "MatchFlightsRequest",

@@ -712,6 +712,13 @@ def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stan
     assert (diagnostics.stand, diagnostics.reported_stand) == ("010", "009")
 
     flight.org_runway = "99"
+    from path_map.batch import match_batch
+
+    result = next(match_batch(matcher, [("A", flight)], trajectory_only=True))
+    assert result.stand_ref == "010" and result.runway_ref != "99"
+    assert result.path is not None and result.path.od.stand_ref == "010"
+    assert result.diagnostics.stage == "trajectory"
+    assert result.diagnostics.phase1_result == "label_conflict"
     with pytest.raises(MapMatchingError) as rejected:
         matcher.map_flight(flight)
     assert rejected.value.diagnostics is not None

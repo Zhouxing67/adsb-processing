@@ -1767,6 +1767,11 @@ export interface components {
              * @default false
              */
             force: boolean;
+            /**
+             * Trajectory Only
+             * @default false
+             */
+            trajectory_only: boolean;
         };
         /** MatchIssueKeysRequest */
         MatchIssueKeysRequest: {

@@ -232,8 +232,10 @@ class FlightWorkbench:
         """Stop owned matching resources; the caller retains ownership of the database."""
         self.match_tasks.close()
 
-    def submit(self, flight_keys: Sequence[str], *, force: bool = False) -> dict[str, Any]:
-        return self.match_tasks.submit(flight_keys, force=force)
+    def submit(
+        self, flight_keys: Sequence[str], *, force: bool = False, trajectory_only: bool = False
+    ) -> dict[str, Any]:
+        return self.match_tasks.submit(flight_keys, force=force, trajectory_only=trajectory_only)
 
     def task_status(self) -> dict[str, Any]:
         return self.match_tasks.task_status()

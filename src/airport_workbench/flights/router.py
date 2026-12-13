@@ -57,6 +57,7 @@ class UpdateRunwayRequest(BaseModel):
 class MatchFlightsRequest(BaseModel):
     flight_keys: list[str] = Field(default_factory=list)
     force: bool = False
+    trajectory_only: bool = False
 
 
 def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
@@ -285,7 +286,9 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
     def match_flights(item: MatchFlightsRequest) -> MatchSubmissionResponse:
         try:
             return MatchSubmissionResponse.model_validate(
-                flight_workbench.submit(item.flight_keys, force=item.force)
+                flight_workbench.submit(
+                    item.flight_keys, force=item.force, trajectory_only=item.trajectory_only
+                )
             )
         except KeyError as error:
             raise HTTPException(404, str(error)) from error

@@ -129,12 +129,21 @@ class Matcher:
         path, _ = self.match_with_diagnostics(flight)
         return path
 
-    def match_with_diagnostics(self, flight: Flight) -> tuple[Path, MatchDiagnostics]:
+    def match_with_diagnostics(
+        self, flight: Flight, *, trajectory_only: bool = False
+    ) -> tuple[Path, MatchDiagnostics]:
         is_departure = self._validate_flight_direction(flight)
         layers, matched_observations = self._prepare_observation_layers(flight)
 
         pure_path = self._decode_pure_path(layers, matched_observations, is_departure)
         assessment = self._assess_endpoints(flight, pure_path)
+        if trajectory_only:
+            if pure_path is None or not pure_path.edges:
+                error = MapMatchingError(MapMatchingFailure.NO_LEGAL_PATH, "无可用轨迹路径")
+                error.diagnostics = assessment
+                raise error
+            # Report conflicts for inspection, but never use the labels to constrain decoding.
+            return pure_path, replace(assessment, stage="trajectory")
         if pure_path is not None and assessment.phase1_result == "accepted":
             return pure_path, replace(assessment, stage="trajectory")
 

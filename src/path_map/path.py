@@ -211,23 +211,25 @@ class Path(Sequence[DirectedEdge]):
             return None
         return interface_node, interface.runway_refs
 
+    def endpoints(
+        self, *, is_departure: bool
+    ) -> tuple[str | None, tuple[NodeId, frozenset[str]] | None]:
+        """Resolve each end independently, including partially observed trajectories."""
+        if not self._edges:
+            return None, None
+        stand = self.airport_graph.stand_for_edge(self._edges[0 if is_departure else -1].id)
+        runway = self._resolve_runway_endpoint(
+            self._edges[-1 if is_departure else 0], is_departure=is_departure
+        )
+        return stand, runway
+
     @cached_property
     def od(self) -> PathOD | None:
-        """根据路径首尾边与机场图拓扑推导 OD；未完整连接机位与跑道口时返回 ``None``。"""
-        if not self._edges:
-            return None
-        first_stand = self.airport_graph.stand_for_edge(self._edges[0].id)
-        if first_stand is not None:
-            dep_runway = self._resolve_runway_endpoint(self._edges[-1], is_departure=True)
-            if dep_runway is not None:
-                interface_node, node_runways = dep_runway
-                return PathOD("departure", first_stand, node_runways, interface_node)
-        last_stand = self.airport_graph.stand_for_edge(self._edges[-1].id)
-        if last_stand is not None:
-            arr_runway = self._resolve_runway_endpoint(self._edges[0], is_departure=False)
-            if arr_runway is not None:
-                interface_node, node_runways = arr_runway
-                return PathOD("arrival", last_stand, node_runways, interface_node)
+        for departure in (True, False):
+            stand, runway = self.endpoints(is_departure=departure)
+            if stand is not None and runway is not None:
+                node, refs = runway
+                return PathOD("departure" if departure else "arrival", stand, refs, node)
         return None
 
     @property

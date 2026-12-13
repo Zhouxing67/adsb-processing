@@ -164,6 +164,7 @@ class MatchPipelineSession:
         total_hint: int | None = None,
         prefetch: bool = True,
         should_stop: Callable[[], bool] | None = None,
+        trajectory_only: bool = False,
         capture_system_errors: bool = False,
         progress_interval: int = 1,
         flush_on_progress: bool = False,
@@ -190,6 +191,7 @@ class MatchPipelineSession:
             outcomes = (
                 self.ensure_parallel_matcher().match_iter(
                     stream,
+                    trajectory_only=trajectory_only,
                     capture_system_errors=capture_system_errors,
                     should_stop=should_stop,
                     chunk_size=chunk_size,
@@ -198,6 +200,7 @@ class MatchPipelineSession:
                 else match_batch(
                     self.matcher,
                     stream,
+                    trajectory_only=trajectory_only,
                     capture_system_errors=capture_system_errors,
                     should_stop=should_stop,
                 )
@@ -205,7 +208,9 @@ class MatchPipelineSession:
             with _managed_iter(outcomes), AsyncMatchResultWriter(self.writer) as async_writer:
                 for number, outcome in enumerate(outcomes, start=1):
                     movement, flight_id = resolve_identity(outcome.key)
-                    async_writer.add_outcome(movement, flight_id, outcome)
+                    async_writer.add_outcome(
+                        movement, flight_id, outcome, trajectory_only=trajectory_only
+                    )
                     stats.add(outcome.status, outcome.failure_type, outcome.elapsed_seconds)
                     if seen_paths is not None and outcome.path is not None:
                         seen_paths.add(outcome.path.edge_ids)
