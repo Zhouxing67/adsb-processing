@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from math import ceil
 from typing import Any
 
-from airport_surface import AirportGraph
+from airport_surface import AirportGraph, parse_runway_refs
 from flight.database import FlightDatabase
 from match_pipeline import import_routes_from_match_results
 from path_map import PathGraphMismatch
@@ -215,13 +215,9 @@ class RouteLibraryService:
 
             if not raw_runway:
                 continue
-            matched_runways = [
-                part.strip().upper()
-                for part in raw_runway.split("/")
-                if part.strip().upper() in runway_set
-            ]
-            if raw_runway.upper() in runway_set and raw_runway.upper() not in matched_runways:
-                matched_runways.append(raw_runway.upper())
+            matched_runways = runway_set.intersection(parse_runway_refs(raw_runway))
+            if raw_runway.upper() in runway_set:
+                matched_runways.add(raw_runway.upper())
             for runway_ref in matched_runways:
                 covered_runways.add(runway_ref)
                 fine_ods.add((movement, stand_ref, runway_ref))

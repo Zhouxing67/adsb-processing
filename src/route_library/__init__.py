@@ -1,7 +1,6 @@
 """Airport taxi route library persisted in PostgreSQL."""
 
 from .airport_od import (
-    AIRPORTS_OD_TABLE,
     AirportOdExportSummary,
     AirportOdRepository,
     AirportOdRow,
@@ -27,13 +26,9 @@ from .models import (
     make_route_id,
     serialize_edges,
 )
-from .repository import (
-    ROUTE_LIBRARY_TABLE,
-    RouteLibraryRepository,
-)
+from .repository import RouteLibraryRepository
 
 __all__ = [
-    "AIRPORTS_OD_TABLE",
     "AirportOdExportSummary",
     "AirportOdRepository",
     "AirportOdRow",
@@ -41,7 +36,6 @@ __all__ = [
     "DEFAULT_MAX_PUSHBACK_REVERSAL_DISTANCE_M",
     "MatchedImportResult",
     "MatchedRouteItem",
-    "ROUTE_LIBRARY_TABLE",
     "RouteAnomalyReason",
     "RouteAnomalyReport",
     "RouteEntry",

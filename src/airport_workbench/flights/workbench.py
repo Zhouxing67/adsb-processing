@@ -276,21 +276,7 @@ class FlightWorkbench:
             self.dataset_max_date = stats["dataset_max_date"]
 
     def update_stand(self, key: str, stand: str | None) -> None:
-        item = self._resolve_item(key)
-        if item is None:
-            raise KeyError(f"未知 flight_key: {key}")
-        movement_type = item.movement_type
-        flight_id = item.flight_id
-        graph_id = self.routes_service.graph_id
-        with self.lock:
-            if self.match_tasks.is_active(key):
-                raise ActiveMatchConflict("该航班正在匹配中，请等待匹配完成后再修改机位")
-            try:
-                with self.flight_database.postgres.transaction() as tx:
-                    StandRepository(tx).update(movement_type, flight_id, stand)
-                    FlightMatchResultRepository(tx).delete_one(graph_id, movement_type, flight_id)
-            except self.flight_database.database_error as error:
-                raise RuntimeError("机位更新事务失败") from error
+        self.update_stands_batch([key], stand)
 
     def update_stands_batch(self, flight_keys: Sequence[str], stand: str | None) -> dict[str, int]:
         deduped = list(dict.fromkeys(flight_keys))
@@ -301,7 +287,7 @@ class FlightWorkbench:
         if missing:
             raise KeyError(f"未知 flight_key: {missing[0]}")
         pairs = [(resolved[key].movement_type, resolved[key].flight_id) for key in deduped]
-        graph_id = self.routes_service.graph_id
+        graph_id = self.match_tasks.graph_id
         with self.lock:
             for key in deduped:
                 if self.match_tasks.is_active(key):

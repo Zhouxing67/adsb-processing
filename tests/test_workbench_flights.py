@@ -258,9 +258,10 @@ def test_partial_match_failure_keeps_other_success(monkeypatch: pytest.MonkeyPat
     workbench.submit(keys)
     workbench.match_tasks.executor.shutdown(wait=True)
 
-    assert workbench.match_tasks.result_public(key_by_id["good"])["status"] == "success"
-    assert workbench.match_tasks.result_public(key_by_id["bad"])["status"] == "failed"
-    assert workbench.match_tasks.result_public(key_by_id["bad"])["error"] == "no candidate"
+    assert workbench.detail(key_by_id["good"])["match"]["status"] == "success"
+    failed = workbench.detail(key_by_id["bad"])["match"]
+    assert failed["status"] == "failed"
+    assert failed["error"] == "no candidate"
     status = workbench.task_status()
     progress = status["progress"]
     assert (progress["total"], progress["success"], progress["failed"]) == (2, 1, 1)
@@ -276,7 +277,7 @@ def test_batch_rejects_unknown_atomically_and_reports_skip_reasons() -> None:
     with pytest.raises(KeyError, match="flight_key"):
         workbench.submit([first, "missing", second])
     assert all(
-        workbench.match_tasks.result_public(key)["status"] == "unmatched"
+        workbench.detail(key)["match"]["status"] == "unmatched"
         for key in (first, second)
     )
 
@@ -290,6 +291,27 @@ def test_batch_rejects_unknown_atomically_and_reports_skip_reasons() -> None:
         {"flight_key": first, "reason": "already_running"},
         {"flight_key": second, "reason": "current_success"},
     ]
+
+
+def test_resume_and_workbench_reuse_have_distinct_policies():
+    wb = FlightWorkbench(SmallGraph(), [flight(name) for name in ("ok", "old", "bad")])
+    try:
+        keys = {key.split(":")[1]: key for key in _all_keys(wb)}
+        _seed_match_result(wb, keys["ok"])
+        _seed_match_result(wb, keys["old"], config={"candidate_radius": 1.0})
+        _seed_match_result(wb, keys["bad"], status="failed")
+        repository = wb.flight_database.match_results
+        graph = wb.match_tasks.graph_id
+        movement = keys["ok"].split(":")[0]
+        assert repository.existing_flight_ids(graph, movement) == set(keys)
+        assert repository.existing_flight_ids("other", movement) == set()
+        assert repository.current_success_keys(
+            graph, list(keys.values()), asdict(wb.match_config)
+        ) == {keys["ok"]}
+        assert wb.submit([keys["ok"]])["queued_count"] == 0
+        assert wb.submit([keys["ok"]], force=True)["queued_count"] == 1
+    finally:
+        wb.close()
 
 
 def test_observation_detail_loads_all_points_and_can_expand_fields() -> None:
@@ -782,14 +804,14 @@ def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_w
         assert not tasks.active_keys
         if fail_write:
             assert "pg write failed" in progress["error"]
-            assert tasks.result_public(key)["status"] == "unmatched"
+            assert workbench.detail(key)["match"]["status"] == "unmatched"
             monkeypatch.setattr(repository, "upsert_many", original_upsert)
             tasks.submit([key])
             tasks.executor.submit(lambda: None).result(timeout=5)
             assert tasks.task_status()["progress"]["error"] is None
         else:
             assert progress["error"] is None
-        assert tasks.result_public(key)["status"] == "success"
+        assert workbench.detail(key)["match"]["status"] == "success"
         assert "tasks" not in tasks.task_status()
     finally:
         release.set()
@@ -842,8 +864,8 @@ def test_close_cancels_remaining_inputs_and_drains_completed_writes(monkeypatch)
     assert progress["error"] == "工作台已关闭"
     assert progress["success"] == 1
     assert progress["failed"] == 1
-    assert tasks.result_public(keys[0])["status"] == "success"
-    assert tasks.result_public(keys[1])["status"] == "unmatched"
+    assert workbench.detail(keys[0])["match"]["status"] == "success"
+    assert workbench.detail(keys[1])["match"]["status"] == "unmatched"
 
 
 def test_batch_loading_is_read_only_and_load_failure_settles_task(monkeypatch):

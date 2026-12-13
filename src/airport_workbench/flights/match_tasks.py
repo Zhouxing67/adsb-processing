@@ -6,7 +6,6 @@ import logging
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
 from typing import Any
 from uuid import uuid4
 
@@ -42,8 +41,6 @@ class FlightMatchTasks:
         self.lock = lock
         self.validate_keys = validate_keys
         self.load_flights_batch = load_flights_batch
-        self.match_config = config
-        self._result_repository = result_repository
         self._pipeline = MatchPipelineSession(
             airport_graph,
             result_repository,
@@ -79,9 +76,6 @@ class FlightMatchTasks:
     def compact_results_batch(self, flight_keys: Sequence[str]) -> dict[str, CompactResultEntry]:
         return self._store.compact_results_batch(flight_keys)
 
-    def result_public(self, flight_key: str) -> dict[str, Any]:
-        return self._store.result_public(flight_key)
-
     def submit(self, flight_keys: Sequence[str], *, force: bool = False) -> dict[str, Any]:
         keys = list(dict.fromkeys(flight_keys))
         if not keys:
@@ -93,15 +87,7 @@ class FlightMatchTasks:
         with self.lock:
             if self._closing.is_set():
                 raise ValueError("航班工作台正在关闭")
-            stored_success = (
-                set()
-                if force
-                else self._result_repository.current_success_keys(
-                    self.graph_id,
-                    keys,
-                    asdict(self.match_config),
-                )
-            )
+            stored_success = set() if force else self._pipeline.current_success_keys(keys)
             pending: list[str] = []
             skipped: list[dict[str, str]] = []
             for key in keys:

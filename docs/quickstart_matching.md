@@ -44,6 +44,13 @@ uv run adsb match batch
 
 批处理结果直接持久化写入 PostgreSQL `public.flight_match_results` 表，同时按北京时间在 `outputs/path_map/<YYYYMMDD_HHMMSS>/` 输出本地汇总报告 `summary.json`（包含进港、离港的成功率、失败分类、耗时等统计）。
 
+#### 续跑与重算
+
+- 中断后用 `adsb match batch --resume` 续跑。当前图下已有结果的航班都会跳过，包括失败记录和旧配置的结果。
+- 工作台普通提交只跳过正在匹配的航班，以及当前图下配置相同且匹配成功的航班。强制重算仍会跳过正在匹配的航班。
+- 算法升级不会自动使历史结果失效。要应用新版算法，可在工作台强制重算选定航班，或运行不带 `--resume` 的批处理。
+- 重算会清除对应航班与路径库的旧关联。完成后再导入路径库以重新关联，已审核路径的状态和备注会保留。请避免同时执行导入和重算。
+
 ### 2.2 将批处理结果导入路径库（PostgreSQL 持久化）
 
 批处理完成后，从 `public.flight_match_results` 将当前图版本下匹配成功的去重路径导入 `public.route_library`（按 `(graph_id, movement, stand_ref, runway_ref)` 索引）：

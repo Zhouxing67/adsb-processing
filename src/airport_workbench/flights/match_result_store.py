@@ -85,12 +85,3 @@ class MatchResultStore:
             public["elapsed_seconds"] = round(summary.elapsed_seconds, 3)
             output[key] = (public, [edge.id for edge in edges] or None)
         return output
-
-    def result_public(self, flight_key: str) -> dict[str, Any]:
-        record = self.repository.get_by_keys(self.graph_id, [flight_key]).get(flight_key)
-        if not record:
-            return public_match(flight_key)
-        return public_match(
-            flight_key,
-            FlightMatchSummary.from_record(record, has_edges=bool(_record_edges(record))),
-        )

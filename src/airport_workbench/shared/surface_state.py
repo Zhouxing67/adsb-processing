@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections import defaultdict
 from pathlib import Path as FilePath
 from typing import Any
@@ -68,7 +67,6 @@ def build_surface_state(
         if repr(u) <= repr(v) and len(keyed_edges) > 1
     ]
     node_features = []
-    runway_interfaces = getattr(airport_graph, "runway_interfaces", {})
     for node, data in graph.nodes(data=True):
         longitude, latitude = data["pos"][:2]
         degree = graph.degree(node)
@@ -88,7 +86,9 @@ def build_surface_state(
                 "properties": {
                     "id": node,
                     "node_type": (
-                        "runway_interface" if node in runway_interfaces else "unclassified"
+                        "runway_interface"
+                        if airport_graph.runway_interface_at(node)
+                        else "unclassified"
                     ),
                     "longitude": longitude,
                     "latitude": latitude,
@@ -110,24 +110,13 @@ def build_surface_state(
 
     edge_features = []
     edge_colors = _edge_colors(graph)
-    cluster_for_edge = getattr(airport_graph, "cluster_for_edge", None)
     for u, v, key, data in graph.edges(keys=True, data=True):
-        geometry = data.get("geometry") or LineString(
-            [graph.nodes[u]["pos"][:2], graph.nodes[v]["pos"][:2]]
-        )
-        coords = list(geometry.coords)
-        if len(coords) >= 2:
-            u_pos = graph.nodes[u]["pos"][:2]
-            v_pos = graph.nodes[v]["pos"][:2]
-            d_forward = math.hypot(coords[0][0] - u_pos[0], coords[0][1] - u_pos[1]) + math.hypot(
-                coords[-1][0] - v_pos[0], coords[-1][1] - v_pos[1]
-            )
-            d_reverse = math.hypot(coords[0][0] - v_pos[0], coords[0][1] - v_pos[1]) + math.hypot(
-                coords[-1][0] - u_pos[0], coords[-1][1] - u_pos[1]
-            )
-            if d_reverse < d_forward:
-                geometry = LineString(list(reversed(coords)))
-        cluster = cluster_for_edge((u, v, key)) if cluster_for_edge is not None else None
+        geometry = data.get("geometry")
+        if geometry is None or geometry.is_empty:
+            geometry = LineString([graph.nodes[u]["pos"][:2], graph.nodes[v]["pos"][:2]])
+        else:
+            geometry = airport_graph.oriented_edge_geometry(u, v, key)
+        cluster = airport_graph.cluster_for_edge((u, v, key))
         edge_features.append(
             {
                 "type": "Feature",
@@ -154,7 +143,6 @@ def build_surface_state(
                 },
             }
         )
-    raw_clusters = getattr(airport_graph, "stand_clusters", {})
     stand_clusters = [
         {
             "c_id": cluster.c_id,
@@ -163,7 +151,7 @@ def build_surface_state(
             "stand_refs": list(airport_graph.stand_refs_in_cluster(cluster.c_id)),
         }
         for cluster in sorted(
-            raw_clusters.values(),
+            airport_graph.stand_clusters.values(),
             key=lambda item: item.c_id,
         )
     ]

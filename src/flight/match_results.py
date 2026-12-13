@@ -8,13 +8,25 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import DateTime, Double, Integer, Text, and_, cast, delete, func, select, tuple_
+from sqlalchemy import (
+    DateTime,
+    Double,
+    Integer,
+    Select,
+    Text,
+    and_,
+    cast,
+    delete,
+    func,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from db import ConnectionProvider
 
-from .keys import split_flight_keys
+from .keys import database_flight_key, split_flight_keys
 from .tables import FlightMatchResultRow
 
 BATCH_UPSERT_SIZE = 500
@@ -93,6 +105,25 @@ def _row_to_record(row: FlightMatchResultRow) -> FlightMatchResultRecord:
         max_gap_m=row.max_gap_m,
         updated_at=row.updated_at,
         diagnostics=row.diagnostics,
+    )
+
+
+def _results_for_keys(
+    graph_id: str, flight_keys: Sequence[str]
+) -> Select[tuple[FlightMatchResultRow]] | None:
+    movements, flight_ids = split_flight_keys(flight_keys)
+    if not movements:
+        return None
+    keys = (
+        func.unnest(cast(movements, ARRAY(Text)), cast(flight_ids, ARRAY(Text)))
+        .table_valued("movement", "flight_id")
+        .render_derived()
+    )
+    result = FlightMatchResultRow
+    return (
+        select(result)
+        .join(keys, and_(result.movement == keys.c.movement, result.flight_id == keys.c.flight_id))
+        .where(result.graph_id == graph_id)
     )
 
 
@@ -252,30 +283,14 @@ class FlightMatchResultRepository:
         self, graph_id: str, flight_keys: Sequence[str]
     ) -> dict[str, FlightMatchResultRecord]:
         """Resolve stored match results for flight_keys on ``graph_id`` via primary key."""
-        movements, flight_ids = split_flight_keys(flight_keys)
-        if not movements:
+        query = _results_for_keys(graph_id, flight_keys)
+        if query is None:
             return {}
-        unnest = (
-            func.unnest(
-                cast(movements, ARRAY(Text)),
-                cast(flight_ids, ARRAY(Text)),
-            )
-            .table_valued("_m", "_fid")
-            .render_derived()
-        )
         with self._database.session() as session:
-            rows = session.scalars(
-                select(FlightMatchResultRow)
-                .join(
-                    unnest,
-                    and_(
-                        FlightMatchResultRow.movement == unnest.c._m,
-                        FlightMatchResultRow.flight_id == unnest.c._fid,
-                    ),
-                )
-                .where(FlightMatchResultRow.graph_id == graph_id)
-            ).all()
-        return {f"{row.movement}:{row.flight_id}": _row_to_record(row) for row in rows}
+            rows = session.scalars(query).all()
+        return {
+            database_flight_key(row.movement, row.flight_id): _row_to_record(row) for row in rows
+        }
 
     def current_success_keys(
         self,
@@ -283,35 +298,16 @@ class FlightMatchResultRepository:
         flight_keys: Sequence[str],
         config: Mapping[str, Any],
     ) -> set[str]:
-        """Return flight_keys already persisted as status='success' with matching config_json."""
-        movements, flight_ids = split_flight_keys(flight_keys)
-        if not movements:
+        """Only reuse successful matches under the same graph and configuration."""
+        query = _results_for_keys(graph_id, flight_keys)
+        if query is None:
             return set()
-        unnest = (
-            func.unnest(
-                cast(movements, ARRAY(Text)),
-                cast(flight_ids, ARRAY(Text)),
-            )
-            .table_valued("_m", "_fid")
-            .render_derived()
+        result = FlightMatchResultRow
+        keys = query.with_only_columns(result.movement, result.flight_id).where(
+            result.status == "success", result.config_json == dict(config)
         )
         with self._database.session() as session:
-            rows = session.execute(
-                select(FlightMatchResultRow.movement, FlightMatchResultRow.flight_id)
-                .join(
-                    unnest,
-                    and_(
-                        FlightMatchResultRow.movement == unnest.c._m,
-                        FlightMatchResultRow.flight_id == unnest.c._fid,
-                    ),
-                )
-                .where(
-                    FlightMatchResultRow.graph_id == graph_id,
-                    FlightMatchResultRow.status == "success",
-                    FlightMatchResultRow.config_json == dict(config),
-                )
-            ).all()
-        return {f"{movement}:{flight_id}" for movement, flight_id in rows}
+            return {database_flight_key(m, fid) for m, fid in session.execute(keys)}
 
     def existing_flight_ids(self, graph_id: str, movement: str) -> set[str]:
         """Return flight_ids that already have a persisted result for ``(graph_id, movement)``."""
@@ -323,19 +319,6 @@ class FlightMatchResultRepository:
                 )
             ).all()
         return set(rows)
-
-    def delete_one(self, graph_id: str, movement: str, flight_id: str) -> int:
-        with self._database.session(write=True) as session:
-            rows = session.scalars(
-                delete(FlightMatchResultRow)
-                .where(
-                    FlightMatchResultRow.graph_id == graph_id,
-                    FlightMatchResultRow.movement == movement,
-                    FlightMatchResultRow.flight_id == flight_id,
-                )
-                .returning(FlightMatchResultRow.flight_id)
-            ).all()
-        return len(rows)
 
     def delete_many(self, graph_id: str, pairs: Sequence[tuple[str, str]]) -> int:
         deduped = list(dict.fromkeys(pairs))

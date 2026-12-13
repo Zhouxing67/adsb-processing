@@ -14,7 +14,6 @@ from db import PostgresConnection
 
 from .tables import AirportOdTableRow
 
-AIRPORTS_OD_TABLE = "public.airports_od"
 BATCH_INSERT_SIZE = 1000
 
 

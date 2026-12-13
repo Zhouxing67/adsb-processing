@@ -1104,14 +1104,14 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
 
         from flight.match_results import FlightMatchResultRepository
 
-        original_delete = FlightMatchResultRepository.delete_one
+        original_delete = FlightMatchResultRepository.delete_many
         injected_error = store.database_error("simulated match_results delete failure")
 
         def _failing_delete(self, *args, **kwargs):
             assert original_delete(self, *args, **kwargs) == 1
             raise injected_error
 
-        monkeypatch.setattr(FlightMatchResultRepository, "delete_one", _failing_delete)
+        monkeypatch.setattr(FlightMatchResultRepository, "delete_many", _failing_delete)
         try:
             workbench.update_stand(flight_key, "010")
         except RuntimeError as error:

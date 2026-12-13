@@ -13,7 +13,6 @@ from zoneinfo import ZoneInfo
 from airport_surface import EdgeId, load_graph
 from flight import Flight, MovementType
 from flight.database import FlightDatabase, flight_source_name
-from flight.match_results import FlightMatchResultRepository
 from match_pipeline import MatchPipelineSession
 from path_map import BatchStats, MatchConfig, default_match_workers
 
@@ -56,7 +55,6 @@ class BatchMatchingRunner:
         limit: int | None = None,
         workers: int | None = None,
         progress_interval: int = 100,
-        result_repository: FlightMatchResultRepository | None = None,
         resume: bool = False,
     ) -> None:
         self.graph_path = graph_path
@@ -70,20 +68,14 @@ class BatchMatchingRunner:
             raise ValueError("progress_interval must be >= 0")
         self.progress_interval = progress_interval
         self.datasets = datasets
-        self._result_repository = result_repository
         self.resume = resume
-
-    def _resolve_repository(self) -> FlightMatchResultRepository:
-        if self._result_repository is not None:
-            return self._result_repository
-        if not self.datasets:
-            raise ValueError("At least one dataset or explicit result_repository is required")
-        return self.datasets[0].database.match_results
 
     def run(self) -> dict[str, Any]:
         if not self.graph_path.exists():
             raise FileNotFoundError(f"Airport graph does not exist: {self.graph_path}")
-        repository = self._resolve_repository()
+        if not self.datasets:
+            raise ValueError("At least one dataset is required")
+        repository = self.datasets[0].database.match_results
         airport_graph = load_graph(self.graph_path)
         run_started_at = datetime.now(LOCAL_TIMEZONE)
         run_dir = self.output_dir / run_started_at.strftime("%Y%m%d_%H%M%S")

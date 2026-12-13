@@ -696,7 +696,7 @@ def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp
 
         # Editing stand invalidates the persisted match result in PostgreSQL.
         wb2.update_stand(dep_key, "010")
-        assert wb2.match_tasks.result_public(dep_key)["status"] == "unmatched"
+        assert wb2.detail(dep_key)["match"]["status"] == "unmatched"
         remaining = {
             row.flight_id for row in database.match_results.list_for_graph(expected_graph_id)
         }

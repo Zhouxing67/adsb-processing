@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
-from functools import cached_property, lru_cache
+from functools import cached_property
 
 import networkx as nx
 from shapely.geometry import LineString, Point
@@ -60,7 +60,7 @@ class Matcher:
         self.airport_graph = airport_graph
         self.config = config
         self.index = CandidateIndex(airport_graph)
-        self._runway_boundary = lru_cache(maxsize=64)(self._build_runway_boundary)
+        self._boundaries: dict[tuple[str | None, bool], _RunwayBoundary] = {}
 
     @cached_property
     def _directed_router(self) -> DirectedNetworkRouter:
@@ -431,7 +431,11 @@ class Matcher:
             return None
         return ranked[0][1]
 
-    def _build_runway_boundary(self, runway_ref: str | None, is_departure: bool) -> _RunwayBoundary:
+    def _runway_boundary(self, runway_ref: str | None, is_departure: bool) -> _RunwayBoundary:
+        runway_ref = runway_ref.strip().upper() if runway_ref is not None else None
+        cache_key = (runway_ref, is_departure)
+        if cache_key in self._boundaries:
+            return self._boundaries[cache_key]
         graph = self.airport_graph
         roll_edges: set[DirectedEdgeId] = set()
         for u, v, key in graph.runway_edges(runway_ref):
@@ -445,7 +449,11 @@ class Matcher:
                     interface.node, interface.taxiway_edges, departure=is_departure
                 )
             )
-        return _RunwayBoundary(frozenset(boundary_edges), frozenset(roll_edges))
+        boundary = _RunwayBoundary(frozenset(boundary_edges), frozenset(roll_edges))
+        # Only cache known runways. Arbitrary invalid flight labels must not grow the cache.
+        if boundary_edges or runway_ref is None:
+            self._boundaries[cache_key] = boundary
+        return boundary
 
     def _candidates(self, observation_index: int, point: PointLike) -> list[Candidate]:
         """Find the nearest candidates in one complete-radius spatial query."""

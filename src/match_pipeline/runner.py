@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import queue
 import threading
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from math import ceil
@@ -118,6 +118,12 @@ class MatchPipelineSession:
             config=asdict(self.match_config),
             source=source,
             batch_size=batch_size,
+        )
+
+    def current_success_keys(self, keys: Sequence[str]) -> set[str]:
+        """Use exactly the graph and configuration persisted by this session."""
+        return self.writer.repository.current_success_keys(
+            self.graph_id, keys, self.writer.config
         )
 
     @property

@@ -40,31 +40,6 @@ class StandRepository:
     def __init__(self, database: ConnectionProvider) -> None:
         self._database = database
 
-    def update(self, movement: str, flight_id: str, stand: str | None) -> None:
-        stand_col = "dep_stand_position" if movement == "departure" else "arr_stand_position"
-        stand_count = 0 if stand is None else 1
-        try:
-            with self._database.session(write=True) as session:
-                updated_pk = session.scalar(
-                    update(FlightRow)
-                    .where(FlightRow.movement == movement, FlightRow.flight_id == flight_id)
-                    .values(
-                        od_review=FlightRow.od_review.op("-")(cast("stand", Text)),
-                        stand=stand,
-                        stand_count=stand_count,
-                        conflict_fields=FlightRow.conflict_fields.op("-")(
-                            cast(stand_col, Text)
-                        ),
-                        stand_updated_at=func.now(),
-                        updated_at=func.now(),
-                    )
-                    .returning(FlightRow.flight_pk)
-                )
-                if updated_pk is None:
-                    raise ValueError("数据库中没有该航班的观测记录")
-        except self._database.database_error as error:
-            raise RuntimeError("机位更新事务失败") from error
-
     def update_batch(
         self, pairs: Sequence[tuple[str, str]], stand: str | None
     ) -> int:

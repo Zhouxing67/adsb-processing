@@ -1,6 +1,6 @@
 """Rank parking positions using observations at pushback or arrival at stand."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from math import inf
 
 from shapely import STRtree
@@ -26,9 +26,7 @@ class StandGeometryIndex:
     def candidates(
         self,
         flight: Flight,
-        event: datetime | None = None,
     ) -> list[SpatialStandCandidate]:
-        del event
         if not flight.observations:
             return []
         departure = flight.movement == "departure"

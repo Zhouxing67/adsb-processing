@@ -38,7 +38,6 @@ from .models import (
 )
 from .tables import RouteLibraryRow, match_result_route_ref_table
 
-ROUTE_LIBRARY_TABLE = "public.route_library"
 BATCH_INSERT_SIZE = 1000
 _MR = match_result_route_ref_table.c
 
@@ -82,9 +81,7 @@ def _route_order_by(
     return (primary, *default_order)
 
 
-def _flight_count_subquery(
-    *, graph_id: str | None = None, route_ids: Sequence[str] | None = None
-) -> Any:
+def _flight_count_subquery(*, graph_id: str | None = None) -> Any:
     stmt = (
         select(
             _MR.route_id.label("route_id"),
@@ -95,8 +92,6 @@ def _flight_count_subquery(
     )
     if graph_id is not None:
         stmt = stmt.where(_MR.graph_id == graph_id)
-    if route_ids is not None:
-        stmt = stmt.where(_MR.route_id == any_(cast(list(route_ids), ARRAY(Text))))
     return stmt.subquery()
 
 
