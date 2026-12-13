@@ -34,7 +34,7 @@ export function FlightStatusBanner() {
   return (
     <Alert
       variant={error ? 'destructive' : 'default'}
-      className="flight-status-toast absolute left-1/2 top-3 z-[1350] w-auto max-w-[min(420px,calc(100%-28px))] -translate-x-1/2 bg-background/95 py-1.5 shadow-md backdrop-blur-xs"
+      className="flight-status-toast absolute bottom-3 left-1/2 z-[1350] w-auto max-w-[min(420px,calc(100%-28px))] -translate-x-1/2 bg-background/95 py-1.5 shadow-md backdrop-blur-xs"
       role={error ? 'alert' : 'status'}
     >
       <span>{error || status}</span>

@@ -13,7 +13,6 @@ import { shortcutHint } from '@/domain/shortcuts';
 import type { FlightItem, RouteItem } from '@/api/types';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { mapActions } from '@/state/map/mapActions';
-import { showStatus } from '@/state/notifications/useStatusStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Stack as Layers, ArrowsClockwise as RefreshCw, Path as Route, X } from '@phosphor-icons/react';
@@ -145,19 +144,16 @@ function RouteFlightsCatalogue({
     shortcut('related', onClose),
   ], { scope: 'inspection', contexts: ['route-flights'] });
 
-  const handleClearComparison = () => {
-    if (overlaidCount === 0) return;
-    routeInspectionActions.clearComparison();
-    showStatus(`已清除 ${overlaidCount} 条路径比对轨迹`);
-  };
-
   return (
     <aside data-shortcut-context="route-flights" className="relative flex h-full min-h-0 w-full flex-col bg-background">
       <ViewHeader>
         <div className="min-w-0">
-          <h2 className="m-0 truncate text-[15px] leading-tight font-semibold text-foreground">支撑航班</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="m-0 truncate text-[15px] leading-tight font-semibold text-foreground">支撑航班</h2>
+            {route && <StatusBadge tone={routeStatusPresentation(route.status).tone}>{routeStatusPresentation(route.status).label}</StatusBadge>}
+          </div>
           {route && (
-            <p className="m-0 mt-0.5 truncate text-[11px] leading-tight text-muted-foreground" title={route.route_id}>
+            <p className="m-0 mt-0.5 truncate font-mono text-[11px] leading-tight text-muted-foreground" title={route.route_id}>
               {formatRouteOd(route)}
             </p>
           )}
@@ -183,56 +179,53 @@ function RouteFlightsCatalogue({
         <PanelSection className="text-xs">
           <MetricGrid>
             <Card className="p-2">
-              <strong className="block text-sm leading-tight font-semibold text-foreground">
+              <strong className="block text-sm leading-tight font-semibold text-foreground tabular-nums">
                 {Math.round(route.total_length_m)} m
               </strong>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">路径长度</span>
             </Card>
             <Card className="p-2">
-              <strong className="block text-sm leading-tight font-semibold text-foreground">
+              <strong className="block text-sm leading-tight font-semibold text-foreground tabular-nums">
                 {route.edge_count}
               </strong>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">边数</span>
             </Card>
             <Card className="p-2">
-              <strong className="block text-sm leading-tight font-semibold text-primary">
+              <strong className="block text-sm leading-tight font-semibold text-primary tabular-nums">
                 {data?.total ?? 0}
               </strong>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">支撑架次</span>
             </Card>
           </MetricGrid>
 
-          <ControlGroup className="justify-between">
-            <ControlGroup>
+          <ControlGroup>
+            <Button
+              variant={overlaidCount > 0 ? 'secondary' : 'default'}
+              size="sm"
+              disabled={batchLoading || !data?.total}
+              title={shortcutHint('compare', overlaidCount > 0 ? '清除比对' : '叠加支撑航班')}
+              onClick={handleOverlayTop}
+            >
+              {batchLoading ? <Spinner className="h-3 w-3" /> : <Layers className="h-3.5 w-3.5" />}
+              <span>
+                {overlaidCount > 0
+                  ? `清除比对（${overlaidCount}）`
+                  : (data?.total ?? 0) <= ROUTE_COMPARISON_LIMIT
+                    ? `比对全部（${data?.total ?? 0}）`
+                    : `比对最近 ${ROUTE_COMPARISON_LIMIT} 条`}
+              </span>
+            </Button>
+            {route.matches_current_graph && (
               <Button
-                variant={overlaidCount > 0 ? 'secondary' : 'default'}
+                variant="outline"
                 size="sm"
-                disabled={batchLoading || !data?.total}
-                title={shortcutHint('compare', overlaidCount > 0 ? '清除比对' : '叠加支撑航班')}
-                onClick={() => void handleOverlayTop()}
+                disabled={batchLoading}
+                onClick={() => void ensureRouteOnMap(route, true)}
               >
-                {batchLoading ? <Spinner className="h-3 w-3" /> : <Layers className="h-3.5 w-3.5" />}
-                <span>
-                  {overlaidCount > 0
-                    ? `清除比对（${overlaidCount}）`
-                    : (data?.total ?? 0) <= ROUTE_COMPARISON_LIMIT
-                      ? `比对全部（${data?.total ?? 0}）`
-                      : `比对最近 ${ROUTE_COMPARISON_LIMIT} 条`}
-                </span>
+                <Route className="h-3.5 w-3.5" />
+                <span>{inspection?.keys.includes(route.route_id) || routeOnMap ? '定位路径' : '路径上地图'}</span>
               </Button>
-              {route.matches_current_graph && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={batchLoading}
-                  onClick={() => void ensureRouteOnMap(route, true)}
-                >
-                  <Route className="h-3.5 w-3.5" />
-                  <span>{inspection?.keys.includes(route.route_id) || routeOnMap ? '定位路径' : '路径上地图'}</span>
-                </Button>
-              )}
-            </ControlGroup>
-            <StatusBadge tone={routeStatusPresentation(route.status).tone}>{routeStatusPresentation(route.status).label}</StatusBadge>
+            )}
           </ControlGroup>
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -246,16 +239,6 @@ function RouteFlightsCatalogue({
               />
               <span>巡检叠加最近 {ROUTE_COMPARISON_LIMIT} 条</span>
             </Label>
-            {overlaidCount > 0 && (
-              <Button
-                variant="ghost"
-                size="xs"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={handleClearComparison}
-              >
-                清除
-              </Button>
-            )}
           </div>
         </PanelSection>
       )}

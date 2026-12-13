@@ -177,7 +177,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                   </div>
                 </div>
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 pl-7 text-[11px] text-muted-foreground">
-                  <span className="flex min-w-0 flex-wrap items-center gap-1.5 font-mono tabular-nums">
+                  <span className="flex min-w-0 flex-wrap items-center gap-2 font-mono tabular-nums">
                     <StatusBadge compact tone={routeStatusPresentation(route.status).tone}>{routeStatusPresentation(route.status).label}</StatusBadge>
                     <span className="truncate">
                       {Math.round(route.total_length_m)} m

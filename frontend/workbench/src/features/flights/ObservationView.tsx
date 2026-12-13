@@ -57,6 +57,9 @@ function formatObservationCell(column: string, value: unknown): string {
     if (key === 'longitude' || key === 'latitude') {
       return value.toFixed(5);
     }
+    if (key === 'groundspeed' || key === 'track') {
+      return value.toFixed(1);
+    }
     if (Number.isInteger(value)) return String(value);
     return Number(value.toFixed(2)).toString();
   }

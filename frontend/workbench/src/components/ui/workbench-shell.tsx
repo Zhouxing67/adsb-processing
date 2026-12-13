@@ -310,9 +310,9 @@ export const ListItemCard = React.forwardRef<HTMLLIElement, ListItemCardProps>(
   ({ dotColor, active = false, actions, className, children, ...props }, ref) => (
     <li
       ref={ref}
+      data-current={active}
       className={cn(
-        'group flex items-center justify-between gap-1.5 rounded-md border bg-background px-2 py-1.5 text-xs transition-colors',
-        active ? 'border-primary/50 bg-primary/5' : 'border-border/70 hover:border-primary/40',
+        'group workbench-state-item flex items-center justify-between gap-1.5 rounded-md border border-border/70 bg-background px-2 py-1.5 text-xs transition-colors',
         className,
       )}
       {...props}

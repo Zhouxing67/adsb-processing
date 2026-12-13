@@ -77,7 +77,7 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
   if (!canEdit) return null;
 
   return (
-    <Card className="absolute left-3.5 top-[62px] z-[800] w-[148px] bg-background/95 p-1.5 shadow-sm backdrop-blur-xs">
+    <Card surface="floating" className="absolute left-3.5 top-[62px] z-[800] w-[148px] bg-background/95 p-1.5 backdrop-blur-xs">
       <nav className="flex flex-col gap-0.5" aria-label="编辑工具">
         {tools.map(tool => {
           const Icon = tool.icon;

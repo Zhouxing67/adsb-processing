@@ -87,7 +87,7 @@ export function EditorToolOverlay({
   return (
     <div className="pointer-events-none absolute left-[170px] top-[62px] z-[700] flex max-w-[calc(100%-186px)] flex-wrap items-start gap-2">
       {editorTool === 'collapse' && (
-        <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
+        <Card surface="floating" className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 backdrop-blur-xs">
           <Toggle
             variant="outline"
             size="default"
@@ -117,7 +117,7 @@ export function EditorToolOverlay({
         </Card>
       )}
       {editorTool === 'cluster' && (
-        <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
+        <Card surface="floating" className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 backdrop-blur-xs">
           <Toggle
             variant="outline"
             size="default"
@@ -186,7 +186,7 @@ export function EditorToolOverlay({
         </Card>
       )}
       {editorTool === 'draw' && (
-        <Card className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 shadow-sm">
+        <Card surface="floating" className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-background/95 p-1.5 backdrop-blur-xs">
           {selectionCount === 0 && (
             <Toggle
               variant="outline"
