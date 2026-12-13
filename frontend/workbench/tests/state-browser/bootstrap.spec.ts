@@ -18,7 +18,7 @@ test('state identity loads flights without a match-status fallback and accepts a
     return route.fulfill({ json: {
       items: [{ flight_key: 'A', flight_id: 'F1', flight_number: 'F1', movement_type: 'arrival',
         stand_position: '009', runway: '01', start_time: '2024-01-01T00:00:00Z', point_count: 20,
-        is_issue: false, od_candidates: [], match: { status: 'success', diagnostics: null } }],
+        is_issue: false, match: { status: 'success', diagnostics: null } }],
       total: 188778, total_pages: 9439, page: 1, page_size: 20, graph_id: 'running-graph',
       dataset_max_points: 168, stand_options: ['009'], runway_options: ['01'],
     } });

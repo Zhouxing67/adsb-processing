@@ -35,17 +35,6 @@ export const MATCH_STATUS_LABELS: Record<string, string> = {
 };
 
 export const OD_FIELD_LABELS = { stand: '机位', runway: '跑道' } as const;
-export const OD_STATE_LABELS = {
-  ready: '可批量采纳', pending: '待核验', recheck: '待复核',
-  accepted: '已采纳', rejected: '已驳回', unavailable: '无候选',
-} as const;
-export const OD_REASON_LABELS: Record<string, string> = {
-  archived: '航班已归档为异常', rejected_route: '路径已驳回', source_conflict: '原始标签冲突',
-  cleared: '机位曾被清空', missing_evidence: '缺少匹配证据', label_conflict: '轨迹与标签不符',
-  previous_label: '匹配使用了旧标签', ambiguous_runway: '跑道方向未确定',
-  coverage: '路径覆盖不足或未知', bounded: '路径依赖 OD 约束', unverified: '路径尚未通过审核',
-};
-
 export const MATCH_CONFLICT_LABELS = {
   none: '无冲突',
   any: '任一冲突',

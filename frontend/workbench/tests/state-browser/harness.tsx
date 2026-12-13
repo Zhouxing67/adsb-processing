@@ -80,7 +80,7 @@ function Harness() {
     <output data-testid="error">{error}</output>
     <output data-testid="catalogue-invalidated">{String(client.getQueryState(flightQueryKeys.catalogue({}))?.isInvalidated)}</output>
     {currentView === 'observations' && <div style={{ height: 600, position: 'relative' }}>
-      <ObservationView key={session.detailKey} flightKey={session.detailKey} splitView />
+      <ObservationView key={session.detailKey} flightKey={session.detailKey} />
     </div>}
   </>;
 }

@@ -1,5 +1,5 @@
 import { BulkActionBar, ControlGroup } from '@/components/ui/control-layout';
-import type { ReactNode } from 'react';
+import { ODBulk } from './ODBackfill';
 import { Flag, Prohibit as FlagOff, MapPinPlus, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -43,9 +43,9 @@ function MatchProgressStrip({ progress }: { progress: MatchStatus['progress'] | 
 }
 
 interface FlightBulkBarProps {
-  reviewActions?: ReactNode;
+  decode(keys: string[]): Promise<void>;
   selectionBlocked?: boolean;
-  getSelected?(): string[] | null;
+  getSelected(): string[] | null;
   progress: MatchStatus['progress'] | null;
   selectedCount: number;
   allPageSelected: boolean;
@@ -69,7 +69,7 @@ interface FlightBulkBarProps {
 }
 
 export function FlightBulkBar({
-  reviewActions,
+  decode,
   selectionBlocked = false,
   getSelected,
   progress,
@@ -147,7 +147,7 @@ export function FlightBulkBar({
             runwayOptions={runwayOptions}
             onBatchSaveRunway={onBatchSaveRunway}
           />
-          {reviewActions}
+          <ODBulk decode={decode} selectedCount={selectedCount} disabled={tracking || selectionBlocked} getSelected={getSelected} />
           <IconActionButton
             variant="outline"
             disabled={!selectedCount || mutatingIssues || selectionBlocked}

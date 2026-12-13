@@ -123,7 +123,7 @@ function Content({ layout }: { layout: string }) {
     {inspected && <div data-testid="related-panel" style={{ height: 600, width: 400 }}>
       <RouteFlightsPanel routeId={inspected} splitView onOpenDetail={noop} onClose={() => routeInspectionActions.inspectFlights(null)} />
     </div>}
-    <div data-testid="flight-table" style={{ position: 'relative', height: 500 }}><WorkspaceFlightPanel tracking={false} progress={null} submitMatches={noop} onOpenDetail={noop} /></div>
+    <div data-testid="flight-table" style={{ position: 'relative', height: 500 }}><WorkspaceFlightPanel progress={null} /></div>
   </>;
 }
 export function RouteInspectionHarness() {

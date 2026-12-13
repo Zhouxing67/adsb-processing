@@ -5,6 +5,7 @@ import { shortcutHint } from '@/domain/shortcuts';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { useRouteWorkspaceInspection } from '@/features/routes/RouteWorkspace';
 import { useMapEntries } from '@/features/map/useMapEntries';
+import { ODPanel } from './ODBackfill';
 import type { FlightInspection } from './useFlightInspection';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import type { MapFlightEntry, WorkbenchState } from '@/api/types';
@@ -240,6 +241,7 @@ export function MapSelectionRail({
             showAllShortcut="Esc"
             onShowAll={inspection.showAll}
           />
+          {isolatedKey && <ODPanel od={inspection.od} />}
           {inspection?.error && <Button variant="outline" size="sm" onClick={inspection.retry}>重新加载航班</Button>}
           <ScrollArea className="min-h-0 flex-1 bg-background/60">
             <div className="divide-y divide-border/60 px-2 py-1">

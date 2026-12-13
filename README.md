@@ -55,7 +55,7 @@ flowchart LR
 - **机场图构建与编辑**：从 OSM 自动建图（可选 `graph-build` 依赖）或在浏览器编辑器中修订，产出 `zbaa_final.json`（不依赖 PostgreSQL）。详见 [机场图指南](docs/quickstart_airport_surface.md)。
 - **ADS-B 数据导入**：初始化 PostgreSQL 核心表，使用单文件脚本导入月度原始 CSV。详见 [数据源指南](docs/quickstart_data_source.md)。
 - **路径匹配**：离线批量匹配（`adsb match batch`）或在工作台按筛选提交任务，结果持久化至 `public.flight_match_results`。详见 [路径匹配与审校指南](docs/quickstart_matching.md)。
-- **人工审校与路径库**：在工作台完成航班筛选、机位与 OD 审校、异常归档、路径库入库与状态审核。
+- **人工审校与路径库**：在工作台完成航班筛选、机位和跑道编辑、纯轨迹解码与 OD 回填、异常归档、路径库入库与状态审核。
 - **比对分析与科研导出**：在工作台叠加支撑航班比对轨迹，导出带精确比例尺与图例的 SVG / 高分辨率 PNG，或通过 CLI / SQL 导出 OD 数据。
 
 ## 数据备份与恢复
@@ -73,7 +73,7 @@ flowchart LR
 .venv\Scripts\adsb.exe backup restore outputs/backups/<文件名>.zip --new-db adsb_recovered
 ```
 
-备份包含当前 `graph_path` 指向的机场图及 PostgreSQL 全部 7 张核心业务表（含机位、OD 审校、路径库状态与备注），**不含** `config.local.toml`、原始 CSV 与导出文件，且文件未加密。完整恢复、配置切换、回退与换机迁移步骤见 [部署与运维指南](docs/operations.md#3-日常备份与恢复)。
+备份包含当前 `graph_path` 指向的机场图及 PostgreSQL 全部 7 张核心业务表（含机位、跑道、路径库状态与备注），**不含** `config.local.toml`、原始 CSV 与导出文件，且文件未加密。完整恢复、配置切换、回退与换机迁移步骤见 [部署与运维指南](docs/operations.md#3-日常备份与恢复)。
 
 ## 常用命令
 

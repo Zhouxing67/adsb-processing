@@ -41,10 +41,11 @@ interface ControllerOptions {
   active: boolean;
   splitView: boolean;
   onOpenDetail(flightKey: string, onError?: (message: string) => void): Promise<void>;
-  submitMatches(keys: string[], force: boolean): Promise<void>;
+  tracking?: boolean;
+  submitMatches(keys: string[], force: boolean, trajectoryOnly?: boolean): Promise<void>;
 }
 
-export function useFlightPanelController({ active, splitView, onOpenDetail, submitMatches }: ControllerOptions) {
+export function useFlightPanelController({ active, splitView, onOpenDetail, submitMatches, tracking = false }: ControllerOptions) {
   const clusters = useStandClusters();
   const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
   const matchSelection = useMatchSelectionStore(store => store.matchSelection);
@@ -282,6 +283,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   );
 
   return {
+    tracking, decode: (keys: string[]) => submitMatches(keys, true, true),
     appendPageToMap, canAppendPage, clearRetained, standClusters, catalogue, displayRows: retained.rows, refreshCatalogue, filters, error: error || retained.error, setError, catalogueError,
     advancedActiveCount, activeChips,
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked, resultsDisabled: filteredSelection.resultsDisabled,

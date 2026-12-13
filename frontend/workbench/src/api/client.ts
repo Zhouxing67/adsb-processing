@@ -81,13 +81,13 @@ export const api = {
   updateRunway: (key: string, runway: string | null) => request<void>(`/api/flights/${encodeURIComponent(key)}/runway`, json('PATCH', { runway })),
   updateRunwaysBatch: (flight_keys: string[], runway: string | null) =>
     request<Api['schemas']['BatchUpdateRunwayResponse']>('/api/flights/runways/batch', json('PATCH', { flight_keys, runway })),
-  previewOD: (flight_keys: string[]) =>
-    request<Record<string, Api['schemas']['ODCandidate'][]>>('/api/od-review/preview', json('POST', { flight_keys })),
-  reviewOD: (body: Api['schemas']['ODReviewRequest']) =>
-    request<Api['schemas']['ODReviewResult']>('/api/od-review', json('POST', body)),
+  previewOD: (flight_keys: string[], signal?: AbortSignal) =>
+    request<Api['schemas']['ODSnapshot'][]>('/api/od-backfill/preview', { ...json('POST', { flight_keys }), signal }),
+  backfillOD: (body: Api['schemas']['ODBackfillRequest']) =>
+    request<Api['schemas']['ODBackfillResult']>('/api/od-backfill', json('POST', body)),
   recommendStands: (key: string, signal: AbortSignal) =>
     request<Api['schemas']['StandRecommendations']>(`/api/flights/${encodeURIComponent(key)}/stand-recommendations`, { signal }),
-  submitMatches: (flight_keys: string[], force = false) => request<Api['schemas']['MatchSubmissionResponse']>('/api/matches', json('POST', { flight_keys, force })),
+  submitMatches: (flight_keys: string[], force = false, trajectoryOnly = false) => request<Api['schemas']['MatchSubmissionResponse']>('/api/matches', json('POST', { flight_keys, force, ...(trajectoryOnly && { trajectory_only: true }) })),
   matchStatus: (signal?: AbortSignal) => request<MatchStatus>('/api/matches', { signal }),
 
   routes: (params: RouteListQuery, signal?: AbortSignal) => request<RouteList>(`/api/routes?${queryString(params)}`, { signal }),

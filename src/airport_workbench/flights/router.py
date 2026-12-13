@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
+from flight.od_backfill import ODSnapshot
+
 from ..shared.errors import ActiveMatchConflict, CataloguePageOutOfRange, ErrorResponse
 from ..shared.schemas import normalize_optional_code
 from .schemas import (
@@ -28,9 +30,8 @@ from .schemas import (
     MatchStatusResponse,
     MatchSubmissionResponse,
     MoveObservationRequest,
-    ODCandidate,
-    ODReviewRequest,
-    ODReviewResult,
+    ODBackfillRequest,
+    ODBackfillResult,
     StandRecommendations,
 )
 from .workbench import FlightFilter, FlightWorkbench
@@ -68,7 +69,6 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
         status=item.match_status,
         failure_type=item.failure_type,
         conflict_type=item.conflict_type,
-        od_state=item.od_state,
         od_field=item.od_field,
         min_points=item.min_points,
         max_points=item.max_points,
@@ -85,28 +85,19 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
 def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
     router = APIRouter()
 
-    @router.post("/api/od-review/preview")
-    def review_preview(body: FlightKeysRequest) -> dict[str, list[ODCandidate]]:
+    @router.post("/api/od-backfill/preview")
+    def preview(body: FlightKeysRequest) -> list[ODSnapshot]:
         if len(body.flight_keys) > 1000:
             raise HTTPException(422, "每次最多查询 1000 班")
-        rows = flight_workbench.review_candidates(body.flight_keys)
-        return {
-            key: [ODCandidate.model_validate(row) for row in items] for key, items in rows.items()
-        }
+        return flight_workbench.od.preview(body.flight_keys)
 
-    @router.post("/api/od-review")
-    def review_endpoints(body: ODReviewRequest) -> ODReviewResult:
-        if len({item.flight_key for item in body.targets}) != len(body.targets):
-            raise HTTPException(422, "每班每次只能审核一个字段")
-        updated = flight_workbench.review_od(
-            [
-                {"flight_key": t.flight_key, "field": t.field, "token": t.token}
-                for t in body.targets
-            ],
-            body.action,
-            bulk=body.bulk or len(body.targets) > 1,
-        )
-        return ODReviewResult(updated=updated, skipped=len(body.targets) - updated)
+    @router.post("/api/od-backfill")
+    def backfill(body: ODBackfillRequest) -> ODBackfillResult:
+        tokens = {target.flight_key: target.token for target in body.targets}
+        if len(tokens) != len(body.targets):
+            raise HTTPException(422, "不能重复提交航班")
+        updated = flight_workbench.backfill(tokens, body.field)
+        return ODBackfillResult(updated=updated, skipped=len(tokens) - updated)
 
     @router.get("/api/flights")
     def flights_catalogue(

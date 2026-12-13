@@ -1,3 +1,4 @@
+import { api } from '@/api/client';
 import { useMapFocus } from '@/features/map/useMapFocus';
 import { DEFAULT_CAMERA } from '@/features/map/deckViewport';
 import type { MapRouteEntry } from '@/api/types';
@@ -34,7 +35,7 @@ export function FlightInspectionHarness() {
   const [layout, setLayout] = useState('table');
   const openLayout = useCallback(() => setLayout('map,flights'), []);
   const state = useWorkbenchState();
-  const controller = useFlightPanelController({ active: true, splitView: true, onOpenDetail: noop, submitMatches: noop });
+  const controller = useFlightPanelController({ active: true, splitView: true, onOpenDetail: noop, submitMatches: async (...args) => { await api.submitMatches(...args); } });
   const inspection = useFlightInspection(controller, openLayout);
   const background = useMapLayerStore(store => store.flightsLayer.entries.has('BACKGROUND'));
   return <>
@@ -55,7 +56,7 @@ export function FlightInspectionHarness() {
           layers={{} as never} onLayers={() => {}} splitView onOpenDetail={noop} />}
       </aside>
       <div style={{ position: 'relative', flex: 1 }}>
-        <FlightPanel tracking={false} progress={null}
+        <FlightPanel progress={null}
           controller={controller} inspection={inspection} />
       </div>
     </div>

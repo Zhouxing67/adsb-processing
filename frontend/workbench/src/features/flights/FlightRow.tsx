@@ -1,13 +1,12 @@
 import { FlightIdentifierCell, FlightObservationCountCell, FlightStartTimeCell } from './FlightCatalogueCells';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { matchActionLabel, matchStatusPresentation, odStatusPresentation } from '@/domain/statusPresentation';
-import { ODRowActions } from './ODReview';
+import { matchActionLabel, matchStatusPresentation } from '@/domain/statusPresentation';
 import type { FlightItem } from '@/api/types';
 import { Crosshair, Scan, FileText, PushPinSlash as MapPinOff, PushPin as MapPinPlus, ArrowClockwise as RotateCw } from '@phosphor-icons/react';
 import { memo } from 'react';
 
 import { Checkbox } from '@/components/ui/checkbox';
-import { TableActionCell, TableActions, TableCell, TableCellStack, TableSecondary, TableRow } from '@/components/ui/table';
+import { TableActionCell, TableActions, TableCell, TableRow } from '@/components/ui/table';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { MATCH_FAILURE_TYPE_LABELS, MATCH_CONFLICT_LABELS, MOVEMENT_LABELS as movementLabels } from '@/domain/palette';
 import { StandEditorCell } from './StandEditorCell';
@@ -55,12 +54,6 @@ export const FlightRow = memo(function FlightRow({
   onRetryMatch,
   onCopyFlightId,
 }: FlightRowProps) {
-  const candidateLabel = (field: 'stand' | 'runway') => {
-    const candidate = item.od_candidates?.find(c => c.field === field);
-    return candidate && <TableSecondary>
-      候选 <span className="table-secondary-value">{candidate.value}</span> <StatusBadge dot={false} tone={odStatusPresentation(candidate.state).tone}>{odStatusPresentation(candidate.state).label}</StatusBadge>
-    </TableSecondary>;
-  };
   return (
     <TableRow
       data-flight-key={item.flight_key}
@@ -84,16 +77,10 @@ export const FlightRow = memo(function FlightRow({
       </FlightIdentifierCell>
       <TableCell>{movementLabels[item.movement_type] ?? '未知'}</TableCell>
       <TableCell kind="identifier">
-        <TableCellStack>
-          <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
-          {candidateLabel('stand')}
-        </TableCellStack>
+        <StandEditorCell item={item} standOptions={standOptions} onSave={onSaveStand} />
       </TableCell>
       <TableCell kind="identifier">
-        <TableCellStack>
-          <RunwayEditorCell item={item} runwayOptions={runwayOptions} onSave={onSaveRunway} />
-          {candidateLabel('runway')}
-        </TableCellStack>
+        <RunwayEditorCell item={item} runwayOptions={runwayOptions} onSave={onSaveRunway} />
       </TableCell>
       <TableCell>
         <StatusBadge tone={matchStatusPresentation(item.match.status).tone}>
@@ -140,7 +127,6 @@ export const FlightRow = memo(function FlightRow({
               <Crosshair className="h-3.5 w-3.5" />
             </IconActionButton>
           )}
-          <ODRowActions flightKey={item.flight_key} candidates={item.od_candidates ?? []} />
           {(retained || item.match.status === 'unmatched' || item.match.status === 'failed' || item.match.status === 'success') && (
             <IconActionButton inline
               reveal="table"

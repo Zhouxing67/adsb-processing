@@ -448,7 +448,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/od-review": {
+    "/api/od-backfill": {
         parameters: {
             query?: never;
             header?: never;
@@ -457,15 +457,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Review Endpoints */
-        post: operations["review_endpoints_api_od_review_post"];
+        /** Backfill */
+        post: operations["backfill_api_od_backfill_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/od-review/preview": {
+    "/api/od-backfill/preview": {
         parameters: {
             query?: never;
             header?: never;
@@ -474,8 +474,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Review Preview */
-        post: operations["review_preview_api_od_review_preview_post"];
+        /** Preview */
+        post: operations["preview_api_od_backfill_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1483,10 +1483,6 @@ export interface components {
              * @default 0
              */
             effective_point_count: number;
-            /** Effective Runway */
-            effective_runway?: string | null;
-            /** Effective Stand */
-            effective_stand?: string | null;
             /** End Time */
             end_time: string;
             /** Flight Id */
@@ -1507,8 +1503,6 @@ export interface components {
             match: components["schemas"]["MatchResultResponse"];
             /** Movement Type */
             movement_type: string;
-            /** Od Candidates */
-            od_candidates?: components["schemas"]["ODCandidate"][];
             /** Point Count */
             point_count: number;
             /** Runway */
@@ -1625,10 +1619,6 @@ export interface components {
              * @default 0
              */
             effective_point_count: number;
-            /** Effective Runway */
-            effective_runway?: string | null;
-            /** Effective Stand */
-            effective_stand?: string | null;
             /** End Time */
             end_time: string;
             /** Flight Id */
@@ -1648,8 +1638,6 @@ export interface components {
             issue_reason?: string | null;
             /** Movement Type */
             movement_type: string;
-            /** Od Candidates */
-            od_candidates?: components["schemas"]["ODCandidate"][];
             /** Point Count */
             point_count: number;
             /** Runway */
@@ -2002,56 +1990,42 @@ export interface components {
              */
             topology_role: "isolated" | "dangling" | "connected";
         };
-        /** ODCandidate */
-        ODCandidate: {
-            /** Can Accept */
-            can_accept: boolean;
+        /** ODBackfillRequest */
+        ODBackfillRequest: {
             /**
              * Field
              * @enum {string}
              */
-            field: "stand" | "runway";
-            /** Reason */
-            reason: string | null;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "ready" | "pending" | "recheck" | "accepted" | "rejected";
-            /** Token */
-            token: string;
-            /** Value */
-            value: string;
-        };
-        /** ODReviewRequest */
-        ODReviewRequest: {
-            /**
-             * Action
-             * @enum {string}
-             */
-            action: "accepted" | "rejected" | "undo";
-            /**
-             * Bulk
-             * @default false
-             */
-            bulk: boolean;
+            field: "stand" | "runway" | "both";
             /** Targets */
-            targets: components["schemas"]["ODReviewTarget"][];
+            targets: components["schemas"]["ODTarget"][];
         };
-        /** ODReviewResult */
-        ODReviewResult: {
+        /** ODBackfillResult */
+        ODBackfillResult: {
             /** Skipped */
             skipped: number;
             /** Updated */
             updated: number;
         };
-        /** ODReviewTarget */
-        ODReviewTarget: {
-            /**
-             * Field
-             * @enum {string}
-             */
-            field: "stand" | "runway";
+        /** ODSnapshot */
+        ODSnapshot: {
+            /** Decoded Runway */
+            decoded_runway: string | null;
+            /** Decoded Stand */
+            decoded_stand: string | null;
+            /** Flight Key */
+            flight_key: string;
+            /** Match Updated At */
+            match_updated_at: string | null;
+            /** Runway */
+            runway: string | null;
+            /** Stand */
+            stand: string | null;
+            /** Token */
+            token: string;
+        };
+        /** ODTarget */
+        ODTarget: {
             /** Flight Key */
             flight_key: string;
             /** Token */
@@ -3009,7 +2983,6 @@ export interface operations {
                 movement_type?: string | null;
                 match_status?: string | null;
                 od_field?: ("stand" | "runway") | null;
-                od_state?: ("ready" | "pending" | "recheck" | "accepted" | "rejected" | "unavailable") | null;
                 conflict_type?: ("none" | "any" | "stand" | "runway" | "both") | null;
                 failure_type?: string | null;
                 min_points?: number;
@@ -3065,7 +3038,6 @@ export interface operations {
                 movement_type?: string | null;
                 match_status?: string | null;
                 od_field?: ("stand" | "runway") | null;
-                od_state?: ("ready" | "pending" | "recheck" | "accepted" | "rejected" | "unavailable") | null;
                 conflict_type?: ("none" | "any" | "stand" | "runway" | "both") | null;
                 failure_type?: string | null;
                 min_points?: number;
@@ -3787,7 +3759,7 @@ export interface operations {
             };
         };
     };
-    review_endpoints_api_od_review_post: {
+    backfill_api_od_backfill_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -3796,7 +3768,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ODReviewRequest"];
+                "application/json": components["schemas"]["ODBackfillRequest"];
             };
         };
         responses: {
@@ -3806,7 +3778,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ODReviewResult"];
+                    "application/json": components["schemas"]["ODBackfillResult"];
                 };
             };
             /** @description Request validation error */
@@ -3829,7 +3801,7 @@ export interface operations {
             };
         };
     };
-    review_preview_api_od_review_preview_post: {
+    preview_api_od_backfill_preview_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -3848,9 +3820,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: components["schemas"]["ODCandidate"][];
-                    };
+                    "application/json": components["schemas"]["ODSnapshot"][];
                 };
             };
             /** @description Request validation error */

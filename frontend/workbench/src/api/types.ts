@@ -4,8 +4,8 @@ export type PointGeometry = Api['schemas']['PointGeometry'];
 export type LineGeometry = Api['schemas']['LineStringGeometry'];
 export interface GeoFeature<G, P = Record<string, unknown>> { type: 'Feature'; geometry: G; properties: P }
 
-export type ODCandidate = Api['schemas']['ODCandidate'];
-export type ODReviewRequest = Api['schemas']['ODReviewRequest'];
+export type ODSnapshot = Api['schemas']['ODSnapshot'];
+export type ODBackfillRequest = Api['schemas']['ODBackfillRequest'];
 export type NodeId = Api['schemas']['NodeIdField'];
 export type EdgeIdentity = Api['schemas']['EdgeIdentity'];
 export type NodeProperties = Api['schemas']['NodeProperties'];

@@ -8,6 +8,7 @@ import { queryOptions } from '@tanstack/react-query';
 export const flightQueryKeys = {
   all: ['flights'] as const,
   standRecommendations: (key: string) => [...flightQueryKeys.all, 'stand-recommendations', key] as const,
+  od: () => [...flightQueryKeys.all, 'od'] as const,
   catalogues: () => [...flightQueryKeys.all, 'catalogue'] as const,
   catalogue: (params: FlightCatalogueQuery) => [...flightQueryKeys.catalogues(), params] as const,
   details: () => [...flightQueryKeys.all, 'detail'] as const,
@@ -76,6 +77,15 @@ function invalidateCachedFlightMatches(queryClient: QueryClient, flightKeys: str
   }
 }
 
+export function flightODOptions(key: string) {
+  return queryOptions({
+    queryKey: [...flightQueryKeys.od(), key],
+    queryFn: async ({ signal }) => (await api.previewOD([key], signal)).find(item => item.flight_key === key) ?? null,
+    retry: false,
+    gcTime: 30_000,
+  });
+}
+
 /** Read known runway values from existing detail/catalogue caches without issuing network requests. */
 export function readCachedFlightRunways(
   queryClient: QueryClient,
@@ -129,6 +139,7 @@ export async function invalidateAfterFlightFieldUpdate(queryClient: QueryClient,
   if (!flightKeys.length) return;
   invalidateCachedFlightMatches(queryClient, flightKeys);
   const invalidations = [
+    queryClient.invalidateQueries({ queryKey: flightQueryKeys.od() }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }, { throwOnError: true }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.anomalies() }, { throwOnError: true }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.geometries() }, { throwOnError: true }),

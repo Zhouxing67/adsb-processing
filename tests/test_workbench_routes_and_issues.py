@@ -1346,9 +1346,8 @@ def test_route_catalogue_pages_preserve_od_fields_and_share_sorting(monkeypatch)
                 page = client.get("/api/flights", params=filters)
                 page.raise_for_status()
                 assert {row["flight_key"] for row in page.json()["items"]} == keys
-        assert expected["departure:F202"]["od_candidates"]
-        assert expected["departure:F201"]["effective_stand"] == "009"
-        assert expected["departure:F201"]["effective_runway"] == "01"
+        assert expected["departure:F201"]["stand_position"] == "009"
+        assert expected["departure:F201"]["runway"] == "01"
         assert expected["departure:F201"]["issue_reason"] == "review"
 
         def reject_full_scan(*args, **kwargs):

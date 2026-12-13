@@ -32,7 +32,6 @@ from db import PostgresConnection
 from .keys import split_flight_keys
 from .match_results import FlightMatchSummary
 from .models import FlightSummary
-from .od_candidates import candidate_rows
 from .tables import (
     FlightMatchResultRow,
     FlightRow,
@@ -189,9 +188,8 @@ class FlightQuery:
     start_date: date | None = None
     end_date: date | None = None
     issues_only: bool = False
-    od_graph: str | None = None
+    route_graph_id: str | None = None
     od_field: str | None = None
-    od_state: str | None = None
     rejected_route_graph_id: str | None = None
     match_status_filter: FlightMatchStatusFilter | None = None
     include_keys: tuple[str, ...] | None = None
@@ -270,33 +268,15 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
             FlightMatchResultRow.movement == FlightRow.movement,
             FlightMatchResultRow.flight_id == FlightRow.flight_id,
         )
-        if criteria.od_graph is not None:
-            route_match = route_match.where(FlightMatchResultRow.graph_id == criteria.od_graph)
+        if criteria.route_graph_id is not None:
+            route_match = route_match.where(
+                FlightMatchResultRow.graph_id == criteria.route_graph_id
+            )
         clauses.append(exists(route_match))
 
-    if criteria.od_field or criteria.od_state:
-        od_candidates = candidate_rows(criteria.od_graph)
-        c = od_candidates.c
-        candidate = select(literal(1)).select_from(od_candidates).where(
-            c.graph_id == criteria.od_graph, c.flight_pk == FlightRow.flight_pk,
-        )
-        runway = case((FlightRow.movement == "departure", FlightRow.org_runway),
-                      else_=FlightRow.dst_runway)
-        missing_stand = func.nullif(func.trim(FlightRow.stand), "").is_(None)
-        missing_runway = func.nullif(func.trim(runway), "").is_(None)
-        if criteria.od_field:
-            candidate = candidate.where(c.field == criteria.od_field)
-            clauses.append(missing_stand if criteria.od_field == "stand" else missing_runway)
-        if criteria.od_state == "unavailable":
-            if criteria.od_field:
-                clauses.append(~exists(candidate))
-            else:
-                clauses.append(or_(
-                    and_(missing_stand, ~exists(candidate.where(c.field == "stand"))),
-                    and_(missing_runway, ~exists(candidate.where(c.field == "runway"))),
-                ))
-        elif criteria.od_state:
-            clauses.append(exists(candidate.where(c.state == criteria.od_state)))
+    if criteria.od_field:
+        column = FlightRow.stand if criteria.od_field == "stand" else _effective_runway_expr()
+        clauses.append(func.nullif(func.trim(column), "").is_(None))
 
     if criteria.issues_only:
         clauses.append(

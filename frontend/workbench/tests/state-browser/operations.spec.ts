@@ -123,25 +123,28 @@ test('batch editing requires an explicit change, supports notes alone and retain
 });
 
 
-test('single and bulk adoption reuse review tokens and bulk accepts only ready candidates without OD export', async ({ page }) => {
-  const requests: Array<{ bulk: boolean; targets: Array<{ flight_key: string; token: string; field: string }> }> = [];
-  await page.route('**/api/od-review/preview', route => route.fulfill({ json: {
-    A: [{ field: 'stand', value: '520', state: 'ready', token: 'ready-token', can_accept: true }],
-    B: [{ field: 'stand', value: '503', state: 'pending', token: 'pending-token', can_accept: true }],
-  } }));
-  await page.route('**/api/od-review', route => {
+test('bulk OD uses distinct snapshots and skips unchanged flights', async ({ page }) => {
+  const requests: unknown[] = [];
+  await page.route('**/api/od-backfill/preview', route => route.fulfill({ json: [
+    { flight_key: 'A', stand: '501', decoded_stand: '520', token: 'first' },
+    { flight_key: 'B', runway: '01', decoded_runway: '19', token: 'second' },
+  ] }));
+  await page.route('**/api/od-backfill', route => {
     requests.push(route.request().postDataJSON());
-    return route.fulfill({ json: { updated: 1, skipped: 0 } });
+    return route.fulfill({ json: { updated: 2, skipped: 0 } });
   });
   await page.goto('/tests/state-browser/harness.html?operations');
-  await expect(page.getByRole('button', { name: '导出 OD' })).toHaveCount(0);
-  await page.getByRole('button', { name: '采纳候选', exact: true }).click();
-  await page.getByRole('button', { name: '采纳机位', exact: true }).click();
-  await expect.poll(() => requests.length).toBe(1);
-  expect(requests[0]).toMatchObject({ bulk: false, targets: [{ flight_key: 'A', field: 'stand', token: 'single-token' }] });
-  await page.getByRole('button', { name: '批量采纳机位', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('所选 2 班，采纳 1 班各自的候选值。');
-  await page.getByRole('button', { name: '确认采纳', exact: true }).click();
-  await expect.poll(() => requests.length).toBe(2);
-  expect(requests[1]).toMatchObject({ bulk: true, targets: [{ flight_key: 'A', field: 'stand', token: 'ready-token' }] });
+  const open = page.getByRole('button', { name: '批量回填', exact: true });
+  await open.click();
+  await page.getByRole('button', { name: '批量回填机位' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('按各自路径回填 1 班');
+  await page.getByRole('alertdialog').getByText('取消').click();
+  await open.click();
+  await page.getByRole('button', { name: '批量回填OD' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('按各自路径回填 2 班');
+  expect(requests).toEqual([]);
+  await page.getByRole('button', { name: '确认回填' }).click();
+  await expect.poll(() => requests).toEqual([{ field: 'both', targets: [
+    { flight_key: 'A', token: 'first' }, { flight_key: 'B', token: 'second' },
+  ] }]);
 });

@@ -64,7 +64,7 @@
 | **原始 ADS-B 数据** | 用户自存的月度 `.csv` 与 `airport_boundary.geojson` | 否（外部采集原始源） | **必须单独长期归档**（不包含在工作台备份包内） |
 | **机场图（修订版）** | `config.local.toml` 的 `graph_path`（默认 `data/graphs/zbaa_final.json`） | 部分可从 OSM 重建，但人工拓扑修复不可逆 | **包含在工作台备份包内**；其他草稿图需单独保存 |
 | **PostgreSQL 业务数据** | PostgreSQL 7 张核心表（航班、观测点、导入台账、匹配结果等） | 原始轨迹可重导，匹配结果可重算（耗时长） | **包含在工作台备份包内** |
-| **人工机位与 OD 审核结果** | `public.flights`（`stand`、`org_runway`、`dst_runway`、`od_review`）与 `public.match_issues` | **否（不可逆人工劳动）** | **包含在工作台备份包内**（强烈建议异盘副本） |
+| **人工修改与回填的 OD 标签** | `public.flights`（`stand`、`org_runway`、`dst_runway`、`od_review`）与 `public.match_issues` | **否（不可逆人工劳动）** | **包含在工作台备份包内**（强烈建议异盘副本） |
 | **路径库与审核备注** | `public.route_library`（`status`、`note`、手动路径等） | **否（审核状态与备注不可逆）** | **包含在工作台备份包内**（强烈建议异盘副本） |
 | **本地配置** | 仓库根目录 `config.local.toml`（及导入用的 `ingest.toml`） | 可按模板重写，但需记住连接与参数 | **需单独安全保存**（不含在备份包内，含密码请勿入 Git） |
 | **科研导出成果** | 浏览器下载目录（SVG/PNG）与 `outputs/path_map/`（批处理报告） | 可重新导出或重跑 | 论文定稿成果建议单独归档（不含在备份包内） |

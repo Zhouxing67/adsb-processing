@@ -33,8 +33,8 @@ export function useFlightSession() {
   const [progress, setProgress] = useState<MatchStatus['progress'] | null>(null);
   const [matchRun, setMatchRun] = useState('');
 
-  const submitMatches = useCallback(async (keys: string[], force: boolean) => {
-    const result = await api.submitMatches(keys, force);
+  const submitMatches = useCallback(async (keys: string[], force: boolean, trajectoryOnly = false) => {
+    const result = await api.submitMatches(keys, force, trajectoryOnly);
     setProgress(null);
     if (result.queued_count > 0) setMatchRun(result.task_id);
   }, []);
@@ -68,6 +68,7 @@ export function useFlightSession() {
     const current = useFlightInspectionStore.getState().currentKey;
     const mappedKeys = [...new Set([...useMapLayerStore.getState().flightsLayer.entries.keys(), ...(current ? [current] : [])])];
     await Promise.all([
+      queryClient.invalidateQueries({ queryKey: flightQueryKeys.od() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }),

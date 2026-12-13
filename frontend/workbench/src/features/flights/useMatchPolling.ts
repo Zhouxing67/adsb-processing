@@ -56,10 +56,9 @@ export function useMatchPolling({ matchRun, onProgress, onComplete, onStop, onEr
     callbacksRef.current.onProgress(status.progress);
     if (status.progress.complete) {
       if (status.progress.error) callbacksRef.current.onError(status.progress.error);
-      callbacksRef.current.onStop();
       void callbacksRef.current.onComplete().catch(failure => {
         callbacksRef.current.onError(failure instanceof Error ? failure.message : '航班目录刷新失败');
-      });
+      }).finally(callbacksRef.current.onStop);
     }
   }, [matchRun, statusQuery.data, statusQuery.dataUpdatedAt]);
 }

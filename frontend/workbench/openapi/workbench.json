@@ -2016,28 +2016,6 @@
             "title": "Effective Point Count",
             "type": "integer"
           },
-          "effective_runway": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective Runway"
-          },
-          "effective_stand": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective Stand"
-          },
           "end_time": {
             "title": "End Time",
             "type": "string"
@@ -2099,13 +2077,6 @@
           "movement_type": {
             "title": "Movement Type",
             "type": "string"
-          },
-          "od_candidates": {
-            "items": {
-              "$ref": "#/components/schemas/ODCandidate"
-            },
-            "title": "Od Candidates",
-            "type": "array"
           },
           "point_count": {
             "title": "Point Count",
@@ -2479,28 +2450,6 @@
             "title": "Effective Point Count",
             "type": "integer"
           },
-          "effective_runway": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective Runway"
-          },
-          "effective_stand": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective Stand"
-          },
           "end_time": {
             "title": "End Time",
             "type": "string"
@@ -2559,13 +2508,6 @@
           "movement_type": {
             "title": "Movement Type",
             "type": "string"
-          },
-          "od_candidates": {
-            "items": {
-              "$ref": "#/components/schemas/ODCandidate"
-            },
-            "title": "Od Candidates",
-            "type": "array"
           },
           "point_count": {
             "title": "Point Count",
@@ -3543,83 +3485,21 @@
         "title": "NodeProperties",
         "type": "object"
       },
-      "ODCandidate": {
+      "ODBackfillRequest": {
         "additionalProperties": false,
         "properties": {
-          "can_accept": {
-            "title": "Can Accept",
-            "type": "boolean"
-          },
           "field": {
             "enum": [
               "stand",
-              "runway"
+              "runway",
+              "both"
             ],
             "title": "Field",
             "type": "string"
           },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "state": {
-            "enum": [
-              "ready",
-              "pending",
-              "recheck",
-              "accepted",
-              "rejected"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "token": {
-            "title": "Token",
-            "type": "string"
-          },
-          "value": {
-            "title": "Value",
-            "type": "string"
-          }
-        },
-        "required": [
-          "can_accept",
-          "field",
-          "value",
-          "reason",
-          "state",
-          "token"
-        ],
-        "title": "ODCandidate",
-        "type": "object"
-      },
-      "ODReviewRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "action": {
-            "enum": [
-              "accepted",
-              "rejected",
-              "undo"
-            ],
-            "title": "Action",
-            "type": "string"
-          },
-          "bulk": {
-            "default": false,
-            "title": "Bulk",
-            "type": "boolean"
-          },
           "targets": {
             "items": {
-              "$ref": "#/components/schemas/ODReviewTarget"
+              "$ref": "#/components/schemas/ODTarget"
             },
             "maxItems": 1000,
             "minItems": 1,
@@ -3629,12 +3509,12 @@
         },
         "required": [
           "targets",
-          "action"
+          "field"
         ],
-        "title": "ODReviewRequest",
+        "title": "ODBackfillRequest",
         "type": "object"
       },
-      "ODReviewResult": {
+      "ODBackfillResult": {
         "additionalProperties": false,
         "properties": {
           "skipped": {
@@ -3650,20 +3530,91 @@
           "updated",
           "skipped"
         ],
-        "title": "ODReviewResult",
+        "title": "ODBackfillResult",
         "type": "object"
       },
-      "ODReviewTarget": {
-        "additionalProperties": false,
+      "ODSnapshot": {
         "properties": {
-          "field": {
-            "enum": [
-              "stand",
-              "runway"
+          "decoded_runway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Field",
+            "title": "Decoded Runway"
+          },
+          "decoded_stand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decoded Stand"
+          },
+          "flight_key": {
+            "title": "Flight Key",
             "type": "string"
           },
+          "match_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Updated At"
+          },
+          "runway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runway"
+          },
+          "stand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stand"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "flight_key",
+          "stand",
+          "runway",
+          "decoded_stand",
+          "decoded_runway",
+          "match_updated_at",
+          "token"
+        ],
+        "title": "ODSnapshot",
+        "type": "object"
+      },
+      "ODTarget": {
+        "additionalProperties": false,
+        "properties": {
           "flight_key": {
             "title": "Flight Key",
             "type": "string"
@@ -3675,10 +3626,9 @@
         },
         "required": [
           "flight_key",
-          "field",
           "token"
         ],
-        "title": "ODReviewTarget",
+        "title": "ODTarget",
         "type": "object"
       },
       "ParallelEdgeGroup": {
@@ -5703,30 +5653,6 @@
           },
           {
             "in": "query",
-            "name": "od_state",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "ready",
-                    "pending",
-                    "recheck",
-                    "accepted",
-                    "rejected",
-                    "unavailable"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Od State"
-            }
-          },
-          {
-            "in": "query",
             "name": "conflict_type",
             "required": false,
             "schema": {
@@ -5996,30 +5922,6 @@
                 }
               ],
               "title": "Od Field"
-            }
-          },
-          {
-            "in": "query",
-            "name": "od_state",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "ready",
-                    "pending",
-                    "recheck",
-                    "accepted",
-                    "rejected",
-                    "unavailable"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Od State"
             }
           },
           {
@@ -7069,14 +6971,14 @@
         "summary": "Match Flights"
       }
     },
-    "/api/od-review": {
+    "/api/od-backfill": {
       "post": {
-        "operationId": "review_endpoints_api_od_review_post",
+        "operationId": "backfill_api_od_backfill_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ODReviewRequest"
+                "$ref": "#/components/schemas/ODBackfillRequest"
               }
             }
           },
@@ -7087,7 +6989,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ODReviewResult"
+                  "$ref": "#/components/schemas/ODBackfillResult"
                 }
               }
             },
@@ -7114,12 +7016,12 @@
             "description": "Error response"
           }
         },
-        "summary": "Review Endpoints"
+        "summary": "Backfill"
       }
     },
-    "/api/od-review/preview": {
+    "/api/od-backfill/preview": {
       "post": {
-        "operationId": "review_preview_api_od_review_preview_post",
+        "operationId": "preview_api_od_backfill_preview_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -7135,14 +7037,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "items": {
-                      "$ref": "#/components/schemas/ODCandidate"
-                    },
-                    "type": "array"
+                  "items": {
+                    "$ref": "#/components/schemas/ODSnapshot"
                   },
-                  "title": "Response Review Preview Api Od Review Preview Post",
-                  "type": "object"
+                  "title": "Response Preview Api Od Backfill Preview Post",
+                  "type": "array"
                 }
               }
             },
@@ -7169,7 +7068,7 @@
             "description": "Error response"
           }
         },
-        "summary": "Review Preview"
+        "summary": "Preview"
       }
     },
     "/api/route-selection": {

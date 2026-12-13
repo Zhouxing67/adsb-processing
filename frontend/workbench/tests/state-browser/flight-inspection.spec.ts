@@ -9,12 +9,28 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   const batchKeys: string[][] = [];
   let geometryReads = 0;
   let stand = '009';
+  const version = '2026-01-01T12:00:00Z';
+  const submitted: unknown[] = [];
+  const writes: unknown[] = [];
+  await page.route('**/api/matches', route => {
+    submitted.push(route.request().postDataJSON());
+    return route.fulfill({ json: { queued_count: 1, task_id: 'test' } });
+  });
+  await page.route('**/api/od-backfill/preview', route => {
+    const [key] = route.request().postDataJSON().flight_keys;
+    return route.fulfill({ json: [{ flight_key: key, stand, runway: '01', decoded_stand: '017',
+      match_updated_at: version, token: 'snapshot' }] });
+  });
+  await page.route('**/api/od-backfill', route => {
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: { updated: 1, skipped: 0 } });
+  });
   const empty = { type: 'FeatureCollection', features: [] };
   const item = (index: number) => ({
     flight_key: `K${index}`, flight_id: `F${index}`, flight_number: `F${index}`, movement_type: 'departure',
     stand_position: stand, runway: '01', start_time: '2024-01-01T00:00:00Z', end_time: '2024-01-01T00:01:00Z',
     source: 'test', inconsistent_fields: [], point_count: 20, effective_point_count: 20,
-    is_issue: false, od_candidates: [], match: { status: 'success', diagnostics: null },
+    is_issue: false, match: { status: 'success', diagnostics: null },
   });
   await page.addInitScript(() => localStorage.setItem('airport-workbench:table:v1:flights:graph', JSON.stringify({ pageSize: 100 })));
   await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1, stand_clusters: [], edges: empty, nodes: empty } }));
@@ -35,7 +51,7 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
     batchKeys.push(flight_keys);
     return route.fulfill({ json: { items: flight_keys.map(key => ({
       flight_key: key, flight_id: key, trajectory: [[116, 40], [116.001, 40]], origin: [116, 40],
-      path_edges: null, match: { status: 'success' },
+      path_edges: null, match: { status: 'success', updated_at: version },
     })) } });
   });
   await page.route('**/api/flights/K1?**', route => route.fulfill({ json: { summary: item(1), match: item(1).match } }));
@@ -44,7 +60,7 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
     geometryReads++;
     const key = new URL(route.request().url()).pathname.split('/')[3];
     if (key === 'K102') { delayed = true; await held; }
-    await route.fulfill({ json: { flight_key: key, flight_id: key, flight: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[116, 40], [116.001, 40]] } }] }, path: null, match: { status: 'success' } } });
+    await route.fulfill({ json: { flight_key: key, flight_id: key, flight: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[116, 40], [116.001, 40]] } }] }, path: null, match: { status: 'success', updated_at: version } } });
   });
   await page.goto('/tests/state-browser/harness.html?flight-inspection');
   await page.getByRole('button', { name: 'add background' }).click();
@@ -73,6 +89,14 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   await expect(page.getByTestId('projection-renders')).toHaveText(renders!);
   await page.getByRole('button', { name: 'pan camera' }).click();
   const camera = await page.getByTestId('camera').textContent();
+  await expect(rail.getByRole('button', { name: '回填 OD (2)' })).toBeEnabled();
+  await page.keyboard.press('1');
+  await expect.poll(() => submitted).toEqual([{ flight_keys: ['K1'], force: true, trajectory_only: true }]);
+  await expect(rail.getByRole('button', { name: '回填 OD (2)' })).toBeEnabled();
+  await page.keyboard.press('2');
+  await expect.poll(() => writes).toEqual([{ field: 'both', targets: [{ flight_key: 'K1', token: 'snapshot' }] }]);
+  await expect(current).toHaveText('K1');
+  await expect(page.getByTestId('camera')).toHaveText(camera!);
   await rail.getByRole('button', { name: '修改 F1 机位', exact: true }).click();
   await page.getByRole('radio', { name: '空机位', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();

@@ -47,7 +47,7 @@ flowchart TB
 | 匹配算法 | `src/path_map/`（`matcher.py`、`path.py`、`engine/edge_dtw.py`、`engine/router.py`、`engine/candidates.py`） |
 | 匹配参数与配置 | `src/path_map/models.py`（`MatchConfig`）、`src/cli/settings.py`、`config.example.toml` |
 | 航班查询与分页 | `src/flight/`（`database.py`、`catalogue.py`）、`src/airport_workbench/flights/`、`frontend/workbench/src/features/flights/` |
-| 机位编辑与 OD 审校 | `src/flight/`（`od_review.py`、`od_candidates.py`）、`src/airport_workbench/flights/`、`frontend/workbench/src/features/flights/ODReview.tsx`、`flightFieldUpdates.ts` |
+| 标签编辑与轨迹回填 | `src/flight/od_backfill.py`、`src/airport_workbench/flights/`、`frontend/workbench/src/features/flights/ODBackfill.tsx`、`flightFieldUpdates.ts` |
 | 路径库 | `src/route_library/`、`src/airport_workbench/routes/`、`src/cli/routes.py`、`frontend/workbench/src/features/routes/` |
 | 数据库结构 | `sql/schema/create_core_tables.sql`（唯一 DDL 来源；Python 仓储层禁止建表） |
 | 地图渲染 | `frontend/workbench/src/features/map/`（`MapView.tsx`、`graphLayers.ts`、`trafficLayerData.ts`、`useDeckTrafficLayer.ts`） |

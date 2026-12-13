@@ -35,7 +35,7 @@ export function RetainedHarness() {
     <aside data-testid="retained-inspection-rail">{<MapSelectionRail flightInspection={inspection} state={{ ...state!, edges: state?.edges ?? { type: 'FeatureCollection', features: [] } }}
           layers={{} as never} onLayers={() => {}} splitView onOpenDetail={noop} />}</aside>
     <div style={{ position: 'relative', height: 700 }}>
-      <FlightPanel controller={controller} inspection={inspection} tracking={false} progress={null} />
+      <FlightPanel controller={controller} inspection={inspection} progress={null} />
     </div>
   </>;
 }

@@ -10,6 +10,7 @@ import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { useMatchIssues } from '@/api/useWorkbenchQueries';
 import { useMatchIssueMutation } from './useMatchIssueMutation';
+import { useTrajectoryOD } from './ODBackfill';
 import type { useFlightPanelController } from './useFlightPanelController';
 
 type Controller = ReturnType<typeof useFlightPanelController>;
@@ -33,6 +34,8 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const key = queue.isolatedKey;
   const entry = key ? queue.entries.get(key) : undefined;
   const ready = Boolean(key) && !queue.loading;
+  const od = useTrajectoryOD(ready && key && keys.includes(key) ? key : null, entry?.geometry.match.updated_at,
+    controller.decode, controller.tracking || Boolean(controller.confirmDialog));
   const issue = async () => {
     if (!key || busyIssue.current) return;
     busyIssue.current = true;
@@ -56,12 +59,15 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
       editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setEditorKey(key);
     }, ready),
+    shortcut('decode', od.decode, od.canDecode),
+    shortcut('backfill', () => od.apply('both'), od.canApply('both')),
     shortcut('match', () => { if (key) controller.handleRetryMatchRow(key); }, ready && !controller.confirmDialog),
     shortcut('trajectory', () => { if (key && entry) queue.updateVisibility(key, { trajectoryVisible: !entry.trajectoryVisible }); }, ready && Boolean(entry)),
     shortcut('path', () => { if (key && entry) queue.updateVisibility(key, { pathVisible: !entry.pathVisible }); }, ready && Boolean(entry?.geometry.path)),
     shortcut('mark', () => mark(false), ready && standActive), shortcut('markNext', () => mark(true), ready && standActive),
   ], { scope: 'inspection', contexts: ['flights', ...(category === 'flights' ? ['map'] : [])], enabled: queue.active && !topologyOpen });
   return {
+    od,
     editorKey: editorAvailable ? editorKey : null,
     closeEditor: () => setEditorKey(null),
     restoreEditorFocus: () => { if (editorTrigger.current?.isConnected) editorTrigger.current.focus({ preventScroll: true }); },

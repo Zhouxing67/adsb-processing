@@ -15,14 +15,12 @@ import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { TableActionHead, TableActionCell, TableActions, type TableCellKind, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, ViewHeader } from '@/components/ui/workbench-shell';
 
-import { ODDetail } from './ODReview';
 import { useObservationEditor } from './useObservationEditor';
 import { ObservationMoveTarget } from './ObservationMoveTarget';
 import { isEditableTarget } from '@/components/ui/keyboard-shortcuts-core';
 
 interface ObservationViewProps {
   flightKey: string | null;
-  splitView: boolean;
 }
 
 const COLUMN_LABELS: Record<string, string> = {
@@ -66,7 +64,7 @@ function formatObservationCell(column: string, value: unknown): string {
   return String(value);
 }
 
-export function ObservationView({ flightKey, splitView }: ObservationViewProps) {
+export function ObservationView({ flightKey }: ObservationViewProps) {
   const focusSequence = useObservationStore(store => store.focusSequence);
   const [allFields, setAllFields] = useState(false);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -124,8 +122,6 @@ export function ObservationView({ flightKey, splitView }: ObservationViewProps) 
         </div>
       </ViewHeader>
 
-      <ODDetail key={current.summary.flight_key} flightKey={current.summary.flight_key}
-        movement={current.summary.movement_type} candidates={current.summary.od_candidates ?? []} splitView={splitView} />
       {diagnostics && (
         <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
           {diagnostics.stage && <Badge variant="secondary">{MATCH_STAGE_LABELS[diagnostics.stage]}</Badge>}

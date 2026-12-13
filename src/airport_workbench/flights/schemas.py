@@ -24,28 +24,17 @@ class FlightKeysRequest(ApiModel):
     flight_keys: list[str]
 
 
-class ODCandidate(ApiModel):
-    can_accept: bool
-    field: Literal["stand", "runway"]
-    value: str
-    reason: str | None
-    state: Literal["ready", "pending", "recheck", "accepted", "rejected"]
-    token: str
-
-
-class ODReviewTarget(ApiModel):
+class ODTarget(ApiModel):
     flight_key: str
-    field: Literal["stand", "runway"]
     token: str
 
 
-class ODReviewRequest(ApiModel):
-    targets: list[ODReviewTarget] = Field(min_length=1, max_length=1000)
-    action: Literal["accepted", "rejected", "undo"]
-    bulk: bool = False
+class ODBackfillRequest(ApiModel):
+    targets: list[ODTarget] = Field(min_length=1, max_length=1000)
+    field: Literal["stand", "runway", "both"]
 
 
-class ODReviewResult(ApiModel):
+class ODBackfillResult(ApiModel):
     updated: int
     skipped: int
 
@@ -56,9 +45,6 @@ class FlightFilterRequest(ApiModel):
     movement_type: str | None = None
     match_status: str | None = None
     od_field: Literal["stand", "runway"] | None = None
-    od_state: (
-        Literal["ready", "pending", "recheck", "accepted", "rejected", "unavailable"] | None
-    ) = None
     conflict_type: Literal["none", "any", "stand", "runway", "both"] | None = None
     failure_type: str | None = None
     min_points: int = Field(default=0, ge=0)
@@ -118,9 +104,6 @@ class MatchResultResponse(ApiModel):
 
 
 class FlightSummaryResponse(ApiModel):
-    od_candidates: list[ODCandidate] = Field(default_factory=list)
-    effective_stand: str | None = None
-    effective_runway: str | None = None
     flight_key: str
     source: str
     flight_id: str

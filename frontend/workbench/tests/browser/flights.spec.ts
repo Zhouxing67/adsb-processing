@@ -450,29 +450,28 @@ test('clicking a flight on map highlights sidebar item, switches left rail tabs,
   await expect(page.locator('.observations-view')).toBeVisible();
 });
 
-test('OD bulk adoption confirms field-specific evidence before submitting', async ({ page }) => {
+test('OD bulk backfill confirms field-specific evidence before submitting', async ({ page }) => {
   let reviewed: unknown = null;
-  await page.route('**/api/od-review/preview', route => {
+  await page.route('**/api/od-backfill/preview', route => {
     const key = route.request().postDataJSON().flight_keys[0];
-    return route.fulfill({ json: { [key]: [{
-      field: 'runway', value: '09', state: 'ready', token: 'snapshot', reason: null, can_accept: true,
-    }] } });
+    return route.fulfill({ json: [{ flight_key: key, decoded_runway: '09', token: 'snapshot' }] });
   });
-  await page.route('**/api/od-review', route => {
+  await page.route('**/api/od-backfill', route => {
     reviewed = route.request().postDataJSON();
     return route.fulfill({ json: { updated: 1, skipped: 0 } });
   });
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await page.getByRole('checkbox', { name: '选择航班 F00', exact: true }).click();
-  await page.getByRole('button', { name: '批量采纳跑道', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('所选 1 班，采纳 1 班各自的候选值。');
+  await page.getByRole('button', { name: '批量回填', exact: true }).click();
+  await page.getByRole('button', { name: '批量回填跑道', exact: true }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('所选 1 班，按各自路径回填 1 班。');
   expect(reviewed).toBeNull();
-  await page.getByRole('button', { name: '确认采纳' }).click();
-  await expect(page.getByText('已采纳 1 班，跳过 0 班')).toBeVisible();
+  await page.getByRole('button', { name: '确认回填' }).click();
+  await expect(page.getByText('已回填 1 班，跳过 0 班')).toBeVisible();
   expect(reviewed).toEqual({
-    action: 'accepted', bulk: true,
-    targets: [{ flight_key: 'arrival:F00', field: 'runway', token: 'snapshot' }],
+    field: 'runway',
+    targets: [{ flight_key: 'arrival:F00', token: 'snapshot' }],
   });
 });
 
@@ -785,4 +784,30 @@ test('stand locate reveals the map from a flight-route split and consumes the ne
   await expect(map).not.toHaveAttribute('data-camera', cameraBefore!);
   await expect.poll(async () => JSON.parse((await map.getAttribute('data-camera'))!).longitude).toBeCloseTo(116.5925, 3);
   await expect.poll(async () => JSON.parse((await map.getAttribute('data-camera'))!).latitude).toBeCloseTo(40.07, 3);
+});
+
+test('focused flight decodes a partial path then fills just the observed stand', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  const row = page.locator('tr[data-flight-key="departure:F03"]');
+  await row.getByRole('button', { name: '巡检此航班' }).click();
+  const rail = page.locator('.map-selection');
+  const apply = rail.getByRole('button', { name: '回填 OD (2)' });
+  await expect(rail.getByRole('button', { name: '轨迹解码 (1)' })).toBeEnabled();
+  await expect(apply).toBeDisabled();
+  const submitted = page.waitForResponse(r => r.url().endsWith('/api/matches') && r.request().method() === 'POST');
+  await page.keyboard.press('1');
+  expect((await submitted).request().postDataJSON()).toMatchObject({
+    flight_keys: ['departure:F03'], trajectory_only: true,
+  });
+  await expect(apply).toBeEnabled({ timeout: 12000 });
+  await expect(rail.getByRole('button', { name: '回填跑道' })).toBeDisabled();
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/od-backfill'));
+  await page.keyboard.press('2');
+  expect(await (await saved).json()).toEqual({ updated: 1, skipped: 0 });
+  await expect(apply).toBeDisabled();
+  await expect(row).toContainText('A01');
+  await expect(row).toHaveAttribute('data-current', 'true');
+  const detail = await page.request.get('/api/flights/departure:F03');
+  expect(await detail.json()).toMatchObject({ summary: { stand_position: 'A01' }, match: { has_path: true } });
 });

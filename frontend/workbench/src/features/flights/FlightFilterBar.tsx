@@ -19,7 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { IconActionButton, FilterBar, PopoverFooter } from '@/components/ui/workbench-shell';
 import {
-  OD_STATE_LABELS, MATCH_CONFLICT_LABELS,
+  MATCH_CONFLICT_LABELS,
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
   MATCH_STATUS_LABELS as statusLabels,
 } from '@/domain/palette';
@@ -43,7 +43,6 @@ export interface DraftFilters {
   movement: string;
   status: string;
   failureType: string;
-  odState: FlightFilters['odState'];
   conflictType: FlightFilters['conflictType'];
   clusterIds: number[];
   minimum: string;
@@ -221,14 +220,6 @@ export const FlightFilterBar = memo(function FlightFilterBar({
           </SelectContent>
         </Select>
 
-        <Select value={draft.odState || ALL_VALUE}
-          onValueChange={v => setDraft(s => ({ ...s, odState: v === ALL_VALUE ? '' : v as DraftFilters['odState'] }))}>
-          <SelectTrigger aria-label="补全状态" className="w-28"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_VALUE}>补全状态</SelectItem>
-            {Object.entries(OD_STATE_LABELS).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}
-          </SelectContent>
-        </Select>
         <Select
           value={draft.conflictType || ALL_VALUE}
           onValueChange={value => setDraft(current => ({

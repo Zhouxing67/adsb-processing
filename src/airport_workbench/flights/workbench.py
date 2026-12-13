@@ -28,7 +28,7 @@ from flight.database import (
 from flight.match_results import FlightMatchResultRepository
 from flight.models import FlightSummary
 from flight.observations import FlightObservationRepository
-from flight.od_review import ReviewAction, ReviewTarget
+from flight.od_backfill import ODBackfill, ODField
 from path_map import MapMatchingFailure, MatchConfig
 from utils.json_value import to_json_value
 
@@ -71,7 +71,6 @@ class FlightFilter:
     status: str | None = None
     failure_type: str | None = None
     od_field: str | None = None
-    od_state: str | None = None
     conflict_type: str | None = None
     min_points: int = 0
     max_points: int | None = None
@@ -99,12 +98,6 @@ class FlightFilter:
             raise ValueError("关联路径筛选只能与匹配成功组合")
         if self.conflict_type and self.status == "unmatched":
             raise ValueError("标签冲突不能与未匹配组合")
-        if self.od_state in ("ready", "pending", "recheck", "rejected") and (
-            self.status not in (None, "success") or self.failure_type
-        ):
-            raise ValueError("待补全候选只能与匹配成功组合")
-        if self.od_field and self.od_state == "accepted":
-            raise ValueError("已采纳补全的字段不再缺失，请取消缺失字段筛选")
         if self.od_field == "stand" and self.stands and "" not in self.stands:
             raise ValueError("缺机位不能同时指定非空机位")
         if self.od_field == "runway" and self.runways and "" not in self.runways:
@@ -384,9 +377,8 @@ class FlightWorkbench:
             start_date=filters.start_date,
             end_date=filters.end_date,
             issues_only=filters.issues_only,
-            od_graph=self.match_tasks.graph_id,
+            route_graph_id=self.match_tasks.graph_id,
             od_field=filters.od_field,
-            od_state=filters.od_state,
             rejected_route_graph_id=(
                 self.routes_service.graph_id if filters.rejected_routes_only else None
             ),
@@ -451,16 +443,13 @@ class FlightWorkbench:
 
     def _catalogue_rows(self, page_rows: Sequence[CataloguePageRow]) -> list[dict[str, Any]]:
         """Assemble catalogue and supporting flights from the same page projection."""
-        reviews = self.flight_database.od_review.for_keys(
-            self.match_tasks.graph_id, [entry.flight_key for entry in page_rows]
-        )
         rows: list[dict[str, Any]] = []
         with self.lock:
             for entry in page_rows:
                 key = entry.flight_key
                 summary = entry.summary
                 item = self._summary_to_item(key, summary)
-                row = self._reviewed_summary(item, reviews.get(key, []))
+                row = asdict(item)
                 row["start_time"] = summary.start_time.astimezone(self._display_tz).isoformat()
                 row["end_time"] = summary.end_time.astimezone(self._display_tz).isoformat()
                 row["is_issue"] = entry.is_issue
@@ -477,28 +466,17 @@ class FlightWorkbench:
         keys = self.flight_database.catalogue.query_flight_keys(self._flight_query(filters))
         return {"flight_keys": keys, "count": len(keys)}
 
-    def review_candidates(self, keys: Sequence[str]) -> dict[str, list[dict[str, Any]]]:
-        return self.flight_database.od_review.for_keys(self.match_tasks.graph_id, keys)
+    @cached_property
+    def od(self) -> ODBackfill:
+        return ODBackfill(
+            self.flight_database.postgres, self.match_tasks.graph_id,
+            frozenset(self._graph_stand_options), self._graph_runway_set,
+        )
 
-    def review_od(
-        self, targets: Sequence[ReviewTarget], action: ReviewAction, *, bulk: bool
-    ) -> int:
+    def backfill(self, tokens: dict[str, str], field: ODField) -> int:
         with self.lock:
-            available = [t for t in targets if not self.match_tasks.is_active(t["flight_key"])]
-            return self.flight_database.od_review.decide(
-                self.match_tasks.graph_id, available, action, bulk=bulk
-            )
-
-    @staticmethod
-    def _reviewed_summary(
-        item: FlightCatalogItem, candidates: list[dict[str, Any]]
-    ) -> dict[str, Any]:
-        return {
-            **asdict(item),
-            "od_candidates": candidates,
-            "effective_stand": item.stand_position,
-            "effective_runway": item.runway,
-        }
+            available = {k: t for k, t in tokens.items() if not self.match_tasks.is_active(k)}
+            return self.od.apply(available, field)
 
     def detail(
         self,

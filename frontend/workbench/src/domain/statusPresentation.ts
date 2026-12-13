@@ -1,5 +1,5 @@
 import type { StatusPresentation } from '@/components/ui/status-badge';
-import { MATCH_STATUS_LABELS, ROUTE_STATUS_LABELS, OD_STATE_LABELS } from './palette';
+import { MATCH_STATUS_LABELS, ROUTE_STATUS_LABELS } from './palette';
 
 export function matchStatusPresentation(status: string): StatusPresentation {
   return { label: MATCH_STATUS_LABELS[status] ?? status,
@@ -11,10 +11,6 @@ export function matchActionLabel(status: string): string {
 export function routeStatusPresentation(status: string): StatusPresentation {
   return { label: ROUTE_STATUS_LABELS[status] ?? status,
     tone: status === 'verified' || status === 'manual' ? 'success' : status === 'rejected' ? 'danger' : 'neutral' };
-}
-export function odStatusPresentation(state: keyof typeof OD_STATE_LABELS): StatusPresentation {
-  return { label: OD_STATE_LABELS[state], tone: state === 'accepted' ? 'success'
-    : state === 'pending' || state === 'recheck' ? 'warning' : 'neutral' };
 }
 export const SUPPLEMENTARY_STATUS = {
   issue: { label: '异常归档', tone: 'danger' },

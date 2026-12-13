@@ -1,4 +1,4 @@
-import { ODRowActions, ODBulk } from '@/features/flights/ODReview';
+import { ODBulk } from '@/features/flights/ODBackfill';
 import { RouteBulkBar } from '@/features/routes/RouteBulkBar';
 import { BatchStandPopover } from '@/features/flights/BatchStandPopover';
 import { useState } from 'react';
@@ -40,8 +40,7 @@ export function OperationsHarness() {
   const status = useStatusStore(store => store.status);
   const error = useStatusStore(store => store.error);
   return <>
-    <ODRowActions flightKey="A" candidates={[{ field: 'stand', value: '520', state: 'pending', reason: 'unverified', can_accept: true, token: 'single-token' }]} />
-    <ODBulk selection={new Set(['A', 'B'])} getSelected={() => ['A', 'B']} />
+    <ODBulk decode={async () => {}} selectedCount={2} getSelected={() => ['A', 'B']} />
 
     <RouteBulkBar selectedCount={2} selectedOnMapCount={0} selectablePageCount={2} totalFilteredCount={2}
       allPageSelected allResultsChecked resultsDisabled={false} addingProgress={null} onTogglePage={() => {}} onToggleAllResults={() => {}}

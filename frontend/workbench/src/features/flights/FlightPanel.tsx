@@ -19,15 +19,14 @@ import { FlightConfirmDialog } from './FlightConfirmDialog';
 import { FlightFilterBar } from './FlightFilterBar';
 
 import type { FlightPanelProps } from './flightPanelTypes';
-import { ODBulk } from './ODReview';
 import { FlightRow } from './FlightRow';
 import type { useFlightPanelController } from './useFlightPanelController';
 
 export const FlightPanel = memo(function FlightPanel({
-  tracking, progress, active = true, controller, inspection,
+  progress, active = true, controller, inspection,
 }: FlightPanelProps & { controller: ReturnType<typeof useFlightPanelController>; inspection?: FlightInspection }) {
   const {
-    standClusters, catalogue, displayRows, refreshCatalogue, filters, error, setError, catalogueError,
+    tracking, standClusters, catalogue, displayRows, refreshCatalogue, filters, error, setError, catalogueError,
     advancedActiveCount, activeChips,
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked,
     mutatingIssues, mapLoader, toggleFiltered,
@@ -85,11 +84,11 @@ export const FlightPanel = memo(function FlightPanel({
       />
 
       <FlightBulkBar
-        reviewActions={<ODBulk selection={matchSelection} disabled={selectionBlocked || tracking} getSelected={getSelected} />}
         resultsDisabled={controller.resultsDisabled}
         selectionBlocked={selectionBlocked}
         getSelected={getSelected}
         selectedCount={matchSelection.size}
+        decode={controller.decode}
         allPageSelected={allPageSelected}
         allResultsChecked={allResultsChecked}
         mutatingIssues={mutatingIssues}
@@ -113,7 +112,7 @@ export const FlightPanel = memo(function FlightPanel({
       />
 
       <DataTableContainer loading={loading}>
-        <Table actionSlots={6} className="min-w-[800px]">
+        <Table actionSlots={5} className="min-w-[800px]">
           <TableHeader>
             <TableRow>
               <TableHead kind="selection">

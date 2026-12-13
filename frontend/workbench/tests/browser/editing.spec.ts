@@ -69,7 +69,7 @@ test('graph workflow browses and edits without starting flight queries', async (
   const foreign: string[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
-    if (/^\/api\/(flights|flight-selection|matches|match-issues|routes|od-review)(?:\/|$)/.test(path)) foreign.push(path);
+    if (/^\/api\/(flights|flight-selection|matches|match-issues|routes|od-backfill)(?:\/|$)/.test(path)) foreign.push(path);
   });
   await page.goto('/');
   const sources = page.getByRole('checkbox', { name: /来源线/ });

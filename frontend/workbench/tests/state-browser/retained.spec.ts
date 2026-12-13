@@ -7,10 +7,10 @@ test('stand edits retain the updated excluded row without selection and refresh 
   let externalRefresh = false;
   const flight = (key: string) => ({
     flight_key: key, flight_id: key, flight_number: key, movement_type: 'departure',
-    stand_position: key === 'A' ? stand : '009', effective_stand: key === 'A' ? stand : '009',
+    stand_position: key === 'A' ? stand : '009',
     runway: '01', start_time: '2024-01-01T00:00:00Z', end_time: '2024-01-01T00:01:00Z',
     source: 'test', inconsistent_fields: [], point_count: 20, effective_point_count: 20,
-    is_issue: false, od_candidates: [], match: { status: key === 'A' && stand !== '009' ? 'unmatched' : 'success', diagnostics: null },
+    is_issue: false, match: { status: key === 'A' && stand !== '009' ? 'unmatched' : 'success', diagnostics: null },
   });
   const routeItem = () => ({ route_id: 'R', flight_count: count, status: 'verified', total_length_m: 100 });
   await page.addInitScript(() => localStorage.setItem('airport-workbench:table:v1:flights:graph', JSON.stringify({ filters: { stands: ['009'] } })));

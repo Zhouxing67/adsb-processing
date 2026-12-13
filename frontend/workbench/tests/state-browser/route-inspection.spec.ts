@@ -55,7 +55,7 @@ async function setup(page: Page, count = 4, flightCount = 2, matchStatus = 'succ
   });
   const flight = { flight_key: 'F1', flight_id: 'F1', flight_number: 'F1', movement_type: 'departure',
     stand_position: '009', runway: '01', start_time: '2024-01-01T00:00:00Z', end_time: '2024-01-01T00:01:00Z',
-    source: 'test', inconsistent_fields: [], point_count: 20, effective_point_count: 20, is_issue: false, od_candidates: [], match: { status: matchStatus } };
+    source: 'test', inconsistent_fields: [], point_count: 20, effective_point_count: 20, is_issue: false, match: { status: matchStatus } };
   const flights = Array.from({ length: flightCount }, (_, index) => ({ ...flight, flight_key: `F${index + 1}`, flight_id: `F${index + 1}`, flight_number: `F${index + 1}` }));
   await page.route('**/api/flights?**', route => {
     if (new URL(route.request().url()).searchParams.has('route_id')) return route.fulfill({ json: { items: [], total: 0, page: 0, page_size: 20, total_pages: 0 } });

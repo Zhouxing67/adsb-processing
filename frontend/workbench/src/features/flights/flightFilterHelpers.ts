@@ -4,7 +4,7 @@ import type { FlightCatalogue, StandCluster } from '@/api/types';
 import type { TableSortState } from '@/components/ui/workbench-shell';
 import { formatClusterLabel, resolveEffectiveStands } from '@/domain/features';
 import {
-  OD_STATE_LABELS, MATCH_CONFLICT_LABELS,
+  MATCH_CONFLICT_LABELS,
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
   MOVEMENT_LABELS as movementLabels,
   MATCH_STATUS_LABELS as statusLabels,
@@ -37,7 +37,6 @@ export function buildFlightQueryParams(
     route_id: filters.routeId.trim() || undefined,
     movement_type: filters.movement || undefined,
     match_status: filters.status || undefined,
-    od_state: filters.odState || undefined,
     conflict_type: filters.conflictType || undefined,
     failure_type: filters.failureType || undefined,
     min_points: filters.minimum,
@@ -125,7 +124,6 @@ export function buildFlightFilterChips(
       clear: () => applyFilterPatch({ status: '' }),
     });
   }
-  if (filters.odState) chips.push({ id: 'odState', label: OD_STATE_LABELS[filters.odState], clear: () => applyFilterPatch({ odState: '' }) });
   if (filters.conflictType) {
     chips.push({
       id: 'conflictType',

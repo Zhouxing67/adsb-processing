@@ -62,18 +62,17 @@ export function FlightWorkspace() {
     onToggleZoomLocked={() => layout.setZoomLocked(value => !value)}
     onToggleSpreadRoutes={() => layout.setLayers(value => ({ ...value, spreadRoutes: !value.spreadRoutes }))}
     onOpenLeftRail={() => layout.setLeftOpen(true)} />;
-  const renderFlights = (active: boolean) => <FlightPanel tracking={session.tracking}
-    progress={session.progress} active={active} />;
+  const renderFlights = (active: boolean) => <FlightPanel progress={session.progress} active={active} />;
   const renderPane = (view: MainView) => {
     if (view === 'map') return renderMap(true);
     if (view === 'flights') return renderFlights(true);
     if (view === 'routes') return <RouteLibraryPanel />;
-    return <ObservationView key={session.detailKey} flightKey={session.detailKey} splitView />;
+    return <ObservationView key={session.detailKey} flightKey={session.detailKey} />;
   };
   return <RouteWorkspaceProvider active={inspectingRoutes || (splitViews ? splitViews.includes('routes') : currentView === 'routes')}
     splitView={splitView} openLayout={layout.openRouteInspection}>
     <FlightWorkspaceProvider active={inspectingFlights || (splitViews ? splitViews.includes('flights') : currentView === 'flights')}
-      splitView={splitView} onOpenDetail={session.openFlightDetail} submitMatches={session.submitMatches} openLayout={layout.openFlightInspection}>
+      splitView={splitView} onOpenDetail={session.openFlightDetail} tracking={session.tracking} submitMatches={session.submitMatches} openLayout={layout.openFlightInspection}>
       <WorkspaceShell layout={layout} hasRightContext={surface.hasRightContext}
         splitterResizing={layout.splitterResizing} dropSide={layout.dropSide}
         mainInteractions={{ onDragOver: layout.handleWorkspaceDragOver, onDragLeave: layout.handleWorkspaceDragLeave, onDrop: layout.dropIntoWorkspace }}
@@ -103,7 +102,7 @@ export function FlightWorkspace() {
         </> : <>
           {renderMap(currentView === 'map')}{renderFlights(currentView === 'flights')}
           {currentView === 'routes' && <RouteLibraryPanel />}
-          {currentView === 'observations' && <ObservationView key={session.detailKey} flightKey={session.detailKey} splitView={false} />}
+          {currentView === 'observations' && <ObservationView key={session.detailKey} flightKey={session.detailKey} />}
         </>}
         <FlightStatusBanner />
       </WorkspaceShell>
