@@ -55,8 +55,8 @@ export function FlightInspectionHarness() {
           layers={{} as never} onLayers={() => {}} splitView onOpenDetail={noop} />}
       </aside>
       <div style={{ position: 'relative', flex: 1 }}>
-        <FlightPanel tracking={false} progress={null} submitMatches={noop} onOpenDetail={noop}
-          controller={controller} inspection={inspection} splitView />
+        <FlightPanel tracking={false} progress={null}
+          controller={controller} inspection={inspection} />
       </div>
     </div>
   </>;

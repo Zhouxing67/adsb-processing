@@ -114,23 +114,6 @@ export function useRouteBatchSelection({
 
   const clearSelection = useCallback(() => setSelectedRouteIds(new Set()), []);
 
-  const addRouteItemsToMap = useCallback(
-    (targetItems: RouteItem[]) => {
-      const validItems = targetItems.filter(item => item.matches_current_graph);
-      if (validItems.length === 0) return;
-      const pending = validItems
-        .filter(item => !mapRoutes.has(item.route_id))
-        .map(item => ({ route_id: item.route_id, label: labelFor(item) }));
-      if (pending.length === 0) {
-        mapActions.fitRoutes({ preserveView: splitView });
-        showStatus(`所选 ${validItems.length} 条路径均已在地图中`);
-        return;
-      }
-      mapLoader.addItems(pending);
-    },
-    [splitView, mapLoader, mapRoutes, labelFor],
-  );
-
   const addSelectedToMap = useCallback((targetIds = [...selectedRouteIds]) => {
     if (targetIds.length === 0) return;
     const itemById = new Map(items.map(item => [item.route_id, item]));
@@ -178,7 +161,6 @@ export function useRouteBatchSelection({
     removeSelectedIds,
     clearSelection,
     addSelectedToMap,
-    addRouteItemsToMap,
     removeSelectedFromMap,
     cancelAddToMap: mapLoader.cancel,
   };

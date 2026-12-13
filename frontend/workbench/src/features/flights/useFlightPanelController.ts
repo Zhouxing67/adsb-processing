@@ -35,11 +35,14 @@ import {
   flightQueryKeys,
 } from '@/api/flightQueries';
 
-import type { FlightPanelProps } from './flightPanelTypes';
-
 const FLIGHT_SORT_COLUMNS: readonly FlightSortColumn[] = ['point_count', 'start_time'];
 
-type ControllerOptions = Required<Pick<FlightPanelProps, 'active' | 'splitView' | 'onOpenDetail' | 'submitMatches'>>;
+interface ControllerOptions {
+  active: boolean;
+  splitView: boolean;
+  onOpenDetail(flightKey: string, onError?: (message: string) => void): Promise<void>;
+  submitMatches(keys: string[], force: boolean): Promise<void>;
+}
 
 export function useFlightPanelController({ active, splitView, onOpenDetail, submitMatches }: ControllerOptions) {
   const clusters = useStandClusters();

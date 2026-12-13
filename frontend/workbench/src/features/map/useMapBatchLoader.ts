@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { loadMapBatch } from './mapBatch';
 
-export const BULK_MAP_CONFIRM_THRESHOLD = 50;
+const BULK_MAP_CONFIRM_THRESHOLD = 50;
 
 export interface PendingBulkMapConfirm {
   count: number;
@@ -16,7 +16,6 @@ type MapBatchCommit<T> = (entries: Array<{ key: string; value: T }>) => void;
 
 interface UseMapBatchLoaderOptions<TItem, TEntry> {
   domain: 'flights' | 'routes';
-  scope?: string;
   unitLabel: string;
   batchSize?: number;
   fetchBatch(items: TItem[], signal: AbortSignal): Promise<Array<{ key: string; value: TEntry }>>;
@@ -25,7 +24,7 @@ interface UseMapBatchLoaderOptions<TItem, TEntry> {
 }
 
 export function useMapBatchLoader<TItem, TEntry>({
-  domain, scope,
+  domain,
   unitLabel,
   batchSize,
   fetchBatch,
@@ -51,16 +50,6 @@ export function useMapBatchLoader<TItem, TEntry>({
       abortRef.current?.abort();
     };
   }, []);
-
-  useEffect(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    setAddingProgress(null);
-    setConfirmDialog(null);
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, [scope]);
 
   const runBatch = useCallback(
     async (
@@ -154,6 +143,5 @@ export function useMapBatchLoader<TItem, TEntry>({
     dismissConfirm: () => setConfirmDialog(null),
     addItems,
     cancel,
-    loadItems: (items: TItem[]) => runBatch(items),
   };
 }

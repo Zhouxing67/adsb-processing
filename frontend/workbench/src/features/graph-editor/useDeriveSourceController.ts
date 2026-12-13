@@ -324,7 +324,6 @@ export function useDeriveSourceController() {
     pickMode,
     setPickMode,
     overlapCandidates,
-    setOverlapCandidates,
     clearOverlaps: useCallback(() => setOverlapCandidates([]), []),
     selectOverlapCandidate,
     startDeriveFromInspected,

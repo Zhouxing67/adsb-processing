@@ -363,7 +363,6 @@ export function useGraphEditorMachine() {
   const setPreviewOverlays = useCallback((overlays: MapPreviewLine[]) => send({ type: 'SET_PREVIEW', overlays }), []);
 
   return {
-    state: machine,
     selection: machine.selection,
     drawPoints: machine.drawPoints,
     drawAeroway,

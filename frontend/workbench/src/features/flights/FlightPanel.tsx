@@ -24,7 +24,7 @@ import { FlightRow } from './FlightRow';
 import type { useFlightPanelController } from './useFlightPanelController';
 
 export const FlightPanel = memo(function FlightPanel({
-  tracking, progress, active = true, activeDetailKey = null, controller, inspection,
+  tracking, progress, active = true, controller, inspection,
 }: FlightPanelProps & { controller: ReturnType<typeof useFlightPanelController>; inspection?: FlightInspection }) {
   const {
     standClusters, catalogue, displayRows, refreshCatalogue, filters, error, setError, catalogueError,
@@ -154,7 +154,7 @@ export const FlightPanel = memo(function FlightPanel({
                 retained={retained}
                 retentionLabel={retentionLabel}
                 onMap={mapFlights.has(item.flight_key)}
-                isInspecting={inspection ? inspection.currentKey === item.flight_key : activeDetailKey === item.flight_key}
+                isInspecting={Boolean(inspection && inspection.currentKey === item.flight_key)}
                 onInspect={inspection ? key => inspection.source === 'table' ? inspection.select(key) : inspection.start(key) : undefined}
                 inspectionActive={Boolean(inspection)}
                 standOptions={editableStandOptions}

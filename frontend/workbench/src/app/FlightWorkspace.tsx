@@ -62,12 +62,11 @@ export function FlightWorkspace() {
     onToggleZoomLocked={() => layout.setZoomLocked(value => !value)}
     onToggleSpreadRoutes={() => layout.setLayers(value => ({ ...value, spreadRoutes: !value.spreadRoutes }))}
     onOpenLeftRail={() => layout.setLeftOpen(true)} />;
-  const renderFlights = (active: boolean, split: boolean) => <FlightPanel tracking={session.tracking}
-    progress={session.progress} submitMatches={session.submitMatches} active={active} splitView={split}
-    activeDetailKey={session.detailKey} onOpenDetail={session.openFlightDetail} />;
+  const renderFlights = (active: boolean) => <FlightPanel tracking={session.tracking}
+    progress={session.progress} active={active} />;
   const renderPane = (view: MainView) => {
     if (view === 'map') return renderMap(true);
-    if (view === 'flights') return renderFlights(true, true);
+    if (view === 'flights') return renderFlights(true);
     if (view === 'routes') return <RouteLibraryPanel />;
     return <ObservationView key={session.detailKey} flightKey={session.detailKey} splitView />;
   };
@@ -100,9 +99,9 @@ export function FlightWorkspace() {
               {renderPane(splitViews[1])}
             </ResizablePanel>
           </ResizablePanelGroup>
-          {!splitViews.includes('flights') && renderFlights(false, true)}
+          {!splitViews.includes('flights') && renderFlights(false)}
         </> : <>
-          {renderMap(currentView === 'map')}{renderFlights(currentView === 'flights', false)}
+          {renderMap(currentView === 'map')}{renderFlights(currentView === 'flights')}
           {currentView === 'routes' && <RouteLibraryPanel />}
           {currentView === 'observations' && <ObservationView key={session.detailKey} flightKey={session.detailKey} splitView={false} />}
         </>}

@@ -2,9 +2,8 @@ import { useQueries } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import { flightDetailOptions } from '@/api/flightQueries';
 import type { FlightItem } from '@/api/types';
-import { useRetainedRowAnchors, useRetainedRows, type DisplayRow } from '@/features/shared/useRetainedRows';
+import { useRetainedRowAnchors, useRetainedRows } from '@/features/shared/useRetainedRows';
 
-export type FlightDisplayRow = DisplayRow<FlightItem>;
 const getKey = (item: FlightItem) => item.flight_key;
 export function useRetainedFlightRows(scope: string, items: FlightItem[], ready: boolean) {
   const { entries, items: visibleItems, clear } = useRetainedRowAnchors(scope, items, getKey, ready);
