@@ -137,6 +137,51 @@
         "title": "BatchUpdateRouteReviewResponse",
         "type": "object"
       },
+      "BatchUpdateRunwayRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "flight_keys": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Flight Keys",
+            "type": "array"
+          },
+          "runway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runway"
+          }
+        },
+        "required": [
+          "flight_keys",
+          "runway"
+        ],
+        "title": "BatchUpdateRunwayRequest",
+        "type": "object"
+      },
+      "BatchUpdateRunwayResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated"
+        ],
+        "title": "BatchUpdateRunwayResponse",
+        "type": "object"
+      },
       "BatchUpdateStandRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2145,6 +2190,13 @@
           "graph_id": {
             "title": "Graph Id",
             "type": "string"
+          },
+          "graph_runway_options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Graph Runway Options",
+            "type": "array"
           },
           "graph_stand_options": {
             "items": {
@@ -4815,6 +4867,26 @@
         "title": "UpdateRouteReviewRequest",
         "type": "object"
       },
+      "UpdateRunwayRequest": {
+        "properties": {
+          "runway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runway"
+          }
+        },
+        "required": [
+          "runway"
+        ],
+        "title": "UpdateRunwayRequest",
+        "type": "object"
+      },
       "UpdateStandRequest": {
         "properties": {
           "stand_position": {
@@ -6247,6 +6319,64 @@
         "summary": "Flight Geometries Batch"
       }
     },
+    "/api/flights/runways/batch": {
+      "patch": {
+        "operationId": "update_runways_batch_api_flights_runways_batch_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchUpdateRunwayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchUpdateRunwayResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flight matching in progress"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Update Runways Batch"
+      }
+    },
     "/api/flights/stands/batch": {
       "patch": {
         "operationId": "update_stands_batch_api_flights_stands_batch_patch",
@@ -6543,6 +6673,68 @@
           }
         },
         "summary": "Move Observation"
+      }
+    },
+    "/api/flights/{flight_key}/runway": {
+      "patch": {
+        "operationId": "update_runway_api_flights__flight_key__runway_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flight_key",
+            "required": true,
+            "schema": {
+              "title": "Flight Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRunwayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Flight matching in progress"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Update Runway"
       }
     },
     "/api/flights/{flight_key}/stand": {

@@ -122,3 +122,35 @@ test('partial write failure retains the successful keys and the refresh failure 
     return true;
   });
 });
+
+test('runwayFieldUpdate normalizes codes and extractGraphRunwayOptions splits bidirectional runways per graph', async () => {
+  const { runwayFieldUpdate } = await import('../src/features/flights/flightFieldUpdates.ts');
+  const { extractGraphRunwayOptions } = await import('../src/domain/features.ts');
+  const { updateRunwaysInBatches } = await import('../src/api/flightQueries.ts');
+
+  assert.equal(runwayFieldUpdate.label, '跑道');
+  assert.equal(runwayFieldUpdate.normalize(' 18l '), '18L');
+  assert.equal(runwayFieldUpdate.normalize('   '), null);
+  assert.equal(runwayFieldUpdate.normalize(null), null);
+
+  const zbaaEdges = [
+    { geometry: { type: 'LineString' }, properties: { aeroway: 'runway', ref: '01/19' } },
+    { geometry: { type: 'LineString' }, properties: { aeroway: 'runway', ref: '18L / 36R' } },
+    { geometry: { type: 'LineString' }, properties: { aeroway: 'runway', ref: '01/19' } },
+    { geometry: { type: 'LineString' }, properties: { aeroway: 'taxiway', ref: 'T1' } },
+  ];
+  assert.deepEqual(extractGraphRunwayOptions(zbaaEdges), ['01', '18L', '19', '36R']);
+
+  const zspdEdges = [
+    { geometry: { type: 'LineString' }, properties: { aeroway: 'runway', ref: '17L/35R' } },
+  ];
+  assert.deepEqual(extractGraphRunwayOptions(zspdEdges), ['17L', '35R']);
+
+  const submitted = [];
+  const batchResult = await updateRunwaysInBatches(['A', 'B', 'C'], '19', 2, async (keys, runway) => {
+    submitted.push([keys, runway]);
+    return { updated: keys.length };
+  });
+  assert.deepEqual(submitted, [[['A', 'B'], '19'], [['C'], '19']]);
+  assert.deepEqual(batchResult, { updated: 3, completedKeys: ['A', 'B', 'C'], failedError: null });
+});

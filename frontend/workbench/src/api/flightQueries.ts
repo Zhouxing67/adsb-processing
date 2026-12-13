@@ -103,19 +103,19 @@ export async function invalidateAfterFlightFieldUpdate(queryClient: QueryClient,
   if (failed?.status === 'rejected') throw failed.reason;
 }
 
-/** Submit stand updates in chunks respecting the backend batch size limit. */
-export async function updateStandsInBatches(
+/** Submit flight field updates in chunks respecting the backend batch size limit. */
+async function updateFlightFieldInBatches(
   flightKeys: string[],
-  standPosition: string | null,
-  chunkSize = BATCH_STAND_UPDATE_LIMIT,
-  submitBatch: (keys: string[], stand: string | null) => Promise<{ updated: number }> = api.updateStandsBatch,
+  value: string | null,
+  chunkSize: number,
+  submitBatch: (keys: string[], nextValue: string | null) => Promise<{ updated: number }>,
 ): Promise<FlightFieldBatchResult> {
   const completedKeys: string[] = [];
   let updated = 0;
   for (let offset = 0; offset < flightKeys.length; offset += chunkSize) {
     const chunk = flightKeys.slice(offset, offset + chunkSize);
     try {
-      const result = await submitBatch(chunk, standPosition);
+      const result = await submitBatch(chunk, value);
       updated += result.updated;
       completedKeys.push(...chunk);
     } catch (failure) {
@@ -123,6 +123,26 @@ export async function updateStandsInBatches(
     }
   }
   return { updated, completedKeys, failedError: null };
+}
+
+/** Submit stand updates in chunks respecting the backend batch size limit. */
+export function updateStandsInBatches(
+  flightKeys: string[],
+  standPosition: string | null,
+  chunkSize = BATCH_STAND_UPDATE_LIMIT,
+  submitBatch: (keys: string[], stand: string | null) => Promise<{ updated: number }> = api.updateStandsBatch,
+): Promise<FlightFieldBatchResult> {
+  return updateFlightFieldInBatches(flightKeys, standPosition, chunkSize, submitBatch);
+}
+
+/** Submit runway updates in chunks respecting the backend batch size limit. */
+export function updateRunwaysInBatches(
+  flightKeys: string[],
+  runway: string | null,
+  chunkSize = BATCH_STAND_UPDATE_LIMIT,
+  submitBatch: (keys: string[], nextRunway: string | null) => Promise<{ updated: number }> = api.updateRunwaysBatch,
+): Promise<FlightFieldBatchResult> {
+  return updateFlightFieldInBatches(flightKeys, runway, chunkSize, submitBatch);
 }
 
 

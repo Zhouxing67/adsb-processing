@@ -20,7 +20,7 @@ import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { InspectionStepper, InspectionSourceSwitch, MapRailFooter } from '@/components/ui/inspection-stepper';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { IconActionButton } from '@/components/ui/workbench-shell';
-import { formatFlightLabel, isParkingEdgeFeature } from '@/domain/features';
+import { extractGraphRunwayOptions, formatFlightLabel, isParkingEdgeFeature } from '@/domain/features';
 import type { LayerSettings } from '@/features/surface/Inspector';
 import { Inspector } from '@/features/surface/Inspector';
 import { FLOW_CORRIDOR_THRESHOLD } from '@/features/map/pathOverlay';
@@ -112,6 +112,10 @@ export function MapSelectionRail({
     }
     return [...refs].sort();
   }, [state.edges.features]);
+  const graphRunwayOptions = useMemo(
+    () => extractGraphRunwayOptions(state.edges.features),
+    [state.edges.features],
+  );
 
   const inspection = flightInspection;
   const { isolatedKey } = inspection;
@@ -234,6 +238,12 @@ export function MapSelectionRail({
                   standAssignActive={standAssign.active}
                   queuedForStand={standAssign.queuedKeys.has(key)}
                   standOptions={graphStandOptions}
+                  runwayOptions={graphRunwayOptions}
+                  currentRunway={
+                    inspection.source === 'table'
+                      ? (inspection.rows.find(row => row.item.flight_key === key)?.item.runway ?? null)
+                      : undefined
+                  }
                   setItemRef={mapFlightInspection.setItemRef}
                   onUpdateEntry={updateMapEntry}
                   onMatchFlight={flightKey => inspection.match(flightKey)}

@@ -8,6 +8,7 @@ import { IconActionButton } from '@/components/ui/workbench-shell';
 import { cn } from '@/lib/utils';
 import type { MatchStatus } from '@/api/types';
 import { BatchStandPopover } from './BatchStandPopover';
+import { BatchRunwayPopover } from './RunwayEditor';
 import { RouteImportPopover } from './RouteImportPopover';
 
 function MatchProgressStrip({ progress }: { progress: MatchStatus['progress'] | null }) {
@@ -52,6 +53,7 @@ interface FlightBulkBarProps {
   resultsDisabled: boolean;
   mutatingIssues: boolean;
   standOptions: string[];
+  runwayOptions: string[];
   addingProgress: { done: number; total: number } | null;
   tracking: boolean;
   onTogglePage(): void;
@@ -60,6 +62,7 @@ interface FlightBulkBarProps {
   onArchiveIssues(): void;
   onRemoveIssues(): void;
   onBatchSaveStand(standValue: string | null): Promise<void>;
+  onBatchSaveRunway(runway: string | null): Promise<void>;
   onAddSelectedToMap(): void;
   onCancelAddToMap(): void;
   onRequestSubmit(): void;
@@ -76,6 +79,7 @@ export function FlightBulkBar({
   resultsDisabled,
   mutatingIssues,
   standOptions,
+  runwayOptions,
   addingProgress,
   tracking,
   onTogglePage,
@@ -84,6 +88,7 @@ export function FlightBulkBar({
   onArchiveIssues,
   onRemoveIssues,
   onBatchSaveStand,
+  onBatchSaveRunway,
   onAddSelectedToMap,
   onCancelAddToMap,
   onRequestSubmit,
@@ -135,6 +140,12 @@ export function FlightBulkBar({
             disabled={tracking || selectionBlocked}
             standOptions={standOptions}
             onBatchSaveStand={onBatchSaveStand}
+          />
+          <BatchRunwayPopover
+            selectedCount={selectedCount}
+            disabled={tracking || selectionBlocked}
+            runwayOptions={runwayOptions}
+            onBatchSaveRunway={onBatchSaveRunway}
           />
           {reviewActions}
           <IconActionButton

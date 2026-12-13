@@ -22,6 +22,32 @@ export function isParkingEdgeFeature<T extends PointFeature | LineFeature>(
   return !isNodeFeature(feature) && 'properties' in feature && feature.properties.aeroway === 'parking_position';
 }
 
+export function isRunwayEdgeFeature<T extends PointFeature | LineFeature>(
+  feature: T,
+): feature is Extract<T, LineFeature> {
+  return !isNodeFeature(feature) && 'properties' in feature && feature.properties.aeroway === 'runway';
+}
+
+export function parseRunwayRefs(rawRef?: string | null): string[] {
+  return String(rawRef ?? '')
+    .toUpperCase()
+    .split('/')
+    .map(part => part.trim())
+    .filter(Boolean);
+}
+
+export function extractGraphRunwayOptions(
+  edges: ReadonlyArray<PointFeature | (LineFeature & { properties: { ref?: string | null } })>,
+): string[] {
+  const refs = new Set<string>();
+  for (const edge of edges) {
+    if (isRunwayEdgeFeature(edge)) {
+      for (const ref of parseRunwayRefs(edge.properties.ref)) refs.add(ref);
+    }
+  }
+  return [...refs].sort();
+}
+
 export function formatEdgeId(id: Pick<EdgeIdentity, 'u' | 'v' | 'key'>): string {
   return `${id.u}—${id.v}[${id.key}]`;
 }

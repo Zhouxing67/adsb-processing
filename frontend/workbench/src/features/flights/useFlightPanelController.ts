@@ -1,7 +1,7 @@
 import { formatFlightLabel } from '@/domain/features';
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useFlightFieldUpdateProcess } from './useFlightFieldUpdateProcess';
-import { standFieldUpdate } from './flightFieldUpdates';
+import { runwayFieldUpdate, standFieldUpdate } from './flightFieldUpdates';
 import { useRetainedFlightRows } from './useRetainedFlightRows';
 import { useTableMemory } from '@/features/shared/useTableMemory';
 import { api } from '@/api/client';
@@ -208,6 +208,19 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     if (keys.length) await saveManyStands(keys, standValue);
   }, [getSelected, saveManyStands]);
 
+  const runwayUpdate = useFlightFieldUpdateProcess(runwayFieldUpdate, {
+    onError: setError,
+    clearError: () => setError(''),
+    onPartialFailure: result => matchSelectionActions.removeSelection(result.completedKeys),
+  });
+  const saveRunway = runwayUpdate.saveOne;
+  const saveManyRunways = runwayUpdate.saveMany;
+  const batchSaveRunway = useCallback(async (runwayValue: string | null) => {
+    const keys = getSelected();
+    if (!keys) throw new Error('选择尚未校验');
+    if (keys.length) await saveManyRunways(keys, runwayValue);
+  }, [getSelected, saveManyRunways]);
+
   const requestSubmit = useCallback((requestedKeys?: string[], force = false) => {
     const keys = requestedKeys ?? getSelected();
     if (!keys?.length) return;
@@ -274,7 +287,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked: filteredSelection.checked, resultsDisabled: filteredSelection.resultsDisabled,
     mutatingIssues, mapLoader, toggleFiltered: filteredSelection.toggle,
     mutateIssues, addSelectedToMap, page, requestSubmit, loading,
-    sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand,
+    sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand, saveRunway, batchSaveRunway,
     handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
     pageSize, setPage, setPageSize, confirmDialog, setConfirmDialog,
     executeConfirm, selectionBlocked: filteredSelection.blocked, getSelected: filteredSelection.getSelected,

@@ -1,18 +1,27 @@
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { extractGraphRunwayOptions } from '@/domain/features';
+import { flightGeometryOptions } from '@/api/flightQueries';
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { RailFlightStandPopover } from '@/features/flights/RailFlightStandPopover';
 import { RailStandAssignPanel } from '@/features/flights/RailStandAssignPanel';
+import { BatchRunwayPopover, RailFlightRunwayPopover, RunwayEditorCell } from '@/features/flights/RunwayEditor';
 import { useFlightFieldUpdateProcess } from '@/features/flights/useFlightFieldUpdateProcess';
-import { standFieldUpdate } from '@/features/flights/flightFieldUpdates';
+import { runwayFieldUpdate, standFieldUpdate } from '@/features/flights/flightFieldUpdates';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { mapActions } from '@/state/map/mapActions';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
-import type { WorkbenchState } from '@/api/types';
+import type { FlightItem, WorkbenchState } from '@/api/types';
 
 export function FieldProcessHarness() {
   const [rejections, setRejections] = useState(0);
+  const [shortcutHits, setShortcutHits] = useState(0);
+  const [graphIndex, setGraphIndex] = useState(0);
+  const [tableRunway, setTableRunway] = useState<string | null>('01');
   const process = useFlightFieldUpdateProcess(standFieldUpdate);
+  const runwayProcess = useFlightFieldUpdateProcess(runwayFieldUpdate);
   const partial = useFlightFieldUpdateProcess({
     ...standFieldUpdate,
     updateMany: async (keys: string[]) => ({ updated: 1, completedKeys: keys.slice(0, 1), failedError: new Error('写入失败') }),
@@ -22,8 +31,57 @@ export function FieldProcessHarness() {
   const entries = useMapLayerStore(store => store.flightsLayer.entries);
   const isolated = useFlightInspectionStore(store => store.currentKey);
   const error = useStatusStore(store => store.error);
+  const geomQuery = useQuery(flightGeometryOptions('A'));
+
+  useKeyboardShortcuts([{
+    id: 'test-bg-shortcut',
+    chord: 'i',
+    scope: 'global',
+    handler: () => setShortcutHits(count => count + 1),
+  }]);
+
+  const graphEdges = graphIndex === 0
+    ? [
+        { geometry: { type: 'LineString' as const }, properties: { aeroway: 'runway', ref: '01/19' } },
+        { geometry: { type: 'LineString' as const }, properties: { aeroway: 'runway', ref: '18L/36R' } },
+      ]
+    : [
+        { geometry: { type: 'LineString' as const }, properties: { aeroway: 'runway', ref: '17L/35R' } },
+      ];
+  const runwayOptions = extractGraphRunwayOptions(graphEdges);
+  const sampleItem = {
+    flight_key: 'A',
+    flight_id: 'A',
+    runway: tableRunway,
+  } as unknown as FlightItem;
+
   return <>
     <RailFlightStandPopover flightKey="A" label="A" standOptions={['009', '010']} />
+    <RunwayEditorCell
+      item={sampleItem}
+      runwayOptions={runwayOptions}
+      onSave={async (key, next) => {
+        await runwayProcess.saveOne(key, next);
+        setTableRunway(next);
+      }}
+    />
+    <RailFlightRunwayPopover
+      flightKey="A"
+      label="A"
+      currentRunway={tableRunway}
+      runwayOptions={runwayOptions}
+    />
+    <BatchRunwayPopover
+      selectedCount={2}
+      disabled={false}
+      runwayOptions={runwayOptions}
+      onBatchSaveRunway={async next => {
+        await runwayProcess.saveMany(['A', 'B'], next);
+      }}
+    />
+    <button onClick={() => setGraphIndex(current => (current === 0 ? 1 : 0))}>switch graph</button>
+    <output data-testid="runway-match-status">{geomQuery.data?.match.status ?? 'none'}</output>
+    <output data-testid="shortcut-hits">{shortcutHits}</output>
     <button onClick={() => {
       void process.saveOne('D', '009').catch(() => setRejections(value => value + 1));
       void process.saveOne('D', '009').catch(() => setRejections(value => value + 1));

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol
 
-from sqlalchemy import Text, case, cast, func, tuple_, update
+from sqlalchemy import Text, case, cast, func, select, tuple_, update
 
 from db import ConnectionProvider, PostgresConnection
 
@@ -71,6 +71,63 @@ class StandRepository:
                 return len(updated_pks)
         except self._database.database_error as error:
             raise RuntimeError("机位批量更新事务失败") from error
+
+    def update_runway_batch(
+        self, pairs: Sequence[tuple[str, str]], runway: str | None
+    ) -> list[tuple[str, str]]:
+        deduped = list(dict.fromkeys(pairs))
+        if not deduped:
+            return []
+        for movement, _flight_id in deduped:
+            if movement not in ("departure", "arrival"):
+                raise ValueError(f"未知进出港方向不能修改跑道: {movement}")
+        runway_col_expr = case(
+            (FlightRow.movement == "departure", "org_runway"),
+            else_="dst_runway",
+        )
+        try:
+            with self._database.session(write=True) as session:
+                rows = session.execute(
+                    select(
+                        FlightRow.flight_pk,
+                        FlightRow.movement,
+                        FlightRow.flight_id,
+                        FlightRow.org_runway,
+                        FlightRow.dst_runway,
+                    )
+                    .where(tuple_(FlightRow.movement, FlightRow.flight_id).in_(deduped))
+                    .order_by(FlightRow.flight_pk)
+                    .with_for_update()
+                ).all()
+                if len(rows) != len(deduped):
+                    raise ValueError("部分航班在数据库中没有观测记录")
+                changed_pairs = [
+                    (row.movement, row.flight_id)
+                    for row in rows
+                    if (row.org_runway if row.movement == "departure" else row.dst_runway) != runway
+                ]
+                if not changed_pairs:
+                    return []
+                session.execute(
+                    update(FlightRow)
+                    .where(tuple_(FlightRow.movement, FlightRow.flight_id).in_(changed_pairs))
+                    .values(
+                        od_review=FlightRow.od_review.op("-")(cast("runway", Text)),
+                        org_runway=case(
+                            (FlightRow.movement == "departure", runway),
+                            else_=FlightRow.org_runway,
+                        ),
+                        dst_runway=case(
+                            (FlightRow.movement == "arrival", runway),
+                            else_=FlightRow.dst_runway,
+                        ),
+                        conflict_fields=FlightRow.conflict_fields.op("-")(runway_col_expr),
+                        updated_at=func.now(),
+                    )
+                )
+                return changed_pairs
+        except self._database.database_error as error:
+            raise RuntimeError("跑道批量更新事务失败") from error
 
 
 class FlightDatabase:

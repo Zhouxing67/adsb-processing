@@ -78,6 +78,9 @@ export const api = {
   updateStand: (key: string, stand_position: string | null) => request<void>(`/api/flights/${encodeURIComponent(key)}/stand`, json('PATCH', { stand_position })),
   updateStandsBatch: (flight_keys: string[], stand_position: string | null) =>
     request<Api['schemas']['BatchUpdateStandResponse']>('/api/flights/stands/batch', json('PATCH', { flight_keys, stand_position })),
+  updateRunway: (key: string, runway: string | null) => request<void>(`/api/flights/${encodeURIComponent(key)}/runway`, json('PATCH', { runway })),
+  updateRunwaysBatch: (flight_keys: string[], runway: string | null) =>
+    request<Api['schemas']['BatchUpdateRunwayResponse']>('/api/flights/runways/batch', json('PATCH', { flight_keys, runway })),
   previewOD: (flight_keys: string[]) =>
     request<Record<string, Api['schemas']['ODCandidate'][]>>('/api/od-review/preview', json('POST', { flight_keys })),
   reviewOD: (body: Api['schemas']['ODReviewRequest']) =>

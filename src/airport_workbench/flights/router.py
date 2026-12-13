@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
@@ -11,6 +12,8 @@ from pydantic import BaseModel, Field, field_validator
 from ..shared.errors import ActiveMatchConflict, CataloguePageOutOfRange, ErrorResponse
 from ..shared.schemas import normalize_optional_code
 from .schemas import (
+    BatchUpdateRunwayRequest,
+    BatchUpdateRunwayResponse,
     BatchUpdateStandRequest,
     BatchUpdateStandResponse,
     FlightCatalogueRequest,
@@ -39,6 +42,15 @@ class UpdateStandRequest(BaseModel):
     @field_validator("stand_position")
     @classmethod
     def _clean_stand(cls, value: str | None) -> str | None:
+        return normalize_optional_code(value)
+
+
+class UpdateRunwayRequest(BaseModel):
+    runway: str | None
+
+    @field_validator("runway")
+    @classmethod
+    def _clean_runway(cls, value: str | None) -> str | None:
         return normalize_optional_code(value)
 
 
@@ -120,17 +132,13 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
         except KeyError as error:
             raise HTTPException(404, "未知 flight_key") from error
 
-    @router.patch(
-        "/api/flights/stands/batch",
-        responses={409: {"model": ErrorResponse, "description": "Flight matching in progress"}},
-    )
-    def update_stands_batch(item: BatchUpdateStandRequest) -> BatchUpdateStandResponse:
+    def _run_od_field_update[T](
+        action: Callable[[], T], *, not_found_message: str | None = None
+    ) -> T:
         try:
-            return BatchUpdateStandResponse.model_validate(
-                flight_workbench.update_stands_batch(item.flight_keys, item.stand_position)
-            )
+            return action()
         except KeyError as error:
-            raise HTTPException(404, str(error)) from error
+            raise HTTPException(404, not_found_message or str(error)) from error
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         except ActiveMatchConflict as error:
@@ -142,25 +150,50 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
             raise HTTPException(503, str(error)) from error
 
     @router.patch(
+        "/api/flights/stands/batch",
+        responses={409: {"model": ErrorResponse, "description": "Flight matching in progress"}},
+    )
+    def update_stands_batch(item: BatchUpdateStandRequest) -> BatchUpdateStandResponse:
+        return _run_od_field_update(
+            lambda: BatchUpdateStandResponse.model_validate(
+                flight_workbench.update_stands_batch(item.flight_keys, item.stand_position)
+            )
+        )
+
+    @router.patch(
         "/api/flights/{flight_key}/stand",
         status_code=204,
         response_class=Response,
         responses={409: {"model": ErrorResponse, "description": "Flight matching in progress"}},
     )
     def update_stand(flight_key: str, item: UpdateStandRequest) -> None:
-        try:
-            flight_workbench.update_stand(flight_key, item.stand_position)
-        except KeyError as error:
-            raise HTTPException(404, "未知 flight_key") from error
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-        except ActiveMatchConflict as error:
-            raise HTTPException(
-                409,
-                {"code": "active_match_conflict", "message": str(error)},
-            ) from error
-        except RuntimeError as error:
-            raise HTTPException(503, str(error)) from error
+        _run_od_field_update(
+            lambda: flight_workbench.update_stand(flight_key, item.stand_position),
+            not_found_message="未知 flight_key",
+        )
+
+    @router.patch(
+        "/api/flights/runways/batch",
+        responses={409: {"model": ErrorResponse, "description": "Flight matching in progress"}},
+    )
+    def update_runways_batch(item: BatchUpdateRunwayRequest) -> BatchUpdateRunwayResponse:
+        return _run_od_field_update(
+            lambda: BatchUpdateRunwayResponse.model_validate(
+                flight_workbench.update_runways_batch(item.flight_keys, item.runway)
+            )
+        )
+
+    @router.patch(
+        "/api/flights/{flight_key}/runway",
+        status_code=204,
+        response_class=Response,
+        responses={409: {"model": ErrorResponse, "description": "Flight matching in progress"}},
+    )
+    def update_runway(flight_key: str, item: UpdateRunwayRequest) -> None:
+        _run_od_field_update(
+            lambda: flight_workbench.update_runway(flight_key, item.runway),
+            not_found_message="未知 flight_key",
+        )
 
     def edit_observation(
         flight_key: str,

@@ -1,6 +1,6 @@
 # 航班字段修改流程
 
-`useFlightFieldUpdateProcess` 是手动修改航班字段的应用层入口。目前表格单条/批量机位编辑、地图侧栏单条编辑和机位巡检队列均使用它。候选采纳保持独立，因为其证据校验、撤销及保留匹配结果的语义不同。
+`useFlightFieldUpdateProcess` 是手动修改航班字段的应用层入口。目前表格单条/批量机位与跑道编辑、地图侧栏单条编辑和机位巡检队列均使用它。候选采纳保持独立，因为其证据校验、撤销及保留匹配结果的语义不同。
 
 ## 新增字段
 
@@ -27,10 +27,10 @@
 
 写入成功后的刷新或界面回调失败会返回 `refreshError`，提示已保存但需刷新，不把它当成数据库写入失败。`FlightFieldUpdateFailure.result` 提供成功和失败 keys，供部分失败重试使用。单条 `updateOne` 失败同样包装为 `FlightFieldUpdateFailure`，其 `completedKeys` 为 `[]`，`failedKeys` 为本次去重后的 keys，且不触发提交回调或刷新。部分写入失败且成功部分的刷新也失败时，Hook 在同一错误提示中同时展示写入失败和“已保存部分刷新失败”，编辑器保留输入。Hook 还会立即拦截同一实例的重复提交。
 
-机位编辑器直接传递原始输入给 `standFieldUpdate.normalize`，不重复执行 trim 或空值转换。
+机位编辑器直接传递原始输入给 `standFieldUpdate.normalize`，跑道编辑器共用 `runwayFieldUpdate`（后端按当前机场图单向跑道编号校验，且对无变化写入跳过更新与匹配失效）。
 
 ## 后端与验证
 
-后端仍负责在事务内完成字段写入、审校清理和匹配失效；前端 process 不替代事务，也不新增跑道接口。
+后端仍负责在事务内完成字段写入、审校清理、冲突清理和匹配失效；前端 process 不替代事务。
 
 公共流程单元测试位于 `frontend/workbench/tests/flight-field-update.test.mjs`。新增字段应补充自身校验、接口与事务测试，公共失败处理不需要再次复制实现。

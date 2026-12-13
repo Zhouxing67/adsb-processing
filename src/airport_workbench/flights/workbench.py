@@ -11,7 +11,7 @@ from math import ceil
 from typing import Any, Literal, Sequence
 from zoneinfo import ZoneInfo
 
-from airport_surface import AirportGraph
+from airport_surface import AirportGraph, extract_airport_od
 from flight import Flight
 from flight.catalogue import (
     STAND_COLUMNS,
@@ -168,6 +168,12 @@ class FlightWorkbench:
         self.dataset_min_date: str | None = stats["dataset_min_date"]
         self.dataset_max_date: str | None = stats["dataset_max_date"]
         self._graph_stand_options: list[str] = sorted(self.airport_graph.stand_to_edges)
+        self._graph_runway_options: list[str] = [
+            record.ref
+            for record in extract_airport_od(self.airport_graph)
+            if record.type == "runway"
+        ]
+        self._graph_runway_set: frozenset[str] = frozenset(self._graph_runway_options)
 
         self.match_tasks = FlightMatchTasks(
             airport_graph=self.airport_graph,
@@ -275,10 +281,9 @@ class FlightWorkbench:
             self.dataset_min_date = stats["dataset_min_date"]
             self.dataset_max_date = stats["dataset_max_date"]
 
-    def update_stand(self, key: str, stand: str | None) -> None:
-        self.update_stands_batch([key], stand)
-
-    def update_stands_batch(self, flight_keys: Sequence[str], stand: str | None) -> dict[str, int]:
+    def _resolve_od_update_targets(
+        self, flight_keys: Sequence[str]
+    ) -> tuple[list[str], list[tuple[str, str]]]:
         deduped = list(dict.fromkeys(flight_keys))
         if not deduped:
             raise ValueError("flight_keys 不能为空")
@@ -287,13 +292,35 @@ class FlightWorkbench:
         if missing:
             raise KeyError(f"未知 flight_key: {missing[0]}")
         pairs = [(resolved[key].movement_type, resolved[key].flight_id) for key in deduped]
+        return deduped, pairs
+
+    def _assert_not_actively_matching(self, keys: Sequence[str], field_label: str) -> None:
+        for key in keys:
+            if self.match_tasks.is_active(key):
+                raise ActiveMatchConflict(
+                    f"所选航班包含正在匹配中的记录，请等待匹配完成后再修改{field_label}"
+                )
+
+    def _validate_runway_value(self, runway: str | None) -> str | None:
+        if runway is None:
+            return None
+        cleaned = runway.strip().upper()
+        if not cleaned:
+            return None
+        if "/" in cleaned:
+            raise ValueError(f"不能写入未确定方向的组合跑道编号: {cleaned}")
+        if cleaned not in self._graph_runway_set:
+            raise ValueError(f"当前机场图不存在跑道编号: {cleaned}")
+        return cleaned
+
+    def update_stand(self, key: str, stand: str | None) -> None:
+        self.update_stands_batch([key], stand)
+
+    def update_stands_batch(self, flight_keys: Sequence[str], stand: str | None) -> dict[str, int]:
+        deduped, pairs = self._resolve_od_update_targets(flight_keys)
         graph_id = self.match_tasks.graph_id
         with self.lock:
-            for key in deduped:
-                if self.match_tasks.is_active(key):
-                    raise ActiveMatchConflict(
-                        "所选航班包含正在匹配中的记录，请等待匹配完成后再修改机位"
-                    )
+            self._assert_not_actively_matching(deduped, "机位")
             try:
                 with self.flight_database.postgres.transaction() as tx:
                     updated = StandRepository(tx).update_batch(pairs, stand)
@@ -301,6 +328,26 @@ class FlightWorkbench:
             except self.flight_database.database_error as error:
                 raise RuntimeError("机位批量更新事务失败") from error
         return {"updated": updated}
+
+    def update_runway(self, key: str, runway: str | None) -> None:
+        self.update_runways_batch([key], runway)
+
+    def update_runways_batch(
+        self, flight_keys: Sequence[str], runway: str | None
+    ) -> dict[str, int]:
+        normalized = self._validate_runway_value(runway)
+        deduped, pairs = self._resolve_od_update_targets(flight_keys)
+        graph_id = self.match_tasks.graph_id
+        with self.lock:
+            self._assert_not_actively_matching(deduped, "跑道")
+            try:
+                with self.flight_database.postgres.transaction() as tx:
+                    changed_pairs = StandRepository(tx).update_runway_batch(pairs, normalized)
+                    if changed_pairs:
+                        FlightMatchResultRepository(tx).delete_many(graph_id, changed_pairs)
+            except self.flight_database.database_error as error:
+                raise RuntimeError("跑道批量更新事务失败") from error
+        return {"updated": len(changed_pairs)}
 
     def _match_status_filter(self, filters: FlightFilter) -> FlightMatchStatusFilter | None:
         """Build the persisted match filter after compatibility validation."""
@@ -382,6 +429,7 @@ class FlightWorkbench:
             "stand_options": stand_options,
             "graph_stand_options": list(self._graph_stand_options),
             "runway_options": runway_options,
+            "graph_runway_options": list(self._graph_runway_options),
             "issue_count": issue_count,
             "total": total,
             "total_pages": total_pages,

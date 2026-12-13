@@ -15,6 +15,7 @@ import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { Eye, FileText, Flag, ArrowClockwise as Route, PushPin, PushPinSlash } from '@phosphor-icons/react';
 import { memo } from 'react';
 import { RailFlightStandPopover } from './RailFlightStandPopover';
+import { RailFlightRunwayPopover } from './RunwayEditor';
 
 interface MapFlightRailItemProps {
   flightKey: string;
@@ -35,6 +36,8 @@ interface MapFlightRailItemProps {
   standAssignActive: boolean;
   queuedForStand: boolean;
   standOptions: string[];
+  runwayOptions: string[];
+  currentRunway?: string | null;
   setItemRef(key: string, element: HTMLDivElement | null): void;
   onUpdateEntry(key: string, patch: Partial<MapFlightEntry>): void;
   onMatchFlight(key: string, label: string): void;
@@ -56,6 +59,8 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
   standAssignActive,
   queuedForStand,
   standOptions,
+  runwayOptions,
+  currentRunway,
   setItemRef,
   onUpdateEntry,
   onMatchFlight,
@@ -244,6 +249,12 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             flightKey={flightKey}
             label={entry.label}
             standOptions={standOptions}
+          />
+          <RailFlightRunwayPopover
+            flightKey={flightKey}
+            label={entry.label}
+            currentRunway={currentRunway}
+            runwayOptions={runwayOptions}
           />
           <IconActionButton inline
             size="icon-xs"

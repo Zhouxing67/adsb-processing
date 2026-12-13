@@ -242,6 +242,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flights/runways/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Runways Batch */
+        patch: operations["update_runways_batch_api_flights_runways_batch_patch"];
+        trace?: never;
+    };
     "/api/flights/stands/batch": {
         parameters: {
             query?: never;
@@ -325,6 +342,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/flights/{flight_key}/runway": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Runway */
+        patch: operations["update_runway_api_flights__flight_key__runway_patch"];
         trace?: never;
     };
     "/api/flights/{flight_key}/stand": {
@@ -884,6 +918,18 @@ export interface components {
             status: string | null;
             /** Updated Count */
             updated_count: number;
+        };
+        /** BatchUpdateRunwayRequest */
+        BatchUpdateRunwayRequest: {
+            /** Flight Keys */
+            flight_keys: string[];
+            /** Runway */
+            runway: string | null;
+        };
+        /** BatchUpdateRunwayResponse */
+        BatchUpdateRunwayResponse: {
+            /** Updated */
+            updated: number;
         };
         /** BatchUpdateStandRequest */
         BatchUpdateStandRequest: {
@@ -1484,6 +1530,8 @@ export interface components {
             dataset_min_date?: string | null;
             /** Graph Id */
             graph_id: string;
+            /** Graph Runway Options */
+            graph_runway_options?: string[];
             /** Graph Stand Options */
             graph_stand_options?: string[];
             /**
@@ -2404,6 +2452,11 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** UpdateRunwayRequest */
+        UpdateRunwayRequest: {
+            /** Runway */
+            runway: string | null;
+        };
         /** UpdateStandRequest */
         UpdateStandRequest: {
             /** Stand Position */
@@ -3101,6 +3154,57 @@ export interface operations {
             };
         };
     };
+    update_runways_batch_api_flights_runways_batch_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchUpdateRunwayRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchUpdateRunwayResponse"];
+                };
+            };
+            /** @description Flight matching in progress */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     update_stands_batch_api_flights_stands_batch_patch: {
         parameters: {
             query?: never;
@@ -3295,6 +3399,57 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MoveObservationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Flight matching in progress */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_runway_api_flights__flight_key__runway_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flight_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRunwayRequest"];
             };
         };
         responses: {

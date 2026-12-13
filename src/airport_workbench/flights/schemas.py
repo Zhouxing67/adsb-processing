@@ -151,6 +151,7 @@ class FlightCatalogueResponse(ApiModel):
     stand_options: list[str]
     graph_stand_options: list[str] = Field(default_factory=list)
     runway_options: list[str] = Field(default_factory=list)
+    graph_runway_options: list[str] = Field(default_factory=list)
     issue_count: int = 0
     total: int
     total_pages: int
@@ -191,6 +192,20 @@ class BatchUpdateStandRequest(ApiModel):
 
 
 class BatchUpdateStandResponse(ApiModel):
+    updated: int
+
+
+class BatchUpdateRunwayRequest(ApiModel):
+    flight_keys: list[str] = Field(min_length=1, max_length=5000)
+    runway: str | None
+
+    @field_validator("runway")
+    @classmethod
+    def _clean_runway(cls, value: str | None) -> str | None:
+        return normalize_optional_code(value)
+
+
+class BatchUpdateRunwayResponse(ApiModel):
     updated: int
 
 

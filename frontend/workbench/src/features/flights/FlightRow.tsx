@@ -11,6 +11,7 @@ import { TableActionCell, TableActions, TableCell, TableCellStack, TableSecondar
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { MATCH_FAILURE_TYPE_LABELS, MATCH_CONFLICT_LABELS, MOVEMENT_LABELS as movementLabels } from '@/domain/palette';
 import { StandEditorCell } from './StandEditorCell';
+import { RunwayEditorCell } from './RunwayEditor';
 
 
 interface FlightRowProps {
@@ -23,8 +24,10 @@ interface FlightRowProps {
   onMap: boolean;
   isInspecting: boolean;
   standOptions: string[];
+  runwayOptions: string[];
   onToggleMatch(key: string, checked: boolean): void;
   onSaveStand(flightKey: string, standValue: string | null): Promise<void>;
+  onSaveRunway(flightKey: string, runway: string | null): Promise<void>;
   onOpenDetail(flightKey: string): void;
   onToggleMap(item: FlightItem): void;
   onFocusFlight(flightKey: string): void;
@@ -42,8 +45,10 @@ export const FlightRow = memo(function FlightRow({
   onMap,
   isInspecting,
   standOptions,
+  runwayOptions,
   onToggleMatch,
   onSaveStand,
+  onSaveRunway,
   onOpenDetail,
   onToggleMap,
   onFocusFlight,
@@ -86,7 +91,7 @@ export const FlightRow = memo(function FlightRow({
       </TableCell>
       <TableCell kind="identifier">
         <TableCellStack>
-          <span>{item.runway || <span className="text-muted-foreground">—</span>}</span>
+          <RunwayEditorCell item={item} runwayOptions={runwayOptions} onSave={onSaveRunway} />
           {candidateLabel('runway')}
         </TableCellStack>
       </TableCell>

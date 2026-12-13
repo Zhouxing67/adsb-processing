@@ -32,7 +32,7 @@ export const FlightPanel = memo(function FlightPanel({
     applyFilters, resetFilters, matchSelection, allPageSelected, allResultsChecked,
     mutatingIssues, mapLoader, toggleFiltered,
     mutateIssues, addSelectedToMap, requestSubmit, loading,
-    sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand,
+    sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand, saveRunway, batchSaveRunway,
     handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
     pageSize, setPage, setPageSize, confirmDialog, setConfirmDialog,
     executeConfirm, selectionBlocked, getSelected,
@@ -48,6 +48,7 @@ export const FlightPanel = memo(function FlightPanel({
   const editableStandOptions = catalogue?.graph_stand_options?.length
     ? catalogue.graph_stand_options
     : (catalogue?.stand_options ?? []);
+  const editableRunwayOptions = catalogue?.graph_runway_options ?? [];
   const toggleSelectPage = () => {
     const keys = (catalogue?.items ?? []).map(item => item.flight_key);
     if (!keys.length) return;
@@ -93,6 +94,7 @@ export const FlightPanel = memo(function FlightPanel({
         allResultsChecked={allResultsChecked}
         mutatingIssues={mutatingIssues}
         standOptions={editableStandOptions}
+        runwayOptions={editableRunwayOptions}
         addingProgress={mapLoader.addingProgress}
         tracking={tracking}
         progress={progress}
@@ -104,6 +106,7 @@ export const FlightPanel = memo(function FlightPanel({
         onArchiveIssues={() => void mutateIssues('add')}
         onRemoveIssues={() => void mutateIssues('remove')}
         onBatchSaveStand={batchSaveStand}
+        onBatchSaveRunway={batchSaveRunway}
         onAddSelectedToMap={addSelectedToMap}
         onCancelAddToMap={mapLoader.cancel}
         onRequestSubmit={() => requestSubmit()}
@@ -156,8 +159,10 @@ export const FlightPanel = memo(function FlightPanel({
                 onInspect={inspection ? key => inspection.source === 'table' ? inspection.select(key) : inspection.start(key) : undefined}
                 inspectionActive={Boolean(inspection)}
                 standOptions={editableStandOptions}
+                runwayOptions={editableRunwayOptions}
                 onToggleMatch={handleToggleMatch}
                 onSaveStand={saveStand}
+                onSaveRunway={saveRunway}
                 onOpenDetail={handleOpenDetailRow}
                 onToggleMap={handleToggleMapRow}
                 onFocusFlight={handleFocusFlightRow}
