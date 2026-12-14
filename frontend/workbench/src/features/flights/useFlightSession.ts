@@ -22,12 +22,10 @@ export function useFlightSession() {
   const currentKey = useFlightInspectionStore(store => store.currentKey);
   const [detailOpen, setDetailOpen] = useState(false);
   const detailKey = detailOpen ? currentKey : null;
-  const observationFocus = useObservationStore(store => store.focusSequence);
-  useEffect(() => { if (observationFocus) setDetailOpen(true); }, [observationFocus]);
   useKeyboardShortcuts([shortcut('observationNumbers', () => useObservationStore.setState(state => ({ showNumbers: !state.showNumbers })))],
     { enabled: Boolean(currentKey), contexts: ['map', 'observations'] });
   useEffect(() => {
-    useObservationStore.setState({ flightKey: currentKey, selectedId: null, targetIndex: null, busy: false, focusSequence: 0 });
+    useObservationStore.setState({ selectedId: null, targetIndex: null, busy: false, focusSequence: 0 });
   }, [currentKey]);
   const detailRequestRef = useRef(0);
   useEffect(() => () => { detailRequestRef.current += 1; }, []);
@@ -90,6 +88,7 @@ export function useFlightSession() {
 
   return {
     detailKey,
+    openObservationDetail: () => setDetailOpen(true),
     closeFlightDetail: () => {
       detailRequestRef.current += 1;
       setDetailOpen(false);

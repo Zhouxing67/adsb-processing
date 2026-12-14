@@ -5,7 +5,6 @@ import { SearchPanel } from '@/features/surface/SearchPanel';
 import { MapToolbar } from '@/features/layout/MapToolbar';
 import { findFlightsByEndpointBounds } from '@/features/flights/standBoxSelect';
 import { useObservationLayers } from '@/features/map/useObservationLayers';
-import { selectObservation } from '@/state/map/useObservationStore';
 import { isParkingEdgeFeature } from '@/domain/features';
 import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { standAssignActions, useStandAssignStore } from '@/state/flights/useStandAssignStore';
@@ -30,9 +29,10 @@ interface FlightMapPaneProps {
   onToggleZoomLocked(): void;
   onToggleSpreadRoutes(): void;
   onOpenLeftRail(): void;
+  onSelectObservation(id: string): void;
 }
 export function FlightMapPane({ active, state, layers, zoomLocked, topology, highlightOverlays,
-  onToggleZoomLocked, onToggleSpreadRoutes, onOpenLeftRail }: FlightMapPaneProps) {
+  onToggleZoomLocked, onToggleSpreadRoutes, onOpenLeftRail, onSelectObservation }: FlightMapPaneProps) {
   const selectedFeature = useSurfaceBrowseStore(store => store.selected);
   const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const focusFeatureRequest = useSurfaceBrowseStore(store => store.focusFeatureRequest);
@@ -52,7 +52,7 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
     showIntermediateNodes: layers.intermediateNodes || topologyOpen,
     spreadRoutes: layers.spreadRoutes, colorByCluster: layers.colorByCluster,
     zoomLocked, highlightOverlays, suppressIncidentHighlight: Boolean(topology.mapHighlight.suppressIncident),
-    observation, railHoveredTarget, selectedComparisonKey, onObservationClick: id => selectObservation(id, true),
+    observation, railHoveredTarget, selectedComparisonKey, onObservationClick: onSelectObservation,
     boxSelectEnabled: standAssignActive && boxSelectActive, boxSelectSticky: true,
     onFeature: feature => {
       if (topology.pickAngleEdge(feature)) return;

@@ -1,6 +1,7 @@
 import { api } from '@/api/client';
 import { invalidateAfterObservationUpdate } from '@/api/flightQueries';
 import type { FlightDetail } from '@/api/types';
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { selectObservation, useObservationStore } from '@/state/map/useObservationStore';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -12,15 +13,18 @@ type ObservationAction = { kind: 'delete'; id: string } | {
 
 export function useObservationEditor(flightKey: string, current: FlightDetail | undefined) {
   const client = useQueryClient();
-  const selected = useObservationStore(store => store.flightKey === flightKey ? store.selectedId : null);
-  const targetIndex = useObservationStore(store => store.flightKey === flightKey ? store.targetIndex : null);
+  const isCurrentFlight = useFlightInspectionStore(store => store.currentKey === flightKey);
+  const selectedId = useObservationStore(store => store.selectedId);
+  const storedTargetIndex = useObservationStore(store => store.targetIndex);
+  const selected = isCurrentFlight ? selectedId : null;
+  const targetIndex = isCurrentFlight ? storedTargetIndex : null;
   useEffect(() => () => { useObservationStore.setState({ targetIndex: null }); }, [flightKey]);
   const observations = current?.observations ?? [];
   const originalIndex = observations.findIndex(row => row.observation_id === selected);
   const dirty = targetIndex !== null && targetIndex !== originalIndex;
   const rows = previewObservationOrder(observations, selected, targetIndex);
   const setBusy = (busy: boolean) => {
-    if (useObservationStore.getState().flightKey === flightKey) useObservationStore.setState({ busy });
+    if (useFlightInspectionStore.getState().currentKey === flightKey) useObservationStore.setState({ busy });
   };
   const refresh = useMutation({
     mutationFn: () => invalidateAfterObservationUpdate(client, flightKey),
@@ -41,11 +45,11 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
       }
     },
     onSuccess: async (_, action) => {
-      if (useObservationStore.getState().flightKey === flightKey && action.kind === 'delete') {
+      if (useFlightInspectionStore.getState().currentKey === flightKey && action.kind === 'delete') {
         useObservationStore.setState({ selectedId: null, targetIndex: null });
       }
       await refresh.mutateAsync().catch(() => undefined);
-      if (useObservationStore.getState().flightKey === flightKey) useObservationStore.setState({ targetIndex: null });
+      if (useFlightInspectionStore.getState().currentKey === flightKey) useObservationStore.setState({ targetIndex: null });
     },
   });
   return {

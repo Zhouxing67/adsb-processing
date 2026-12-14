@@ -1,6 +1,6 @@
 import { useFlightMapProjection } from '@/features/flights/FlightWorkspace';
 import { useRouteMapProjection } from '@/features/routes/RouteWorkspace';
-import { useMapCategoryProjection } from '@/features/map/useMapCategoryProjection';
+import { mapCategoryVisibility, useMapViewStore } from '@/state/flights/useMapViewStore';
 import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import type { MapFlightEntry, MapRouteEntry, RouteComparisonTrajectory } from '@/api/types';
 
@@ -13,20 +13,20 @@ export function useWorkspaceMapProjection() {
   const flight = useFlightMapProjection();
   const route = useRouteMapProjection();
   const comparison = useRouteComparison();
-  const category = useMapCategoryProjection(
-    flight?.visibleEntries ?? EMPTY_FLIGHTS,
-    route?.visibleEntries ?? EMPTY_ROUTES,
-    (route?.visible ?? true) ? comparison.trajectories : EMPTY_COMPARISONS,
-  );
+  const category = useMapViewStore(store => store.category);
+  const onlyCurrentCategory = useMapViewStore(store => store.onlyCurrentCategory);
+  const visible = mapCategoryVisibility(category, onlyCurrentCategory);
   return {
-    flights: category.flights, routes: category.routes, comparisonTrajectories: category.comparisons,
+    flights: visible.flights ? (flight?.visibleEntries ?? EMPTY_FLIGHTS) : EMPTY_FLIGHTS,
+    routes: visible.routes ? (route?.visibleEntries ?? EMPTY_ROUTES) : EMPTY_ROUTES,
+    comparisonTrajectories: visible.routes && (route?.visible ?? true) ? comparison.trajectories : EMPTY_COMPARISONS,
     flightFocusEntries: flight?.entries ?? EMPTY_FLIGHTS,
     routeFocusEntries: route?.entries ?? EMPTY_ROUTES,
     focusFlightRequest: flight?.focusRequest,
     focusRouteRequest: route?.focusRequest,
     fitMapVersion: flight?.fitVersion ?? 0,
     fitRoutesVersion: route?.fitVersion ?? 0,
-    flightFocusEnabled: category.flightFocusEnabled && (flight?.visible ?? true),
-    routeFocusEnabled: category.routeFocusEnabled && (route?.visible ?? true),
+    flightFocusEnabled: visible.flights && (flight?.visible ?? true),
+    routeFocusEnabled: visible.routes && (route?.visible ?? true),
   };
 }

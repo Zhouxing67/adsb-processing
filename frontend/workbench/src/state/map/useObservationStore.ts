@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 
 interface ObservationState {
-  flightKey: string | null;
   selectedId: string | null;
   targetIndex: number | null;
   busy: boolean;
@@ -10,7 +9,7 @@ interface ObservationState {
 }
 
 export const useObservationStore = create<ObservationState>(() => ({
-  flightKey: null, selectedId: null, targetIndex: null, busy: false, focusSequence: 0, showNumbers: false,
+  selectedId: null, targetIndex: null, busy: false, focusSequence: 0, showNumbers: false,
 }));
 
 export function selectObservation(id: string, focusTable = false) {

@@ -1,5 +1,5 @@
 import { useFlightWorkspaceLayout } from './useWorkspaceLayout';
-import { useObservationStore } from '@/state/map/useObservationStore';
+import { selectObservation } from '@/state/map/useObservationStore';
 import { useEffect, useMemo } from 'react';
 import { globalShortcutRegistry } from '@/components/ui/keyboard-shortcuts-core';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
@@ -40,9 +40,6 @@ export function FlightWorkspace() {
     routeInspectionActions.setPanel({ panel: 'coverageOpen', value: false });
     routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false });
   });
-  const observationFocus = useObservationStore(store => store.focusSequence);
-  const openObservation = layout.openObservation;
-  useEffect(() => { if (observationFocus) openObservation(); }, [observationFocus, openObservation]);
   useEffect(() => { globalShortcutRegistry.setContext(currentView); }, [currentView]);
   const inspectingFlights = useFlightInspectionStore(store => store.active);
   const inspectingRoutes = useRouteTableInspectionStore(store => store.active);
@@ -66,7 +63,8 @@ export function FlightWorkspace() {
     zoomLocked={layout.zoomLocked} topology={topology} highlightOverlays={highlightOverlays}
     onToggleZoomLocked={() => layout.setZoomLocked(value => !value)}
     onToggleSpreadRoutes={() => layout.setLayers(value => ({ ...value, spreadRoutes: !value.spreadRoutes }))}
-    onOpenLeftRail={() => layout.setLeftOpen(true)} />;
+    onOpenLeftRail={() => layout.setLeftOpen(true)}
+    onSelectObservation={id => { selectObservation(id, true); session.openObservationDetail(); layout.openObservation(); }} />;
   const renderFlights = (active: boolean) => <FlightPanel progress={session.progress} active={active} />;
   const renderPane = (view: MainView) => {
     if (view === 'map') return renderMap(true);
