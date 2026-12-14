@@ -22,6 +22,7 @@ import {
   MATCH_CONFLICT_LABELS,
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
   MATCH_STATUS_LABELS as statusLabels,
+  ROUTE_LIBRARY_FILTER_LABELS,
 } from '@/domain/palette';
 import { toFlightDraft, validateFlightDraft } from './flightFilterHelpers';
 
@@ -52,7 +53,7 @@ export interface DraftFilters {
   start: string;
   end: string;
   issues: boolean;
-  rejectedRoutes: boolean;
+  routeLibraryStatus: FlightFilters['routeLibraryStatus'];
   invalidStand: boolean;
 }
 
@@ -412,15 +413,31 @@ export const FlightFilterBar = memo(function FlightFilterBar({
               </Label>
             )}
 
-            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
-              <Checkbox
-                checked={draft.rejectedRoutes}
-                onCheckedChange={checked => {
-                  setDraft(current => ({ ...current, rejectedRoutes: checked === true }));
-                }}
-              />
-              <span>关联路径已拒绝</span>
-            </Label>
+            <div className="space-y-1">
+              <span className="text-xs text-muted-foreground">路径库状态</span>
+              <Select
+                value={draft.routeLibraryStatus || ALL_VALUE}
+                onValueChange={value =>
+                  setDraft(current => ({
+                    ...current,
+                    routeLibraryStatus:
+                      value === ALL_VALUE ? '' : (value as keyof typeof ROUTE_LIBRARY_FILTER_LABELS),
+                  }))
+                }
+              >
+                <SelectTrigger aria-label="路径库状态" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>不限</SelectItem>
+                  {Object.entries(ROUTE_LIBRARY_FILTER_LABELS).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
             <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
               <Checkbox

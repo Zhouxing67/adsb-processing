@@ -976,7 +976,9 @@ def test_batch_loading_is_read_only_and_load_failure_settles_task(monkeypatch):
 
 @pytest.mark.parametrize("criteria", [
     {"status": "success", "failure_type": "missing_od"},
-    {"status": "failed", "rejected_routes_only": True},
+    {"status": "failed", "route_library_status": "rejected"},
+    {"status": "unmatched", "route_library_status": "not_rejected"},
+    {"failure_type": "missing_od", "route_library_status": "unimported"},
     {"status": "unmatched", "route_id": "R1"},
     {"failure_type": "missing_od", "route_id": "R1"},
     {"status": "unmatched", "conflict_type": "any"},
@@ -989,7 +991,10 @@ def test_contradictory_flight_filters_are_rejected(criteria):
 @pytest.mark.parametrize("criteria", [
     {"status": "failed", "failure_type": "missing_od"},
     {"failure_type": "missing_od"},
-    {"status": "success", "rejected_routes_only": True},
+    {"status": "success", "route_library_status": "rejected"},
+    {"status": "success", "route_library_status": "not_rejected"},
+    {"route_library_status": "unimported"},
+    {"route_library_status": "imported"},
     {"status": "success", "conflict_type": "both"},
     {"status": "failed", "conflict_type": "any"},
     {"issues_only": True, "status": "unmatched"},

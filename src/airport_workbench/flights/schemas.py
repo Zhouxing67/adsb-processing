@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import Field, JsonValue, field_validator
 
+from flight.catalogue import RouteLibraryFilterStatus
 from path_map import MatchDiagnostics
 
 from ..shared.schemas import (
@@ -53,7 +54,7 @@ class FlightFilterRequest(ApiModel):
     start_date: date | None = None
     end_date: date | None = None
     issues_only: bool = False
-    rejected_routes_only: bool = False
+    route_library_status: RouteLibraryFilterStatus | None = None
     invalid_stand_only: bool = False
 
     @field_validator("q")

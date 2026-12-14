@@ -5636,12 +5636,24 @@
           },
           {
             "in": "query",
-            "name": "rejected_routes_only",
+            "name": "route_library_status",
             "required": false,
             "schema": {
-              "default": false,
-              "title": "Rejected Routes Only",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "enum": [
+                    "unimported",
+                    "imported",
+                    "not_rejected",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Route Library Status"
             }
           },
           {
@@ -5889,12 +5901,24 @@
           },
           {
             "in": "query",
-            "name": "rejected_routes_only",
+            "name": "route_library_status",
             "required": false,
             "schema": {
-              "default": false,
-              "title": "Rejected Routes Only",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "enum": [
+                    "unimported",
+                    "imported",
+                    "not_rejected",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Route Library Status"
             }
           },
           {

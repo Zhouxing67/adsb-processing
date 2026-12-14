@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
@@ -123,6 +123,12 @@ def _row_to_summary(row: FlightRow) -> FlightSummary:
     )
 
 
+RouteLibraryFilterStatus = Literal["unimported", "imported", "not_rejected", "rejected"]
+ROUTE_LIBRARY_FILTER_STATUSES: frozenset[str] = frozenset(
+    {"unimported", "imported", "not_rejected", "rejected"}
+)
+
+
 @dataclass(frozen=True, slots=True)
 class FlightMatchStatusFilter:
     """SQL-pushed persisted match status / failure_type filter."""
@@ -131,6 +137,14 @@ class FlightMatchStatusFilter:
     status: str | None = None
     failure_type: str | None = None
     conflict_type: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FlightRouteLibraryFilter:
+    """SQL-pushed route library association status filter for current-graph matches."""
+
+    graph_id: str
+    status: RouteLibraryFilterStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +193,46 @@ def _build_match_status_clause(flt: FlightMatchStatusFilter) -> ColumnElement[bo
     return persisted
 
 
+def _build_route_library_clause(flt: FlightRouteLibraryFilter) -> ColumnElement[bool]:
+    rl = route_library_status_table.c
+    base_match = (
+        FlightMatchResultRow.is_standard(),
+        FlightMatchResultRow.graph_id == flt.graph_id,
+        FlightMatchResultRow.movement == FlightRow.movement,
+        FlightMatchResultRow.flight_id == FlightRow.flight_id,
+        FlightMatchResultRow.status == "success",
+    )
+    if flt.status == "unimported":
+        return exists(
+            select(literal(1))
+            .select_from(FlightMatchResultRow)
+            .outerjoin(route_library_status_table, rl.route_id == FlightMatchResultRow.route_id)
+            .where(*base_match, rl.route_id.is_(None))
+        )
+    if flt.status == "imported":
+        return exists(
+            select(literal(1))
+            .select_from(FlightMatchResultRow)
+            .join(route_library_status_table, rl.route_id == FlightMatchResultRow.route_id)
+            .where(*base_match)
+        )
+    if flt.status == "not_rejected":
+        return exists(
+            select(literal(1))
+            .select_from(FlightMatchResultRow)
+            .join(route_library_status_table, rl.route_id == FlightMatchResultRow.route_id)
+            .where(*base_match, rl.status != "rejected")
+        )
+    if flt.status == "rejected":
+        return exists(
+            select(literal(1))
+            .select_from(FlightMatchResultRow)
+            .join(route_library_status_table, rl.route_id == FlightMatchResultRow.route_id)
+            .where(*base_match, rl.status == "rejected")
+        )
+    raise ValueError(f"Unsupported route_library_status: {flt.status!r}")
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FlightQuery:
     movement: str | None = None
@@ -194,7 +248,7 @@ class FlightQuery:
     issues_only: bool = False
     route_graph_id: str | None = None
     od_field: str | None = None
-    rejected_route_graph_id: str | None = None
+    route_library_filter: FlightRouteLibraryFilter | None = None
     match_status_filter: FlightMatchStatusFilter | None = None
     include_keys: tuple[str, ...] | None = None
     display_timezone: str = BEIJING
@@ -293,22 +347,8 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
             )
         )
 
-    if criteria.rejected_route_graph_id is not None:
-        rl = route_library_status_table.c
-        clauses.append(
-            exists(
-                select(literal(1))
-                .select_from(FlightMatchResultRow)
-                .join(route_library_status_table, rl.route_id == FlightMatchResultRow.route_id)
-                .where(
-                    FlightMatchResultRow.is_standard(),
-                    FlightMatchResultRow.graph_id == criteria.rejected_route_graph_id,
-                    FlightMatchResultRow.movement == FlightRow.movement,
-                    FlightMatchResultRow.flight_id == FlightRow.flight_id,
-                    rl.status == "rejected",
-                )
-            )
-        )
+    if criteria.route_library_filter is not None:
+        clauses.append(_build_route_library_clause(criteria.route_library_filter))
 
     if criteria.match_status_filter is not None:
         clauses.append(_build_match_status_clause(criteria.match_status_filter))

@@ -68,6 +68,13 @@ export const ROUTE_STATUS_LABELS: Record<string, string> = {
   manual: '手动',
 };
 
+export const ROUTE_LIBRARY_FILTER_LABELS = {
+  unimported: '未入库',
+  imported: '已入库',
+  not_rejected: '未拒绝',
+  rejected: '已拒绝',
+} as const;
+
 export const AEROWAY_EDGE_COLORS = {
   taxiway: '#9a684d',
   runway: '#1d5fa7',

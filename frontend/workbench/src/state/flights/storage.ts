@@ -1,4 +1,4 @@
-import type { MATCH_CONFLICT_LABELS } from '@/domain/palette';
+import type { MATCH_CONFLICT_LABELS, ROUTE_LIBRARY_FILTER_LABELS } from '@/domain/palette';
 
 export interface FlightFilters {
   query: string;
@@ -15,7 +15,7 @@ export interface FlightFilters {
   start: string;
   end: string;
   issues: boolean;
-  rejectedRoutes: boolean;
+  routeLibraryStatus: keyof typeof ROUTE_LIBRARY_FILTER_LABELS | '';
   invalidStand: boolean;
 }
 
@@ -36,6 +36,6 @@ export const defaultFlightFilters: FlightFilters = {
   start: '',
   end: '',
   issues: false,
-  rejectedRoutes: false,
+  routeLibraryStatus: '',
   invalidStand: false,
 };

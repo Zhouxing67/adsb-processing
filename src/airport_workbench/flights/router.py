@@ -75,7 +75,7 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
         start_date=item.start_date,
         end_date=item.end_date,
         issues_only=item.issues_only,
-        rejected_routes_only=item.rejected_routes_only,
+        route_library_status=item.route_library_status,
         invalid_stand_only=item.invalid_stand_only,
     )
 

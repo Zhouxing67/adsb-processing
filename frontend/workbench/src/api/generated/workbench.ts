@@ -2949,7 +2949,7 @@ export interface operations {
                 start_date?: string | null;
                 end_date?: string | null;
                 issues_only?: boolean;
-                rejected_routes_only?: boolean;
+                route_library_status?: ("unimported" | "imported" | "not_rejected" | "rejected") | null;
                 invalid_stand_only?: boolean;
             };
             header?: never;
@@ -3003,7 +3003,7 @@ export interface operations {
                 start_date?: string | null;
                 end_date?: string | null;
                 issues_only?: boolean;
-                rejected_routes_only?: boolean;
+                route_library_status?: ("unimported" | "imported" | "not_rejected" | "rejected") | null;
                 invalid_stand_only?: boolean;
                 page?: number;
                 page_size?: number;

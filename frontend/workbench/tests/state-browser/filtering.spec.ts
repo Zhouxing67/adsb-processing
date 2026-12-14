@@ -20,3 +20,33 @@ test('incompatible filters are explained without silently changing the other fie
   await expect(page.getByTestId('filter-commits')).toHaveText('1');
   await expect(conflict).toHaveText('任一冲突');
 });
+
+test('route library status select supports filtering, chip clearing, reset, and conflict detection', async ({ page }) => {
+  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
+  await page.goto('/tests/state-browser/harness.html?filtering');
+
+  await page.getByRole('button', { name: '更多筛选' }).click();
+  const routeStatus = page.getByRole('combobox', { name: '路径库状态', exact: true });
+  await expect(routeStatus).toHaveText('不限');
+  await routeStatus.click();
+  await page.getByRole('option', { name: '未拒绝', exact: true }).click();
+  await page.getByRole('button', { name: '应用', exact: true }).click();
+
+  await expect(page.getByTestId('route-library-status')).toHaveText('not_rejected');
+  await expect(page.getByText('路径库状态: 未拒绝', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: '移除筛选 路径库状态: 未拒绝', exact: true }).click();
+  await expect(page.getByTestId('route-library-status')).toHaveText('');
+  await expect(page.getByText('路径库状态: 未拒绝', { exact: true })).toHaveCount(0);
+
+  // Contradictory combination with unmatched status reports conflict without committing
+  await page.getByRole('combobox', { name: '匹配状态', exact: true }).click();
+  await page.getByRole('option', { name: '未匹配', exact: true }).click();
+  await page.getByRole('button', { name: '更多筛选' }).click();
+  await page.getByRole('combobox', { name: '路径库状态', exact: true }).click();
+  await page.getByRole('option', { name: '已拒绝', exact: true }).click();
+  await page.getByRole('button', { name: '应用', exact: true }).click();
+
+  await expect(page.getByText('关联路径筛选只能与匹配成功组合', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('route-library-status')).toHaveText('');
+});

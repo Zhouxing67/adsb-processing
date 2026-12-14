@@ -7,6 +7,7 @@ import {
   MATCH_CONFLICT_LABELS,
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
   MOVEMENT_LABELS as movementLabels,
+  ROUTE_LIBRARY_FILTER_LABELS,
   MATCH_STATUS_LABELS as statusLabels,
 } from '@/domain/palette';
 import type { FlightFilters, FlightSortColumn } from '@/state/flights/storage';
@@ -46,7 +47,7 @@ export function buildFlightQueryParams(
     start_date: filters.start || undefined,
     end_date: filters.end || undefined,
     issues_only: filters.issues || undefined,
-    rejected_routes_only: filters.rejectedRoutes || undefined,
+    route_library_status: filters.routeLibraryStatus || undefined,
     invalid_stand_only: filters.invalidStand || undefined,
     sort_by: page !== undefined ? (sort?.sortBy ?? undefined) : undefined,
     sort_dir: page !== undefined && sort?.sortBy ? sort.sortDir : undefined,
@@ -100,7 +101,7 @@ export function countAdvancedFlightFilters(filters: FlightFilters, datasetMax: n
   if (filters.maximum !== null && datasetMax !== null && filters.maximum < datasetMax) count += 1;
   if (filters.start || filters.end) count += 1;
   if (filters.issues) count += 1;
-  if (filters.rejectedRoutes) count += 1;
+  if (filters.routeLibraryStatus) count += 1;
   if (filters.invalidStand) count += 1;
   return count;
 }
@@ -163,8 +164,12 @@ export function buildFlightFilterChips(
     chips.push({ id: 'date', label: `日期: ${filters.start || '不限'} ~ ${filters.end || '不限'}`, clear: () => applyFilterPatch({ start: '', end: '' }) });
   }
   if (filters.issues) chips.push({ id: 'issues', label: '仅异常归档航班', clear: () => applyFilterPatch({ issues: false }) });
-  if (filters.rejectedRoutes) {
-    chips.push({ id: 'rejectedRoutes', label: '关联路径已拒绝', clear: () => applyFilterPatch({ rejectedRoutes: false }) });
+  if (filters.routeLibraryStatus) {
+    chips.push({
+      id: 'routeLibraryStatus',
+      label: `路径库状态: ${ROUTE_LIBRARY_FILTER_LABELS[filters.routeLibraryStatus]}`,
+      clear: () => applyFilterPatch({ routeLibraryStatus: '' }),
+    });
   }
   if (filters.invalidStand) {
     chips.push({ id: 'invalidStand', label: '无效机位', clear: () => applyFilterPatch({ invalidStand: false }) });

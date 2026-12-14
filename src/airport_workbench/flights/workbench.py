@@ -15,10 +15,13 @@ from zoneinfo import ZoneInfo
 from airport_surface import AirportGraph, extract_airport_od
 from flight import Flight
 from flight.catalogue import (
+    ROUTE_LIBRARY_FILTER_STATUSES,
     STAND_COLUMNS,
     CataloguePageRow,
     FlightMatchStatusFilter,
     FlightQuery,
+    FlightRouteLibraryFilter,
+    RouteLibraryFilterStatus,
 )
 from flight.database import (
     FlightDatabase,
@@ -78,7 +81,7 @@ class FlightFilter:
     start_date: date | None = None
     end_date: date | None = None
     issues_only: bool = False
-    rejected_routes_only: bool = False
+    route_library_status: RouteLibraryFilterStatus | None = None
     invalid_stand_only: bool = False
 
     def validate(
@@ -91,7 +94,12 @@ class FlightFilter:
             raise ValueError("unknown match failure_type")
         if self.failure_type and self.status not in (None, "failed"):
             raise ValueError("失败类型只能与匹配失败组合")
-        if (self.rejected_routes_only or self.route_id) and (
+        if (
+            self.route_library_status
+            and self.route_library_status not in ROUTE_LIBRARY_FILTER_STATUSES
+        ):
+            raise ValueError("unknown route_library_status")
+        if (self.route_library_status or self.route_id) and (
             self.status not in (None, "success") or self.failure_type
         ):
             raise ValueError("关联路径筛选只能与匹配成功组合")
@@ -338,7 +346,7 @@ class FlightWorkbench:
     def _match_status_filter(self, filters: FlightFilter) -> FlightMatchStatusFilter | None:
         """Build the persisted match filter after compatibility validation."""
         status = filters.status
-        if filters.rejected_routes_only or filters.route_id:
+        if filters.route_library_status or filters.route_id:
             effective_status = "success"
         elif filters.failure_type:
             effective_status = "failed"
@@ -369,8 +377,13 @@ class FlightWorkbench:
             end_date=filters.end_date,
             issues_only=filters.issues_only,
             route_graph_id=self.match_tasks.graph_id,
-            rejected_route_graph_id=(
-                self.routes_service.graph_id if filters.rejected_routes_only else None
+            route_library_filter=(
+                FlightRouteLibraryFilter(
+                    graph_id=self.routes_service.graph_id,
+                    status=filters.route_library_status,
+                )
+                if filters.route_library_status
+                else None
             ),
             match_status_filter=self._match_status_filter(filters),
             display_timezone=self.display_timezone,
