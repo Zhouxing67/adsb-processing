@@ -90,7 +90,7 @@ CLI 默认替换时，若没有匹配记录会报错。若记录全部失败或�
 
 ## 3. 工作台人工审校与分析
 
-双击 [`启动工作台.bat`](../启动工作台.bat)（或运行 `.venv\Scripts\adsb.exe match workbench`）打开航班工作台。工作台模式下**机场图为只读**。
+双击 [`start-workbench.bat`](../start-workbench.bat)（或运行 `.venv\Scripts\adsb.exe match workbench`）打开航班工作台。工作台模式下**机场图为只读**。
 
 - **航班筛选与巡检**：在「航班」页按航班号/ID、进出港、匹配状态、机位、日期范围、观测点数或异常归档筛选（下推 PostgreSQL 分页）。通过表头「巡检航班」或行操作进入**表格巡检**分屏，使用方向键、`PageUp/PageDown`、`C` 定位、`Esc` 展示全部快速核查。
 - **手动地图集合 vs 表格巡检**：

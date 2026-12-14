@@ -8,9 +8,9 @@
 
 完成首次部署后，日常使用无需打开前端开发环境，也无需 Node.js 或 pnpm：
 
-- **启动工作台**：直接双击根目录的 [`启动工作台.bat`](启动工作台.bat)。服务就绪后自动在浏览器打开 `http://127.0.0.1:8765/`。
+- **启动工作台**：直接双击根目录的 [`start-workbench.bat`](start-workbench.bat)。服务就绪后自动在浏览器打开 `http://127.0.0.1:8765/`。
 - **正常关闭**：在启动终端窗口按 `Ctrl+C`，等待正在执行的单条匹配收尾并优雅关闭后，窗口自动退出；若异常退出，窗口会暂停以保留错误提示。
-- **备份数据**：完成一轮审校或重大操作前，先保存机场图、等待批量任务结束，再双击 [`备份工作台.bat`](备份工作台.bat)。看到“备份已校验”后，将 `outputs/backups/` 下新生成的 ZIP 复制一份到异盘或外置存储。
+- **备份数据**：完成一轮审校或重大操作前，先保存机场图、等待批量任务结束，再双击 [`backup-workbench.bat`](backup-workbench.bat)。看到“备份已校验”后，将 `outputs/backups/` 下新生成的 ZIP 复制一份到异盘或外置存储。
 - **环境自检**：在仓库根目录执行 `.venv\Scripts\adsb.exe doctor`，一次只读检查 Python 环境、配置文件、机场图、PostgreSQL 连接与核心表、前端构建产物及端口可用性。
 - **启动失败首先检查**：
   1. 运行 `.venv\Scripts\adsb.exe doctor` 定位具体失败项。
@@ -36,7 +36,7 @@ psql "postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb" -v ON_ERROR_STOP=
 pnpm --dir frontend/workbench install --frozen-lockfile
 pnpm --dir frontend/workbench build
 
-# 5. 环境自检，通过后即可双击 启动工作台.bat
+# 5. 环境自检，通过后即可双击 start-workbench.bat
 .venv\Scripts\adsb.exe doctor
 ```
 
@@ -60,7 +60,7 @@ flowchart LR
 
 ## 数据备份与恢复
 
-日常备份直接双击 [`备份工作台.bat`](备份工作台.bat)，或在仓库根目录使用 CLI：
+日常备份直接双击 [`backup-workbench.bat`](backup-workbench.bat)，或在仓库根目录使用 CLI：
 
 ```powershell
 # 创建并自校验快照（默认写入 outputs/backups/adsb-<UTC时间>.zip）

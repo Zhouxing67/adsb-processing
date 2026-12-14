@@ -54,8 +54,8 @@ flowchart TB
 | 表格巡检与快捷键 | `frontend/workbench/src/app/useWorkspaceMapProjection.ts`、`features/flights/useFlightInspection.ts`、`features/routes/useRouteTableInspection.ts`、`domain/shortcuts.ts` |
 | 地图导出（SVG/PNG） | `frontend/workbench/src/features/map/mapExport.ts`、`features/layout/MapToolbar.tsx` |
 | 工作台布局与分屏 | `frontend/workbench/src/app/useWorkspaceLayout.ts`、`features/layout/WorkspaceFooter.tsx` |
-| 启动与环境自检 | `启动工作台.bat`、`src/cli/doctor.py`、`src/cli/match.py`、`src/airport_workbench/server.py`、`frontend.py` |
-| 备份与恢复 | `备份工作台.bat`、`src/cli/backup.py`、`sql/schema/create_recovery_database.sql` |
+| 启动与环境自检 | `start-workbench.bat`、`src/cli/doctor.py`、`src/cli/match.py`、`src/airport_workbench/server.py`、`frontend.py` |
+| 备份与恢复 | `backup-workbench.bat`、`src/cli/backup.py`、`sql/schema/create_recovery_database.sql` |
 
 ---
 

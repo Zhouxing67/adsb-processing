@@ -27,4 +27,4 @@ flowchart LR
 首次部署、数据资产清单、备份恢复、换电脑迁移以及启动异常排查，已集中维护在：
 
 - **[环境重建、数据迁移与故障恢复](operations.md)**
-- 日常使用可直接双击根目录 [`启动工作台.bat`](../启动工作台.bat) 与 [`备份工作台.bat`](../备份工作台.bat)，并用 `.venv\Scripts\adsb.exe doctor` 做只读自检。
+- 日常使用可直接双击根目录 [`start-workbench.bat`](../start-workbench.bat) 与 [`backup-workbench.bat`](../backup-workbench.bat)，并用 `.venv\Scripts\adsb.exe doctor` 做只读自检。

@@ -77,7 +77,7 @@ uv run scripts/ingest_csv_to_postgres.py --config ingest.toml
 |---|---|---|---|
 | **增量导入新月份** | 新 `month` 不在 `public.ingest_batches` | 单事务写入当月 `adsb_observations`，按 `(movement, flight_id)` upsert `public.flights`，重算跨月航班起止时间与点数摘要，并在 `ingest_batches` 登记该月份。 | 可按 [sql/README.md](../sql/README.md#2-回滚删除某个月份) 按 `source_month` 回滚。 |
 | **重复运行同一月份（默认）** | `ingest.toml` 中 `skip_existing = true`（默认） | 检测到该 `month` 已存在于 `public.ingest_batches` 时直接跳过，**不修改任何表**。 | 无写入风险。 |
-| **强制重新导入已有月份** | 手动设置 `skip_existing = false` | 单事务内**删除并重建**该 `source_month` 的 `adsb_observations`；upsert `public.flights` 时会将新旧 `stand` / `org_runway` / `dst_runway` 合并去重（**若人工改过的机位与 CSV 原值不同，合并后会出现多值冲突，`stand` 会变为 `NULL` 并写入 `conflict_fields`**）；`od_review` 保留，**已有的 `flight_match_results` 不会自动清除**。 | 不可自动撤销。**对已做过人工机位编辑的库强制重导前，务必先执行 [`备份工作台.bat`](../备份工作台.bat)。** |
+| **强制重新导入已有月份** | 手动设置 `skip_existing = false` | 单事务内**删除并重建**该 `source_month` 的 `adsb_observations`；upsert `public.flights` 时会将新旧 `stand` / `org_runway` / `dst_runway` 合并去重（**若人工改过的机位与 CSV 原值不同，合并后会出现多值冲突，`stand` 会变为 `NULL` 并写入 `conflict_fields`**）；`od_review` 保留，**已有的 `flight_match_results` 不会自动清除**。 | 不可自动撤销。**对已做过人工机位编辑的库强制重导前，务必先执行 [`backup-workbench.bat`](../backup-workbench.bat)。** |
 
 ---
 

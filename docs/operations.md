@@ -51,7 +51,7 @@
    ```powershell
    .venv\Scripts\adsb.exe doctor
    ```
-   全部显示 `[通过]` 后，双击根目录 [`启动工作台.bat`](../启动工作台.bat) 即可使用。
+   全部显示 `[通过]` 后，双击根目录 [`start-workbench.bat`](../start-workbench.bat) 即可使用。
 
 ---
 
@@ -79,7 +79,7 @@
 
 备份前请先保存机场图编辑器中的未保存修改，并等待工作台批量匹配任务完成。
 
-- **日常一键备份**：双击根目录 [`备份工作台.bat`](../备份工作台.bat)。
+- **日常一键备份**：双击根目录 [`backup-workbench.bat`](../backup-workbench.bat)。
 - **命令行备份与离线校验**：
   ```powershell
   # 创建快照（默认写入 outputs/backups/adsb-<YYYYMMDD-HHMMSS-ffffff>Z.zip，UTC 时间）
@@ -136,13 +136,13 @@
 旧电脑备份 → 核对备份完整性 → 保存配置及独立资产 → 新电脑部署运行环境 → 恢复数据库与机场图 → 调整配置 → 运行环境自检 → 核实人工审核成果
 ```
 
-1. **旧电脑收尾**：保存机场图、停止工作台，运行 `备份工作台.bat` 生成最新快照，并用 `adsb backup verify <zip>` 确认校验通过。
+1. **旧电脑收尾**：保存机场图、停止工作台，运行 `backup-workbench.bat` 生成最新快照，并用 `adsb backup verify <zip>` 确认校验通过。
 2. **拷贝独立资产**：将已校验的备份 ZIP、`config.local.toml`（记下连接参数与自定义 `[matching]` 参数）、原始 CSV、边界文件及重要科研导出成果一并拷贝到外置存储；记录当前项目 Git 提交版本或打包代码目录。
 3. **新电脑搭建环境**：安装 `uv`、PostgreSQL 16+、Node.js + pnpm，拉取同版本代码，执行 `uv sync` 与 `pnpm --dir frontend/workbench install --frozen-lockfile && pnpm --dir frontend/workbench build`。
 4. **准备临时配置**：在新电脑创建 `config.local.toml`，将 `[database].dsn` 指向新电脑的 PostgreSQL 服务器（账号需有 `CREATEDB` 权限；库名可先填 `postgres` 或预期的业务库名，此时该业务库尚不存在也没关系）。
 5. **恢复数据与机场图**：执行 `.venv\Scripts\adsb.exe backup restore <备份路径>.zip --new-db adsb`，程序会自动新建 `adsb` 库并将机场图写入 `data/recovered/adsb.json`。
 6. **切换配置并自检**：将 `config.local.toml` 顶部的 `graph_path` 改为 `'data/recovered/adsb.json'`（或复制到 `data/graphs/` 后指向新路径），将 `[database].dsn` 的库名改为 `adsb`，运行 `.venv\Scripts\adsb.exe doctor` 确认全部通过。
-7. **核实业务成果**：双击 `启动工作台.bat`，抽查航班总数、最近人工编辑的机位/OD 审核记录、路径库 `verified` / `rejected` 状态及备注是否完整一致。
+7. **核实业务成果**：双击 `start-workbench.bat`，抽查航班总数、最近人工编辑的机位/OD 审核记录、路径库 `verified` / `rejected` 状态及备注是否完整一致。
 
 ---
 
@@ -152,7 +152,7 @@
 
 | 现象 | 可能原因 | 处理方法 |
 |---|---|---|
-| 双击 `启动工作台.bat` 立即报错或提示找不到入口 | `.venv\Scripts\adsb.exe` 缺失或未初始化虚拟环境 | 在仓库根目录执行 `uv sync`，确认 `.venv\Scripts\adsb.exe` 生成后再启动。 |
+| 双击 `start-workbench.bat` 立即报错或提示找不到入口 | `.venv\Scripts\adsb.exe` 缺失或未初始化虚拟环境 | 在仓库根目录执行 `uv sync`，确认 `.venv\Scripts\adsb.exe` 生成后再启动。 |
 | `doctor` 报 `[失败] Python`（版本不符或缺少依赖） | Python 非 3.13 或虚拟环境损坏/依赖不全 | 删除损坏的 `.venv` 后重新执行 `uv sync`（无需安装 `graph-build` 或 `dev` 组）。 |
 | `doctor` 报 `无法连接到 PostgreSQL 服务` 或连接超时 | PostgreSQL 服务未启动、主机/端口错误或远程 SSH 隧道断开 | 在 Windows 服务中启动 PostgreSQL；核对 `config.local.toml` 的主机与端口；远程库先重建 `ssh -L` 隧道。 |
 | `doctor` 报 `数据库认证失败（用户名或密码错误）` | `[database].dsn` 中用户名或密码与 PostgreSQL 不一致 | 核对 `config.local.toml` 的账号密码；含特殊字符的密码需做 URL 编码。 |
