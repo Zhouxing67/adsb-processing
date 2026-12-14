@@ -90,30 +90,6 @@ class Flight:
         return self.dst_runway if self.movement == "arrival" else None
 
     @property
-    def rows(self) -> tuple[dict[str, Any], ...]:
-        """Return record snapshots for callers that consume raw fields."""
-        flight_fields = {
-            name: value
-            for name in (
-                "number",
-                "org_name",
-                "dst_name",
-                "r_type",
-                "a_num",
-                "org_runway",
-                "dst_runway",
-                "dep_stand_position",
-                "arr_stand_position",
-                "sche_dep",
-                "sche_arr",
-                "actual_dep",
-                "actual_arr",
-            )
-            if (value := getattr(self, name)) is not None
-        }
-        return tuple({**flight_fields, **point.to_record()} for point in self.observations)
-
-    @property
     def point_count(self) -> int:
         return len(self.observations)
 

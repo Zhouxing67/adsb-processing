@@ -41,7 +41,6 @@ _WORKER_THREAD_ENV = {
 }
 logger = logging.getLogger(__name__)
 
-type FlightSource = Flight | Callable[[], Flight]
 type StopCheck = Callable[[], bool]
 type _ChunkFuture = Future[list[_RawMatchOutcome]]
 
@@ -193,21 +192,15 @@ class BatchStats:
 def _match_one(
     matcher: Matcher,
     key: str,
-    source: FlightSource,
+    flight: Flight,
     *,
     capture_system_errors: bool,
 ) -> MatchOutcome:
+    count = flight.point_count
+    stand_ref = flight.stand_ref
+    runway_ref = flight.runway_ref
     started = perf_counter()
-    count: int | None = None
-    stand_ref: str | None = None
-    runway_ref: str | None = None
     try:
-        flight = source if isinstance(source, Flight) else source()
-        count = flight.point_count
-        stand_ref = flight.stand_ref
-        runway_ref = flight.runway_ref
-        # Reset timer after lazy loading so elapsed_seconds reflects matching time only.
-        started = perf_counter()
         path, diagnostics = matcher.match_with_diagnostics(flight)
         if (od := path.od) is not None:
             if not stand_ref:
@@ -270,19 +263,19 @@ def _match_one(
 
 def match_batch(
     matcher: Matcher,
-    flights: Iterable[tuple[str, FlightSource]],
+    flights: Iterable[tuple[str, Flight]],
     *,
     capture_system_errors: bool = False,
     should_stop: StopCheck | None = None,
 ) -> Iterator[MatchOutcome]:
-    """Match ordered inputs one by one; callers can supply a lazy flight loader."""
-    for key, source in flights:
+    """Match ordered inputs one by one."""
+    for key, flight in flights:
         if should_stop is not None and should_stop():
             break
         yield _match_one(
             matcher,
             key,
-            source,
+            flight,
             capture_system_errors=capture_system_errors,
         )
 

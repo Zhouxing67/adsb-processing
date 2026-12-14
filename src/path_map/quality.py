@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 
 from flight import Flight
 
-from .engine.recovery import PointLike
 from .path import EdgeId, Path
 
 type EdgeXYLookup = Callable[[EdgeId], tuple[np.ndarray, np.ndarray] | None]
@@ -33,16 +32,7 @@ class PathCoverage:
 def _projected_observation_xy(
     path: Path,
     flight: Flight,
-    projected_observations: Sequence[PointLike] | None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    if projected_observations is not None:
-        count = len(projected_observations)
-        if count == 0:
-            return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
-        xs = np.fromiter((p.x for p in projected_observations), dtype=np.float64, count=count)
-        ys = np.fromiter((p.y for p in projected_observations), dtype=np.float64, count=count)
-        return xs, ys
-
     obs = flight.observations
     if not obs:
         return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
@@ -90,7 +80,6 @@ def evaluate_path_coverage(
     flight: Flight,
     *,
     buffer_m: float = DEFAULT_COVERAGE_BUFFER_M,
-    projected_observations: Sequence[PointLike] | None = None,
     edge_xy_lookup: EdgeXYLookup | None = None,
 ) -> PathCoverage:
     """Evaluate how well ``flight`` observations geometrically cover ``path``.
@@ -105,7 +94,7 @@ def evaluate_path_coverage(
     if buffer_m <= 0:
         raise ValueError("buffer_m must be positive")
 
-    obs_x, obs_y = _projected_observation_xy(path, flight, projected_observations)
+    obs_x, obs_y = _projected_observation_xy(path, flight)
     total_points = int(obs_x.size)
     if not path.edges:
         return PathCoverage(

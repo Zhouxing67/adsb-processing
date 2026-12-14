@@ -277,10 +277,6 @@ class AirportGraph:
             stand_clusters=dict(self.stand_clusters),
         )
 
-    @property
-    def components(self) -> list[int]:
-        return [len(component) for component in nx.connected_components(self.graph)]
-
     # ------------------------------------------------------------------
     # Stand index & lookups
     # ------------------------------------------------------------------

@@ -58,7 +58,6 @@ from .node_deletion import (
     prepare_node_deletion_additions,
 )
 
-MANUAL_SOURCE_TOLERANCE_M = 0.5
 __all__ = [
     "BUSINESS_BOUNDARY_ERROR",
     "DERIVE_ENDPOINT_CANDIDATE_TOLERANCE_M",
@@ -66,7 +65,6 @@ __all__ = [
     "CommandResult",
     "EditorSession",
     "GraphObjectNotFound",
-    "MANUAL_SOURCE_TOLERANCE_M",
     "RevisionConflict",
 ]
 
@@ -453,27 +451,13 @@ class EditorSession:
 
     def remove_derived_edge(
         self, u: Any, v: Any, key: Any, *, expected_revision: int
-    ) -> CommandResult[dict[str, Any]]:
+    ) -> CommandResult[None]:
         """Remove only one derived topology edge; its SourceEdge is untouched."""
         with self._checked(expected_revision):
             u, v, key = self.require_edge(u, v, key)
-            data = self.graph.edges[u, v, key]
-            preview = {
-                "edge": repr((u, v, key)),
-                "endpoints": [u, v],
-                "source_segments": [
-                    {
-                        "source_id": segment.source_id,
-                        "source_start_m": segment.source_start_m,
-                        "source_end_m": segment.source_end_m,
-                        "reversed": segment.reversed,
-                    }
-                    for segment in edge_source_segments(data)
-                ],
-            }
             with self._edit():
                 self.graph.remove_edge(u, v, key)
-            return CommandResult(preview, self.revision)
+            return CommandResult(None, self.revision)
 
     def derived_edge_removal_preview(
         self, u: Any, v: Any, key: Any, *, expected_revision: int

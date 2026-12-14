@@ -7,7 +7,7 @@ import pytest
 from flight import Flight, FlightObservation
 
 
-def test_flight_dataclass_properties_and_rows():
+def test_flight_dataclass_properties():
     t0 = datetime(2026, 1, 1, 0, 0, 1, tzinfo=timezone.utc)
     t1 = datetime(2026, 1, 1, 0, 0, 2, tzinfo=timezone.utc)
     flight = Flight(
@@ -27,7 +27,6 @@ def test_flight_dataclass_properties_and_rows():
     assert flight.runway_ref == "01"
     assert flight.observations[0].altitude == 20.0
     assert flight.observations[1].groundspeed == 15.0
-    assert [row["longitude"] for row in flight.rows] == [116.0, 116.1]
 
 
 def test_flight_requires_at_least_one_observation():
