@@ -12,7 +12,7 @@ from utils.json_value import to_json_value
 
 
 def flight_geojson(
-    flight: Flight, index: int = 0, *, flight_key: str | None = None
+    flight: Flight, *, flight_key: str | None = None
 ) -> dict[str, Any]:
     """Serialize valid Flight observations and their connecting line."""
     features: list[dict[str, Any]] = []
@@ -21,9 +21,7 @@ def flight_geojson(
         coordinate = [point.longitude, point.latitude]
         coordinates.append(coordinate)
         properties = {name: to_json_value(value) for name, value in point.to_record().items()}
-        properties.update(
-            kind="observation", sequence=sequence, flight_index=index, flight_key=flight_key
-        )
+        properties.update(kind="observation", sequence=sequence, flight_key=flight_key)
         features.append(
             {
                 "type": "Feature",
@@ -39,7 +37,6 @@ def flight_geojson(
                 "geometry": mapping(LineString(coordinates)),
                 "properties": {
                     "kind": "trajectory",
-                    "flight_index": index,
                     "flight_key": flight_key,
                     "observation_count": len(coordinates),
                 },
@@ -48,7 +45,7 @@ def flight_geojson(
     return {"type": "FeatureCollection", "features": features}
 
 
-def path_geojson(path: Path, index: int = 0, *, flight_key: str | None = None) -> dict[str, Any]:
+def path_geojson(path: Path, *, flight_key: str | None = None) -> dict[str, Any]:
     """Serialize every directed path edge separately, preserving traversal order."""
     features = []
     for sequence, edge in enumerate(path):
@@ -59,7 +56,6 @@ def path_geojson(path: Path, index: int = 0, *, flight_key: str | None = None) -
                 "geometry": mapping(geometry),
                 "properties": {
                     "kind": "path_edge",
-                    "path_index": index,
                     "flight_key": flight_key,
                     "sequence": sequence,
                     "u": edge.from_,

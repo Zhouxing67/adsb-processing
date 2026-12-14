@@ -1653,48 +1653,17 @@
       "DetectRouteAnomaliesRequest": {
         "additionalProperties": false,
         "properties": {
-          "movement": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Movement"
-          },
-          "q": {
-            "default": "",
-            "title": "Q",
-            "type": "string"
-          },
           "route_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Route Ids"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
+            "items": {
+              "type": "string"
+            },
+            "title": "Route Ids",
+            "type": "array"
           }
         },
+        "required": [
+          "route_ids"
+        ],
         "title": "DetectRouteAnomaliesRequest",
         "type": "object"
       },
@@ -2085,13 +2054,6 @@
             ],
             "title": "Flight Number"
           },
-          "inconsistent_fields": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Inconsistent Fields",
-            "type": "array"
-          },
           "is_issue": {
             "default": false,
             "title": "Is Issue",
@@ -2159,7 +2121,6 @@
           "start_time",
           "end_time",
           "point_count",
-          "inconsistent_fields",
           "stand_position",
           "match"
         ],
@@ -2255,9 +2216,6 @@
             "title": "Stand Options",
             "type": "array"
           },
-          "time": {
-            "$ref": "#/components/schemas/TimeDisplayResponse"
-          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -2277,8 +2235,7 @@
           "dataset_max_points",
           "min_points",
           "max_points",
-          "graph_id",
-          "time"
+          "graph_id"
         ],
         "title": "FlightCatalogueResponse",
         "type": "object"
@@ -2519,13 +2476,6 @@
             ],
             "title": "Flight Number"
           },
-          "inconsistent_fields": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Inconsistent Fields",
-            "type": "array"
-          },
           "is_issue": {
             "default": false,
             "title": "Is Issue",
@@ -2590,7 +2540,6 @@
           "start_time",
           "end_time",
           "point_count",
-          "inconsistent_fields",
           "stand_position"
         ],
         "title": "FlightSummaryResponse",
@@ -3080,17 +3029,6 @@
             "title": "Status",
             "type": "string"
           },
-          "task_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Task Id"
-          },
           "updated_at": {
             "anyOf": [
               {
@@ -3112,7 +3050,6 @@
           "error_kind",
           "failure_type",
           "elapsed_seconds",
-          "task_id",
           "updated_at",
           "has_path"
         ],
@@ -3653,31 +3590,6 @@
           "token"
         ],
         "title": "ODTarget",
-        "type": "object"
-      },
-      "ParallelEdgeGroup": {
-        "additionalProperties": false,
-        "properties": {
-          "edge_ids": {
-            "items": {
-              "$ref": "#/components/schemas/EdgeIdentity"
-            },
-            "title": "Edge Ids",
-            "type": "array"
-          },
-          "u": {
-            "$ref": "#/components/schemas/NodeIdField"
-          },
-          "v": {
-            "$ref": "#/components/schemas/NodeIdField"
-          }
-        },
-        "required": [
-          "u",
-          "v",
-          "edge_ids"
-        ],
-        "title": "ParallelEdgeGroup",
         "type": "object"
       },
       "PointGeometry": {
@@ -4629,25 +4541,6 @@
         "title": "StandRecommendations",
         "type": "object"
       },
-      "TimeDisplayResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "display_timezone": {
-            "title": "Display Timezone",
-            "type": "string"
-          },
-          "input_semantics": {
-            "title": "Input Semantics",
-            "type": "string"
-          }
-        },
-        "required": [
-          "input_semantics",
-          "display_timezone"
-        ],
-        "title": "TimeDisplayResponse",
-        "type": "object"
-      },
       "TopologyComponent": {
         "additionalProperties": false,
         "properties": {
@@ -4733,50 +4626,16 @@
             "title": "Dangling Count",
             "type": "integer"
           },
-          "dangling_nodes": {
-            "items": {
-              "$ref": "#/components/schemas/NodeIdField"
-            },
-            "title": "Dangling Nodes",
-            "type": "array"
-          },
-          "isolated_count": {
-            "title": "Isolated Count",
-            "type": "integer"
-          },
-          "isolated_nodes": {
-            "items": {
-              "$ref": "#/components/schemas/NodeIdField"
-            },
-            "title": "Isolated Nodes",
-            "type": "array"
-          },
           "largest_component": {
             "title": "Largest Component",
-            "type": "integer"
-          },
-          "parallel_groups": {
-            "items": {
-              "$ref": "#/components/schemas/ParallelEdgeGroup"
-            },
-            "title": "Parallel Groups",
-            "type": "array"
-          },
-          "parallel_pair_count": {
-            "title": "Parallel Pair Count",
             "type": "integer"
           }
         },
         "required": [
           "component_count",
           "largest_component",
-          "isolated_count",
           "dangling_count",
-          "parallel_pair_count",
-          "isolated_nodes",
-          "dangling_nodes",
-          "components",
-          "parallel_groups"
+          "components"
         ],
         "title": "TopologySummary",
         "type": "object"
@@ -4951,20 +4810,10 @@
           "can_edit_graph": {
             "title": "Can Edit Graph",
             "type": "boolean"
-          },
-          "can_match": {
-            "title": "Can Match",
-            "type": "boolean"
-          },
-          "has_flights": {
-            "title": "Has Flights",
-            "type": "boolean"
           }
         },
         "required": [
-          "can_edit_graph",
-          "has_flights",
-          "can_match"
+          "can_edit_graph"
         ],
         "title": "WorkbenchCapabilities",
         "type": "object"
@@ -5033,10 +4882,6 @@
           },
           "topology": {
             "$ref": "#/components/schemas/TopologySummary"
-          },
-          "topology_revision": {
-            "title": "Topology Revision",
-            "type": "integer"
           }
         },
         "required": [
@@ -5049,7 +4894,6 @@
           "can_undo",
           "can_finish",
           "revision",
-          "topology_revision",
           "save_path",
           "flight_mode",
           "capabilities"
@@ -5657,26 +5501,6 @@
           },
           {
             "in": "query",
-            "name": "od_field",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "stand",
-                    "runway"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Od Field"
-            }
-          },
-          {
-            "in": "query",
             "name": "conflict_type",
             "required": false,
             "schema": {
@@ -5926,26 +5750,6 @@
                 }
               ],
               "title": "Match Status"
-            }
-          },
-          {
-            "in": "query",
-            "name": "od_field",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "stand",
-                    "runway"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Od Field"
             }
           },
           {

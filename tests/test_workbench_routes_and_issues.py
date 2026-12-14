@@ -466,15 +466,6 @@ def test_route_anomaly_detection_flags_obvious_anomalies_without_false_positives
         codes = {reason["code"] for reason in payload["items"][0]["reasons"]}
         assert codes == {"closed_loop"}
 
-        # Filter-scoped full detection (without explicit route_ids) checks all matching routes.
-        full_scan = client.post(
-            "/api/routes/detect-anomalies",
-            json={"movement": "departure"},
-        )
-        assert full_scan.status_code == 200
-        assert full_scan.json()["checked_count"] == 3
-        assert full_scan.json()["anomalous_count"] == 1
-
         # Batch reject the detected anomaly
         rejected = client.post(
             "/api/routes/batch-review",
@@ -1336,7 +1327,7 @@ def test_route_catalogue_pages_preserve_od_fields_and_share_sorting(monkeypatch)
         for extra, keys in [
             ({}, set(expected)),
             ({"issues_only": True}, {"departure:F201"}),
-            ({"od_field": "runway"}, {"departure:F202"}),
+            ({"runways": [""]}, {"departure:F202"}),
         ]:
             filters = {"route_id": route.route_id, **extra}
             selection = client.get("/api/flight-selection", params=filters)

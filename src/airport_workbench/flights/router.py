@@ -68,7 +68,6 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
         status=item.match_status,
         failure_type=item.failure_type,
         conflict_type=item.conflict_type,
-        od_field=item.od_field,
         min_points=item.min_points,
         max_points=item.max_points,
         stands=tuple(item.stands),

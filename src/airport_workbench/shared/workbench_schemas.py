@@ -68,22 +68,11 @@ class TopologyComponent(ApiModel):
     node_ids: list[NodeIdField]
 
 
-class ParallelEdgeGroup(ApiModel):
-    u: NodeIdField
-    v: NodeIdField
-    edge_ids: list[EdgeIdentity]
-
-
 class TopologySummary(ApiModel):
     component_count: int
     largest_component: int
-    isolated_count: int
     dangling_count: int
-    parallel_pair_count: int
-    isolated_nodes: list[NodeIdField]
-    dangling_nodes: list[NodeIdField]
     components: list[TopologyComponent]
-    parallel_groups: list[ParallelEdgeGroup]
 
 
 class StandClusterResponse(ApiModel):
@@ -95,8 +84,6 @@ class StandClusterResponse(ApiModel):
 
 class WorkbenchCapabilities(ApiModel):
     can_edit_graph: bool
-    has_flights: bool
-    can_match: bool
 
 
 class WorkbenchStateResponse(ApiModel):
@@ -111,7 +98,6 @@ class WorkbenchStateResponse(ApiModel):
     can_undo: bool
     can_finish: bool
     revision: int
-    topology_revision: int
     save_path: str
     flight_mode: bool
     capabilities: WorkbenchCapabilities

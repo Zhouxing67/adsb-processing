@@ -446,7 +446,6 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
             SmallGraph(),
             flight_database=store,
             display_timezone=BEIJING,
-            input_time_semantics=BEIJING,
         )
         arrival = database_flight_key("arrival", "same")
         departure = database_flight_key("departure", "same")
@@ -981,8 +980,6 @@ def test_batch_loading_is_read_only_and_load_failure_settles_task(monkeypatch):
     {"status": "unmatched", "route_id": "R1"},
     {"failure_type": "missing_od", "route_id": "R1"},
     {"status": "unmatched", "conflict_type": "any"},
-    {"od_field": "stand", "stands": ("010",)},
-    {"od_field": "runway", "runways": ("09",)},
 ])
 def test_contradictory_flight_filters_are_rejected(criteria):
     with pytest.raises(ValueError):
@@ -995,8 +992,6 @@ def test_contradictory_flight_filters_are_rejected(criteria):
     {"status": "success", "rejected_routes_only": True},
     {"status": "success", "conflict_type": "both"},
     {"status": "failed", "conflict_type": "any"},
-    {"od_field": "stand", "stands": ("", "010")},
-    {"od_field": "runway", "runways": ("",)},
     {"issues_only": True, "status": "unmatched"},
 ])
 def test_compatible_flight_filters_remain_available(criteria):

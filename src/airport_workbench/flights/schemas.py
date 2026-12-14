@@ -44,7 +44,6 @@ class FlightFilterRequest(ApiModel):
     route_id: str | None = None
     movement_type: str | None = None
     match_status: str | None = None
-    od_field: Literal["stand", "runway"] | None = None
     conflict_type: Literal["none", "any", "stand", "runway", "both"] | None = None
     failure_type: str | None = None
     min_points: int = Field(default=0, ge=0)
@@ -98,7 +97,6 @@ class MatchResultResponse(ApiModel):
     error_kind: str | None
     failure_type: str | None
     elapsed_seconds: float
-    task_id: str | None
     updated_at: str | None
     has_path: bool
 
@@ -113,7 +111,6 @@ class FlightSummaryResponse(ApiModel):
     end_time: str
     point_count: int
     effective_point_count: int = 0
-    inconsistent_fields: list[str]
     stand_position: str | None
     runway: str | None = None
     is_issue: bool = False
@@ -122,11 +119,6 @@ class FlightSummaryResponse(ApiModel):
 
 class FlightCatalogueItemResponse(FlightSummaryResponse):
     match: MatchResultResponse
-
-
-class TimeDisplayResponse(ApiModel):
-    input_semantics: str
-    display_timezone: str
 
 
 class FlightCatalogueResponse(ApiModel):
@@ -146,7 +138,6 @@ class FlightCatalogueResponse(ApiModel):
     min_points: int
     max_points: int
     graph_id: str
-    time: TimeDisplayResponse
 
 
 class FlightSelectionResponse(ApiModel):

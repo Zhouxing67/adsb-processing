@@ -10,7 +10,6 @@ import typer
 
 from airport_surface import load_graph
 from flight import MovementType
-from flight.catalogue import BEIJING
 from flight.database import open_flight_database
 
 from .batch_matching import BatchMatchingRunner, DatabaseDataset
@@ -168,7 +167,6 @@ def run_workbench(
                 port=port if port is not None else wb.port,
                 open_browser=False if no_browser else wb.open_browser,
                 match_config=settings.matching,
-                input_time_semantics=BEIJING,
                 display_timezone=wb.display_timezone,
                 flight_database=database,
                 match_workers=wb.match_workers or settings.batch.workers,

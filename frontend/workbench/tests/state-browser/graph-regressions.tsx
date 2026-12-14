@@ -17,12 +17,11 @@ import '../../src/styles/index.css';
 
 const flight = new URLSearchParams(location.search).has('flight');
 const state: WorkbenchState = {
-  graph_id: 'graph', revision: 1, topology_revision: 1, flight_mode: flight,
-  capabilities: { can_edit_graph: !flight, has_flights: flight, can_match: flight },
+  graph_id: 'graph', revision: 1, flight_mode: flight,
+  capabilities: { can_edit_graph: !flight },
   nodes: { type: 'FeatureCollection', features: [] }, edges: { type: 'FeatureCollection', features: [] },
   node_count: 0, edge_count: 0, flight_count: 0, stand_clusters: [], can_undo: false, can_finish: false, save_path: '',
-  topology: { component_count: 0, largest_component: 0, isolated_count: 0, dangling_count: 0,
-    parallel_pair_count: 0, isolated_nodes: [], dangling_nodes: [], components: [], parallel_groups: [] },
+  topology: { component_count: 0, largest_component: 0, dangling_count: 0, components: [] },
 };
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
 client.setQueryData(workbenchQueryKeys.state(), state);

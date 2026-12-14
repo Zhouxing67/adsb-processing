@@ -43,11 +43,10 @@ def test_capabilities_keep_server_permissions(with_flights, editable, flight_dat
         else create_graph_app(session, Path("unused.json"))
     )
     with TestClient(app) as client:
-        capabilities = client.get("/api/state").json()["capabilities"]
-        assert capabilities == {
+        state_payload = client.get("/api/state").json()
+        assert state_payload["flight_mode"] is with_flights
+        assert state_payload["capabilities"] == {
             "can_edit_graph": editable,
-            "has_flights": with_flights,
-            "can_match": with_flights,
         }
         routes = client.get("/openapi.json").json()["paths"]
         assert ("/api/flights" in routes) == with_flights

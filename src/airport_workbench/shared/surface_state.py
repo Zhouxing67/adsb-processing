@@ -50,7 +50,6 @@ def build_surface_state(
     can_undo: bool = False,
     can_finish: bool = False,
     revision: int = 0,
-    topology_revision: int = 0,
 ) -> dict[str, Any]:
     """Serialize a surface snapshot without owning an editing or flight session."""
     graph = airport_graph.graph
@@ -58,14 +57,7 @@ def build_surface_state(
     component_by_node = {
         node: index + 1 for index, members in enumerate(components) for node in members
     }
-    isolated_nodes = [node for node, degree in graph.degree if degree == 0]
-    dangling_nodes = [node for node, degree in graph.degree if degree == 1]
-    parallel_groups = [
-        (u, v, tuple(keyed_edges))
-        for u, neighbours in graph.adjacency()
-        for v, keyed_edges in neighbours.items()
-        if repr(u) <= repr(v) and len(keyed_edges) > 1
-    ]
+    dangling_count = sum(1 for _, degree in graph.degree if degree == 1)
     node_features = []
     for node, data in graph.nodes(data=True):
         longitude, latitude = data["pos"][:2]
@@ -165,11 +157,7 @@ def build_surface_state(
         "topology": {
             "component_count": len(components),
             "largest_component": max((len(item) for item in components), default=0),
-            "isolated_count": len(isolated_nodes),
-            "dangling_count": len(dangling_nodes),
-            "parallel_pair_count": len(parallel_groups),
-            "isolated_nodes": isolated_nodes[:100],
-            "dangling_nodes": dangling_nodes[:100],
+            "dangling_count": dangling_count,
             "components": [
                 {
                     "index": index,
@@ -178,18 +166,9 @@ def build_surface_state(
                 }
                 for index, members in enumerate(components, start=1)
             ],
-            "parallel_groups": [
-                {
-                    "u": u,
-                    "v": v,
-                    "edge_ids": [{"u": u, "v": v, "key": edge_key} for edge_key in keys],
-                }
-                for u, v, keys in parallel_groups
-            ],
         },
         "can_undo": can_undo,
         "can_finish": can_finish,
         "revision": revision,
-        "topology_revision": topology_revision,
         "save_path": str(save_path),
     }

@@ -371,25 +371,8 @@ class RouteLibraryService:
             "status": normalized_status,
         }
 
-    def detect_anomalies(
-        self,
-        route_ids: Sequence[str] | None = None,
-        *,
-        query: str = "",
-        movement: str | None = None,
-        status: str | None = None,
-    ) -> dict[str, Any]:
-        if route_ids is not None:
-            entries = self.repository.get_many(route_ids, graph_id=self.graph_id)
-        else:
-            normalized_movement = normalize_movement(movement) if movement else None
-            normalized_status = RouteStatus(status).value if status else None
-            entries = self.repository.find_by_od(
-                graph_id=self.graph_id,
-                movement=normalized_movement,
-                status=normalized_status,
-                query=query,
-            )
+    def detect_anomalies(self, route_ids: Sequence[str]) -> dict[str, Any]:
+        entries = self.repository.get_many(route_ids, graph_id=self.graph_id)
         if not entries:
             return {"checked_count": 0, "anomalous_count": 0, "items": []}
         reports = detect_route_anomalies(entries, airport_graph=self.airport_graph)

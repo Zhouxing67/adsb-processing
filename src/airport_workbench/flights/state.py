@@ -16,6 +16,6 @@ def flight_state(
         graph_id=graph_id,
         flight_count=flight_count,
         flight_mode=True,
-        capabilities={"can_edit_graph": False, "has_flights": True, "can_match": True},
+        capabilities={"can_edit_graph": False},
     )
     return WorkbenchStateResponse.model_validate(value)

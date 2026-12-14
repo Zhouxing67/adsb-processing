@@ -33,5 +33,4 @@ class BrowserState:
             can_undo=self.session.can_undo,
             can_finish=can_finish,
             revision=self.session.revision,
-            topology_revision=self.session.topology_revision,
         )

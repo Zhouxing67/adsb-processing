@@ -26,8 +26,9 @@ def test_topology_details_locate_components_parallel_edges_and_isolated_nodes() 
     topology = state["topology"]
 
     assert [component["size"] for component in topology["components"]] == [2, 1]
-    assert topology["parallel_pair_count"] == 1
-    assert len(topology["parallel_groups"][0]["edge_ids"]) == 2
+    assert topology["component_count"] == 2
+    assert topology["largest_component"] == 2
+    assert topology["dangling_count"] == 0
     isolated = next(
         feature for feature in state["nodes"]["features"] if feature["properties"]["degree"] == 0
     )

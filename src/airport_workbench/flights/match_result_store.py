@@ -45,7 +45,6 @@ def public_match(
         "failure_type": summary.failure_type,
         "diagnostics": diagnostics,
         "elapsed_seconds": summary.elapsed_seconds,
-        "task_id": None,
         "updated_at": summary.updated_at.isoformat() if summary.updated_at else None,
         "has_path": summary.status == "success" and summary.has_edges,
     }

@@ -1365,17 +1365,8 @@ export interface components {
         };
         /** DetectRouteAnomaliesRequest */
         DetectRouteAnomaliesRequest: {
-            /** Movement */
-            movement?: string | null;
-            /**
-             * Q
-             * @default
-             */
-            q: string;
             /** Route Ids */
-            route_ids?: string[] | null;
-            /** Status */
-            status?: string | null;
+            route_ids: string[];
         };
         /** DetectRouteAnomaliesResponse */
         DetectRouteAnomaliesResponse: {
@@ -1506,8 +1497,6 @@ export interface components {
             flight_key: string;
             /** Flight Number */
             flight_number: string | number | boolean | null;
-            /** Inconsistent Fields */
-            inconsistent_fields: string[];
             /**
              * Is Issue
              * @default false
@@ -1562,7 +1551,6 @@ export interface components {
             runway_options?: string[];
             /** Stand Options */
             stand_options: string[];
-            time: components["schemas"]["TimeDisplayResponse"];
             /** Total */
             total: number;
             /** Total Pages */
@@ -1642,8 +1630,6 @@ export interface components {
             flight_key: string;
             /** Flight Number */
             flight_number: string | number | boolean | null;
-            /** Inconsistent Fields */
-            inconsistent_fields: string[];
             /**
              * Is Issue
              * @default false
@@ -1839,8 +1825,6 @@ export interface components {
             has_path: boolean;
             /** Status */
             status: string;
-            /** Task Id */
-            task_id: string | null;
             /** Updated At */
             updated_at: string | null;
         };
@@ -2034,13 +2018,6 @@ export interface components {
             flight_key: string;
             /** Token */
             token: string;
-        };
-        /** ParallelEdgeGroup */
-        ParallelEdgeGroup: {
-            /** Edge Ids */
-            edge_ids: components["schemas"]["EdgeIdentity"][];
-            u: components["schemas"]["NodeIdField"];
-            v: components["schemas"]["NodeIdField"];
         };
         /** PointGeometry */
         PointGeometry: {
@@ -2363,13 +2340,6 @@ export interface components {
             /** High */
             high: components["schemas"]["SpatialStandCandidate"][];
         };
-        /** TimeDisplayResponse */
-        TimeDisplayResponse: {
-            /** Display Timezone */
-            display_timezone: string;
-            /** Input Semantics */
-            input_semantics: string;
-        };
         /** TopologyComponent */
         TopologyComponent: {
             /** Index */
@@ -2400,18 +2370,8 @@ export interface components {
             components: components["schemas"]["TopologyComponent"][];
             /** Dangling Count */
             dangling_count: number;
-            /** Dangling Nodes */
-            dangling_nodes: components["schemas"]["NodeIdField"][];
-            /** Isolated Count */
-            isolated_count: number;
-            /** Isolated Nodes */
-            isolated_nodes: components["schemas"]["NodeIdField"][];
             /** Largest Component */
             largest_component: number;
-            /** Parallel Groups */
-            parallel_groups: components["schemas"]["ParallelEdgeGroup"][];
-            /** Parallel Pair Count */
-            parallel_pair_count: number;
         };
         /** UncoveredClusterSummary */
         UncoveredClusterSummary: {
@@ -2474,10 +2434,6 @@ export interface components {
         WorkbenchCapabilities: {
             /** Can Edit Graph */
             can_edit_graph: boolean;
-            /** Can Match */
-            can_match: boolean;
-            /** Has Flights */
-            has_flights: boolean;
         };
         /** WorkbenchStateResponse */
         WorkbenchStateResponse: {
@@ -2505,8 +2461,6 @@ export interface components {
             /** Stand Clusters */
             stand_clusters?: components["schemas"]["StandClusterResponse"][];
             topology: components["schemas"]["TopologySummary"];
-            /** Topology Revision */
-            topology_revision: number;
         };
     };
     responses: never;
@@ -2986,7 +2940,6 @@ export interface operations {
                 route_id?: string | null;
                 movement_type?: string | null;
                 match_status?: string | null;
-                od_field?: ("stand" | "runway") | null;
                 conflict_type?: ("none" | "any" | "stand" | "runway" | "both") | null;
                 failure_type?: string | null;
                 min_points?: number;
@@ -3041,7 +2994,6 @@ export interface operations {
                 route_id?: string | null;
                 movement_type?: string | null;
                 match_status?: string | null;
-                od_field?: ("stand" | "runway") | null;
                 conflict_type?: ("none" | "any" | "stand" | "runway" | "both") | null;
                 failure_type?: string | null;
                 min_points?: number;

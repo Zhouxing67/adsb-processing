@@ -59,7 +59,6 @@ class FlightCatalogItem:
     end_time: str
     point_count: int
     effective_point_count: int = 0
-    inconsistent_fields: tuple[str, ...] = ()
     stand_position: str | None = None
     runway: str | None = None
 
@@ -71,7 +70,6 @@ class FlightFilter:
     movement_type: str | None = None
     status: str | None = None
     failure_type: str | None = None
-    od_field: str | None = None
     conflict_type: str | None = None
     min_points: int = 0
     max_points: int | None = None
@@ -99,10 +97,6 @@ class FlightFilter:
             raise ValueError("关联路径筛选只能与匹配成功组合")
         if self.conflict_type and self.status == "unmatched":
             raise ValueError("标签冲突不能与未匹配组合")
-        if self.od_field == "stand" and self.stands and "" not in self.stands:
-            raise ValueError("缺机位不能同时指定非空机位")
-        if self.od_field == "runway" and self.runways and "" not in self.runways:
-            raise ValueError("缺跑道不能同时指定非空跑道")
         if self.min_points < 0:
             raise ValueError("min_points must be a non-negative integer")
         maximum = dataset_max_points if self.max_points is None else self.max_points
@@ -141,14 +135,12 @@ class FlightWorkbench:
         flight_database: FlightDatabase,
         *,
         match_config: MatchConfig | None = None,
-        input_time_semantics: str = "UTC",
         display_timezone: str = "UTC",
         match_workers: int | None = None,
         match_output_dir: Path | None = None,
     ) -> None:
         self.airport_graph = airport_graph
         self.match_config = match_config or MatchConfig()
-        self.input_time_semantics = input_time_semantics
         self.display_timezone = display_timezone
         self._display_tz = ZoneInfo(display_timezone)
         self.lock = threading.RLock()
@@ -194,9 +186,6 @@ class FlightWorkbench:
 
     def _summary_to_item(self, key: str, summary: FlightSummary) -> FlightCatalogItem:
         movement = summary.movement
-        inconsistent = () if summary.number_count <= 1 else ("flight_number",)
-        if summary.stand_count > 1:
-            inconsistent += (STAND_COLUMNS[movement][1],)
         return FlightCatalogItem(
             flight_key=key,
             source=flight_source_name(movement),
@@ -207,7 +196,6 @@ class FlightWorkbench:
             end_time=summary.end_time.isoformat(),
             point_count=summary.point_count,
             effective_point_count=summary.effective_point_count,
-            inconsistent_fields=inconsistent,
             stand_position=summary.stand_position,
             runway=summary.runway,
         )
@@ -381,7 +369,6 @@ class FlightWorkbench:
             end_date=filters.end_date,
             issues_only=filters.issues_only,
             route_graph_id=self.match_tasks.graph_id,
-            od_field=filters.od_field,
             rejected_route_graph_id=(
                 self.routes_service.graph_id if filters.rejected_routes_only else None
             ),
@@ -438,10 +425,6 @@ class FlightWorkbench:
             "min_points": criteria.min_points,
             "max_points": criteria.max_points,
             "graph_id": self.match_tasks.graph_id,
-            "time": {
-                "input_semantics": self.input_time_semantics,
-                "display_timezone": self.display_timezone,
-            },
         }
 
     def _catalogue_rows(self, page_rows: Sequence[CataloguePageRow]) -> list[dict[str, Any]]:

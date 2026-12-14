@@ -100,7 +100,7 @@ def serve(application, **kwargs):
     with TestClient(application) as client:
         state = client.get('/api/state')
         assert state.status_code == 200, state.text
-        assert state.json()['capabilities']['has_flights'] == (workflow == 'flight')
+        assert state.json()['flight_mode'] == (workflow == 'flight')
         paths = client.get('/openapi.json').json()['paths']
         assert ('/api/update-edge' in paths) == (workflow == 'graph')
         assert ('/api/flights' in paths) == (workflow == 'flight')

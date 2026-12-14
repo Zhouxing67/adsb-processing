@@ -179,20 +179,7 @@ class BatchUpdateRouteReviewResponse(ApiModel):
 
 
 class DetectRouteAnomaliesRequest(ApiModel):
-    route_ids: list[str] | None = None
-    q: str = ""
-    movement: str | None = None
-    status: str | None = None
-
-    @field_validator("q")
-    @classmethod
-    def _clean_query(cls, value: str) -> str:
-        return value.strip()
-
-    @field_validator("movement", "status")
-    @classmethod
-    def _clean_enums(cls, value: str | None) -> str | None:
-        return normalize_optional_enum(value)
+    route_ids: list[str]
 
 
 class RouteAnomalyReasonResponse(ApiModel):

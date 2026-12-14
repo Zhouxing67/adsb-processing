@@ -70,7 +70,6 @@ function invalidateCachedFlightMatches(queryClient: QueryClient, flightKeys: str
           failure_type: null,
           diagnostics: null,
           has_path: false,
-          task_id: null,
         },
       };
     });

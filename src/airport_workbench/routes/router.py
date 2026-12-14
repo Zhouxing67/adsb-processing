@@ -128,12 +128,7 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
     ) -> DetectRouteAnomaliesResponse:
         try:
             return DetectRouteAnomaliesResponse.model_validate(
-                routes_service.detect_anomalies(
-                    item.route_ids,
-                    query=item.q,
-                    movement=item.movement,
-                    status=item.status,
-                )
+                routes_service.detect_anomalies(item.route_ids)
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error

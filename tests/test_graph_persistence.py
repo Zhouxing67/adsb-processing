@@ -81,7 +81,6 @@ def test_save_failure_preserves_graph_and_revision(tmp_path, monkeypatch, finish
     assert save().revision == 1
     assert session.airport_graph.stand_clusters == {}
     assert closed == ([1] if finish else [])
-    assert session.topology_revision == 0
     assert session.save(path, expected_revision=1).revision == 1
 
 
@@ -128,7 +127,7 @@ def test_update_cannot_clear_a_classified_edge():
                 json={"edge": identity, "attributes": attributes, "expected_revision": 0},
             )
             assert response.status_code == 400
-            assert session.revision == session.topology_revision == 0
+            assert session.revision == 0
             assert session.airport_graph.stand_for_edge(edge) == "A12"
 
         response = client.post(

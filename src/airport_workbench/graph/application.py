@@ -53,7 +53,7 @@ def create_graph_app(
     def state() -> WorkbenchStateResponse:
         value = browser.state(on_finish is not None, save_path)
         value["flight_mode"] = False
-        value["capabilities"] = {"can_edit_graph": True, "has_flights": False, "can_match": False}
+        value["capabilities"] = {"can_edit_graph": True}
         return WorkbenchStateResponse.model_validate(value)
 
     app.include_router(build_graph_router(session, save_path, on_finish))

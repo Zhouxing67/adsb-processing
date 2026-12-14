@@ -19,7 +19,7 @@ def session():
 def test_manual_curve_roundtrip_and_complete_undo(tmp_path):
     editor = session()
     editor.draw_connection("1", "2", [(0.001, 0.001)], ref="A", expected_revision=0)
-    assert editor.revision == editor.topology_revision == 1
+    assert editor.revision == 1
     assert len(editor._history) == 1
     assert editor.graph.number_of_nodes() == 2
     data = next(iter(editor.graph.edges(data=True)))[2]

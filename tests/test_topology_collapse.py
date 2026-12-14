@@ -370,16 +370,16 @@ def test_shared_edge_primitives_preserve_metadata_and_stand_clusters() -> None:
     assert len(session.airport_graph.stand_clusters[1].stands) == 1
 
     # 3. Changing aeroway away from parking_position prunes it from StandCluster,
-    #    bumps topology_revision, and preserves length fields.
+    #    bumps revision, and preserves length fields.
     stand_edge = session.airport_graph.stand_clusters[1].stands[0]
     session.graph.edges[stand_edge]["length"] = 40.0
-    topo_rev_before = session.topology_revision
+    rev_before = session.revision
     session.update_edge_attributes(
         *stand_edge,
         {"aeroway": "taxiway", "ref": "A"},
         expected_revision=session.revision,
     )
-    assert session.topology_revision == topo_rev_before + 1
+    assert session.revision == rev_before + 1
     assert session.graph.edges[stand_edge]["length"] == 40.0
     assert session.airport_graph.stand_clusters[1].stands == ()
 

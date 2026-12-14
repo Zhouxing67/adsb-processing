@@ -93,9 +93,8 @@ class EditorSession:
     def __init__(self, airport_graph: AirportGraph, tolerance_m: float = 8) -> None:
         self.tolerance_m = tolerance_m
         self.airport_graph = airport_graph.copy()
-        self._history: list[tuple[AirportGraph, bool]] = []
+        self._history: list[AirportGraph] = []
         self.revision = 0
-        self.topology_revision = 0
         self.lock = RLock()
 
     @property
@@ -179,7 +178,7 @@ class EditorSession:
         with self._checked(expected_revision):
             resolved = self._resolve_stand_cluster_edges(edges)
             target_canon = {canonical_edge_id(edge) for edge in resolved}
-            with self._edit(topology_change=False):
+            with self._edit():
                 self._remove_edges_from_clusters(target_canon)
                 c_id = self.airport_graph.next_cluster_id()
                 created = StandCluster(c_id=c_id, stands=tuple(resolved), name=name)
@@ -198,7 +197,7 @@ class EditorSession:
             if c_id is not None and c_id not in self.airport_graph.stand_clusters:
                 raise GraphObjectNotFound(f"机位类别不存在: {c_id!r}")
             target_canon = {canonical_edge_id(edge) for edge in resolved}
-            with self._edit(topology_change=False):
+            with self._edit():
                 self._remove_edges_from_clusters(target_canon)
                 if c_id is not None:
                     existing = self.airport_graph.stand_clusters[c_id]
@@ -219,7 +218,7 @@ class EditorSession:
         with self._checked(expected_revision):
             if c_id not in self.airport_graph.stand_clusters:
                 raise GraphObjectNotFound(f"机位类别不存在: {c_id!r}")
-            with self._edit(topology_change=False):
+            with self._edit():
                 existing = self.airport_graph.stand_clusters[c_id]
                 self.airport_graph.stand_clusters[c_id] = StandCluster(
                     c_id=existing.c_id,
@@ -237,7 +236,7 @@ class EditorSession:
         with self._checked(expected_revision):
             if c_id not in self.airport_graph.stand_clusters:
                 raise GraphObjectNotFound(f"机位类别不存在: {c_id!r}")
-            with self._edit(topology_change=False):
+            with self._edit():
                 del self.airport_graph.stand_clusters[c_id]
             return CommandResult(None, self.revision)
 
@@ -271,7 +270,7 @@ class EditorSession:
         raise GraphObjectNotFound(f"边不存在: {(u, v, key)!r}")
 
     @contextmanager
-    def _edit(self, *, topology_change: bool = True) -> Any:
+    def _edit(self) -> Any:
         """Make one graph edit atomic and record it only after success."""
         backup = self.airport_graph.copy()
         try:
@@ -280,10 +279,8 @@ class EditorSession:
         except Exception:
             self.airport_graph = backup
             raise
-        self._history.append((backup, topology_change))
+        self._history.append(backup)
         self.revision += 1
-        if topology_change:
-            self.topology_revision += 1
         if len(self._history) > 50:
             self._history.pop(0)
 
@@ -291,11 +288,8 @@ class EditorSession:
         with self._checked(expected_revision):
             if not self._history:
                 raise ValueError("没有可以撤销的操作")
-            restored_graph, topology_change = self._history.pop()
-            self.airport_graph = restored_graph
+            self.airport_graph = self._history.pop()
             self.revision += 1
-            if topology_change:
-                self.topology_revision += 1
             return CommandResult(None, self.revision)
 
     def _save_locked(self, path: str | FilePath) -> CommandResult[FilePath]:
@@ -669,7 +663,7 @@ class EditorSession:
             self.require_node(node)
             attributes = deepcopy(attributes)
             attributes.pop("pos", None)
-            with self._edit(topology_change=False):
+            with self._edit():
                 position = self.graph.nodes[node]["pos"]
                 self.graph.nodes[node].clear()
                 self.graph.nodes[node].update(pos=position, **attributes)
@@ -684,11 +678,7 @@ class EditorSession:
             existing = self.graph.edges[u, v, key]
             if existing.get("aeroway") and not attributes.get("aeroway"):
                 raise ValueError("更新已分类的边时必须保留 aeroway")
-            semantic_change = (
-                existing.get("aeroway") != attributes.get("aeroway")
-                or existing.get("ref") != attributes.get("ref")
-            )
-            with self._edit(topology_change=semantic_change):
+            with self._edit():
                 data = self.graph.edges[u, v, key]
                 protected = {
                     name: data[name] for name in PROTECTED_EDGE_ATTRIBUTES if name in data
