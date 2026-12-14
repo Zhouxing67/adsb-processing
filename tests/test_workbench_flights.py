@@ -74,7 +74,8 @@ def _seed_match_result(
 
 
 @pytest.fixture(autouse=True)
-def configure_flight_database_factory(flight_database_factory):
+def configure_flight_database_factory(flight_database_factory, monkeypatch, tmp_path):
+    monkeypatch.setattr("airport_workbench.flights.match_tasks.DEFAULT_OUTPUT_DIR", tmp_path)
     global _flight_database_factory
     _flight_database_factory = flight_database_factory
     yield
@@ -805,7 +806,7 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
 
 
 @pytest.mark.parametrize("fail_write", [False, True])
-def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_write):
+def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_write, tmp_path):
     from threading import Event
 
     from path_map import Matcher
@@ -831,8 +832,9 @@ def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_w
 
     monkeypatch.setattr(repository, "upsert_many", blocked_upsert)
     try:
-        tasks.submit([key])
+        task = tasks.submit([key])
         assert entered.wait(5)
+        assert not list(tmp_path.rglob("summary.json"))
         progress = tasks.task_status()["progress"]
         assert progress["success"] == 1
         assert progress["complete"] is False
@@ -848,6 +850,18 @@ def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_w
         progress = tasks.task_status()["progress"]
         assert progress["complete"] is True
         assert not tasks.active_keys
+        summary, = (tmp_path / "workbench").glob("*/summary.json")
+        report = json.loads(summary.read_text(encoding="utf-8"))
+        assert report["task_id"] == task["task_id"]
+        assert report["source"] == "workbench"
+        assert report["status"] == ("failed" if fail_write else "completed")
+        assert report["total_flights"] == report["matched_flights"] == 1
+        assert report["performance"]["read_batches"] == 1
+        assert report["performance"]["written_flights"] == int(not fail_write)
+        assert report["performance"]["write_batches"] == int(not fail_write)
+        assert report["read_batch_size"] == report["write_batch_size"] == 1000
+        assert report["performance"]["write_seconds"] > 0
+        assert report["performance"]["read_seconds"] > 0
         if fail_write:
             assert "pg write failed" in progress["error"]
             assert workbench.detail(key)["match"]["status"] == "unmatched"
@@ -864,7 +878,7 @@ def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_w
         workbench.close()
 
 
-def test_close_cancels_remaining_inputs_and_drains_completed_writes(monkeypatch):
+def test_close_cancels_remaining_inputs_and_drains_completed_writes(monkeypatch, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
@@ -904,6 +918,11 @@ def test_close_cancels_remaining_inputs_and_drains_completed_writes(monkeypatch)
             release.set()
         stopped.result(timeout=5)
     assert calls == ["a"]
+    summary, = tmp_path.rglob("summary.json")
+    report = json.loads(summary.read_text(encoding="utf-8"))
+    assert report["status"] == "cancelled"
+    assert report["queued_flights"] == 2
+    assert report["total_flights"] == report["performance"]["written_flights"] == 1
     assert not tasks.active_keys
     progress = tasks.task_status()["progress"]
     assert progress["complete"] is True

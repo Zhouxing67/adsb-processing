@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date
 from functools import cached_property
 from math import ceil
+from pathlib import Path
 from typing import Any, Literal, Sequence
 from zoneinfo import ZoneInfo
 
@@ -143,6 +144,7 @@ class FlightWorkbench:
         input_time_semantics: str = "UTC",
         display_timezone: str = "UTC",
         match_workers: int | None = None,
+        match_output_dir: Path | None = None,
     ) -> None:
         self.airport_graph = airport_graph
         self.match_config = match_config or MatchConfig()
@@ -176,6 +178,7 @@ class FlightWorkbench:
             load_flights_batch=self._flights_batch,
             result_repository=self.flight_database.match_results,
             workers=match_workers,
+            output_dir=match_output_dir,
         )
         self.routes_service = RouteLibraryService(
             self.airport_graph,

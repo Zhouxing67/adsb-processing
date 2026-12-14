@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import networkx as nx
 import pytest
 from pyproj import Proj, Transformer
@@ -106,6 +108,50 @@ def _make_flight(
     )
 
 
+@pytest.mark.parametrize(
+    ("error", "status"), [(RuntimeError, "failed"), (KeyboardInterrupt, "cancelled")]
+)
+def test_cli_keeps_partial_report_on_second_write_error(tmp_path, monkeypatch, error, status):
+    graph, to_wgs84 = _persisted_od_graph()
+    graph_path = tmp_path / "graph.json"
+    save_graph(graph, graph_path)
+    database = create_flight_database(
+        [
+            _make_flight("ARR", "arrival", (450019.0, 450011.0, 450001.0), to_wgs84),
+            _make_flight("DEP", "departure", (450001.0, 450009.0, 450019.0), to_wgs84),
+        ],
+        movement_types=("arrival", "departure"),
+    )
+    datasets = (
+        DatabaseDataset("arrival", MovementType.ARRIVAL, database),
+        DatabaseDataset("departure", MovementType.DEPARTURE, database),
+    )
+    upsert = database.match_results.upsert_many
+    calls = 0
+
+    def write(rows):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise error("interrupted write")
+        return upsert(rows)
+
+    monkeypatch.setattr(database.match_results, "upsert_many", write)
+    try:
+        with pytest.raises(error, match="interrupted write"):
+            BatchMatchingRunner(
+                graph_path, datasets, tmp_path, workers=1, progress_interval=0
+            ).run()
+        summary, = tmp_path.glob("*/summary.json")
+        report = json.loads(summary.read_text(encoding="utf-8"))
+        assert report["status"] == status
+        assert report["total_flights"] == 2
+        assert report["performance"]["written_flights"] == 1
+        assert [b["performance"]["written_flights"] for b in report["batches"]] == [1, 0]
+    finally:
+        database.close()
+
+
 def test_batch_matching_persists_od_and_imports_into_route_library(tmp_path):
     airport_graph, to_wgs84 = _persisted_od_graph()
     graph_path = tmp_path / "graph.json"
@@ -140,12 +186,21 @@ def test_batch_matching_persists_od_and_imports_into_route_library(tmp_path):
         DatabaseDataset("arrival", MovementType.ARRIVAL, database),
         DatabaseDataset("departure", MovementType.DEPARTURE, database),
     )
-    BatchMatchingRunner(graph_path, datasets, output_dir).run()
+    report = BatchMatchingRunner(graph_path, datasets, output_dir, progress_interval=1).run()
 
     run_dirs = [path for path in output_dir.iterdir() if path.is_dir()]
     assert len(run_dirs) == 1
     run_dir = run_dirs[0]
-    assert (run_dir / "summary.json").is_file()
+    assert json.loads((run_dir / "summary.json").read_text(encoding="utf-8")) == report
+    assert report["source"] == "cli"
+    assert report["status"] == "completed"
+    assert report["read_batch_size"] == report["write_batch_size"] == 1000
+    assert report["performance"]["read_batches"] == 2
+    assert report["performance"]["write_batches"] == 2
+    assert report["performance"]["written_flights"] == 4
+    assert [b["performance"]["write_batches"] for b in report["batches"]] == [1, 1]
+    for name, value in report["performance"].items():
+        assert value == sum(b["performance"][name] for b in report["batches"])
     assert not (run_dir / "matches.jsonl").exists()
     assert not (run_dir / "paths.jsonl").exists()
     assert not (run_dir / "graph.json").exists()
@@ -697,7 +752,7 @@ def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp
     ).run()
 
     # 2. Open Workbench #1: should immediately see CLI batch result for ARR1 and match DEP1.
-    wb1 = FlightWorkbench(airport_graph, database, match_workers=1)
+    wb1 = FlightWorkbench(airport_graph, database, match_workers=1, match_output_dir=tmp_path)
     try:
         items = {item["flight_id"]: item for item in wb1.catalogue()["items"]}
         assert items["ARR1"]["match"]["status"] == "success"

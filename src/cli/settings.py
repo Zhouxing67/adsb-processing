@@ -7,13 +7,14 @@ from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, field_validat
 
 from airport_surface import DEFAULT_GRAPH_PATH
 from config import DatabaseSettings, TomlSettings, load_toml
+from match_pipeline.report import DEFAULT_OUTPUT_DIR
 from path_map import MatchConfig
 
 
 class BatchSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    output_dir: Path = Path("outputs/path_map")
+    output_dir: Path = DEFAULT_OUTPUT_DIR
     limit: NonNegativeInt | None = None
     workers: int | None = Field(default=None, ge=1)
     progress_interval: NonNegativeInt = 100

@@ -6,6 +6,7 @@ import queue
 import threading
 from collections.abc import Mapping
 from datetime import datetime, timezone
+from time import perf_counter
 from typing import Any
 
 from airport_surface import AirportGraph, EdgeId
@@ -16,6 +17,8 @@ from flight.match_results import (
 )
 from path_map import MatchOutcome, Path, path_total_length
 from route_library import serialize_edges
+
+from .report import PipelineStats
 
 
 class MatchResultWriter:
@@ -125,7 +128,11 @@ _WRITER_STOP = object()
 class AsyncMatchResultWriter:
     """Decoupled background-thread PostgreSQL batch writer with bounded backpressure."""
 
-    def __init__(self, writer: MatchResultWriter, *, max_pending_batches: int = 4) -> None:
+    def __init__(
+        self, writer: MatchResultWriter, *, max_pending_batches: int = 4,
+        performance: PipelineStats | None = None,
+    ) -> None:
+        self.performance = performance or PipelineStats()
         self._writer = writer
         self._pending: list[FlightMatchResultRecord] = []
         self._queue: queue.Queue[list[FlightMatchResultRecord] | object] = queue.Queue(
@@ -148,10 +155,15 @@ class AsyncMatchResultWriter:
             assert isinstance(item, list)
             if self._error is not None:
                 continue
+            started = perf_counter()
             try:
                 repository.upsert_many(item)
+                self.performance.written_flights += len(item)
+                self.performance.write_batches += 1
             except BaseException as error:
                 self._error = error
+            finally:
+                self.performance.write_seconds += perf_counter() - started
 
     def _check_error(self) -> None:
         if self._error is not None:
@@ -174,15 +186,23 @@ class AsyncMatchResultWriter:
             return
         batch = self._pending
         self._pending = []
-        self._queue.put(batch)
+        self._put(batch)
+
+    def _put(self, item: object) -> None:
+        try:
+            self._queue.put_nowait(item)
+        except queue.Full:
+            started = perf_counter()
+            self._queue.put(item)
+            self.performance.write_wait_seconds += perf_counter() - started
 
     def close(self) -> None:
         """Flush remaining records, wait for the writer thread, and propagate any DB error."""
         if self._pending:
             batch = self._pending
             self._pending = []
-            self._queue.put(batch)
-        self._queue.put(_WRITER_STOP)
+            self._put(batch)
+        self._put(_WRITER_STOP)
         self._thread.join()
         self._check_error()
 

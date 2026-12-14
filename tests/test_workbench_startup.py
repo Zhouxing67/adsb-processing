@@ -108,6 +108,8 @@ def test_match_workbench_respects_no_browser_and_config_open_browser(
     import airport_workbench.flights.server as flights_server
 
     def fake_open_wb(_graph: Any, **kwargs: Any) -> None:
+        assert kwargs["match_output_dir"] == tmp_path / "reports"
+        assert kwargs["match_workers"] == (2 if recorded else 3)
         recorded.append(kwargs["open_browser"])
 
     monkeypatch.setattr(flights_server, "open_flight_workbench", fake_open_wb)
@@ -117,6 +119,7 @@ def test_match_workbench_respects_no_browser_and_config_open_browser(
         graph_path=graph_file,
         database=SimpleNamespace(dsn="postgresql+psycopg://u:p@127.0.0.1:5432/adsb"),
         matching=SimpleNamespace(),
+        batch=SimpleNamespace(output_dir=tmp_path / "reports", workers=3),
         workbench=SimpleNamespace(
             host="127.0.0.1",
             port=8765,
@@ -133,6 +136,7 @@ def test_match_workbench_respects_no_browser_and_config_open_browser(
 
     # open_browser = False in config without --no-browser
     settings_true.workbench.open_browser = False
+    settings_true.workbench.match_workers = 2
     res2 = runner.invoke(cli_app, ["match", "workbench"])
     assert res2.exit_code == 0, res2.output
     assert recorded == [False, False]
@@ -149,6 +153,7 @@ def test_match_workbench_fails_cleanly_on_missing_frontend_and_redacts_db_secret
         graph_path=graph_file,
         database=SimpleNamespace(dsn=f"postgresql+psycopg://u:{secret}@127.0.0.1:5432/adsb"),
         matching=SimpleNamespace(),
+        batch=SimpleNamespace(output_dir=tmp_path / "reports", workers=3),
         workbench=SimpleNamespace(
             host="127.0.0.1",
             port=8765,

@@ -554,6 +554,41 @@ def test_parallel_chunk_override_is_per_run(monkeypatch):
     assert matcher.chunk_size == 4
 
 
+@pytest.mark.parametrize("interval", [0, 1, 200, 1500])
+def test_pipeline_progress_is_independent_of_transaction_size(monkeypatch, interval):
+    from match_pipeline import MatchPipelineSession
+    from match_pipeline.report import PipelineStats
+
+    sizes = []
+    progress = []
+
+    class Repository:
+        def upsert_many(self, records):
+            sizes.append(len(records))
+
+    def outcomes(_matcher, inputs, **_kwargs):
+        for key, _flight in inputs:
+            yield MatchOutcome.from_system_error(key, ValueError("bad data"))
+
+    monkeypatch.setattr("match_pipeline.runner.match_batch", outcomes)
+    graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
+    perf = PipelineStats()
+    flight = flights_with_two_flights()[0]
+    with MatchPipelineSession(graph, Repository(), workers=1) as pipeline:
+        monkeypatch.setattr("match_pipeline.runner.Matcher", Mock())
+        stats = pipeline.run(
+            ((str(i), flight) for i in range(2001)),
+            resolve_identity=lambda key: ("arrival", key),
+            progress_interval=interval,
+            on_progress=lambda n, _stats: progress.append(n),
+            performance=perf,
+        )
+    assert progress == (list(range(interval, 2002, interval)) if interval else [])
+    assert sizes == [1000, 1000, 1]
+    assert perf.written_flights == stats.counts["failed"] == 2001
+    assert perf.write_batches == 3
+
+
 def test_pipeline_strategy_chunking_and_cancellation(monkeypatch):
     from match_pipeline import MatchPipelineSession
 
@@ -617,3 +652,25 @@ def test_worker_preserves_runway_end_track_when_motion_is_ambiguous(movement, ex
         assert infer_single_runway_ref(
             airport, sample, ["01", "19"], is_departure=movement == "departure"
         ) == expected
+
+
+def test_report_io_failure_preserves_pipeline_exception_and_workbench_result(tmp_path, monkeypatch):
+    from match_pipeline.report import MatchReport
+
+    def fail_write(self, directory):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(MatchReport, "_write", fail_write)
+    with pytest.raises(RuntimeError, match="write failed"):
+        with MatchReport("cli", 1).record(tmp_path / "failed", "graph"):
+            raise RuntimeError("write failed")
+
+    with pytest.raises(OSError, match="disk full"):
+        with MatchReport("cli", 1).record(tmp_path / "completed", "graph"):
+            pass
+
+    report = MatchReport("workbench", 1)
+    with report.record(tmp_path, "graph", task_id="task"):
+        report.stats.add("success")
+    assert report.summary["status"] == "completed"
+    assert report.summary["matched_flights"] == 1

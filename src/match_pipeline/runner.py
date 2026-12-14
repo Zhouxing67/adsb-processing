@@ -9,6 +9,7 @@ from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from math import ceil
+from time import perf_counter
 from typing import cast
 
 from airport_surface import AirportGraph, EdgeId, graph_id
@@ -27,6 +28,7 @@ from path_map import (
 )
 from path_map.batch import DEFAULT_CHUNK_SIZE
 
+from .report import PipelineStats
 from .writer import AsyncMatchResultWriter, MatchResultWriter
 
 PREFETCH_QUEUE_SIZE = 512
@@ -34,7 +36,10 @@ _END_OF_STREAM = object()
 logger = logging.getLogger(__name__)
 
 
-def prefetch_iter[T](source: Iterator[T], *, maxsize: int = PREFETCH_QUEUE_SIZE) -> Iterator[T]:
+def prefetch_iter[T](
+    source: Iterator[T], *, maxsize: int = PREFETCH_QUEUE_SIZE,
+    performance: PipelineStats | None = None,
+) -> Iterator[T]:
     """Prefetch a read-only source and join its producer on exhaustion or early close."""
     buffer: queue.Queue[object] = queue.Queue(maxsize=maxsize)
     stop_event = threading.Event()
@@ -69,7 +74,13 @@ def prefetch_iter[T](source: Iterator[T], *, maxsize: int = PREFETCH_QUEUE_SIZE)
     worker.start()
     try:
         while True:
-            item = buffer.get()
+            try:
+                item = buffer.get_nowait()
+            except queue.Empty:
+                started = perf_counter()
+                item = buffer.get()
+                if performance is not None:
+                    performance.read_wait_seconds += perf_counter() - started
             if item is _END_OF_STREAM:
                 return
             if isinstance(item, BaseException):
@@ -166,7 +177,8 @@ class MatchPipelineSession:
         should_stop: Callable[[], bool] | None = None,
         capture_system_errors: bool = False,
         progress_interval: int = 1,
-        flush_on_progress: bool = False,
+        performance: PipelineStats | None = None,
+        stats: BatchStats | None = None,
         on_progress: Callable[[int, BatchStats], None] | None = None,
         seen_paths: set[tuple[EdgeId, ...]] | None = None,
     ) -> BatchStats:
@@ -175,8 +187,9 @@ class MatchPipelineSession:
         Progress describes matching; callers settle task completion only after this
         method returns or raises, including the writer and prefetch thread joins.
         """
-        stats = BatchStats()
-        stream = prefetch_iter(inputs) if prefetch else inputs
+        if stats is None:
+            stats = BatchStats()
+        stream = prefetch_iter(inputs, performance=performance) if prefetch else inputs
         warm = self._parallel_matcher is not None
         parallel = self.workers > 1 and (total_hint is None or total_hint >= (16 if warm else 64))
         chunk_size = (
@@ -202,7 +215,10 @@ class MatchPipelineSession:
                     should_stop=should_stop,
                 )
             )
-            with _managed_iter(outcomes), AsyncMatchResultWriter(self.writer) as async_writer:
+            with (
+                _managed_iter(outcomes),
+                AsyncMatchResultWriter(self.writer, performance=performance) as async_writer,
+            ):
                 for number, outcome in enumerate(outcomes, start=1):
                     movement, flight_id = resolve_identity(outcome.key)
                     async_writer.add_outcome(movement, flight_id, outcome)
@@ -210,8 +226,6 @@ class MatchPipelineSession:
                     if seen_paths is not None and outcome.path is not None:
                         seen_paths.add(outcome.path.edge_ids)
                     if progress_interval > 0 and number % progress_interval == 0:
-                        if flush_on_progress:
-                            async_writer.enqueue_pending()
                         if on_progress is not None:
                             on_progress(number, stats)
         return stats

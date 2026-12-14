@@ -24,6 +24,7 @@ def open_flight_workbench(
     input_time_semantics: str = "UTC",
     display_timezone: str = "UTC",
     match_workers: int | None = None,
+    match_output_dir: FilePath | None = None,
 ) -> None:
     app = create_flight_app(
         airport_graph,
@@ -33,5 +34,6 @@ def open_flight_workbench(
         input_time_semantics=input_time_semantics,
         display_timezone=display_timezone,
         match_workers=match_workers,
+        match_output_dir=match_output_dir,
     )
     serve_app(app, host=host, port=port, open_browser=open_browser)

@@ -171,7 +171,8 @@ def run_workbench(
                 input_time_semantics=BEIJING,
                 display_timezone=wb.display_timezone,
                 flight_database=database,
-                match_workers=wb.match_workers,
+                match_workers=wb.match_workers or settings.batch.workers,
+                match_output_dir=settings.batch.output_dir,
             )
         except database.database_error as error:
             summary = summarize_db_error(error)

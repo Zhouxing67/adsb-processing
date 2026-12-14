@@ -29,6 +29,7 @@ def create_flight_app(
     input_time_semantics: str = "UTC",
     display_timezone: str = "UTC",
     match_workers: int | None = None,
+    match_output_dir: Path | None = None,
 ) -> FastAPI:
     # The caller owns the database; this application owns its workbench and matching tasks.
     workbench = FlightWorkbench(
@@ -38,6 +39,7 @@ def create_flight_app(
         input_time_semantics=input_time_semantics,
         display_timezone=display_timezone,
         match_workers=match_workers,
+        match_output_dir=match_output_dir,
     )
     if workbench.dataset_total_flights == 0:
         workbench.close()

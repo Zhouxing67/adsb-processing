@@ -26,10 +26,10 @@
 | 参数 | 说明 |
 |---|---|
 | `--graph <路径>` | 覆盖 `config.local.toml` 中的 `graph_path`。 |
-| `--output <目录>` | 覆盖 `[batch].output_dir`（默认 `outputs/path_map`）。 |
+| `--output-dir <目录>` | 覆盖 `[batch].output_dir`（默认 `outputs/path_map`）。 |
 | `--limit <N>` | 进、离港各自最多处理的航班数；`0` 生成零航班报告；省略为全量。 |
-| `--workers <N>` | 多进程工作数；省略为自动（最多 12），设 `1` 串行运行便于排查。 |
-| `--progress-interval <N>` | 每处理 N 条刷新进度（默认 100，`0` 关闭）。 |
+| `--workers <N>` | 覆盖 `[batch].workers`。两者均省略时自动选择（最多 12），设 `1` 串行运行便于排查。 |
+| `--progress-interval <N>` | 每处理 N 条打印进度（默认 100，`0` 关闭），不影响数据库提交频率。 |
 | `--resume` | 跳过当前 `graph_id` 下在 `public.flight_match_results` 已有正式匹配记录的航班（含失败记录与旧配置结果，旧版独立解码记录除外）。 |
 
 算法超参数在 `config.local.toml` 的 `[matching]` 节配置，详见 `config.example.toml` 与 [路径匹配算法 §6](path_map.md#6-参数配置与批量执行)。
@@ -41,6 +41,29 @@
 - **重新匹配的影响**：
   - 工作台普通提交仅跳过正在匹配的航班，以及当前图下配置一致且已成功的航班；强制重算会覆盖旧结果。
   - **重算会清除对应航班在 `public.flight_match_results` 上与 `route_library` 的旧关联（`route_id`）**，但不会删除 `route_library` 中已审核的路径状态与备注。重算完成后再执行路径库导入即可重新建立关联。请避免同时运行批处理重算与路径库导入。
+
+### 1.3 匹配性能报告
+
+两端使用相同的 `[matching]` 参数。工作台默认继承 `[batch].workers`，可用 `[workbench].match_workers` 单独覆盖。两项均省略时自动选择进程数。命令行的 `--workers` 只影响本次 CLI 任务。
+
+CLI 和工作台共用 `[batch].output_dir`，默认目录为 `outputs/path_map`。CLI 以进港、离港分别处理，工作台按提交的航班顺序处理。两端每批最多读取和写入 1,000 班。每个方向或任务结束时提交剩余结果，进度数字只代表已完成计算的航班数。
+
+- CLI 报告保存在 `<时间>/summary.json`，`batches` 中另有分方向统计。
+- 工作台每次实际入队的任务生成 `workbench/<时间>_<任务ID>/summary.json`。全部跳过时没有新任务。
+
+两端在写入线程结束后生成报告。`status` 表示任务完成（`completed`）、异常退出（`failed`）或取消（`cancelled`），与单班匹配是否成功无关。CLI 收到可捕获的 Ctrl+C 时按取消处理。任务中途退出时，`total_flights` 包含已计算的航班，实际提交数量见 `performance.written_flights`。强制终止进程可能无法生成报告。
+- 工作台的 `requested_flights`、`queued_flights`、`skipped_flights` 分别记录请求、入队和跳过数量。任务中断时，`total_flights` 为已统计的匹配结果数，`performance.written_flights` 为成功提交的结果数，包含匹配失败的记录。
+
+| 指标 | 含义 |
+|---|---|
+| `elapsed_seconds` | 整个任务经过的时间，单位为秒 |
+| `matching_seconds` | 各航班匹配耗时之和，并行时可超过任务总耗时 |
+| `performance.read_seconds` / `read_batches` | 加载航班及构建输入的累计秒数和批次数 |
+| `performance.read_wait_seconds` | 匹配端等待空预取队列提供数据的累计秒数 |
+| `performance.write_seconds` / `write_batches` | 数据库写入及提交的累计秒数和成功批次数 |
+| `performance.write_wait_seconds` | 写入队列已满时，提交端等待空位的累计秒数 |
+
+读取、计算和写入同时进行，以上耗时不能相加。比较不同运行时，先核对路网、航班数和进程设置。读取等待长时检查输入加载，写入等待长时检查数据库提交。
 
 ---
 
@@ -106,7 +129,7 @@ CLI 默认替换时，若没有匹配记录会报错。若记录全部失败或�
 
 | 操作 | 修改内容与保存位置 | 是否覆盖已有结果 | 能否撤销 / 恢复 | 建议先备份？ |
 |---|---|---|---|---|
-| 批量匹配（`match batch` / 工作台提交） | 写入 `public.flight_match_results`；批处理另写 `outputs/path_map/.../summary.json` | 不带 `--resume` 或强制重算会覆盖旧匹配并清除 `route_id` 关联 | 不可直接撤销，但可重跑或从备份恢复 | 全量重算前建议备份 |
+| 批量匹配（`match batch` / 工作台提交） | 写入 `public.flight_match_results`；CLI 和工作台另写各自的 `summary.json` | 不带 `--resume` 或强制重算会覆盖旧匹配并清除 `route_id` 关联 | 不可直接撤销，但可重跑或从备份恢复 | 全量重算前建议备份 |
 | 导入路径库（`routes import` / 工作台导入） | 写入 `public.route_library` 并更新匹配结果 `route_id` | CLI 默认替换旧 `candidate`（保留已审校/手动）；`--append` 与工作台仅增量追加 | 新增可清理，已替换的 `candidate` 需重导 | 常规导入无需；重大换图前建议备份 |
 | 清空路径库（`routes clear` / 页面清空） | 删除指定 `graph_id` 在 `public.route_library` 的**全部**路径 | **是（含 `verified`/`rejected`/`manual` 与备注）** | **不可撤销**，只能从备份恢复 | **必须先备份** |
 | 机位、跑道人工编辑 | 更新 `public.flights` 并清除当前图旧匹配 | 覆盖所选字段 | 手工改回并重匹配 | 批量修改前建议备份 |

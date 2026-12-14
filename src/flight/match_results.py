@@ -29,7 +29,8 @@ from db import ConnectionProvider
 from .keys import database_flight_key, split_flight_keys
 from .tables import FlightMatchResultRow
 
-BATCH_UPSERT_SIZE = 500
+BATCH_UPSERT_SIZE = 1000
+_DELETE_BATCH_SIZE = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -327,8 +328,8 @@ class FlightMatchResultRepository:
             return 0
         deleted = 0
         with self._database.session(write=True) as session:
-            for offset in range(0, len(deduped), BATCH_UPSERT_SIZE):
-                chunk = deduped[offset : offset + BATCH_UPSERT_SIZE]
+            for offset in range(0, len(deduped), _DELETE_BATCH_SIZE):
+                chunk = deduped[offset : offset + _DELETE_BATCH_SIZE]
                 stmt = (
                     delete(FlightMatchResultRow)
                     .where(

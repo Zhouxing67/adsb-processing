@@ -9,14 +9,14 @@ dsn = 'postgresql+psycopg://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb'
 # output_dir = 'outputs/path_map'
 # limit = 10  # Maximum flights per direction. Omit for all flights.
 # workers = 12  # Parallel worker processes. Omit for auto (up to 12); set 1 for serial.
-# progress_interval = 100  # Print progress and flush output every N flights (0 disables).
+# progress_interval = 100  # Print progress every N flights without flushing database writes (0 disables).
 
 [workbench]
 # host = '127.0.0.1'
 # port = 8765
 # open_browser = true
 # display_timezone = 'Asia/Shanghai'
-# match_workers = 8  # Parallel worker processes for background batches. Omit for auto.
+# match_workers = 8  # Override batch.workers for background matching. Omit to inherit.
 
 [matching]
 # Omitted values use MatchConfig defaults.

@@ -6,6 +6,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -13,14 +14,14 @@ from airport_surface import AirportGraph
 from flight import Flight
 from flight.database import parse_flight_key
 from flight.match_results import FlightMatchResultRepository
+from flight.observations import FLIGHT_READ_BATCH_SIZE
 from match_pipeline import MatchPipelineSession
+from match_pipeline.report import DEFAULT_OUTPUT_DIR, MatchReport
 from path_map import BatchStats, MatchConfig
 
 from .match_result_store import CompactResultEntry, MatchResultItem, MatchResultStore
 from .task_tracker import TaskTracker
 
-BATCH_LOAD_SIZE = 400
-PERSIST_BATCH_SIZE = 100
 logger = logging.getLogger(__name__)
 
 
@@ -37,7 +38,9 @@ class FlightMatchTasks:
         load_flights_batch: Callable[[Sequence[str]], dict[str, Flight]],
         result_repository: FlightMatchResultRepository,
         workers: int | None = None,
+        output_dir: Path | None = None,
     ) -> None:
+        self.output_dir = output_dir or DEFAULT_OUTPUT_DIR
         self.lock = lock
         self.validate_keys = validate_keys
         self.load_flights_batch = load_flights_batch
@@ -47,7 +50,6 @@ class FlightMatchTasks:
             match_config=config,
             source="workbench",
             workers=workers,
-            batch_size=PERSIST_BATCH_SIZE,
         )
         self.graph_id = self._pipeline.graph_id
         self._store = MatchResultStore(
@@ -112,7 +114,7 @@ class FlightMatchTasks:
                 self.active_keys = frozenset(pending)
                 self._tracker.begin(len(pending))
                 try:
-                    self.executor.submit(self._run, tuple(pending))
+                    self.executor.submit(self._run, tuple(pending), task_id, len(keys))
                 except Exception as error:
                     self.active_keys = frozenset()
                     self._tracker.finish(str(error))
@@ -130,15 +132,14 @@ class FlightMatchTasks:
         with self.lock:
             return {"graph_id": self.graph_id, "progress": self._tracker.public()}
 
-    def _inputs(self, keys: tuple[str, ...]) -> Iterator[tuple[str, Flight]]:
+    def _batches(self, keys: tuple[str, ...]) -> Iterator[list[tuple[str, Flight]]]:
         """Read-only batch loading on the prefetch thread; no workbench locks or state."""
-        for offset in range(0, len(keys), BATCH_LOAD_SIZE):
+        for offset in range(0, len(keys), FLIGHT_READ_BATCH_SIZE):
             if self._closing.is_set():
                 return
-            chunk = keys[offset : offset + BATCH_LOAD_SIZE]
+            chunk = keys[offset : offset + FLIGHT_READ_BATCH_SIZE]
             loaded = self.load_flights_batch(chunk)
-            for key in chunk:
-                yield key, loaded[key]
+            yield [(key, loaded[key]) for key in chunk]
 
     @staticmethod
     def _identity(key: str) -> tuple[str, str]:
@@ -151,27 +152,35 @@ class FlightMatchTasks:
         with self.lock:
             self._tracker.record(stats)
 
-    def _run(self, keys: tuple[str, ...]) -> None:
+    def _run(self, keys: tuple[str, ...], task_id: str, requested: int) -> None:
+        report = MatchReport("workbench", self._pipeline.workers)
         error_message: str | None = None
         try:
             with self.lock:
                 self._tracker.started = True
-            self._pipeline.run(
-                self._inputs(keys),
-                resolve_identity=self._identity,
-                total_hint=len(keys),
-                should_stop=self._closing.is_set,
-                capture_system_errors=True,
-                on_progress=self._progress,
-            )
-            if self._closing.is_set():
-                error_message = "工作台已关闭"
+            with report.record(
+                self.output_dir, self.graph_id, task_id=task_id,
+                requested_flights=requested, queued_flights=len(keys),
+                skipped_flights=requested - len(keys),
+            ):
+                self._pipeline.run(
+                    report.performance.read_inputs(self._batches(keys)),
+                    performance=report.performance,
+                    stats=report.stats,
+                    resolve_identity=self._identity,
+                    total_hint=len(keys),
+                    should_stop=self._closing.is_set,
+                    capture_system_errors=True,
+                    on_progress=self._progress,
+                )
+                if self._closing.is_set():
+                    report.cancelled = True
+                    error_message = "工作台已关闭"
         except Exception as error:
             error_message = f"匹配任务失败：{type(error).__name__}: {error}"
             logger.exception("Flight match task failed")
             self._pipeline.close(cancel_futures=True)
         finally:
-            # run() has drained the writer and joined the read thread before settlement.
             with self.lock:
                 self.active_keys = frozenset()
                 self._tracker.finish(error_message)

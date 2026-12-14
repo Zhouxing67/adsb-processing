@@ -129,6 +129,7 @@ with TemporaryDirectory() as directory:
         match.open_flight_database = lambda config: database
         match.load_settings = lambda: SimpleNamespace(
             database=None, graph_path=target, matching=None,
+            batch=SimpleNamespace(output_dir=Path(directory)),
             workbench=SimpleNamespace(host='127.0.0.1', port=8765, open_browser=False,
                 display_timezone='UTC', match_workers=1))
         server.serve_app = serve

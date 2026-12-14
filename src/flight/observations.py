@@ -16,6 +16,7 @@ from db import ConnectionProvider
 from .models import Flight, FlightObservation
 from .tables import FlightMatchResultRow, FlightRow, adsb_observations_table
 
+FLIGHT_READ_BATCH_SIZE = 1000
 _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _OBS = adsb_observations_table.c
 
@@ -349,7 +350,17 @@ class FlightObservationRepository:
         *,
         exclude_flight_ids: set[str] | frozenset[str] | None = None,
     ) -> Iterator[Flight]:
-        batch_size = 1000
+        for batch in self.iterate_batches(movement, limit, exclude_flight_ids=exclude_flight_ids):
+            yield from batch
+
+    def iterate_batches(
+        self,
+        movement: str,
+        limit: int | None,
+        *,
+        exclude_flight_ids: set[str] | frozenset[str] | None = None,
+    ) -> Iterator[list[Flight]]:
+        batch_size = FLIGHT_READ_BATCH_SIZE
         with self._database.session() as session:
             stmt = (
                 select(FlightRow.flight_id)
@@ -368,10 +379,7 @@ class FlightObservationRepository:
         for start in range(0, len(flight_ids), batch_size):
             chunk_ids = flight_ids[start : start + batch_size]
             loaded = self.flights_batch(movement, chunk_ids)
-            for fid in chunk_ids:
-                flight = loaded.get(fid)
-                if flight is not None:
-                    yield flight
+            yield [loaded[fid] for fid in chunk_ids if fid in loaded]
 
 
 def relocate_timestamps(
