@@ -99,9 +99,8 @@ def _select_default_hub(
     members: tuple[Any, ...],
 ) -> Any:
     graph = airport_graph.graph
-    runway_interfaces = getattr(airport_graph, "runway_interfaces", {})
     for node in members:
-        if node in runway_interfaces:
+        if airport_graph.runway_interface_at(node) is not None:
             return node
 
     parking_incident: list[Any] = []
@@ -298,9 +297,10 @@ def plan_collapse_nodes(
             "塌缩后这些机位边将被删除，请确认是否误框选"
         )
 
-    runway_interfaces = getattr(airport_graph, "runway_interfaces", {})
     removed_runway_ifaces = [
-        node for node in members if node in runway_interfaces and node != resolved_hub_id
+        node
+        for node in members
+        if airport_graph.runway_interface_at(node) is not None and node != resolved_hub_id
     ]
     if removed_runway_ifaces:
         warnings.append(
@@ -398,7 +398,7 @@ def plan_collapse_nodes(
                     "position": list(graph.nodes[node]["pos"][:2]),
                     "degree": graph.degree(node),
                     "manual": node not in airport_graph.source_nodes,
-                    "is_runway_interface": node in runway_interfaces,
+                    "is_runway_interface": airport_graph.runway_interface_at(node) is not None,
                     "has_parking_edge": any(
                         d.get("aeroway") == "parking_position"
                         for _, _, d in graph.edges(node, data=True)

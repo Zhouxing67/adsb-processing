@@ -146,7 +146,7 @@ def test_business_boundary_blocks_node_simplification_and_mixed_source_restore()
 
     assert session.revision == 0
     assert session.graph.degree("2") == 4
-    assert set(session.airport_graph.runway_interfaces) == {"2"}
+    assert {iface.node for iface in session.airport_graph.iter_runway_interfaces()} == {"2"}
 
     # Updating the derived edge's aeroway to match incident edges allows simplification
     # even though the immutable SourceEdge still keeps its original aeroway.

@@ -818,7 +818,7 @@ def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp
         wb2.close()
 
 
-def test_route_filters_intersect_single_and_multi_values():
+def test_route_filters_support_plural_page_queries_and_singular_find_by_od():
     airport_graph, _ = _persisted_od_graph()
     store = create_flight_database([], movement_types=[])
     try:
@@ -838,27 +838,20 @@ def test_route_filters_intersect_single_and_multi_values():
         repo.upsert_routes(entries)
         gid = entries[0].graph_id
 
-        # Stand intersection: stand_ref="009" AND stand_refs=["009", "010"] -> only "009"
-        stand_page = repo.query_metadata_page(
-            graph_id=gid, stand_ref="009", stand_refs=["009", "010"]
-        )
+        stand_page = repo.query_metadata_page(graph_id=gid, stand_refs=["009"])
         assert {item["stand_ref"] for item in stand_page["items"]} == {"009"}
         assert len(stand_page["items"]) == 2
-        stand_ids = repo.query_route_ids(
-            graph_id=gid, stand_ref="009", stand_refs=["009", "010"]
-        )
+        stand_ids = repo.query_route_ids(graph_id=gid, stand_refs=["009"])
         assert set(stand_ids) == {entries[0].route_id, entries[2].route_id}
 
-        # Runway intersection: runway_ref="01" AND runway_refs=["01", "19"] -> only "01"
-        runway_page = repo.query_metadata_page(
-            graph_id=gid, runway_ref="01", runway_refs=["01", "19"]
-        )
+        runway_page = repo.query_metadata_page(graph_id=gid, runway_refs=["01"])
         assert {item["runway_ref"] for item in runway_page["items"]} == {"01"}
         assert len(runway_page["items"]) == 2
-        runway_ids = repo.query_route_ids(
-            graph_id=gid, runway_ref="01", runway_refs=["01", "19"]
-        )
+        runway_ids = repo.query_route_ids(graph_id=gid, runway_refs=["01"])
         assert set(runway_ids) == {entries[0].route_id, entries[1].route_id}
+
+        singular_matches = repo.find_by_od(graph_id=gid, stand_ref="009", runway_ref="01")
+        assert [entry.route_id for entry in singular_matches] == [entries[0].route_id]
     finally:
         store.close()
 

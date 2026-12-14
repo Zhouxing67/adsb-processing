@@ -48,11 +48,12 @@ def test_shared_runway_taxiway_node_is_indexed():
         )
     airport = AirportGraph(graph, Proj("EPSG:3857"), source_edges=sources)
     assert len(airport.stand_to_edges) == 1
-    assert len(airport.runway_interfaces) == 1
-    interface = next(iter(airport.runway_interfaces.values()))
-    assert len(interface["runway"]) == 1
-    assert len(interface["taxiway"]) == 1
-    assert airport.copy().runway_interfaces == airport.runway_interfaces
+    interfaces = list(airport.iter_runway_interfaces())
+    assert len(interfaces) == 1
+    interface = interfaces[0]
+    assert len(interface.runway_edges) == 1
+    assert len(interface.taxiway_edges) == 1
+    assert list(airport.copy().iter_runway_interfaces()) == interfaces
 
 
 def test_runway_interface_uses_derived_edge_types_without_source_registry():
@@ -62,9 +63,11 @@ def test_runway_interface_uses_derived_edge_types_without_source_registry():
 
     airport = AirportGraph(graph, Proj("EPSG:3857"))
 
-    assert airport.runway_interfaces == {
-        "2": {"runway": (("1", "2", 0),), "taxiway": (("2", "3", 0),)}
-    }
+    iface = airport.runway_interface_at("2")
+    assert iface is not None
+    assert iface.runway_edges == (("1", "2", 0),)
+    assert iface.taxiway_edges == (("2", "3", 0),)
+    assert iface.runway_refs == frozenset()
     assert airport.runway_to_edges == {}
 
 

@@ -149,11 +149,8 @@ def _build_route_clauses(
     *,
     graph_id: str | None = None,
     movement: str | None = None,
-    stand_ref: str | None = None,
     stand_refs: Sequence[str] | None = None,
-    runway_ref: str | None = None,
     runway_refs: Sequence[str] | None = None,
-    runway_interface_node: str | None = None,
     runway_interface_nodes: Sequence[str] = (),
     status: RouteStatus | str | None = None,
     query: str = "",
@@ -164,15 +161,11 @@ def _build_route_clauses(
         clauses.append(RouteLibraryRow.graph_id == graph_id)
     if movement is not None:
         clauses.append(RouteLibraryRow.movement == normalize_movement(movement))
-    if stand_ref is not None:
-        clauses.append(RouteLibraryRow.stand_ref == normalize_stand_ref(stand_ref))
     if stand_refs is not None:
         normalized_stands = list(dict.fromkeys(normalize_stand_ref(ref) for ref in stand_refs))
         if not normalized_stands:
             return None
         clauses.append(RouteLibraryRow.stand_ref == any_(cast(normalized_stands, ARRAY(Text))))
-    if runway_ref is not None:
-        clauses.append(RouteLibraryRow.runway_ref == normalize_runway_ref(runway_ref))
     if runway_refs is not None:
         normalized_runways = list(
             dict.fromkeys(normalize_runway_ref(raw) for raw in runway_refs if raw.strip())
@@ -180,8 +173,6 @@ def _build_route_clauses(
         if not normalized_runways:
             return None
         clauses.append(RouteLibraryRow.runway_ref == any_(cast(normalized_runways, ARRAY(Text))))
-    if runway_interface_node is not None:
-        clauses.append(RouteLibraryRow.runway_interface_node == runway_interface_node)
     if runway_interface_nodes:
         clauses.append(
             RouteLibraryRow.runway_interface_node
@@ -404,13 +395,21 @@ class RouteLibraryRepository:
         query: str = "",
     ) -> list[RouteEntry]:
         """Query routes using the (graph_id, movement, stand_ref, runway_ref) index."""
+        resolved_stands = (
+            [stand_ref, *stand_refs]
+            if stand_ref is not None and stand_refs is not None
+            else ([stand_ref] if stand_ref is not None else stand_refs)
+        )
+        resolved_runways = (
+            [runway_ref, *runway_refs]
+            if runway_ref is not None and runway_refs is not None
+            else ([runway_ref] if runway_ref is not None else runway_refs)
+        )
         clauses = _build_route_clauses(
             graph_id=graph_id,
             movement=movement,
-            stand_ref=stand_ref,
-            stand_refs=stand_refs,
-            runway_ref=runway_ref,
-            runway_refs=runway_refs,
+            stand_refs=resolved_stands,
+            runway_refs=resolved_runways,
             status=status,
             query=query,
         )
@@ -439,11 +438,8 @@ class RouteLibraryRepository:
         *,
         graph_id: str | None = None,
         movement: str | None = None,
-        stand_ref: str | None = None,
         stand_refs: Sequence[str] | None = None,
-        runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
-        runway_interface_node: str | None = None,
         runway_interface_nodes: Sequence[str] = (),
         status: RouteStatus | str | None = None,
         query: str = "",
@@ -463,11 +459,8 @@ class RouteLibraryRepository:
         filter_clauses = _build_route_clauses(
             graph_id=graph_id,
             movement=movement,
-            stand_ref=stand_ref,
             stand_refs=stand_refs,
-            runway_ref=runway_ref,
             runway_refs=runway_refs,
-            runway_interface_node=runway_interface_node,
             runway_interface_nodes=runway_interface_nodes,
             status=status,
             query=query,
@@ -611,11 +604,8 @@ class RouteLibraryRepository:
         *,
         graph_id: str | None = None,
         movement: str | None = None,
-        stand_ref: str | None = None,
         stand_refs: Sequence[str] | None = None,
-        runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
-        runway_interface_node: str | None = None,
         runway_interface_nodes: Sequence[str] = (),
         status: RouteStatus | str | None = None,
         query: str = "",
@@ -624,11 +614,8 @@ class RouteLibraryRepository:
         clauses = _build_route_clauses(
             graph_id=graph_id,
             movement=movement,
-            stand_ref=stand_ref,
             stand_refs=stand_refs,
-            runway_ref=runway_ref,
             runway_refs=runway_refs,
-            runway_interface_node=runway_interface_node,
             runway_interface_nodes=runway_interface_nodes,
             status=status,
             query=query,

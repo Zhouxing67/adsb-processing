@@ -190,9 +190,9 @@ def test_path_od_resolves_departure_arrival_and_invalid_endpoints():
     stand_edge = next(iter(airport_graph.stand_to_edges["009"]))
     taxi_edge = next(iter(airport_graph.runway_to_edges["01"]))
     interface_node = next(
-        node
-        for node, iface in airport_graph.runway_interfaces.items()
-        if taxi_edge in iface["taxiway"]
+        iface.node
+        for iface in airport_graph.iter_runway_interfaces()
+        if taxi_edge in iface.taxiway_edges
     )
     shared_node = next(node for node in taxi_edge[:2] if node != interface_node)
     stand_outer = next(node for node in stand_edge[:2] if node != shared_node)
@@ -237,12 +237,13 @@ def test_path_trim_topology_features_and_to_record():
     airport_graph, _ = straight_od_graph()
     stand_edge = next(iter(airport_graph.stand_to_edges["009"]))
     taxi_edge = next(iter(airport_graph.runway_to_edges["01"]))
-    interface_node = next(
-        node
-        for node, iface in airport_graph.runway_interfaces.items()
-        if taxi_edge in iface["taxiway"]
+    iface = next(
+        item
+        for item in airport_graph.iter_runway_interfaces()
+        if taxi_edge in item.taxiway_edges
     )
-    runway_edge = next(iter(airport_graph.runway_interfaces[interface_node]["runway"]))
+    interface_node = iface.node
+    runway_edge = iface.runway_edges[0]
     runway_other = next(node for node in runway_edge[:2] if node != interface_node)
     shared_node = next(node for node in taxi_edge[:2] if node != interface_node)
     stand_outer = next(node for node in stand_edge[:2] if node != shared_node)

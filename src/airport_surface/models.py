@@ -219,6 +219,7 @@ class RunwayInterface:
     node: NodeId
     runway_refs: frozenset[str]
     taxiway_edges: tuple[EdgeId, ...]
+    runway_edges: tuple[EdgeId, ...] = ()
 
 
 class AirportGraph:
@@ -368,8 +369,9 @@ class AirportGraph:
     def rebuild_runway_interfaces(self) -> None:
         """Index runway-taxiway interface nodes and symmetric runway boundary edges.
 
-        - ``runway_interfaces`` maps each node incident to both runway and taxiway
-          edges to ``{"runway": ..., "taxiway": ...}``.
+        - ``_interfaces_by_node`` maps each node incident to both runway and taxiway
+          edges to a ``RunwayInterface`` (queried via ``runway_interface_at`` and
+          ``iter_runway_interfaces``).
         - ``runway_to_edges`` maps each uppercase runway designator (e.g. ``"01"``)
           to the incident taxiway boundary edges (symmetric with ``stand_to_edges``).
         """
@@ -383,17 +385,18 @@ class AirportGraph:
                     self._runway_refs[edge_id] = parse_runway_refs(data.get("ref"))
                 for node in {u, v}:
                     incident.setdefault(node, {"runway": [], "taxiway": []})[kind].append(edge_id)
-        self.runway_interfaces = {
-            node: {kind: tuple(edges) for kind, edges in kinds.items()}
-            for node, kinds in incident.items()
-            if kinds["runway"] and kinds["taxiway"]
-        }
         forward: dict[str, list[EdgeId]] = {}
         self._interfaces_by_node: dict[NodeId, RunwayInterface] = {}
-        for node, interface in self.runway_interfaces.items():
-            refs = frozenset(ref for edge in interface["runway"] for ref in self._runway_refs[edge])
-            self._interfaces_by_node[node] = RunwayInterface(node, refs, interface["taxiway"])
-            for taxiway_edge in interface["taxiway"]:
+        for node, kinds in incident.items():
+            if not (kinds["runway"] and kinds["taxiway"]):
+                continue
+            runway_edges = tuple(kinds["runway"])
+            taxiway_edges = tuple(kinds["taxiway"])
+            refs = frozenset(ref for edge in runway_edges for ref in self._runway_refs[edge])
+            self._interfaces_by_node[node] = RunwayInterface(
+                node, refs, taxiway_edges, runway_edges
+            )
+            for taxiway_edge in taxiway_edges:
                 for ref in refs:
                     forward.setdefault(ref, []).append(taxiway_edge)
         self.runway_to_edges: dict[str, tuple[EdgeId, ...]] = {
