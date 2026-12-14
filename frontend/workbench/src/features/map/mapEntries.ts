@@ -1,3 +1,4 @@
+import { loadMapBatch } from './mapBatch';
 import { api } from '@/api/client';
 import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
 import { routeGeometryOptions, routeQueryKeys } from '@/api/routeQueries';
@@ -13,6 +14,7 @@ import type { MapFlightInput, MapRouteInput } from '@/state/map/useMapLayerStore
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import type { QueryClient } from '@tanstack/react-query';
 
+export const FLIGHT_BATCH_SIZE = 300;
 export interface FlightLoadTarget { flight_key: string; label?: string; pathVisible?: boolean }
 export interface RouteLoadTarget { route_id: string; label?: string; matches_current_graph?: boolean }
 
@@ -66,7 +68,9 @@ export async function loadFlightEntriesBatch(
 ): Promise<Array<{ key: string; value: MapFlightInput }>> {
   signal?.throwIfAborted();
   if (items.length === 0) return [];
-  const targetByKey = new Map(items.map(item => [item.flight_key, item]));
+  const targetByKey = new Map(items.map(item => [item.flight_key, {
+    item, before: client.getQueryState(flightQueryKeys.geometry(item.flight_key)),
+  }]));
   const response = await api.flightGeometriesBatch(
     items.map(item => item.flight_key),
     signal,
@@ -74,6 +78,7 @@ export async function loadFlightEntriesBatch(
   signal?.throwIfAborted();
   return response.items.map(compact => {
     const target = targetByKey.get(compact.flight_key);
+    const key = flightQueryKeys.geometry(compact.flight_key);
     const flight = buildFlightFeatureCollectionFromCompact(
       compact.trajectory,
       compact.origin,
@@ -90,16 +95,49 @@ export async function loadFlightEntriesBatch(
       path,
       match: compact.match,
     };
-    client.setQueryData(flightQueryKeys.geometry(compact.flight_key), geometry);
+    // An older page load must not replace a match refresh or a subsequent edit.
+    const current = client.getQueryState(key);
+    if (current?.data === target?.before?.data && (!current?.isInvalidated || target?.before?.isInvalidated)) {
+      client.setQueryData(key, geometry);
+    }
     return {
       key: compact.flight_key,
       value: {
-        label: target?.label || formatFlightLabel(compact),
+        label: target?.item.label || formatFlightLabel(compact),
         trajectoryVisible: true,
-        pathVisible: target?.pathVisible ?? true,
+        pathVisible: target?.item.pathVisible ?? true,
       },
     };
   });
+}
+
+// Manual layers and inspection pages also have disabled observers. An active-only
+// invalidation would miss them, while invalidating the entire prefix refetches unrelated flights.
+export async function refreshMatchedFlights(
+  client: QueryClient,
+  queued: readonly string[],
+  signal: AbortSignal,
+  fetchBatch: (items: FlightLoadTarget[], signal: AbortSignal) => Promise<Array<{ key: string; value: MapFlightInput }>>,
+) {
+  const affected = new Set(queued);
+  const prefix = flightQueryKeys.geometries();
+  const items: FlightLoadTarget[] = [];
+  const pending: Promise<void>[] = [];
+  for (const query of client.getQueryCache().findAll({ queryKey: prefix })) {
+    const key = query.queryKey[prefix.length];
+    if (query.queryKey.length !== prefix.length + 1 || typeof key !== 'string' || !affected.has(key)) continue;
+    if (query.state.fetchStatus !== 'idle') pending.push(query.cancel({ revert: true }));
+    query.invalidate();
+    if (query.getObserversCount()) items.push({ flight_key: key });
+  }
+  await Promise.all(pending);
+  if (!items.length || signal.aborted) return;
+  if (items.length === 1) {
+    await client.fetchQuery(flightGeometryOptions(items[0].flight_key));
+    return;
+  }
+  const { failed } = await loadMapBatch({ items, signal, fetchBatch, batchSize: FLIGHT_BATCH_SIZE });
+  if (failed) throw new Error(`未能刷新 ${failed} 班航班的地图数据`);
 }
 
 export async function ensureRouteOnMap(client: QueryClient, item: RouteLoadTarget, signal?: AbortSignal) {

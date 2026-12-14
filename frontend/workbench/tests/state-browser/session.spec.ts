@@ -67,7 +67,7 @@ for (const failWrite of [false, true]) test(`matching polls only the current tas
   const settled = new Promise<void>(resolve => { releaseStatus = resolve; });
   await page.route('**/api/matches**', async route => {
     if (route.request().method() === 'POST') {
-      return route.fulfill({ json: { task_id: 'run-1', queued_count: 1 } });
+      return route.fulfill({ json: { task_id: 'run-1', queued: ['A'], queued_count: 1 } });
     }
     reads += 1;
     expect(new URL(route.request().url()).search).toBe('');
@@ -111,4 +111,44 @@ test('failed field expansion can retry without enabling observation actions', as
   await expect(page.getByText('请求失败', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'B-true', exact: true })).toBeVisible();
+});
+
+test('completion batches only queued map users and a late batch cannot restore a cleared map', async ({ page }) => {
+  await setup(page);
+  const batches: string[][] = [];
+  const singles: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/state', route => route.fulfill({ json: {
+    flight_mode: true, graph_id: 'graph', revision: 1, edges: empty, nodes: empty,
+  } }));
+  await page.route('**/api/matches', route => route.fulfill({ json: route.request().method() === 'POST'
+    ? { task_id: 'batch', queued_count: 3, queued: ['A', 'B', 'D'] }
+    : { graph_id: 'graph', progress } }));
+  await page.route('**/api/flights/*/geometry', route => {
+    singles.push(route.request().url());
+    return route.abort();
+  });
+  await page.route('**/api/flights/geometry-batch', async route => {
+    const keys: string[] = route.request().postDataJSON().flight_keys;
+    batches.push(keys);
+    await gate;
+    await route.fulfill({ json: { items: keys.map(key => ({
+      flight_id: key, flight_key: key, trajectory: [], path_edges: null, match: { ...matched, flight_key: key },
+    })) } });
+  });
+  await page.goto('/tests/state-browser/harness.html');
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('display A');
+  await click('compare A');
+  await expect(page.getByTestId('comparison-status')).toHaveText('unmatched');
+  await click('match group');
+  await expect.poll(() => batches).toEqual([['A', 'B']]);
+  await click('clear map');
+  release();
+  await expect(page.getByTestId('tracking')).toHaveText('false');
+  await expect(page.getByTestId('comparison-status')).toHaveText('success');
+  await expect(page.getByTestId('geometry-status')).toBeEmpty();
+  expect(singles).toEqual([]);
+  expect(batches).toHaveLength(1);
 });

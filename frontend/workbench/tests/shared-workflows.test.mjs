@@ -1,11 +1,11 @@
 import './register-typescript.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 
 const { api, ApiError } = await import('../src/api/client.ts');
 const { loadMapBatch } = await import('../src/features/map/mapBatch.ts');
-const { loadFlightEntry, loadFlightEntriesBatch, loadRouteEntry, ensureRouteOnMap } = await import('../src/features/map/mapEntries.ts');
+const { refreshMatchedFlights, loadFlightEntry, loadFlightEntriesBatch, loadRouteEntry, ensureRouteOnMap } = await import('../src/features/map/mapEntries.ts');
 const { updateMatchIssues } = await import('../src/features/flights/matchIssueMutation.ts');
 const { flightQueryKeys } = await import('../src/api/flightQueries.ts');
 const { routeQueryKeys } = await import('../src/api/routeQueries.ts');
@@ -158,4 +158,49 @@ test('compact geometry preserves the same flight label as individual reads', asy
   const single = await loadFlightEntry(client, { flight_key: 'A' });
   assert.equal(single.label, 'CA123');
   assert.equal(client.getQueryData(flightQueryKeys.geometry('A')).flight_number, 'CA123');
+});
+
+test('match completion refreshes only queued observers, in bounded batches, without changing map membership', async t => {
+  const client = clientFor(t);
+  const keys = Array.from({ length: 301 }, (_, i) => String(i));
+  const geometry = flightQueryKeys.geometry;
+  for (const key of [...keys, 'skipped', 'inactive']) {
+    const queryKey = geometry(key);
+    client.setQueryData(queryKey, { flight_key: key, match: { status: 'unmatched' } });
+    if (key !== 'inactive') {
+      const observer = new QueryObserver(client, { queryKey, enabled: false });
+      t.after(observer.subscribe(() => {}));
+    }
+  }
+  const page = flightQueryKeys.inspectionPage(keys);
+  client.setQueryData(page, true);
+  const batches = [];
+  t.mock.method(api, 'flightGeometriesBatch', async ids => {
+    batches.push(ids);
+    return { items: ids.map(flight_key => ({
+      flight_key, flight_id: flight_key, trajectory: [], origin: null, path_edges: null, match: { status: 'success' },
+    })) };
+  });
+  const before = useMapLayerStore.getState().flightsLayer.entries;
+  await refreshMatchedFlights(client, [...keys, 'inactive', 'absent', '0'], new AbortController().signal,
+    (items, signal) => loadFlightEntriesBatch(client, items, new Map(), signal));
+  assert.deepEqual(batches.map(batch => batch.length), [300, 1]);
+  assert.deepEqual(batches.flat(), keys);
+  assert.equal(client.getQueryState(geometry('inactive')).isInvalidated, true);
+  assert.equal(client.getQueryState(geometry('skipped')).isInvalidated, false);
+  assert.equal(client.getQueryState(page).isInvalidated, false);
+  assert.equal(client.getQueryData(geometry('300')).match.status, 'success');
+  assert.equal(useMapLayerStore.getState().flightsLayer.entries, before);
+});
+
+test('a delayed compact load does not overwrite newer geometry', async t => {
+  const client = clientFor(t);
+  const gate = deferred();
+  t.mock.method(api, 'flightGeometriesBatch', () => gate.promise);
+  const pending = loadFlightEntriesBatch(client, [{ flight_key: 'A' }], new Map());
+  const key = flightQueryKeys.geometry('A');
+  client.setQueryData(key, { match: { status: 'success' } });
+  gate.resolve({ items: [{ flight_key: 'A', flight_id: 'A', trajectory: [], match: { status: 'unmatched' } }] });
+  await pending;
+  assert.equal(client.getQueryData(key).match.status, 'success');
 });

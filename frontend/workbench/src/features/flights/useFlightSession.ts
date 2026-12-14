@@ -5,7 +5,8 @@ import { useObservationStore } from '@/state/map/useObservationStore';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { api } from '@/api/client';
-import { flightDetailOptions, flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
+import { useMapEntries } from '@/features/map/useMapEntries';
+import { flightDetailOptions, flightQueryKeys } from '@/api/flightQueries';
 import type { MatchStatus } from '@/api/types';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { showError } from '@/state/notifications/useStatusStore';
@@ -31,12 +32,14 @@ export function useFlightSession() {
   const detailRequestRef = useRef(0);
   useEffect(() => () => { detailRequestRef.current += 1; }, []);
   const [progress, setProgress] = useState<MatchStatus['progress'] | null>(null);
-  const [matchRun, setMatchRun] = useState('');
+  const { refreshMatches } = useMapEntries();
+  const [task, setTask] = useState<{ task_id: string; queued: string[] } | null>(null);
+  const matchRun = task?.task_id ?? '';
 
   const submitMatches = useCallback(async (keys: string[], force: boolean, trajectoryOnly = false) => {
     const result = await api.submitMatches(keys, force, trajectoryOnly);
     setProgress(null);
-    if (result.queued_count > 0) setMatchRun(result.task_id);
+    if (result.queued.length) setTask({ task_id: result.task_id, queued: result.queued });
   }, []);
 
   const openFlightDetail = useCallback(
@@ -65,19 +68,16 @@ export function useFlightSession() {
   );
 
   const handleComplete = useCallback(async () => {
-    const current = useFlightInspectionStore.getState().currentKey;
-    const mappedKeys = [...new Set([...useMapLayerStore.getState().flightsLayer.entries.keys(), ...(current ? [current] : [])])];
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.od() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
-      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }),
-      ...mappedKeys.map(key => queryClient.fetchQuery({ ...flightGeometryOptions(key), staleTime: 0 })),
+      refreshMatches(task?.queued ?? []),
     ]);
-  }, [queryClient]);
+  }, [queryClient, refreshMatches, task]);
 
   const handleStop = useCallback(() => {
-    setMatchRun('');
+    setTask(null);
   }, []);
 
   useMatchPolling({

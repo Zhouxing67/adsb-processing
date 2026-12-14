@@ -73,6 +73,11 @@ function Harness() {
       } });
     }}>display A</button>
     <button onClick={() => void session.submitMatches(['A'], false)}>match A</button>
+    <button onClick={() => {
+      for (const key of ['B', 'C']) mapActions.setFlight({ key, value: { label: key } });
+      void session.submitMatches(['A', 'B', 'C', 'D'], false);
+    }}>match group</button>
+    <output data-testid="comparison-status">{comparison.trajectories.get('A')?.geometry.match.status}</output>
     <output data-testid="detail-key">{session.detailKey}</output>
     <output data-testid="tracking">{String(session.tracking)}</output>
     <output data-testid="complete">{String(progress?.complete)}</output>

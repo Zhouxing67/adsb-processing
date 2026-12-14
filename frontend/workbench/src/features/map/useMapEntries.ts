@@ -15,6 +15,7 @@ import {
   loadFlightEntry,
   loadRouteEntriesBatch,
   loadRouteEntry,
+  refreshMatchedFlights,
 } from './mapEntries';
 
 const indexes = new WeakMap<EdgeCollectionLike, { nodes: NodeCollectionLike; index: EdgeGeometryIndex }>();
@@ -67,6 +68,10 @@ export function useMapEntries(scope?: string) {
     },
     [client, getSignal],
   );
+  const refreshMatches = useCallback(
+    (queued: readonly string[]) => refreshMatchedFlights(client, queued, getSignal(), loadFlightsBatch),
+    [client, getSignal, loadFlightsBatch],
+  );
   const loadRoutesBatch = useCallback(
     async (items: RouteLoadTarget[], signal?: AbortSignal) => {
       const consumer = combineSignals(getSignal(), signal);
@@ -96,5 +101,5 @@ export function useMapEntries(scope?: string) {
       if (!isAborted(error)) showError(error instanceof Error ? error.message : '路径加载失败');
     }
   };
-  return { loadFlight, loadRoute, loadFlightsBatch, loadRoutesBatch, ensureRoute, pinFlight, pinRoute };
+  return { refreshMatches, loadFlight, loadRoute, loadFlightsBatch, loadRoutesBatch, ensureRoute, pinFlight, pinRoute };
 }

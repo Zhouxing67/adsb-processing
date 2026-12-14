@@ -7,7 +7,7 @@ import { useTableMemory } from '@/features/shared/useTableMemory';
 import { api } from '@/api/client';
 import type { FlightItem } from '@/api/types';
 import { useStandClusters, useWorkbenchGraph } from '@/api/useWorkbenchQueries';
-import { isAborted } from '@/features/map/mapEntries';
+import { FLIGHT_BATCH_SIZE, isAborted } from '@/features/map/mapEntries';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
 import { useFlightCatalogue } from './useFlightCatalogue';
@@ -169,7 +169,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     domain: 'flights',
     unitLabel: '航班',
     fetchBatch: loadFlightsBatch,
-    batchSize: 300,
+    batchSize: FLIGHT_BATCH_SIZE,
     onCommitAdd: entries => mapActions.addFlights({ entries: entries.filter(({ key }) => !useMapLayerStore.getState().flightsLayer.entries.has(key)) }),
     onError: setError,
   });
