@@ -108,6 +108,35 @@ async function openRoutes(page: Page) {
 }
 
 for (const workflow of ['graph', 'flight'] as const) {
+  test(`F8 toggles the ${workflow} header without losing help or workspace height`, async ({ page }) => {
+    await mountActualRoot(page, workflow, false);
+    const header = page.getByText('Airport Workbench', { exact: true });
+    const workspace = page.locator('main.workspace');
+    const handle = page.getByRole('separator', { name: '调整左侧栏宽度' });
+    await expect(header).toBeVisible();
+    const height = await workspace.evaluate(element => element.clientHeight);
+    await page.keyboard.press('F8');
+    await expect(header).toBeHidden();
+    await expect(workspace).toHaveCSS('height', `${height + 56}px`);
+    await expect(handle).toHaveCSS('top', '0px');
+    const left = await workspace.evaluate(element => element.getBoundingClientRect().left);
+    await page.mouse.move(left, 12);
+    await page.mouse.down();
+    await page.mouse.move(left + 30, 12);
+    await page.mouse.up();
+    await expect.poll(() => workspace.evaluate(element => element.getBoundingClientRect().left)).toBe(left + 30);
+    await page.keyboard.press('?');
+    await expect(page.getByRole('alertdialog')).toContainText('F8');
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await expect(page.locator('#map')).toBeVisible();
+    await expect(header).toBeHidden();
+    await page.keyboard.press('F8');
+    await expect(header).toBeVisible();
+    await expect(workspace).toHaveCSS('height', `${height}px`);
+    await expect(handle).toHaveCSS('top', '56px');
+  });
+
   test(`actual ${workflow} root initializes only its own layout hook through transitions`, async ({ page }) => {
     const injection = process.env.WORKFLOW_LAYOUT_FAULT;
     const fault: Fault = injection === workflow ? 'root'

@@ -1,4 +1,5 @@
 import type { InspectionNavigation } from '@/features/shared/useInspectionNavigation';
+import { useObservationStore } from '@/state/map/useObservationStore';
 import { useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { useMapViewStore } from '@/state/flights/useMapViewStore';
 import { useEffect, useRef, useState } from 'react';
@@ -25,12 +26,13 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const { updateIssues } = useMatchIssueMutation();
   const { issueKeys } = useMatchIssues();
   const busyIssue = useRef(false);
-  const [editorKey, setEditorKey] = useState<string | null>(null);
+  const [editor, setEditor] = useState<{ key: string; field: 'stand' | 'runway' } | null>(null);
+  const editingPoint = useObservationStore(state => state.busy || state.targetIndex !== null);
   const editorTrigger = useRef<HTMLElement | null>(null);
   const keys = queue.keys;
   const category = useMapViewStore(store => store.category);
-  const editorAvailable = queue.active && keys.includes(editorKey ?? '');
-  useEffect(() => { if (!editorAvailable) setEditorKey(null); }, [editorAvailable]);
+  const editorAvailable = queue.active && editor && keys.includes(editor.key);
+  useEffect(() => { if (!editorAvailable) setEditor(null); }, [editorAvailable]);
   const key = queue.isolatedKey;
   const entry = key ? queue.entries.get(key) : undefined;
   const ready = Boolean(key) && !queue.loading;
@@ -51,24 +53,35 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
     else standAssignActions.toggleQueued(key);
     if (advance) { const next = keys[keys.indexOf(key) + 1]; if (next) queue.select(next); }
   };
-  useKeyboardShortcuts([
-    ...inspectionNavigation(queue),
+  const openEditor = (field: 'stand' | 'runway') => {
+    if (!key) return;
+    editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setEditor({ key, field });
+  };
+  const navigation = inspectionNavigation(queue);
+  const actions = [
     shortcut('pin', () => { if (key) void pinFlight(key, entry?.label); }, ready && !useMapLayerStore.getState().flightsLayer.entries.has(key ?? '')),
     shortcut('issue', () => void issue(), ready),
-    shortcut('stand', () => {
-      editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setEditorKey(key);
-    }, ready),
+    shortcut('stand', () => openEditor('stand'), ready),
+    shortcut('runway', () => openEditor('runway'), ready),
     shortcut('backfill', () => od.apply('both'), od.canApply('both')),
     shortcut('match', () => { if (key) controller.handleRetryMatchRow(key); }, ready && !controller.confirmDialog),
     shortcut('trajectory', () => { if (key && entry) queue.updateVisibility(key, { trajectoryVisible: !entry.trajectoryVisible }); }, ready && Boolean(entry)),
     shortcut('path', () => { if (key && entry) queue.updateVisibility(key, { pathVisible: !entry.pathVisible }); }, ready && Boolean(entry?.geometry.path)),
+  ];
+  const enabled = queue.active && !topologyOpen;
+  useKeyboardShortcuts([
+    ...navigation, ...actions,
     shortcut('mark', () => mark(false), ready && standActive), shortcut('markNext', () => mark(true), ready && standActive),
-  ], { scope: 'inspection', contexts: ['flights', ...(category === 'flights' ? ['map'] : [])], enabled: queue.active && !topologyOpen });
+  ], { scope: 'inspection', contexts: ['flights', ...(category === 'flights' ? ['map'] : [])], enabled });
+  useKeyboardShortcuts([
+    ...navigation.filter(({ id }) => id === 'focus' || (!editingPoint && (id === 'previousAlt' || id === 'nextAlt'))),
+    ...actions,
+  ], { scope: 'inspection', contexts: ['observations'], enabled });
   return {
     od,
-    editorKey: editorAvailable ? editorKey : null,
-    closeEditor: () => setEditorKey(null),
+    editor: editorAvailable ? editor : null,
+    closeEditor: () => setEditor(null),
     restoreEditorFocus: () => { if (editorTrigger.current?.isConnected) editorTrigger.current.focus({ preventScroll: true }); },
   };
 }

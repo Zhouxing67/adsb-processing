@@ -1,7 +1,11 @@
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { shortcut } from '@/features/shared/inspectionShortcuts';
 import type { LayerSettings } from '@/features/surface/Inspector';
 import type { MainView } from '@/state/workbench/types';
 import type { DragEvent } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+const HEADER_HIDDEN_KEY = 'airport-workbench.header-hidden';
 
 type SelectView = (view: MainView) => void;
 interface WorkspaceLayoutOptions {
@@ -11,6 +15,15 @@ interface WorkspaceLayoutOptions {
 
 /** Common shell state; workflow-specific hooks below add only their own transitions. */
 export function useWorkspaceLayout({ topologyOpen, hasRightContext }: WorkspaceLayoutOptions) {
+  const [headerHidden, setHeaderHidden] = useState(() => {
+    try { return localStorage.getItem(HEADER_HIDDEN_KEY) === 'true'; }
+    catch { return false; }
+  });
+  useKeyboardShortcuts([shortcut('toggleHeader', () => setHeaderHidden(hidden => !hidden))], { scope: 'global' });
+  useEffect(() => {
+    try { localStorage.setItem(HEADER_HIDDEN_KEY, String(headerHidden)); }
+    catch { /* Keep the toggle usable when storage is unavailable. */ }
+  }, [headerHidden]);
   const [zoomLocked, setZoomLocked] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
@@ -36,10 +49,10 @@ export function useWorkspaceLayout({ topologyOpen, hasRightContext }: WorkspaceL
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     return () => window.cancelAnimationFrame(frame);
-  }, [leftOpen, showRightRail]);
+  }, [headerHidden, leftOpen, showRightRail]);
   useEffect(() => { if (topologyOpen) setLeftOpen(true); }, [topologyOpen]);
   useEffect(() => { setRightOpen(hasRightContext); }, [hasRightContext]);
-  return { zoomLocked, setZoomLocked, leftOpen, setLeftOpen, rightOpen, setRightOpen,
+  return { headerHidden, zoomLocked, setZoomLocked, leftOpen, setLeftOpen, rightOpen, setRightOpen,
     layers, setLayers, showRightRail, shellLeft, gridTemplateColumns };
 }
 
@@ -157,6 +170,17 @@ export function useFlightWorkspaceLayout({ currentView, onSelectView, ...options
     if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropSide(null);
   };
 
+  const previousLayout = useRef<{ view: MainView; panes: typeof splitViews }>({ view: 'flights', panes: null });
+  useEffect(() => {
+    if (currentView !== 'observations' && !splitViews?.includes('observations')) {
+      previousLayout.current = { view: currentView, panes: splitViews };
+    }
+  }, [currentView, splitViews]);
+  const closeObservation = () => {
+    setSplitViews(previousLayout.current.panes);
+    onSelectView(previousLayout.current.view);
+  };
+
   const openObservation = useCallback(() => {
     setSplitViews(current => current?.includes('observations') ? current
       : current?.[1] === 'map' ? ['observations', 'map'] : ['map', 'observations']);
@@ -177,7 +201,7 @@ export function useFlightWorkspaceLayout({ currentView, onSelectView, ...options
 
   return { ...shell, splitViews, splitView, splitLeftSize, draggedView, dropSide,
     splitterResizing, setSplitterResizing, topologyLeft, flightLeft,
-    openObservation, openFlightInspection, openRouteInspection, startDrag, finishDrag,
+    openObservation, closeObservation, openFlightInspection, openRouteInspection, startDrag, finishDrag,
     dropIntoWorkspace, returnToSingleView, handleSplitLayoutChange,
     handleWorkspaceDragOver, handleWorkspaceDragLeave };
 }

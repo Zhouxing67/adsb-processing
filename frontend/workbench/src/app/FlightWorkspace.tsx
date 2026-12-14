@@ -16,7 +16,7 @@ import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/
 import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import { navigateTo, useNavigationStore } from '@/state/workbench/useNavigationStore';
 import type { MainView } from '@/state/workbench/types';
-import { isParkingEdgeFeature } from '@/domain/features';
+import { extractGraphRunwayOptions, isParkingEdgeFeature } from '@/domain/features';
 import { MAP_OVERLAY_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/types';
 import { useSurfaceWorkspace, useSurfaceFocus } from './useSurfaceWorkspace';
@@ -55,6 +55,11 @@ export function FlightWorkspace() {
       .filter(edge => isParkingEdgeFeature(edge) && edge.properties.ref === stand)
       .map(edge => ({ geometry: edge.geometry, color: MAP_OVERLAY_COLORS.clusterFocusEdge, emphasis: true }))];
   }, [previewStand, targetStand, state, baseHighlightOverlays]);
+  const runwayOptions = useMemo(() => state ? extractGraphRunwayOptions(state.edges.features) : [], [state]);
+  const closeObservations = () => {
+    session.closeFlightDetail();
+    layout.closeObservation();
+  };
   if (!state) return <LoadingFallback />;
   const { splitViews, splitView } = layout;
   const renderMap = (active: boolean) => <FlightMapPane active={active} state={state} layers={layout.layers}
@@ -67,11 +72,11 @@ export function FlightWorkspace() {
     if (view === 'map') return renderMap(true);
     if (view === 'flights') return renderFlights(true);
     if (view === 'routes') return <RouteLibraryPanel />;
-    return <ObservationView key={session.detailKey} flightKey={session.detailKey} />;
+    return <ObservationView key={session.detailKey} flightKey={session.detailKey} onClose={closeObservations} />;
   };
   return <RouteWorkspaceProvider active={inspectingRoutes || (splitViews ? splitViews.includes('routes') : currentView === 'routes')}
     splitView={splitView} openLayout={layout.openRouteInspection}>
-    <FlightWorkspaceProvider active={inspectingFlights || (splitViews ? splitViews.includes('flights') : currentView === 'flights')}
+    <FlightWorkspaceProvider runwayOptions={runwayOptions} active={inspectingFlights || (splitViews ? splitViews.includes('flights') : currentView === 'flights')}
       splitView={splitView} onOpenDetail={session.openFlightDetail} tracking={session.tracking} submitMatches={session.submitMatches} openLayout={layout.openFlightInspection}>
       <WorkspaceShell layout={layout} hasRightContext={surface.hasRightContext}
         splitterResizing={layout.splitterResizing} dropSide={layout.dropSide}
@@ -102,7 +107,7 @@ export function FlightWorkspace() {
         </> : <>
           {renderMap(currentView === 'map')}{renderFlights(currentView === 'flights')}
           {currentView === 'routes' && <RouteLibraryPanel />}
-          {currentView === 'observations' && <ObservationView key={session.detailKey} flightKey={session.detailKey} />}
+          {currentView === 'observations' && <ObservationView key={session.detailKey} flightKey={session.detailKey} onClose={closeObservations} />}
         </>}
         <FlightStatusBanner />
       </WorkspaceShell>

@@ -90,6 +90,11 @@ export function useFlightSession() {
 
   return {
     detailKey,
+    closeFlightDetail: () => {
+      detailRequestRef.current += 1;
+      setDetailOpen(false);
+      useObservationStore.setState({ selectedId: null, targetIndex: null, focusSequence: 0 });
+    },
     progress: matchRun ? progress : null,
     openFlightDetail,
     matchRun,

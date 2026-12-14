@@ -1,6 +1,8 @@
 import { flightDetailOptions } from '@/api/flightQueries';
 import { useObservationStore } from '@/state/map/useObservationStore';
 import { navigateTo } from '@/state/workbench/useNavigationStore';
+import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Trash } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
@@ -21,6 +23,7 @@ import { isEditableTarget } from '@/components/ui/keyboard-shortcuts-core';
 
 interface ObservationViewProps {
   flightKey: string | null;
+  onClose(): void;
 }
 
 const COLUMN_LABELS: Record<string, string> = {
@@ -64,7 +67,7 @@ function formatObservationCell(column: string, value: unknown): string {
   return String(value);
 }
 
-export function ObservationView({ flightKey }: ObservationViewProps) {
+export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
   const focusSequence = useObservationStore(store => store.focusSequence);
   const [allFields, setAllFields] = useState(false);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -86,6 +89,21 @@ export function ObservationView({ flightKey }: ObservationViewProps) {
     if (focusSequence) tableRef.current?.focus({ preventScroll: true });
   }, [focusSequence]);
   const focusTable = () => tableRef.current?.focus({ preventScroll: true });
+
+  const stepPoint = (delta: -1 | 1) => {
+    const index = editor.originalIndex < 0 ? (delta > 0 ? 0 : editor.rows.length - 1) : editor.originalIndex + delta;
+    const row = editor.rows[index];
+    if (row) {
+      editor.select(String(row.observation_id));
+      focusTable();
+    }
+  };
+  const canStep = !disabled && !editor.dirty;
+  useKeyboardShortcuts([
+    shortcut('previousPoint', () => stepPoint(-1), canStep),
+    shortcut('nextPoint', () => stepPoint(1), canStep),
+    shortcut('closeObservations', editor.dirty ? editor.cancel : onClose, !editor.pending),
+  ], { contexts: ['observations'], scope: 'editor' });
 
   if (!flightKey) {
     return (
@@ -161,12 +179,11 @@ export function ObservationView({ flightKey }: ObservationViewProps) {
         <div ref={tableRef} tabIndex={0} role="region" data-shortcut-context="observations" aria-label="观测记录" className="min-h-full outline-none"
           onKeyDown={event => {
             if (isEditableTarget(event.target) || disabled || !editor.selected || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-            if (!['Delete', 'Enter', 'Escape'].includes(event.key)) return;
+            if (!['Delete', 'Enter'].includes(event.key)) return;
             event.preventDefault();
             event.stopPropagation();
             if (event.key === 'Delete') editor.remove(editor.selected);
             if (event.key === 'Enter') editor.commit();
-            if (event.key === 'Escape') editor.cancel();
             focusTable();
           }}>
 

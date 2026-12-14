@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { shortcutHint } from '@/domain/shortcuts';
 import { RoadHorizon } from '@phosphor-icons/react';
 import { flightODOptions } from '@/api/flightQueries';
 import type { FlightItem } from '@/api/types';
@@ -236,6 +237,9 @@ export function BatchRunwayPopover({
 }
 
 interface RailFlightRunwayPopoverProps {
+  defaultOpen?: boolean;
+  onOpenChange?(open: boolean): void;
+  onRestoreFocus?(): void;
   flightKey: string;
   label: string;
   currentRunway?: string | null;
@@ -243,12 +247,17 @@ interface RailFlightRunwayPopoverProps {
 }
 
 export function RailFlightRunwayPopover({
+  defaultOpen = false, onOpenChange, onRestoreFocus,
   flightKey,
   label,
   currentRunway,
   runwayOptions,
 }: RailFlightRunwayPopoverProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setLocalOpen] = useState(defaultOpen);
+  const setOpen = (next: boolean) => {
+    setLocalOpen(next);
+    onOpenChange?.(next);
+  };
   /** undefined = follow resolved currentRunway; '' = clear; non-empty = runway ref */
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const odQuery = useQuery({
@@ -291,13 +300,14 @@ export function RailFlightRunwayPopover({
           size="icon-xs"
           reveal="rail"
           label={`修改 ${label} 跑道`}
-          tooltip="修改跑道"
+          tooltip={shortcutHint('runway')}
         >
           <RoadHorizon />
         </IconActionButton>
       </PopoverTrigger>
       {open && (
         <PopoverContent
+          onCloseAutoFocus={onRestoreFocus ? event => { event.preventDefault(); onRestoreFocus(); } : undefined}
           side="right"
           align="start"
           role="dialog"

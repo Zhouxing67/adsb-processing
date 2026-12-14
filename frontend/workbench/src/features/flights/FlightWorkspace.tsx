@@ -1,4 +1,5 @@
 import { useTablePageShortcut } from '@/features/shared/useTablePageShortcut';
+import { RailFlightRunwayPopover } from './RunwayEditor';
 import { RailFlightStandPopover } from './RailFlightStandPopover';
 import { useTableSearchShortcut } from '@/features/shared/useTableSearchShortcut';
 import { createContext, memo, useContext, type ComponentProps, type ReactNode } from 'react';
@@ -14,21 +15,27 @@ const ProjectionContext = createContext<FlightInspection['projection'] | undefin
 export const useFlightMapProjection = () => useContext(ProjectionContext);
 
 /** Own table interactions below Workspace, so filter drafts and dialogs cannot render the map shell. */
-export function FlightWorkspaceProvider({ children, openLayout, ...options }:
-  Parameters<typeof useFlightPanelController>[0] & { openLayout(): void; children: ReactNode }) {
+export function FlightWorkspaceProvider({ children, openLayout, runwayOptions, ...options }:
+  Parameters<typeof useFlightPanelController>[0] & { runwayOptions?: string[]; openLayout(): void; children: ReactNode }) {
   const controller = useFlightPanelController(options);
   const inspection = useFlightInspection(controller, openLayout);
   useTableSearchShortcut('flights', options.active, inspection.source === 'table');
   useTablePageShortcut('flights', options.active, inspection.source === 'table', controller.canAppendPage, controller.appendPageToMap);
+  const { editor } = inspection;
+  const editorProps = editor && {
+    flightKey: editor.key,
+    label: String(inspection.entries.get(editor.key)?.label || editor.key),
+    defaultOpen: true,
+    onRestoreFocus: inspection.restoreEditorFocus,
+    onOpenChange: (open: boolean) => { if (!open) inspection.closeEditor(); },
+  };
   return <FlightWorkspaceContext.Provider value={{ controller, inspection }}>
     <ProjectionContext.Provider value={inspection.projection}>
       {children}
-      {inspection.editorKey && <div className="fixed left-1/2 top-20 z-[2100]">
-        <RailFlightStandPopover key={inspection.editorKey} flightKey={inspection.editorKey}
-          label={String(inspection.entries.get(inspection.editorKey)?.label || inspection.editorKey)}
-          standOptions={controller.catalogue?.graph_stand_options ?? []}
-          onRestoreFocus={inspection.restoreEditorFocus}
-          defaultOpen onOpenChange={open => { if (!open) inspection.closeEditor(); }} />
+      {editor && editorProps && <div key={editor.key} className="fixed left-1/2 top-20 z-[2100]">
+        {editor.field === 'runway'
+          ? <RailFlightRunwayPopover {...editorProps} runwayOptions={runwayOptions ?? controller.catalogue?.graph_runway_options ?? []} />
+          : <RailFlightStandPopover {...editorProps} standOptions={controller.catalogue?.graph_stand_options ?? []} />}
       </div>}
     </ProjectionContext.Provider>
   </FlightWorkspaceContext.Provider>;

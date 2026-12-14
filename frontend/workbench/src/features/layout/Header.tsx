@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 
 interface HeaderProps {
+  hidden: boolean;
   hasUnsavedChanges?: boolean;
   actions?: ReactNode;
   leftOpen: boolean;
@@ -16,10 +17,10 @@ interface HeaderProps {
   onRight(): void;
 }
 
-export function Header({ hasUnsavedChanges = false, actions, leftOpen, rightOpen, showRightToggle = true, onLeft, onRight }: HeaderProps) {
+export function Header({ hidden, hasUnsavedChanges = false, actions, leftOpen, rightOpen, showRightToggle = true, onLeft, onRight }: HeaderProps) {
   const state = useWorkbenchState();
   return (
-    <header className="relative z-[1200] col-span-full row-start-1 flex h-14 items-center gap-2.5 border-b border-border bg-background px-4">
+    <header hidden={hidden} className="relative z-[1200] col-span-full row-start-1 flex h-full items-center gap-2.5 border-b border-border bg-background px-4">
       <IconActionButton
         className="text-muted-foreground hover:text-foreground"
         label="切换左侧栏"

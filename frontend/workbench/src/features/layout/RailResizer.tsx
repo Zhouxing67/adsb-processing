@@ -71,7 +71,7 @@ export function RailResizer({ side }: { side: Side }) {
       size={null}
       ref={handle}
       type="button"
-      className="group fixed top-14 bottom-[34px] z-[2000] hidden h-auto w-2.5 rounded-none cursor-col-resize touch-none border-0 bg-transparent p-0 outline-none md:block"
+      className="group fixed top-[var(--workspace-header-height)] bottom-[34px] z-[2000] hidden h-auto w-2.5 rounded-none cursor-col-resize touch-none border-0 bg-transparent p-0 outline-none md:block"
       style={
         side === 'left'
           ? { left: 'calc(var(--left-sidebar-width, var(--sidebar-width)) - 5px)' }

@@ -708,6 +708,14 @@ test('N toggles observation numbers and a map point opens its table without chan
   await target.press('Escape');
   await expect(table.locator('tbody tr').nth(1)).toHaveAttribute('data-current', 'true');
   await page.screenshot({ path: test.info().outputPath('observation-selection.png') });
+  await page.keyboard.press('m');
+  await expect(page.getByRole('button', { name: '确认提交' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(table).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(table).toHaveCount(0);
+  await expect(map).toBeVisible();
+  await expect(page.getByTestId('workspace-split-handle')).toHaveCount(0);
 });
 
 
@@ -784,6 +792,38 @@ test('stand locate reveals the map from a flight-route split and consumes the ne
   await expect(map).not.toHaveAttribute('data-camera', cameraBefore!);
   await expect.poll(async () => JSON.parse((await map.getAttribute('data-camera'))!).longitude).toBeCloseTo(116.5925, 3);
   await expect.poll(async () => JSON.parse((await map.getAttribute('data-camera'))!).latitude).toBeCloseTo(40.07, 3);
+});
+
+test('observation shortcuts follow the inspected flight and restore the split on Escape', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '航班', exact: true }).click();
+  const flights = page.locator('tr[data-flight-key]');
+  const second = await flights.nth(1).getAttribute('data-flight-key');
+  await flights.first().getByRole('button', { name: '巡检此航班' }).click();
+  await flights.first().getByRole('button', { name: '查看观测记录', exact: true }).click();
+  const table = page.getByRole('region', { name: '观测记录', exact: true });
+  await table.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(table.locator('tbody tr').first()).toHaveAttribute('data-current', 'true');
+  await page.keyboard.press('w');
+  const runway = page.getByRole('dialog', { name: /编辑 .* 跑道/ });
+  await expect(runway).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(runway).toBeHidden();
+  await expect(table).toBeFocused();
+  await page.keyboard.press('m');
+  await expect(page.getByRole('button', { name: '确认提交' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: '确认提交' })).toBeHidden();
+  const heading = page.locator('.observations-view h2');
+  const first = await heading.innerText();
+  await page.keyboard.press('ArrowRight');
+  await expect(heading).toBeVisible();
+  await expect(heading).not.toHaveText(first);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: '观测记录', exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('workspace-split-handle')).toBeVisible();
+  await expect(page.locator('tr[data-flight-key][data-current="true"]')).toHaveAttribute('data-flight-key', second!);
 });
 
 test('focused flight backfills only the observed stand after a failed match', async ({ page }) => {

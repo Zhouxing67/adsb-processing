@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 
 function helpGroup(id: string | undefined, category: string | undefined) {
   if (['all', 'restore', 'focus', 'pin', 'pinPage', 'trajectory', 'path', 'compare', 'related', 'observationNumbers'].includes(id ?? '')) return '地图查看';
-  if (['verify', 'reject', 'verifyNext', 'rejectNext', 'issue', 'stand', 'match'].includes(id ?? '')) return '审校处理';
+  if (['verify', 'reject', 'verifyNext', 'rejectNext', 'issue', 'stand', 'runway', 'match'].includes(id ?? '')) return '审校处理';
   if (category === '机位修改') return '机位标记';
   if (category === '图编辑' || category === '编辑工具') return '图编辑';
   if (category === '确认面板') return '面板操作';
