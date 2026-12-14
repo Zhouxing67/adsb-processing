@@ -22,33 +22,20 @@ def reconcile_backfill_diagnostics(
     *,
     stand: str | None,
     runway: str | None,
-    fallback_stand: str | None = None,
-    fallback_runway: str | None = None,
 ) -> dict[str, Any] | None:
-    """Re-evaluate endpoint conflict diagnostics against updated flight labels."""
+    """Refresh current conflicts without rewriting the original phase-one assessment."""
     if diagnostics is None:
         return None
     evidence = dict(diagnostics)
-    phase1 = evidence.get("phase1_result")
-    if phase1 == "incomplete_od":
-        evidence["reported_stand"] = stand
-        evidence["reported_runway"] = runway
+    decoded = evidence.get("decoded_od")
+    if not decoded or evidence.get("phase1_result") not in ("accepted", "label_conflict"):
         return evidence
-    if phase1 not in ("accepted", "label_conflict"):
-        return evidence
-    decoded_stand = evidence.get("stand") or fallback_stand
-    decoded_runways = evidence.get("runways") or tuple(
-        part.strip() for part in str(fallback_runway or "").upper().split("/") if part.strip()
-    )
     conflicts: list[str] = []
-    if stand and stand != decoded_stand:
+    if stand and stand != decoded.get("stand"):
         conflicts.append("stand")
-    if runway and runway not in decoded_runways:
+    if runway and runway not in (decoded.get("runways") or [decoded.get("runway")]):
         conflicts.append("runway")
-    evidence["reported_stand"] = stand
-    evidence["reported_runway"] = runway
     evidence["conflicts"] = conflicts
-    evidence["phase1_result"] = "label_conflict" if conflicts else "accepted"
     return evidence
 
 
@@ -86,6 +73,7 @@ class ODBackfill:
                     FlightRow.movement == Match.movement,
                     FlightRow.flight_id == Match.flight_id,
                     Match.graph_id == self.graph,
+                    Match.is_standard(),
                 ),
                 isouter=not lock,
             )
@@ -99,19 +87,17 @@ class ODBackfill:
         runway = flight.org_runway if flight.movement == "departure" else flight.dst_runway
         stand_ref = runway_ref = None
         version = match.updated_at if match else None
-        if match and match.status == "success" and match.edges_json not in (None, "", "[]"):
-            evidence = match.diagnostics or {}
-            if (
-                evidence.get("stage") == "trajectory"
-                and evidence.get("phase1_result") in ("accepted", "label_conflict", "incomplete_od")
-                and evidence.get("movement") in (None, flight.movement)
-            ):
-                if match.stand_ref in self.stands:
-                    stand_ref = match.stand_ref
-                # Ordinary matching can copy the reported direction instead of inferring it.
-                if match.config_json.get("trajectory_only") or not evidence.get("reported_runway"):
-                    if match.runway_ref in self.runways:
-                        runway_ref = match.runway_ref
+        evidence = match.diagnostics if match and match.diagnostics else {}
+        decoded = evidence.get("decoded_od")
+        if (
+            isinstance(decoded, dict)
+            and evidence.get("phase1_result") in ("accepted", "label_conflict", "incomplete_od")
+            and evidence.get("movement") in (None, flight.movement)
+        ):
+            if (stand := decoded.get("stand")) in self.stands:
+                stand_ref = stand
+            if (ref := decoded.get("runway")) in self.runways:
+                runway_ref = ref
         identity = (
             self.graph,
             key,
@@ -169,8 +155,6 @@ class ODBackfill:
                             match.diagnostics,
                             stand=flight.stand,
                             runway=final_runway,
-                            fallback_stand=match.stand_ref,
-                            fallback_runway=match.runway_ref,
                         )
                     updated += 1
         return updated

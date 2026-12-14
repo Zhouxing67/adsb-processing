@@ -30,17 +30,25 @@ type ConflictField = Literal["stand", "runway"]
 
 
 @dataclass(frozen=True, slots=True)
+class DecodedOD:
+    """Independently observed endpoints, without reported or constrained labels."""
+
+    stand: str | None = None
+    runway: str | None = None
+    runways: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class MatchDiagnostics:
-    """First-pass endpoint evidence and the stage that produced the final path."""
+    """Original first-pass evidence and stage. Only conflicts tracks subsequent backfills."""
 
     phase1_result: EndpointAssessment
     stage: Literal["trajectory", "od_bounded"] | None = None
     movement: str | None = None
-    stand: str | None = None
-    runways: tuple[str, ...] = ()
     reported_stand: str | None = None
     reported_runway: str | None = None
     conflicts: tuple[ConflictField, ...] = ()
+    decoded_od: DecodedOD | None = None
 
 
 class MapMatchingError(ValueError):

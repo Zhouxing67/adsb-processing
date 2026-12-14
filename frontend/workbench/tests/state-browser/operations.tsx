@@ -40,7 +40,7 @@ export function OperationsHarness() {
   const status = useStatusStore(store => store.status);
   const error = useStatusStore(store => store.error);
   return <>
-    <ODBulk decode={async () => {}} selectedCount={2} getSelected={() => ['A', 'B']} />
+    <ODBulk selectedCount={2} getSelected={() => ['A', 'B']} />
 
     <RouteBulkBar selectedCount={2} selectedOnMapCount={0} selectablePageCount={2} totalFilteredCount={2}
       allPageSelected allResultsChecked resultsDisabled={false} addingProgress={null} onTogglePage={() => {}} onToggleAllResults={() => {}}

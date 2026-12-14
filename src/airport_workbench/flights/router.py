@@ -55,10 +55,9 @@ class UpdateRunwayRequest(BaseModel):
         return normalize_optional_code(value)
 
 
-class MatchFlightsRequest(BaseModel):
+class MatchFlightsRequest(BaseModel, extra="forbid"):
     flight_keys: list[str] = Field(default_factory=list)
     force: bool = False
-    trajectory_only: bool = False
 
 
 def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
@@ -278,7 +277,7 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
         try:
             return MatchSubmissionResponse.model_validate(
                 flight_workbench.submit(
-                    item.flight_keys, force=item.force, trajectory_only=item.trajectory_only
+                    item.flight_keys, force=item.force
                 )
             )
         except KeyError as error:

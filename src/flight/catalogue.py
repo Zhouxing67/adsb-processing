@@ -144,6 +144,7 @@ class CataloguePageRow:
 
 def _build_match_status_clause(flt: FlightMatchStatusFilter) -> ColumnElement[bool]:
     query = select(literal(1)).where(
+        FlightMatchResultRow.is_standard(),
         FlightMatchResultRow.graph_id == flt.graph_id,
         FlightMatchResultRow.movement == FlightRow.movement,
         FlightMatchResultRow.flight_id == FlightRow.flight_id,
@@ -160,11 +161,14 @@ def _build_match_status_clause(flt: FlightMatchStatusFilter) -> ColumnElement[bo
             if flt.conflict_type == "none":
                 # Empty conflict lists alone also occur when endpoints could not be assessed.
                 query = query.where(
-                    diagnostics.contains({"phase1_result": "accepted"}),
+                    diagnostics["phase1_result"].astext.in_(("accepted", "label_conflict")),
                     diagnostics["conflicts"] == [],
                 )
             else:
-                query = query.where(diagnostics.contains({"phase1_result": "label_conflict"}))
+                query = query.where(
+                    diagnostics.contains({"phase1_result": "label_conflict"}),
+                    diagnostics["conflicts"] != [],
+                )
                 if flt.conflict_type != "any":
                     fields = (
                         ["stand", "runway"] if flt.conflict_type == "both" else [flt.conflict_type]
@@ -264,6 +268,7 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
 
     if criteria.route_id:
         route_match = select(literal(1)).where(
+            FlightMatchResultRow.is_standard(),
             FlightMatchResultRow.route_id == criteria.route_id,
             FlightMatchResultRow.movement == FlightRow.movement,
             FlightMatchResultRow.flight_id == FlightRow.flight_id,
@@ -296,6 +301,7 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
                 .select_from(FlightMatchResultRow)
                 .join(route_library_status_table, rl.route_id == FlightMatchResultRow.route_id)
                 .where(
+                    FlightMatchResultRow.is_standard(),
                     FlightMatchResultRow.graph_id == criteria.rejected_route_graph_id,
                     FlightMatchResultRow.movement == FlightRow.movement,
                     FlightMatchResultRow.flight_id == FlightRow.flight_id,
@@ -540,6 +546,7 @@ class FlightCatalogueRepository:
                     .outerjoin(
                         FlightMatchResultRow,
                         and_(
+                            FlightMatchResultRow.is_standard(),
                             FlightMatchResultRow.graph_id == result_graph_id,
                             FlightMatchResultRow.movement == fl.movement,
                             FlightMatchResultRow.flight_id == fl.flight_id,

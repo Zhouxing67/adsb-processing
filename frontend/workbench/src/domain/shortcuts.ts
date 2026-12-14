@@ -34,7 +34,6 @@ export const shortcutActions = {
   related: { key: 'l', label: '支撑航班', category: '路径巡检' },
   issue: { key: 'i', label: '异常归档', category: '航班巡检' },
   stand: { key: 's', label: '修改机位', category: '航班巡检' },
-  decode: { key: '1', label: '轨迹解码', category: '航班巡检' },
   backfill: { key: '2', label: '回填 OD', category: '航班巡检' },
   match: { key: 'm', label: '重新匹配', category: '航班巡检' },
   trajectory: { key: 't', label: '原始轨迹', category: '航班巡检' },

@@ -12,7 +12,6 @@ import { OD_FIELD_LABELS } from '@/domain/palette';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 
 type Field = ODBackfillRequest['field'];
-type Decode = (keys: string[]) => Promise<void>;
 const labels = { ...OD_FIELD_LABELS, both: 'OD' };
 const limit = 1000;
 
@@ -45,15 +44,14 @@ function useBackfill() {
   };
 }
 
-export function useTrajectoryOD(key: string | null, version: string | null | undefined, decode: Decode, blocked: boolean) {
+export function useTrajectoryOD(key: string | null, version: string | null | undefined, blocked: boolean) {
   const query = useQuery({ ...flightODOptions(key ?? ''), enabled: Boolean(key) && !blocked });
   const item = query.data;
   const save = useBackfill();
   const busy = useRef(false);
   const task = useMutation({
-    mutationFn: async (action: 'decode' | Field) => {
+    mutationFn: async (action: Field) => {
       if (!key) return;
-      if (action === 'decode') return decode([key]);
       if (!item || item.flight_key !== key) return;
       const updated = await save({ field: action, targets: [{ flight_key: key, token: item.token }] });
       showStatus(updated ? `已回填 ${key} ${labels[action]}` : '数据已变化，请重新核对');
@@ -61,23 +59,22 @@ export function useTrajectoryOD(key: string | null, version: string | null | und
     onError: error => showError(error.message),
     onSettled: () => { busy.current = false; },
   });
-  const canDecode = Boolean(key) && !blocked && !task.isPending;
+  const ready = Boolean(key) && !blocked && !task.isPending;
   const current = !query.isFetching && !query.isError && item?.match_updated_at && version
     && item.match_updated_at.replace(/Z$/, '+00:00') === version.replace(/Z$/, '+00:00');
-  const canApply = (field: Field) => Boolean(canDecode && current && item && changes(item, field));
-  function run(action: 'decode' | Field) {
-    if (busy.current || (action === 'decode' ? !canDecode : !canApply(action))) return;
+  const canApply = (field: Field) => Boolean(ready && current && item && changes(item, field));
+  function run(action: Field) {
+    if (busy.current || !canApply(action)) return;
     busy.current = true;
     task.mutate(action);
   }
-  return { item, current, canDecode, canApply, decode: () => run('decode'), apply: run,
+  return { item, current, canApply, apply: run,
     error: query.isError, retry: query.refetch };
 }
 
 export function ODPanel({ od }: { od: ReturnType<typeof useTrajectoryOD> }) {
   return <div className="shrink-0 space-y-1 border-b border-border px-2 py-1.5 text-xs">
     <div className="flex gap-1">
-      <Button className="flex-1" size="sm" variant="outline" disabled={!od.canDecode} onClick={od.decode}>{shortcutHint('decode')}</Button>
       <Button className="flex-1" size="sm" disabled={!od.canApply('both')} onClick={() => od.apply('both')}>{shortcutHint('backfill')}</Button>
     </div>
     {od.error ? <Button variant="ghost" size="sm" onClick={() => void od.retry()}>重新读取 OD</Button> :
@@ -95,17 +92,17 @@ export function ODPanel({ od }: { od: ReturnType<typeof useTrajectoryOD> }) {
   </div>;
 }
 
-type Preview = { keys: string[]; request?: ODBackfillRequest };
+type Preview = { keys: string[]; request: ODBackfillRequest };
 
-export function ODBulk({ selectedCount, disabled = false, getSelected, decode }: {
-  selectedCount: number; disabled?: boolean; getSelected(): string[] | null; decode: Decode;
+export function ODBulk({ selectedCount, disabled = false, getSelected }: {
+  selectedCount: number; disabled?: boolean; getSelected(): string[] | null;
 }) {
   const save = useBackfill();
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [message, setMessage] = useState('');
   const task = useMutation({
-    mutationFn: async (op: Field | 'decode' | Preview) => {
+    mutationFn: async (op: Field | Preview) => {
       setOpen(false);
       setMessage('');
       const keys = getSelected();
@@ -114,12 +111,10 @@ export function ODBulk({ selectedCount, disabled = false, getSelected, decode }:
         setPreview(null);
         const allowed = new Set(keys);
         if (op.keys.length !== allowed.size || op.keys.some(key => !allowed.has(key))) throw new Error('选择已变化，请重新确认');
-        if (!op.request) return decode(keys);
         const updated = await save(op.request);
         setMessage(`已回填 ${updated} 班，跳过 ${keys.length - updated} 班`);
         return;
       }
-      if (op === 'decode') return setPreview({ keys });
       const targets: ODBackfillRequest['targets'] = [];
       for (let start = 0; start < keys.length; start += limit) {
         const items = await api.previewOD(keys.slice(start, start + limit));
@@ -133,7 +128,6 @@ export function ODBulk({ selectedCount, disabled = false, getSelected, decode }:
   });
   const blocked = disabled || !selectedCount || task.isPending;
   return <div className="flex flex-wrap items-center gap-1.5 text-xs">
-    <Button size="sm" variant="outline" disabled={blocked} onClick={() => task.mutate('decode')}>轨迹解码</Button>
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild><Button size="sm" variant="outline" disabled={blocked}>批量回填</Button></PopoverTrigger>
       <PopoverContent className="grid w-36 gap-1">
@@ -146,14 +140,14 @@ export function ODBulk({ selectedCount, disabled = false, getSelected, decode }:
     <AlertDialog open={Boolean(preview)} onOpenChange={next => { if (!next) setPreview(null); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{preview?.request ? `批量回填${labels[preview.request.field]}` : '批量轨迹解码'}</AlertDialogTitle>
-          <AlertDialogDescription>{preview?.request
-            ? `所选 ${preview.keys.length} 班，按各自路径回填 ${preview.request.targets.length} 班。已有标签将被覆盖，无法撤销。`
-            : `将替换所选 ${preview?.keys.length} 班的匹配结果，保留当前标签。`}</AlertDialogDescription>
+          <AlertDialogTitle>{preview && `批量回填${labels[preview.request.field]}`}</AlertDialogTitle>
+          <AlertDialogDescription>{preview &&
+            `所选 ${preview.keys.length} 班，按各自解码结果回填 ${preview.request.targets.length} 班。已有标签将被覆盖，无法撤销。`}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel>
           <AlertDialogAction disabled={blocked} onClick={() => preview && task.mutate(preview)}>
-            {preview?.request ? '确认回填' : '确认解码'}
+            确认回填
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

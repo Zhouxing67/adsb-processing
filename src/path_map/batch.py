@@ -12,7 +12,6 @@ from concurrent.futures import FIRST_COMPLETED, Future, wait
 from concurrent.futures.process import BrokenProcessPool as StdlibBrokenProcessPool
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from functools import partial
 from time import perf_counter
 from typing import Any
 
@@ -196,7 +195,6 @@ def _match_one(
     key: str,
     source: FlightSource,
     *,
-    trajectory_only: bool,
     capture_system_errors: bool,
 ) -> MatchOutcome:
     started = perf_counter()
@@ -206,31 +204,17 @@ def _match_one(
     try:
         flight = source if isinstance(source, Flight) else source()
         count = flight.point_count
-        if not trajectory_only:
-            stand_ref = flight.stand_ref
-            runway_ref = flight.runway_ref
+        stand_ref = flight.stand_ref
+        runway_ref = flight.runway_ref
         # Reset timer after lazy loading so elapsed_seconds reflects matching time only.
         started = perf_counter()
-        if trajectory_only:
-            path, diagnostics = matcher.match_with_diagnostics(flight, trajectory_only=True)
-            if diagnostics.phase1_result != "direction_mismatch":
-                departure = flight.movement == "departure"
-                stand_ref, runway = path.endpoints(is_departure=departure)
-                if runway:
-                    node, refs = runway
-                    runway_ref = infer_single_runway_ref(
-                        path.airport_graph,
-                        flight,
-                        refs,
-                        is_departure=departure,
-                        interface_node=node,
-                    )
-        else:
-            path, diagnostics = matcher.match_with_diagnostics(flight)
-        if not trajectory_only and (od := path.od) is not None:
+        path, diagnostics = matcher.match_with_diagnostics(flight)
+        if (od := path.od) is not None:
             if not stand_ref:
                 stand_ref = od.stand_ref
-            if not runway_ref:
+            if not runway_ref and diagnostics.stage == "trajectory" and diagnostics.decoded_od:
+                runway_ref = diagnostics.decoded_od.runway or od.runway_ref
+            elif not runway_ref:
                 runway_ref = (
                     infer_single_runway_ref(
                         path.airport_graph,
@@ -288,7 +272,6 @@ def match_batch(
     matcher: Matcher,
     flights: Iterable[tuple[str, FlightSource]],
     *,
-    trajectory_only: bool = False,
     capture_system_errors: bool = False,
     should_stop: StopCheck | None = None,
 ) -> Iterator[MatchOutcome]:
@@ -300,7 +283,6 @@ def match_batch(
             matcher,
             key,
             source,
-            trajectory_only=trajectory_only,
             capture_system_errors=capture_system_errors,
         )
 
@@ -444,8 +426,6 @@ def _init_match_worker(graph_payload: tuple[Any, str], config: MatchConfig) -> N
 def _match_worker_chunk(
     items: list[_RawMatchInput],
     capture_system_errors: bool,
-    *,
-    trajectory_only: bool = False,
 ) -> list[_RawMatchOutcome]:
     matcher = _WORKER_MATCHER
     assert matcher is not None
@@ -455,7 +435,6 @@ def _match_worker_chunk(
         for outcome in match_batch(
             matcher,
             flights,
-            trajectory_only=trajectory_only,
             capture_system_errors=capture_system_errors,
         )
     ]
@@ -493,7 +472,6 @@ class ParallelBatchMatcher:
         self,
         flights: Iterable[tuple[str, Flight]],
         *,
-        trajectory_only: bool = False,
         capture_system_errors: bool = False,
         should_stop: StopCheck | None = None,
         chunk_size: int | None = None,
@@ -505,7 +483,6 @@ class ParallelBatchMatcher:
         if self.workers == 1:
             yield from self._match_iter_serial(
                 flights,
-                trajectory_only=trajectory_only,
                 capture_system_errors=capture_system_errors,
                 should_stop=should_stop,
             )
@@ -513,7 +490,6 @@ class ParallelBatchMatcher:
         yield from self._match_iter_parallel(
             flights,
             chunk_size=resolved_chunk_size,
-            trajectory_only=trajectory_only,
             capture_system_errors=capture_system_errors,
             should_stop=should_stop,
         )
@@ -545,7 +521,6 @@ class ParallelBatchMatcher:
         self,
         flights: Iterable[tuple[str, Flight]],
         *,
-        trajectory_only: bool,
         capture_system_errors: bool,
         should_stop: StopCheck | None,
     ) -> Iterator[MatchOutcome]:
@@ -554,7 +529,6 @@ class ParallelBatchMatcher:
         yield from match_batch(
             self._serial_matcher,
             flights,
-            trajectory_only=trajectory_only,
             capture_system_errors=capture_system_errors,
             should_stop=should_stop,
         )
@@ -564,7 +538,6 @@ class ParallelBatchMatcher:
         flights: Iterable[tuple[str, Flight]],
         *,
         chunk_size: int,
-        trajectory_only: bool,
         capture_system_errors: bool,
         should_stop: StopCheck | None,
     ) -> Iterator[MatchOutcome]:
@@ -604,7 +577,7 @@ class ParallelBatchMatcher:
         def _submit(items: list[_RawMatchInput]) -> None:
             try:
                 fut = pool.submit(
-                    partial(_match_worker_chunk, trajectory_only=trajectory_only),
+                    _match_worker_chunk,
                     items,
                     capture_system_errors,
                 )
@@ -631,7 +604,6 @@ class ParallelBatchMatcher:
                 pending = retry_queue.popleft()
                 yield from self._match_iter_serial(
                     ((item.key, item.to_flight()) for item in pending),
-                    trajectory_only=trajectory_only,
                     capture_system_errors=capture_system_errors,
                     should_stop=should_stop,
                 )
@@ -646,13 +618,11 @@ class ParallelBatchMatcher:
                     yield from _flush_retries_serially()
                     yield from self._match_iter_serial(
                         [(key, flight)],
-                        trajectory_only=trajectory_only,
                         capture_system_errors=capture_system_errors,
                         should_stop=should_stop,
                     )
                     yield from self._match_iter_serial(
                         flight_iter,
-                        trajectory_only=trajectory_only,
                         capture_system_errors=capture_system_errors,
                         should_stop=should_stop,
                     )

@@ -163,12 +163,10 @@ def test_parallel_batch_matcher_matches_serial_results():
         parallel_outcomes = list(runner.match_iter(items))
         good_flights[0].dep_stand_position = "wrong"
         good_flights[0].org_runway = "99"
-        decoded, = runner.match_iter(items[:1], trajectory_only=True)
-        assert decoded.stand_ref == "009"
-        assert decoded.runway_ref != "99"
-        assert decoded.diagnostics.stage == "trajectory"
         ordinary, = runner.match_iter(items[:1])
         assert ordinary.status == "failed"
+        assert ordinary.diagnostics.decoded_od.stand == "009"
+        assert ordinary.diagnostics.decoded_od.runway != "99"
     parallel = {
         outcome.key: (
             outcome.status,

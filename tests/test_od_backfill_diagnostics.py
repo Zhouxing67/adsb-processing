@@ -73,7 +73,6 @@ def _seed_result(
     stand_ref: str | None,
     runway_ref: str | None,
     diagnostics: dict[str, object],
-    trajectory_only: bool = True,
 ) -> None:
     db.match_results.upsert_many(
         [
@@ -89,8 +88,14 @@ def _seed_result(
                 total_length_m=100.0,
                 observation_count=2,
                 elapsed_seconds=0.1,
-                config={"trajectory_only": trajectory_only},
-                diagnostics=diagnostics,
+                diagnostics={
+                    **diagnostics,
+                    "decoded_od": {
+                        "stand": stand_ref,
+                        "runway": runway_ref if runway_ref != "01/19" else None,
+                        "runways": ["01", "19"] if runway_ref else [],
+                    },
+                },
             )
         ]
     )
@@ -212,16 +217,14 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
         _seed_result(
             db, gid, "departure", "f_stand", stand_ref="009", runway_ref="01",
             diagnostics={
-                "phase1_result": "label_conflict", "stage": "trajectory", "movement": "departure",
-                "stand": "009", "runways": ["01", "19"],
+                "phase1_result": "label_conflict", "stage": "od_bounded", "movement": "departure",
                 "reported_stand": "BAD", "reported_runway": "01", "conflicts": ["stand"],
             },
         )
         _seed_result(
             db, gid, "arrival", "f_runway", stand_ref="009", runway_ref="19",
             diagnostics={
-                "phase1_result": "label_conflict", "stage": "trajectory", "movement": "arrival",
-                "stand": "009", "runways": ["01", "19"],
+                "phase1_result": "label_conflict", "stage": "od_bounded", "movement": "arrival",
                 "reported_stand": "009", "reported_runway": "18L", "conflicts": ["runway"],
             },
         )
@@ -229,8 +232,8 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             _seed_result(
                 db, gid, "departure", fid, stand_ref="009", runway_ref="01",
                 diagnostics={
-                    "phase1_result": "label_conflict", "stage": "trajectory",
-                    "movement": "departure", "stand": "009", "runways": ["01", "19"],
+                    "phase1_result": "label_conflict", "stage": "od_bounded",
+                    "movement": "departure",
                     "reported_stand": "BAD", "reported_runway": "18L",
                     "conflicts": ["stand", "runway"],
                 },
@@ -238,8 +241,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
         _seed_result(
             db, gid, "departure", "f_ambig", stand_ref="009", runway_ref="01/19",
             diagnostics={
-                "phase1_result": "label_conflict", "stage": "trajectory", "movement": "departure",
-                "stand": "009", "runways": ["01", "19"],
+                "phase1_result": "label_conflict", "stage": "od_bounded", "movement": "departure",
                 "reported_stand": "BAD", "reported_runway": "18L",
                 "conflicts": ["stand", "runway"],
             },
@@ -278,14 +280,14 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             assert preview.status_code == 200
             tokens = {row["flight_key"]: row["token"] for row in preview.json()}
 
-            # 1. Single stand conflict -> backfill stand -> accepted / no conflicts
+            # 1. Single stand conflict -> backfill stand -> no current conflicts
             r1 = client.post("/api/od-backfill", json={
                 "field": "stand",
                 "targets": [{"flight_key": keys["f_stand"], "token": tokens[keys["f_stand"]]}],
             })
             assert r1.status_code == 200 and r1.json()["updated"] == 1
 
-            # 2. Single runway conflict -> backfill runway -> accepted / no conflicts
+            # 2. Single runway conflict -> backfill runway -> no current conflicts
             r2 = client.post("/api/od-backfill", json={
                 "field": "runway",
                 "targets": [{"flight_key": keys["f_runway"], "token": tokens[keys["f_runway"]]}],
@@ -325,29 +327,35 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
 
             # Verify diagnostics & preserved path / route_id
             m_stand = _fetch_match_row(gid, "departure", "f_stand")["diagnostics"]
-            assert m_stand["phase1_result"] == "accepted"  # type: ignore[index]
+            assert m_stand["phase1_result"] == "label_conflict"  # type: ignore[index]
             assert m_stand["conflicts"] == []  # type: ignore[index]
-            assert m_stand["reported_stand"] == "009"  # type: ignore[index]
+            assert m_stand["reported_stand"] == "BAD"  # type: ignore[index]
 
             m_runway = _fetch_match_row(gid, "arrival", "f_runway")["diagnostics"]
-            assert m_runway["phase1_result"] == "accepted"  # type: ignore[index]
+            assert m_runway["phase1_result"] == "label_conflict"  # type: ignore[index]
             assert m_runway["conflicts"] == []  # type: ignore[index]
-            assert m_runway["reported_runway"] == "19"  # type: ignore[index]
+            assert m_runway["reported_runway"] == "18L"  # type: ignore[index]
 
             m_both_s = _fetch_match_row(gid, "departure", "f_both_s")["diagnostics"]
             assert m_both_s["phase1_result"] == "label_conflict"  # type: ignore[index]
             assert m_both_s["conflicts"] == ["runway"]  # type: ignore[index]
-            assert m_both_s["reported_stand"] == "009"  # type: ignore[index]
+            assert m_both_s["reported_stand"] == "BAD"  # type: ignore[index]
             assert m_both_s["reported_runway"] == "18L"  # type: ignore[index]
 
             m_both_r = _fetch_match_row(gid, "departure", "f_both_r")["diagnostics"]
             assert m_both_r["phase1_result"] == "label_conflict"  # type: ignore[index]
             assert m_both_r["conflicts"] == ["stand"]  # type: ignore[index]
             assert m_both_r["reported_stand"] == "BAD"  # type: ignore[index]
-            assert m_both_r["reported_runway"] == "01"  # type: ignore[index]
+            assert m_both_r["reported_runway"] == "18L"  # type: ignore[index]
 
             m_both_all_row = _fetch_match_row(gid, "departure", "f_both_all")
-            assert m_both_all_row["diagnostics"]["phase1_result"] == "accepted"  # type: ignore[index]
+            evidence = m_both_all_row["diagnostics"]
+            assert isinstance(evidence, dict)
+            assert evidence["phase1_result"] == "label_conflict"
+            assert evidence["stage"] == "od_bounded"
+            assert evidence["decoded_od"] == {
+                "stand": "009", "runway": "01", "runways": ["01", "19"]
+            }
             assert m_both_all_row["diagnostics"]["conflicts"] == []  # type: ignore[index]
             assert m_both_all_row["edges_json"] == '[["1","2",0],["2","3",0]]'
             assert m_both_all_row["route_id"] == route.route_id
@@ -355,7 +363,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             m_ambig = _fetch_match_row(gid, "departure", "f_ambig")["diagnostics"]
             assert m_ambig["phase1_result"] == "label_conflict"  # type: ignore[index]
             assert m_ambig["conflicts"] == ["runway"]  # type: ignore[index]
-            assert m_ambig["reported_stand"] == "009"  # type: ignore[index]
+            assert m_ambig["reported_stand"] == "BAD"  # type: ignore[index]
             assert m_ambig["reported_runway"] == "18L"  # type: ignore[index]
 
             # Verify conflict filters, pagination, selection, detail, and geometry all agree
@@ -377,11 +385,11 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             assert _keys_for("any") == {keys["f_both_r"], keys["f_both_s"], keys["f_ambig"]}
 
             detail = client.get(f"/api/flights/{keys['f_both_all']}").json()
-            assert detail["match"]["diagnostics"]["phase1_result"] == "accepted"
+            assert detail["match"]["diagnostics"]["phase1_result"] == "label_conflict"
             assert detail["match"]["diagnostics"]["conflicts"] == []
 
             geom = client.get(f"/api/flights/{keys['f_both_all']}/geometry").json()
-            assert geom["match"]["diagnostics"]["phase1_result"] == "accepted"
+            assert geom["match"]["diagnostics"]["phase1_result"] == "label_conflict"
             assert geom["match"]["diagnostics"]["conflicts"] == []
             assert geom["path"] is not None
     finally:
@@ -418,16 +426,16 @@ def test_backfill_preserves_incomplete_od_direction_mismatch_and_rolls_back_on_e
         _seed_result(
             db, gid, "departure", "f_inc", stand_ref="009", runway_ref=None,
             diagnostics={
-                "phase1_result": "incomplete_od", "stage": "trajectory",
-                "movement": None, "stand": None, "runways": [],
+                "phase1_result": "incomplete_od", "stage": "od_bounded",
+                "movement": None,
                 "reported_stand": "BAD", "reported_runway": "01", "conflicts": [],
             },
         )
         _seed_result(
             db, gid, "departure", "f_dir", stand_ref="009", runway_ref="01",
             diagnostics={
-                "phase1_result": "direction_mismatch", "stage": "trajectory",
-                "movement": "arrival", "stand": "009", "runways": ["01", "19"],
+                "phase1_result": "direction_mismatch", "stage": "od_bounded",
+                "movement": "arrival",
                 "reported_stand": "BAD", "reported_runway": "18L", "conflicts": [],
             },
         )
@@ -463,7 +471,7 @@ def test_backfill_preserves_incomplete_od_direction_mismatch_and_rolls_back_on_e
         assert db.catalogue.get_by_keys([inc_key])[inc_key].stand_position == "009"
         inc_diag = _fetch_match_row(gid, "departure", "f_inc")["diagnostics"]
         assert inc_diag["phase1_result"] == "incomplete_od"  # type: ignore[index]
-        assert inc_diag["reported_stand"] == "009"  # type: ignore[index]
+        assert inc_diag["reported_stand"] == "BAD"  # type: ignore[index]
         assert inc_diag["conflicts"] == []  # type: ignore[index]
     finally:
         db.close()

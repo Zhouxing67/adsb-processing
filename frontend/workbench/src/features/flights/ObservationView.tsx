@@ -131,7 +131,7 @@ export function ObservationView({ flightKey }: ObservationViewProps) {
           {diagnostics.conflicts.map(field => (
             <span key={field} className="inline-flex items-center gap-2">
               <StatusBadge dot={false} tone="warning">{MATCH_CONFLICT_LABELS[field]}</StatusBadge>
-              <span>轨迹 {field === 'stand' ? diagnostics.stand : diagnostics.runways.join('/') || '—'}
+              <span>轨迹 {field === 'stand' ? diagnostics.decoded_od?.stand : diagnostics.decoded_od?.runways.join('/') || '—'}
               </span>
               <span>上报 {field === 'stand' ? diagnostics.reported_stand : diagnostics.reported_runway}</span>
             </span>

@@ -298,6 +298,47 @@ def test_runway_ref_required_and_enforced_by_database(tmp_path):
             )
 
 
+def test_route_import_excludes_trajectory_only_results():
+    from dataclasses import replace
+
+    from flight.match_results import FlightMatchResultRecord
+    from route_library import serialize_edges
+
+    graph, to_wgs84 = _persisted_od_graph()
+    gid = graph_id(graph)
+    flights = [
+        _make_flight(key, "departure", (450_001.0, 450_009.0, 450_019.0), to_wgs84)
+        for key in ("DEP1", "DEP2")
+    ]
+    database = create_flight_database(flights, movement_types=("departure", "departure"))
+    matches = database.match_results
+    routes = RouteLibraryRepository(database.postgres)
+    standard = FlightMatchResultRecord(
+        graph_id=gid, movement="departure", flight_id="DEP1", status="success",
+        stand_ref="009", runway_ref="01",
+        edges_json=serialize_edges((DirectedEdge("1", "2", 0), DirectedEdge("2", "3", 1))),
+        diagnostics={"stage": "trajectory", "phase1_result": "accepted"},
+    )
+    decoded = replace(standard, flight_id="DEP2", config={"trajectory_only": True})
+    matches.upsert_many([standard, decoded])
+
+    # Even identical edges must not bind a decode to the formal route.
+    mixed = import_routes_from_match_results(
+        graph, matches, routes, flight_keys=["departure:DEP1", "departure:DEP2"],
+        replace_candidates=False,
+    )
+    assert mixed.total_match_rows == 2
+    assert mixed.evaluated_flights == mixed.inserted_routes == 1
+    candidate, = routes.find_by_od(graph_id=gid)
+    assert candidate.flight_count == 1
+
+    matches.upsert_many([replace(standard, config={"trajectory_only": True})])
+    summary = import_routes_from_match_results(graph, matches, routes)
+    assert summary.total_match_rows == 2
+    assert summary.evaluated_flights == summary.deleted_candidates == summary.inserted_routes == 0
+    assert routes.get(candidate.route_id) is not None
+
+
 def test_import_skips_legacy_match_rows_without_stand_ref(tmp_path):
     airport_graph, to_wgs84 = _persisted_od_graph()
     graph_path = tmp_path / "graph.json"

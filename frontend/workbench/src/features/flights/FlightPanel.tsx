@@ -88,7 +88,6 @@ export const FlightPanel = memo(function FlightPanel({
         selectionBlocked={selectionBlocked}
         getSelected={getSelected}
         selectedCount={matchSelection.size}
-        decode={controller.decode}
         allPageSelected={allPageSelected}
         allResultsChecked={allResultsChecked}
         mutatingIssues={mutatingIssues}

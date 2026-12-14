@@ -35,7 +35,7 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const entry = key ? queue.entries.get(key) : undefined;
   const ready = Boolean(key) && !queue.loading;
   const od = useTrajectoryOD(ready && key && keys.includes(key) ? key : null, entry?.geometry.match.updated_at,
-    controller.decode, controller.tracking || Boolean(controller.confirmDialog));
+    controller.tracking || Boolean(controller.confirmDialog));
   const issue = async () => {
     if (!key || busyIssue.current) return;
     busyIssue.current = true;
@@ -59,7 +59,6 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
       editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setEditorKey(key);
     }, ready),
-    shortcut('decode', od.decode, od.canDecode),
     shortcut('backfill', () => od.apply('both'), od.canApply('both')),
     shortcut('match', () => { if (key) controller.handleRetryMatchRow(key); }, ready && !controller.confirmDialog),
     shortcut('trajectory', () => { if (key && entry) queue.updateVisibility(key, { trajectoryVisible: !entry.trajectoryVisible }); }, ready && Boolean(entry)),

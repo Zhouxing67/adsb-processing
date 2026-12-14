@@ -1134,6 +1134,21 @@ export interface components {
             /** Name */
             name?: string | null;
         };
+        /**
+         * DecodedOD
+         * @description Independently observed endpoints, without reported or constrained labels.
+         */
+        DecodedOD: {
+            /** Runway */
+            runway?: string | null;
+            /**
+             * Runways
+             * @default []
+             */
+            runways: string[];
+            /** Stand */
+            stand?: string | null;
+        };
         /** DeleteEdgePreviewResponse */
         DeleteEdgePreviewResponse: {
             /** Edge */
@@ -1721,7 +1736,7 @@ export interface components {
         };
         /**
          * MatchDiagnostics
-         * @description First-pass endpoint evidence and the stage that produced the final path.
+         * @description Original first-pass evidence and stage. Only conflicts tracks subsequent backfills.
          */
         MatchDiagnostics: {
             /**
@@ -1729,6 +1744,7 @@ export interface components {
              * @default []
              */
             conflicts: components["schemas"]["ConflictField"][];
+            decoded_od?: components["schemas"]["DecodedOD"] | null;
             /** Movement */
             movement?: string | null;
             phase1_result: components["schemas"]["EndpointAssessment"];
@@ -1736,15 +1752,8 @@ export interface components {
             reported_runway?: string | null;
             /** Reported Stand */
             reported_stand?: string | null;
-            /**
-             * Runways
-             * @default []
-             */
-            runways: string[];
             /** Stage */
             stage?: ("trajectory" | "od_bounded") | null;
-            /** Stand */
-            stand?: string | null;
         };
         /** MatchFlightsRequest */
         MatchFlightsRequest: {
@@ -1755,11 +1764,6 @@ export interface components {
              * @default false
              */
             force: boolean;
-            /**
-             * Trajectory Only
-             * @default false
-             */
-            trajectory_only: boolean;
         };
         /** MatchIssueKeysRequest */
         MatchIssueKeysRequest: {

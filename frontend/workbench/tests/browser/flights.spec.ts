@@ -465,7 +465,7 @@ test('OD bulk backfill confirms field-specific evidence before submitting', asyn
   await page.getByRole('checkbox', { name: '选择航班 F00', exact: true }).click();
   await page.getByRole('button', { name: '批量回填', exact: true }).click();
   await page.getByRole('button', { name: '批量回填跑道', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('所选 1 班，按各自路径回填 1 班。');
+  await expect(page.getByRole('alertdialog')).toContainText('所选 1 班，按各自解码结果回填 1 班。');
   expect(reviewed).toBeNull();
   await page.getByRole('button', { name: '确认回填' }).click();
   await expect(page.getByText('已回填 1 班，跳过 0 班')).toBeVisible();
@@ -786,19 +786,20 @@ test('stand locate reveals the map from a flight-route split and consumes the ne
   await expect.poll(async () => JSON.parse((await map.getAttribute('data-camera'))!).latitude).toBeCloseTo(40.07, 3);
 });
 
-test('focused flight decodes a partial path then fills just the observed stand', async ({ page }) => {
+test('focused flight backfills only the observed stand after a failed match', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   const row = page.locator('tr[data-flight-key="departure:F03"]');
   await row.getByRole('button', { name: '巡检此航班' }).click();
   const rail = page.locator('.map-selection');
   const apply = rail.getByRole('button', { name: '回填 OD (2)' });
-  await expect(rail.getByRole('button', { name: '轨迹解码 (1)' })).toBeEnabled();
+  await expect(rail.getByRole('button', { name: /轨迹解码/ })).toHaveCount(0);
   await expect(apply).toBeDisabled();
   const submitted = page.waitForResponse(r => r.url().endsWith('/api/matches') && r.request().method() === 'POST');
-  await page.keyboard.press('1');
-  expect((await submitted).request().postDataJSON()).toMatchObject({
-    flight_keys: ['departure:F03'], trajectory_only: true,
+  await page.keyboard.press('m');
+  await page.getByRole('button', { name: '确认提交' }).click();
+  expect((await submitted).request().postDataJSON()).toEqual({
+    flight_keys: ['departure:F03'], force: true,
   });
   await expect(apply).toBeEnabled({ timeout: 12000 });
   await expect(rail.getByRole('button', { name: '回填跑道' })).toBeDisabled();
@@ -809,5 +810,5 @@ test('focused flight decodes a partial path then fills just the observed stand',
   await expect(row).toContainText('A01');
   await expect(row).toHaveAttribute('data-current', 'true');
   const detail = await page.request.get('/api/flights/departure:F03');
-  expect(await detail.json()).toMatchObject({ summary: { stand_position: 'A01' }, match: { has_path: true } });
+  expect(await detail.json()).toMatchObject({ summary: { stand_position: 'A01' }, match: { status: 'failed', has_path: false } });
 });

@@ -137,11 +137,11 @@ test('bulk OD uses distinct snapshots and skips unchanged flights', async ({ pag
   const open = page.getByRole('button', { name: '批量回填', exact: true });
   await open.click();
   await page.getByRole('button', { name: '批量回填机位' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('按各自路径回填 1 班');
+  await expect(page.getByRole('alertdialog')).toContainText('按各自解码结果回填 1 班');
   await page.getByRole('alertdialog').getByText('取消').click();
   await open.click();
   await page.getByRole('button', { name: '批量回填OD' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('按各自路径回填 2 班');
+  await expect(page.getByRole('alertdialog')).toContainText('按各自解码结果回填 2 班');
   expect(requests).toEqual([]);
   await page.getByRole('button', { name: '确认回填' }).click();
   await expect.poll(() => requests).toEqual([{ field: 'both', targets: [

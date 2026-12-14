@@ -19,6 +19,7 @@ from .engine.router import DirectedNetworkRouter
 from .engine.runway_direction import infer_single_runway_ref
 from .models import (
     ConflictField,
+    DecodedOD,
     EndpointAssessment,
     FlightOD,
     MapMatchingError,
@@ -100,6 +101,7 @@ class Matcher:
                 )
                 flight = replace(flight, movement=resolved_movement)
 
+        self._validate_reported_od(flight)
         is_departure = self._validate_flight_direction(flight)
         self._flight_stand_edges(flight)
 
@@ -129,25 +131,22 @@ class Matcher:
         path, _ = self.match_with_diagnostics(flight)
         return path
 
-    def match_with_diagnostics(
-        self, flight: Flight, *, trajectory_only: bool = False
-    ) -> tuple[Path, MatchDiagnostics]:
+    def match_with_diagnostics(self, flight: Flight) -> tuple[Path, MatchDiagnostics]:
         is_departure = self._validate_flight_direction(flight)
-        layers, matched_observations = self._prepare_observation_layers(flight)
-
-        pure_path = self._decode_pure_path(layers, matched_observations, is_departure)
-        assessment = self._assess_endpoints(flight, pure_path)
-        if trajectory_only:
-            if pure_path is None or not pure_path.edges:
-                error = MapMatchingError(MapMatchingFailure.NO_LEGAL_PATH, "无可用轨迹路径")
-                error.diagnostics = assessment
-                raise error
-            # Report conflicts for inspection, but never use the labels to constrain decoding.
-            return pure_path, replace(assessment, stage="trajectory")
-        if pure_path is not None and assessment.phase1_result == "accepted":
-            return pure_path, replace(assessment, stage="trajectory")
-
         try:
+            layers, matched_observations = self._prepare_observation_layers(flight)
+            pure_path = self._decode_pure_path(layers, matched_observations, is_departure)
+        except MapMatchingError:
+            self._validate_reported_od(flight)
+            raise
+        assessment = self._assess_endpoints(flight, pure_path)
+        if pure_path is not None and assessment.phase1_result != "direction_mismatch":
+            assessment = replace(assessment, decoded_od=self._decode_od(flight, pure_path))
+        try:
+            # A conflicting source label invalidates the match, not the observed endpoints.
+            self._validate_reported_od(flight)
+            if pure_path is not None and assessment.phase1_result == "accepted":
+                return pure_path, replace(assessment, stage="trajectory")
             path = self._match_phase2_od_bounded(flight, layers, matched_observations, is_departure)
         except MapMatchingError as exc:
             exc.diagnostics = assessment
@@ -188,6 +187,18 @@ class Matcher:
             len(observations),
         )
         return layers, matched_observations
+
+    @staticmethod
+    def _decode_od(flight: Flight, path: Path) -> DecodedOD:
+        departure = flight.movement == MovementType.DEPARTURE
+        stand, runway = path.endpoints(is_departure=departure)
+        if runway is None:
+            return DecodedOD(stand)
+        node, refs = runway
+        ref = infer_single_runway_ref(
+            path.airport_graph, flight, refs, is_departure=departure, interface_node=node
+        )
+        return DecodedOD(stand, ref if ref in refs else None, tuple(sorted(refs)))
 
     def _decode_pure_path(
         self,
@@ -295,13 +306,17 @@ class Matcher:
     # Validation & pure-path acceptance
     # ------------------------------------------------------------------
 
-    def _validate_flight_direction(self, flight: Flight) -> bool:
+    @staticmethod
+    def _validate_reported_od(flight: Flight) -> None:
         if flight.od_error:
             raise MapMatchingError(
                 MapMatchingFailure.INVALID_OD,
                 f"Invalid flight OD: {flight.od_error}",
                 context={"od_error": flight.od_error},
             )
+
+    @staticmethod
+    def _validate_flight_direction(flight: Flight) -> bool:
         if flight.movement not in ("departure", "arrival"):
             raise MapMatchingError(
                 MapMatchingFailure.MISSING_OD,
@@ -331,8 +346,6 @@ class Matcher:
         return MatchDiagnostics(
             result,
             movement=od.movement,
-            stand=od.stand_ref,
-            runways=tuple(sorted(od.runway_refs)),
             reported_stand=flight.stand_ref,
             reported_runway=flight.runway_ref,
             conflicts=tuple(conflicts),

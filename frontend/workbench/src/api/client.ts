@@ -87,7 +87,7 @@ export const api = {
     request<Api['schemas']['ODBackfillResult']>('/api/od-backfill', json('POST', body)),
   recommendStands: (key: string, signal: AbortSignal) =>
     request<Api['schemas']['StandRecommendations']>(`/api/flights/${encodeURIComponent(key)}/stand-recommendations`, { signal }),
-  submitMatches: (flight_keys: string[], force = false, trajectoryOnly = false) => request<Api['schemas']['MatchSubmissionResponse']>('/api/matches', json('POST', { flight_keys, force, ...(trajectoryOnly && { trajectory_only: true }) })),
+  submitMatches: (flight_keys: string[], force = false) => request<Api['schemas']['MatchSubmissionResponse']>('/api/matches', json('POST', { flight_keys, force })),
   matchStatus: (signal?: AbortSignal) => request<MatchStatus>('/api/matches', { signal }),
 
   routes: (params: RouteListQuery, signal?: AbortSignal) => request<RouteList>(`/api/routes?${queryString(params)}`, { signal }),

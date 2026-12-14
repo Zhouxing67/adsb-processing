@@ -866,6 +866,43 @@
         "title": "CreateStandClusterRequest",
         "type": "object"
       },
+      "DecodedOD": {
+        "description": "Independently observed endpoints, without reported or constrained labels.",
+        "properties": {
+          "runway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runway"
+          },
+          "runways": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Runways",
+            "type": "array"
+          },
+          "stand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stand"
+          }
+        },
+        "title": "DecodedOD",
+        "type": "object"
+      },
       "DeleteEdgePreviewResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2736,7 +2773,7 @@
         "type": "object"
       },
       "MatchDiagnostics": {
-        "description": "First-pass endpoint evidence and the stage that produced the final path.",
+        "description": "Original first-pass evidence and stage. Only conflicts tracks subsequent backfills.",
         "properties": {
           "conflicts": {
             "default": [],
@@ -2745,6 +2782,16 @@
             },
             "title": "Conflicts",
             "type": "array"
+          },
+          "decoded_od": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecodedOD"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "movement": {
             "anyOf": [
@@ -2782,14 +2829,6 @@
             ],
             "title": "Reported Stand"
           },
-          "runways": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Runways",
-            "type": "array"
-          },
           "stage": {
             "anyOf": [
               {
@@ -2804,17 +2843,6 @@
               }
             ],
             "title": "Stage"
-          },
-          "stand": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stand"
           }
         },
         "required": [
@@ -2824,6 +2852,7 @@
         "type": "object"
       },
       "MatchFlightsRequest": {
+        "additionalProperties": false,
         "properties": {
           "flight_keys": {
             "items": {
@@ -2835,11 +2864,6 @@
           "force": {
             "default": false,
             "title": "Force",
-            "type": "boolean"
-          },
-          "trajectory_only": {
-            "default": false,
-            "title": "Trajectory Only",
             "type": "boolean"
           }
         },

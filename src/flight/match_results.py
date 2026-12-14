@@ -316,6 +316,7 @@ class FlightMatchResultRepository:
                 select(FlightMatchResultRow.flight_id).where(
                     FlightMatchResultRow.graph_id == graph_id,
                     FlightMatchResultRow.movement == movement,
+                    FlightMatchResultRow.is_standard(),
                 )
             ).all()
         return set(rows)

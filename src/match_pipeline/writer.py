@@ -58,7 +58,6 @@ class MatchResultWriter:
         elapsed_seconds: float = 0.0,
         coverage_ratio: float | None = None,
         max_gap_m: float | None = None,
-        config: Mapping[str, Any] | None = None,
     ) -> FlightMatchResultRecord:
         """Build a PostgreSQL match record."""
         if status == "success":
@@ -90,7 +89,7 @@ class MatchResultWriter:
             observation_count=observation_count,
             elapsed_seconds=elapsed_seconds,
             source=self.source,
-            config=dict(config) if config is not None else self.config,
+            config=self.config,
             coverage_ratio=coverage_ratio,
             max_gap_m=max_gap_m,
             updated_at=datetime.now(timezone.utc),
@@ -101,8 +100,6 @@ class MatchResultWriter:
         movement: str,
         flight_id: str,
         outcome: MatchOutcome,
-        *,
-        config: Mapping[str, Any] | None = None,
     ) -> FlightMatchResultRecord:
         return self.build_record(
             movement,
@@ -119,7 +116,6 @@ class MatchResultWriter:
             elapsed_seconds=outcome.elapsed_seconds,
             coverage_ratio=outcome.coverage_ratio,
             max_gap_m=outcome.max_gap_m,
-            config=config,
         )
 
 
@@ -163,12 +159,10 @@ class AsyncMatchResultWriter:
 
     def add_outcome(
         self, movement: str, flight_id: str, outcome: MatchOutcome,
-        *, trajectory_only: bool = False,
     ) -> None:
         """Build a record and enqueue a batch asynchronously once ``batch_size`` is reached."""
         self._check_error()
-        config = {**self._writer.config, "trajectory_only": True} if trajectory_only else None
-        record = self._writer.build_from_outcome(movement, flight_id, outcome, config=config)
+        record = self._writer.build_from_outcome(movement, flight_id, outcome)
         self._pending.append(record)
         if len(self._pending) >= self._writer.batch_size:
             self.enqueue_pending()

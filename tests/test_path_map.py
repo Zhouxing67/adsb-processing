@@ -675,9 +675,42 @@ def test_phase1_pure_trajectory_succeeds_without_od_labels(movement):
     )
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=1.0))
 
-    path = matcher.map_flight(unlabeled)
+    path, diagnostics = matcher.match_with_diagnostics(unlabeled)
 
     assert path.edge_ids == expected
+    assert diagnostics.decoded_od.stand == "009"
+    assert diagnostics.decoded_od.runway is None  # Physical 01/19, ambiguous direction.
+
+
+def test_conflicting_source_labels_keep_phase1_evidence_but_fail_formal_match():
+    from path_map import match_batch
+
+    graph, transform = straight_od_graph()
+    flight = make_flight(transform, [(450_002, 4_428_000), (450_015, 4_428_000)])
+    flight.od_error = "Conflicting OD fields: dep_stand_position"
+    matcher = Matcher(graph, MatchConfig(candidate_radius=1.0))
+
+    outcome, = match_batch(matcher, [("A", flight)])
+    assert outcome.failure_type == "invalid_od"
+    assert outcome.path is None
+    assert outcome.diagnostics.decoded_od.stand == "009"
+
+
+def test_phase1_runway_only_evidence_survives_missing_stand_failure():
+    from path_map import match_batch
+
+    graph, transform = straight_od_graph()
+    flight = make_flight(transform, [(450_012, 4_428_000), (450_018, 4_428_000)])
+    flight.dep_stand_position = None
+    flight.observations[-1].metadata["track"] = 190
+    matcher = Matcher(graph, MatchConfig(candidate_radius=1.0))
+
+    outcome, = match_batch(matcher, [("A", flight)])
+    assert outcome.status == "failed"
+    assert outcome.runway_ref == "01"
+    assert outcome.diagnostics.phase1_result == "incomplete_od"
+    assert outcome.diagnostics.decoded_od.stand is None
+    assert outcome.diagnostics.decoded_od.runway == "19"
 
 
 def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stand():
@@ -709,15 +742,18 @@ def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stan
     path, diagnostics = matcher.match_with_diagnostics(flight)
     assert diagnostics.stage == "od_bounded"
     assert diagnostics.conflicts == ("stand",)
-    assert (diagnostics.stand, diagnostics.reported_stand) == ("010", "009")
+    assert diagnostics.decoded_od.stand == "010"
+    assert path.od.stand_ref == "009"
+    assert diagnostics.reported_stand == "009"
 
     flight.org_runway = "99"
     from path_map.batch import match_batch
 
-    result = next(match_batch(matcher, [("A", flight)], trajectory_only=True))
-    assert result.stand_ref == "010" and result.runway_ref != "99"
-    assert result.path is not None and result.path.od.stand_ref == "010"
-    assert result.diagnostics.stage == "trajectory"
+    result = next(match_batch(matcher, [("A", flight)]))
+    assert result.status == "failed" and result.path is None
+    assert result.diagnostics.decoded_od.stand == "010"
+    assert result.diagnostics.decoded_od.runway != "99"
+    assert result.diagnostics.stage is None
     assert result.diagnostics.phase1_result == "label_conflict"
     with pytest.raises(MapMatchingError) as rejected:
         matcher.map_flight(flight)

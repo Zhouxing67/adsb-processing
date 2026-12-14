@@ -226,9 +226,9 @@ class FlightWorkbench:
         self.match_tasks.close()
 
     def submit(
-        self, flight_keys: Sequence[str], *, force: bool = False, trajectory_only: bool = False
+        self, flight_keys: Sequence[str], *, force: bool = False
     ) -> dict[str, Any]:
-        return self.match_tasks.submit(flight_keys, force=force, trajectory_only=trajectory_only)
+        return self.match_tasks.submit(flight_keys, force=force)
 
     def task_status(self) -> dict[str, Any]:
         return self.match_tasks.task_status()

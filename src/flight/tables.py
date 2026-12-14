@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import BigInteger, Column, DateTime, Double, Float, Integer, MetaData, Table, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import ColumnElement
 
 from db import Base
 
@@ -104,6 +105,11 @@ class FlightMatchResultRow(Base):
     max_gap_m: Mapped[float | None] = mapped_column(Double)
     route_id: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    @classmethod
+    def is_standard(cls) -> ColumnElement[bool]:
+        """Exclude historical decode-only rows from formal match projections."""
+        return ~cls.config_json.contains({"trajectory_only": True})
 
 
 # Cross-domain read-only projection kept on a private MetaData so import order

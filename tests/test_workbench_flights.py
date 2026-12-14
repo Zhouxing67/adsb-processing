@@ -499,7 +499,21 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
         store.close()
 
 
-def test_decode_and_backfill_http_round_trip():
+def test_legacy_decode_is_unmatched_until_standard_match():
+    wb = FlightWorkbench(SmallGraph(), [flight_with_points("legacy", 3)])
+    try:
+        key, = _all_keys(wb)
+        _seed_match_result(wb, key, config={"trajectory_only": True})
+        assert wb.filtered_keys(FlightFilter(status="success"))["count"] == 0
+        page = wb.catalogue(FlightFilter(status="unmatched"))
+        assert page["items"][0]["match"]["status"] == "unmatched"
+        assert wb.geometry(key)["match"]["status"] == "unmatched"
+        assert wb.od.preview([key])[0].match_updated_at is None
+    finally:
+        wb.close()
+
+
+def test_failed_match_and_backfill_http_round_trip():
     from fastapi import FastAPI
     from test_path_map import make_flight, straight_od_graph
 
@@ -521,11 +535,14 @@ def test_decode_and_backfill_http_round_trip():
     try:
         with TestClient(app) as client:
             response = client.post("/api/matches", json={**keys, "trajectory_only": True})
+            assert response.status_code == 422
+            response = client.post("/api/matches", json=keys)
             assert response.json()["queued_count"] == 1
             wb.match_tasks.executor.shutdown(wait=True)
             geometry = client.get(f"/api/flights/{key}/geometry").json()
-            assert geometry["match"]["config"]["trajectory_only"]
-            assert geometry["match"]["has_path"]
+            assert geometry["match"]["status"] == "failed"
+            assert not geometry["match"]["has_path"]
+            assert wb.filtered_keys(FlightFilter(status="failed"))["flight_keys"] == [key]
             url = "/api/od-backfill"
             snapshot, = client.post(url + "/preview", json=keys).json()
             assert snapshot["match_updated_at"].replace("Z", "+00:00") == (
@@ -533,7 +550,14 @@ def test_decode_and_backfill_http_round_trip():
             )
             assert snapshot["stand"] == "wrong"
             assert snapshot["decoded_stand"] == "009"
-            assert snapshot["decoded_runway"] != "99"
+            assert snapshot["decoded_runway"] is None
+            repo = wb.flight_database.match_results
+            record = repo.get_by_keys(wb.match_tasks.graph_id, [key])[key]
+            assert record.diagnostics
+            assert record.diagnostics["decoded_od"] == {
+                "stand": "009", "runway": None, "runways": ["01", "19"]
+            }
+            assert "stand" not in record.diagnostics and "runways" not in record.diagnostics
             target = {"flight_key": key, "token": snapshot["token"]}
             request = {"field": "stand", "targets": [target]}
             assert client.post(url, json=request).json() == {"updated": 1, "skipped": 0}
@@ -564,11 +588,17 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
             FlightMatchResultRecord(
                 graph_id=graph, movement=k.split(":")[0], flight_id=k[-1], status="success",
                 stand_ref="009", runway_ref=runway, edges_json='[["1","2",0],["2","3",0]]',
-                config={"trajectory_only": True}, coverage_ratio=0.42,
-                diagnostics={"phase1_result": "label_conflict", "stage": stage},
+                coverage_ratio=0.42,
+                diagnostics={
+                    "phase1_result": "label_conflict",
+                    "stage": stage,
+                    "decoded_od": {
+                        "stand": "009", "runway": runway, "runways": runway.split("/"),
+                    } if k != keys[3] else None,
+                },
             )
             for k, runway, stage in zip(keys, ["19", "01", "18L/36R", "01"],
-                                        ["trajectory"] * 3 + ["od_bounded"])
+                                        ["trajectory", "od_bounded", "trajectory", "od_bounded"])
         ])
         before = repo.get_by_keys(graph, keys)
         snapshots = {s.flight_key: s for s in wb.od.preview(keys)}
@@ -586,7 +616,8 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
         assert {k: replace(v, diagnostics=None) for k, v in after.items()} == {
             k: replace(v, diagnostics=None) for k, v in before.items()
         }
-        assert after[keys[1]].diagnostics["phase1_result"] == "accepted"  # type: ignore[index]
+        resolved = after[keys[1]].diagnostics
+        assert resolved and resolved["phase1_result"] == "label_conflict"
         assert after[keys[1]].diagnostics["conflicts"] == []  # type: ignore[index]
         assert after[keys[2]].diagnostics["conflicts"] == ["runway"]  # type: ignore[index]
         assert after[keys[3]].diagnostics == before[keys[3]].diagnostics
@@ -632,6 +663,8 @@ def test_label_conflict_filter_counts_and_selects_before_pagination():
             geometry = workbench.geometry(item["flight_key"])
             compact = workbench.geometries_batch([item["flight_key"]])["items"][0]
             assert item["match"] == detail["match"] == geometry["match"] == compact["match"]
+            assert item["match"]["diagnostics"]["decoded_od"]["stand"] == "010"
+            assert workbench.od.preview([item["flight_key"]])[0].decoded_stand is None
             selected = workbench.filtered_keys(filters)
             assert set(selected["flight_keys"]) == {
                 database_flight_key("departure", i) for i in expected

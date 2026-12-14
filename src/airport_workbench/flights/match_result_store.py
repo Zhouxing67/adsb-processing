@@ -27,6 +27,14 @@ class MatchResultItem:
 def public_match(
     flight_key: str, summary: FlightMatchSummary = FlightMatchSummary()
 ) -> dict[str, Any]:
+    diagnostics = summary.diagnostics
+    # Pre-upgrade endpoint candidates are display-only, never backfill evidence.
+    if diagnostics and "decoded_od" not in diagnostics and "runways" in diagnostics:
+        diagnostics = dict(diagnostics)
+        diagnostics["decoded_od"] = {
+            "stand": diagnostics.pop("stand", None),
+            "runways": diagnostics.pop("runways"),
+        }
     return {
         "flight_key": flight_key,
         "graph_id": summary.graph_id,
@@ -35,7 +43,7 @@ def public_match(
         "error": summary.reason,
         "error_kind": summary.error_kind,
         "failure_type": summary.failure_type,
-        "diagnostics": summary.diagnostics,
+        "diagnostics": diagnostics,
         "elapsed_seconds": summary.elapsed_seconds,
         "task_id": None,
         "updated_at": summary.updated_at.isoformat() if summary.updated_at else None,
@@ -68,7 +76,7 @@ class MatchResultStore:
 
     def get_result(self, flight_key: str) -> MatchResultItem | None:
         record = self.repository.get_by_keys(self.graph_id, [flight_key]).get(flight_key)
-        if not record:
+        if not record or record.config.get("trajectory_only"):
             return None
         edges = _record_edges(record)
         return MatchResultItem(
@@ -79,6 +87,8 @@ class MatchResultStore:
     def compact_results_batch(self, flight_keys: Sequence[str]) -> dict[str, CompactResultEntry]:
         output: dict[str, CompactResultEntry] = {}
         for key, record in self.repository.get_by_keys(self.graph_id, flight_keys).items():
+            if record.config.get("trajectory_only"):
+                continue
             edges = _record_edges(record)
             summary = FlightMatchSummary.from_record(record, has_edges=bool(edges))
             public = public_match(key, summary)

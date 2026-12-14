@@ -36,8 +36,8 @@ export function useFlightSession() {
   const [task, setTask] = useState<{ task_id: string; queued: string[] } | null>(null);
   const matchRun = task?.task_id ?? '';
 
-  const submitMatches = useCallback(async (keys: string[], force: boolean, trajectoryOnly = false) => {
-    const result = await api.submitMatches(keys, force, trajectoryOnly);
+  const submitMatches = useCallback(async (keys: string[], force: boolean) => {
+    const result = await api.submitMatches(keys, force);
     setProgress(null);
     if (result.queued.length) setTask({ task_id: result.task_id, queued: result.queued });
   }, []);

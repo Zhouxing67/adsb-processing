@@ -43,7 +43,6 @@ function MatchProgressStrip({ progress }: { progress: MatchStatus['progress'] | 
 }
 
 interface FlightBulkBarProps {
-  decode(keys: string[]): Promise<void>;
   selectionBlocked?: boolean;
   getSelected(): string[] | null;
   progress: MatchStatus['progress'] | null;
@@ -69,7 +68,6 @@ interface FlightBulkBarProps {
 }
 
 export function FlightBulkBar({
-  decode,
   selectionBlocked = false,
   getSelected,
   progress,
@@ -147,7 +145,7 @@ export function FlightBulkBar({
             runwayOptions={runwayOptions}
             onBatchSaveRunway={onBatchSaveRunway}
           />
-          <ODBulk decode={decode} selectedCount={selectedCount} disabled={tracking || selectionBlocked} getSelected={getSelected} />
+          <ODBulk selectedCount={selectedCount} disabled={tracking || selectionBlocked} getSelected={getSelected} />
           <IconActionButton
             variant="outline"
             disabled={!selectedCount || mutatingIssues || selectionBlocked}

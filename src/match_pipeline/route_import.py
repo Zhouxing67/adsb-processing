@@ -85,6 +85,9 @@ def import_routes_from_match_results(
     for record in records:
         if record.status != "success" or not record.edges_json:
             continue
+        # Standard matches can also finish at the trajectory stage.
+        if record.config.get("trajectory_only"):
+            continue
         matched_path = resolved_cache.get(record.edges_json)
         if matched_path is None:
             edges = deserialize_edges(record.edges_json)

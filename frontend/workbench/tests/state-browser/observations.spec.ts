@@ -15,7 +15,7 @@ async function observations(page: Page, withConflicts = false) {
       summary: { flight_key: 'B', flight_id: 'B', flight_number: 'B' }, all_fields: false,
       observation_total: ids.length,
       observations: ids.map((id, i) => ({ observation_id: id, record_index: i + 1, longitude: Number(id), latitude: 40 })),
-      observation_columns: ['record_index', 'longitude', 'latitude'], match: { status: 'unmatched', diagnostics: withConflicts ? { phase1_result: 'label_conflict', conflicts: ['stand', 'runway'], stand: '001', runways: ['01'], reported_stand: '002', reported_runway: '02' } : null },
+      observation_columns: ['record_index', 'longitude', 'latitude'], match: { status: 'unmatched', diagnostics: withConflicts ? { phase1_result: 'label_conflict', conflicts: ['stand', 'runway'], decoded_od: { stand: '001', runways: ['01'] }, reported_stand: '002', reported_runway: '02' } : null },
     } });
   });
   await page.route('**/api/flights/B/observations/**', async route => {
