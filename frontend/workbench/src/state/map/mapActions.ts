@@ -69,8 +69,6 @@ function applyMapAction(action: MapLayerAction) {
     case 'map-flights-batch':
       if (action.entries.length) { flights.stop(); flights.showAll(); }
       break;
-    case 'isolate-flight':
-      flights.stop(); if (action.key) flights.select(action.key); else flights.showAll(); break;
     case 'focus-flight':
       flights.stop(); flights.select(action.key); flights.focus(action.key); break;
     case 'fit-map-flights': flights.fit(); break;
@@ -88,9 +86,6 @@ function applyMapAction(action: MapLayerAction) {
   const statusStore = useStatusStore.getState();
 
   switch (action.type) {
-    case 'isolate-flight':
-      statusStore.setStatus(action.key ? '仅显示所选航班' : '已显示全部航班');
-      break;
     case 'focus-flight':
       if (!action.preserveView) navigateTo('map');
       statusStore.setStatus('已定位航班');
@@ -116,7 +111,6 @@ export const mapActions = {
   setFlight: (input: MapActionInput<'map-flight'>) => applyMapAction({ type: 'map-flight', ...input }),
   addFlights: (input: MapActionInput<'map-flights-batch'>) => applyMapAction({ type: 'map-flights-batch', ...input }),
   clearFlights: () => clearMap('flights'),
-  isolateFlight: (input: MapActionInput<'isolate-flight'>) => applyMapAction({ type: 'isolate-flight', ...input }),
   highlightFlight: (input: MapActionInput<'highlight-flight'>) => applyMapAction({ type: 'highlight-flight', ...input }),
   focusFlight: (input: MapActionInput<'focus-flight'>) => applyMapAction({ type: 'focus-flight', ...input }),
   fitFlights: (input: MapActionInput<'fit-map-flights'>) => applyMapAction({ type: 'fit-map-flights', ...input }),

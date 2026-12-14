@@ -72,8 +72,6 @@ export interface MapViewProps {
   previewOverlays?: MapPreviewLine[];
   flightFocusEntries?: Map<string, MapFlightEntry>;
   routeFocusEntries?: Map<string, MapRouteEntry>;
-  routeFocusScope?: string;
-  flightFocusScope?: string;
   routeFocusEnabled?: boolean;
   flightFocusEnabled?: boolean;
   focusFlightRequest?: FocusRequest | null;

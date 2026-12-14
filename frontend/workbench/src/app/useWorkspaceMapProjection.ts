@@ -26,8 +26,6 @@ export function useWorkspaceMapProjection() {
     focusRouteRequest: route?.focusRequest,
     fitMapVersion: flight?.fitVersion ?? 0,
     fitRoutesVersion: route?.fitVersion ?? 0,
-    flightFocusScope: 'flights',
-    routeFocusScope: 'routes',
     flightFocusEnabled: category.flightFocusEnabled && (flight?.visible ?? true),
     routeFocusEnabled: category.routeFocusEnabled && (route?.visible ?? true),
   };

@@ -22,13 +22,13 @@ export function isParkingEdgeFeature<T extends PointFeature | LineFeature>(
   return !isNodeFeature(feature) && 'properties' in feature && feature.properties.aeroway === 'parking_position';
 }
 
-export function isRunwayEdgeFeature<T extends PointFeature | LineFeature>(
+function isRunwayEdgeFeature<T extends PointFeature | LineFeature>(
   feature: T,
 ): feature is Extract<T, LineFeature> {
   return !isNodeFeature(feature) && 'properties' in feature && feature.properties.aeroway === 'runway';
 }
 
-export function parseRunwayRefs(rawRef?: string | null): string[] {
+function parseRunwayRefs(rawRef?: string | null): string[] {
   return String(rawRef ?? '')
     .toUpperCase()
     .split('/')

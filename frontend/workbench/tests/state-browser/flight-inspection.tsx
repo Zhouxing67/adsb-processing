@@ -10,6 +10,8 @@ import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { useFlightPanelController } from '@/features/flights/useFlightPanelController';
 import { useFlightInspection } from '@/features/flights/useFlightInspection';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
+import { createMapFocusHistory } from '@/state/map/useMapCameraStore';
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { mapActions } from '@/state/map/mapActions';
 
 const noop = async () => {};
@@ -22,7 +24,8 @@ const CameraProbe = memo(function CameraProbe({ projection }: { projection: Flig
   const routesRef = useRef(new Map<string, MapRouteEntry>());
   const zoomLockedRef = useRef(false);
   const [camera, updateCamera] = useState(DEFAULT_CAMERA);
-  useMapFocus({ flightsRef, routesRef, zoomLockedRef, getViewportSize: viewport, updateCamera,
+  const [history] = useState(createMapFocusHistory);
+  useMapFocus({ history, flightsRef, routesRef, zoomLockedRef, getViewportSize: viewport, updateCamera,
     focusFlightRequest: projection?.focusRequest, fitMapVersion: 0, fitRoutesVersion: 0 });
   return <>
     <output data-testid="camera">{JSON.stringify(camera)}</output>
@@ -48,7 +51,7 @@ export function FlightInspectionHarness() {
     <output data-testid="focus-seq">{inspection.projection?.focusRequest?.seq ?? 0}</output>
     <output data-testid="visible-keys">{[...inspection.projection?.visibleEntries.keys() ?? []].join(',')}</output>
     <output data-testid="inspection-background">{String(background)}</output>
-    <button onClick={() => { mapActions.setFlight({ key: 'BACKGROUND', value: { label: 'background' } }); mapActions.isolateFlight({ key: 'BACKGROUND' }); }}>add background</button>
+    <button onClick={() => { mapActions.setFlight({ key: 'BACKGROUND', value: { label: 'background' } }); useFlightInspectionStore.getState().select('BACKGROUND'); }}>add background</button>
     <button onClick={() => controller.applyFilters({ ...controller.filters, query: 'B' })}>filter B</button>
     <div style={{ display: 'flex', height: 650 }}>
       <aside data-testid="inspection-rail" style={{ display: 'flex', flexDirection: 'column', width: 260 }}>

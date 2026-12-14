@@ -103,7 +103,7 @@ export function FieldProcessHarness() {
     <output data-testid="process-rejections">{rejections}</output>
     <button onClick={() => {
       mapActions.addFlights({ entries: ['A', 'B', 'C'].map(key => ({ key, value: { label: key } })) });
-      mapActions.isolateFlight({ key: 'A' });
+      useFlightInspectionStore.getState().select('A');
       standAssignActions.setTargetStand('009');
       standAssignActions.setQueued(['A', 'B']);
     }}>prepare map queue</button>

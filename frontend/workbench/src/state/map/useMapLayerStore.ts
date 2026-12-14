@@ -34,7 +34,6 @@ export type MapLayerAction =
   | { type: 'map-flight'; key: string; value: MapFlightInput | null }
   | { type: 'map-flights-batch'; entries: Array<{ key: string; value: MapFlightInput }> }
   | { type: 'clear-map-flights' }
-  | { type: 'isolate-flight'; key: string | null }
   | { type: 'highlight-flight'; key: string | null }
   | { type: 'focus-flight'; key: string; preserveView?: boolean }
   | { type: 'fit-map-flights'; preserveView?: boolean }
@@ -52,7 +51,7 @@ interface MapHoverTarget {
 }
 
 type MapCollectionAction = Exclude<MapLayerAction, { type:
-  | 'isolate-flight' | 'focus-flight' | 'fit-map-flights'
+  | 'focus-flight' | 'fit-map-flights'
   | 'focus-route' | 'fit-map-routes'
 }>;
 

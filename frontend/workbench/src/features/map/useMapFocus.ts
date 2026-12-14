@@ -1,8 +1,7 @@
-import { createMapFocusHistory } from '@/state/map/useMapCameraStore';
 import type { MapFocusHistory } from '@/state/map/useMapCameraStore';
 import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
 import type { MutableRefObject } from 'react';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import {
   clampDeckZoom,
   createEmptyBounds,
@@ -19,11 +18,10 @@ interface MapFocusOptions
     MapViewProps,
     'focusRouteRequest' | 'focusFlightRequest' | 'focusFeatureRequest'
   > {
-  history?: MapFocusHistory;
+  history: MapFocusHistory;
   viewportSize?: { width: number; height: number };
   flightFocusEntries?: Map<string, MapFlightEntry>;
   routeFocusEntries?: Map<string, MapRouteEntry>;
-  routeFocusScope?: string; flightFocusScope?: string;
   routeFocusEnabled?: boolean; flightFocusEnabled?: boolean;
   routesRef: MutableRefObject<Map<string, MapRouteEntry>>;
   flightsRef: MutableRefObject<Map<string, MapFlightEntry>>;
@@ -40,7 +38,6 @@ const flightGeometry = (entry: MapFlightEntry) => entry.geometry.flight;
 export function useMapFocus({
   history, viewportSize,
   flightFocusEntries, routeFocusEntries,
-  routeFocusScope = 'manual', flightFocusScope = 'manual',
   routeFocusEnabled = true, flightFocusEnabled = true,
   routesRef,
   flightsRef,
@@ -53,25 +50,22 @@ export function useMapFocus({
   fitMapVersion,
   focusFeatureRequest,
 }: MapFocusOptions) {
-  const localHistory = useRef<MapFocusHistory | null>(null);
-  if (!localHistory.current) localHistory.current = createMapFocusHistory();
-  const focusHistory = history ?? localHistory.current;
   useTrafficFocus({ entries: routesRef.current, targetEntries: routeFocusEntries, request: focusRouteRequest, fitVersion: fitRoutesVersion,
-    scope: routeFocusScope, enabled: routeFocusEnabled, getGeometry: routeGeometry, memory: focusHistory.routes, viewportSize,
+    enabled: routeFocusEnabled, getGeometry: routeGeometry, memory: history.routes, viewportSize,
     zoomLocked: zoomLockedRef, getViewportSize, updateCamera, singleMaxZoom: 19, allMaxZoom: 18 });
   useTrafficFocus({ entries: flightsRef.current, targetEntries: flightFocusEntries, request: focusFlightRequest, fitVersion: fitMapVersion,
-    scope: flightFocusScope, enabled: flightFocusEnabled, getGeometry: flightGeometry, memory: focusHistory.flights, viewportSize,
+    enabled: flightFocusEnabled, getGeometry: flightGeometry, memory: history.flights, viewportSize,
     zoomLocked: zoomLockedRef, getViewportSize, updateCamera, singleMaxZoom: 20, allMaxZoom: 19 });
 
   useEffect(() => {
-    if (focusHistory.feature === focusFeatureRequest) return;
+    if (history.feature === focusFeatureRequest) return;
     if (!focusFeatureRequest) return;
     const { width, height } = getViewportSize();
     if (width <= 0 || height <= 0) return;
     const { feature } = focusFeatureRequest;
     if (feature.geometry.type === 'Point') {
       const [lng, lat] = feature.geometry.coordinates;
-      focusHistory.feature = focusFeatureRequest;
+      history.feature = focusFeatureRequest;
       updateCamera(current => ({
         ...current,
         longitude: lng,
@@ -84,7 +78,7 @@ export function useMapFocus({
     extendBoundsWithGeometry(bounds, feature.geometry);
     if (!isValidBounds(bounds)) return;
     if (zoomLockedRef.current) {
-      focusHistory.feature = focusFeatureRequest;
+      history.feature = focusFeatureRequest;
       updateCamera(current => ({
         ...current,
         longitude: (bounds.minLng + bounds.maxLng) / 2,
@@ -96,8 +90,8 @@ export function useMapFocus({
       padding: 80,
       maxZoom: 17.5,
     });
-    focusHistory.feature = focusFeatureRequest;
+    history.feature = focusFeatureRequest;
     updateCamera(() => next);
-  }, [focusFeatureRequest, focusHistory, viewportSize, zoomLockedRef, getViewportSize, updateCamera]);
+  }, [focusFeatureRequest, history, viewportSize, zoomLockedRef, getViewportSize, updateCamera]);
 
 }

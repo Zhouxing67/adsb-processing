@@ -4,7 +4,6 @@ import type { LayerSettings } from '@/features/surface/Inspector';
 import { SearchPanel } from '@/features/surface/SearchPanel';
 import { MapToolbar } from '@/features/layout/MapToolbar';
 import { findFlightsByEndpointBounds } from '@/features/flights/standBoxSelect';
-import { useFlightMapProjection } from '@/features/flights/FlightWorkspace';
 import { useObservationLayers } from '@/features/map/useObservationLayers';
 import { selectObservation } from '@/state/map/useObservationStore';
 import { isParkingEdgeFeature } from '@/domain/features';
@@ -40,7 +39,6 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
   const standAssignActive = useStandAssignStore(store => store.active);
   const boxSelectActive = useStandAssignStore(store => store.boxSelectActive);
   const projection = useWorkspaceMapProjection();
-  const inspection = useFlightMapProjection();
   const observation = useObservationLayers(projection.flights);
   const selectedComparisonKey = useRouteInspectionStore(store => store.selectedComparisonKey);
   const railHoveredTarget = useMapLayerStore(store => store.hoveredTarget);
@@ -68,7 +66,6 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
       standAssignActions.setBoxSelectActive(false);
       if (!keys.length) { showStatus('框选范围内无航班端点'); return; }
       standAssignActions.setScopedKeys(keys);
-      if (!inspection) mapActions.isolateFlight({ key: keys[0] });
       onOpenLeftRail(); showStatus(`已框选 ${keys.length} 条航班`);
     },
     onComparisonFlightClick: key => {

@@ -40,7 +40,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map',
     selected = [], highlightOverlays = EMPTY_PREVIEWS, suppressIncidentHighlight = false,
     drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest,
-    routeFocusScope, flightFocusScope, routeFocusEnabled, flightFocusEnabled, flightFocusEntries, routeFocusEntries,
+    routeFocusEnabled, flightFocusEnabled, flightFocusEntries, routeFocusEntries,
     focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0,
     onObservationClick, onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick, onComparisonFlightClick,
   } = props;
@@ -424,7 +424,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
 
   useMapFocus({
     history: useMapCameraStore.getState().focusHistory, viewportSize,
-    routeFocusScope, flightFocusScope, routeFocusEnabled, flightFocusEnabled, flightFocusEntries, routeFocusEntries,
+    routeFocusEnabled, flightFocusEnabled, flightFocusEntries, routeFocusEntries,
     routesRef,
     flightsRef,
     zoomLockedRef,

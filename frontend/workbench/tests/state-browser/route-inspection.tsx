@@ -16,6 +16,7 @@ import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
+import { createMapFocusHistory } from '@/state/map/useMapCameraStore';
 import type { LayerSettings } from '@/features/surface/Inspector';
 import { useMapFocus } from '@/features/map/useMapFocus';
 import { DEFAULT_CAMERA } from '@/features/map/deckViewport';
@@ -29,7 +30,8 @@ const Camera = memo(function Camera() {
   const flightsRef = useRef(projection.flights); flightsRef.current = projection.flights;
   const zoomLockedRef = useRef(false);
   const [camera, updateCamera] = useState(DEFAULT_CAMERA);
-  useMapFocus({ ...projection, routesRef, flightsRef, zoomLockedRef, getViewportSize: viewport, updateCamera });
+  const [history] = useState(createMapFocusHistory);
+  useMapFocus({ ...projection, history, routesRef, flightsRef, zoomLockedRef, getViewportSize: viewport, updateCamera });
   return <><output data-testid="route-camera">{JSON.stringify(camera)}</output>
     <output data-testid="route-map-renders">{renders.current}</output>
     <output data-testid="map-focus-flight">{projection.focusFlightRequest?.seq ?? 0}</output>
@@ -111,7 +113,7 @@ function Content({ layout }: { layout: string }) {
         { key: 'BACKGROUND', value: { label: 'background flight', trajectoryVisible: true, pathVisible: true } },
         { key: 'F1', value: { label: 'original flight', trajectoryVisible: false, pathVisible: false } },
       ] });
-      mapActions.isolateFlight({ key: 'BACKGROUND' });
+      useFlightInspectionStore.getState().select('BACKGROUND');
     }}>seed page pins</button>
     <button onClick={() => routeInspectionActions.setAutoOverlayOnStep(true)}>auto overlay routes</button>
     <div style={{ display: 'flex', height: 700 }}>

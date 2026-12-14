@@ -4,7 +4,6 @@ import type { FocusFeatureRequest } from '@/state/workbench/types';
 import type { FocusRequest } from './mapLayerCollection';
 
 export interface TrafficFocusState {
-  scope: string;
   request?: FocusRequest | null;
   fitVersion: number;
   pending: { key?: string } | null;
