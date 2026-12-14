@@ -261,9 +261,13 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     setConfirmDialog(null);
     if (!dialog || dialog.kind !== 'match') return;
     try {
-      const selected = dialog.selectionBased ? getSelected() : dialog.keys;
-      if (selected === null) return;
-      const keys = dialog.keys.filter(key => selected.includes(key));
+      let keys = dialog.keys;
+      if (dialog.selectionBased) {
+        const selected = getSelected();
+        if (selected === null) return;
+        const allowed = new Set(selected);
+        keys = keys.filter(key => allowed.has(key));
+      }
       if (!keys.length) return;
       await submitMatches(keys, dialog.force);
       await refreshCatalogue();

@@ -42,13 +42,19 @@ export function RouteSelectionHarness() {
 export function FlightSelectionHarness() {
   const [draft, setDraft] = useState('');
   const client = useQueryClient();
-  const c = useFlightPanelController({ active: true, splitView: true, onOpenDetail: async () => {}, submitMatches: async () => {} });
+  const [submitted, setSubmitted] = useState<string[]>([]);
+  const c = useFlightPanelController({ active: true, splitView: true, onOpenDetail: async () => {},
+    submitMatches: async keys => setSubmitted(keys) });
   const mapCount = useMapLayerStore(store => store.flightsLayer.entries.size);
   return <>
     <button onClick={() => setDraft('B')}>edit draft</button>
     <button onClick={() => c.applyFilters({ ...c.filters, query: draft })}>apply draft</button>
     <button onClick={c.resetFilters}>reset filters</button>
     <button onClick={() => c.applyFilters({ ...c.filters, movement: 'departure' })}>quick filter</button>
+    <button onClick={() => c.requestSubmit()}>prepare match</button>
+    <button onClick={() => c.handleToggleMatch('A1', false)}>deselect A1</button>
+    <button onClick={() => void c.executeConfirm()}>confirm match</button>
+    <output data-testid="submitted-match">{submitted.join(',')}</output>
     <button onClick={() => matchSelectionActions.mergeSelection(c.catalogue!.items.map(item => item.flight_key))}>select page</button>
     <button onClick={() => c.toggleFiltered(true)}>select all</button>
     <button onClick={() => c.setPage(2)}>page two</button>

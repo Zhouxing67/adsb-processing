@@ -65,8 +65,16 @@ for (const kind of ['route', 'flight'] as const) {
     await click('page size');
     await ready();
     await expect(selected).toHaveText('A1,A2');
+    if (kind === 'flight') await click('prepare match');
     await click('select all');
     await expect(selected).toHaveText('A1,A2,A3');
+    if (kind === 'flight') {
+      await click('deselect A1');
+      await ready();
+      await click('confirm match');
+      await expect(page.getByTestId('submitted-match')).toHaveText('A2');
+      await ready();
+    }
     await click('apply draft');
     await expect(selected).toBeEmpty();
     await ready();
