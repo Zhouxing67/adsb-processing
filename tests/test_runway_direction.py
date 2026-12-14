@@ -1,15 +1,14 @@
-"""Unit tests for single-direction runway inference from trajectory motion."""
+"""Unit tests for single-direction runway inference from matched interface geometry."""
 
 from __future__ import annotations
 
 import networkx as nx
-from flight_builders import make_flight
+import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
-from flight import Flight, MovementType
-from path_map.engine.runway_direction import infer_single_runway_ref
+from path_map import MatchConfig, Matcher, Path, match_batch
 
 
 def _north_south_runway_graph(runway_ref: str = "18L/36R") -> tuple[AirportGraph, Transformer]:
@@ -59,127 +58,97 @@ def _north_south_runway_graph(runway_ref: str = "18L/36R") -> tuple[AirportGraph
     return AirportGraph(raw, projection), to_wgs84
 
 
-def _make_flight(
-    to_wgs84: Transformer,
-    xy_points: list[tuple[float, float]],
-    *,
-    movement: MovementType,
-    track: float | None = None,
-) -> Flight:
-    points = [to_wgs84.transform(x, y) for x, y in xy_points]
-    metadata = [{"track": track} for _ in points]
-    return make_flight(
-        "TEST1",
-        points,
-        movement=movement.value,
-        step_seconds=1,
-        observation_metadata=metadata,
+def _set_edge(graph, transform, node, x, y, *, key=0):
+    raw = graph.graph
+    raw.nodes[node]["pos"] = transform.transform(x, y)
+    raw.edges[node, "3", key]["geometry"] = LineString(
+        [raw.nodes[node]["pos"], raw.nodes["3"]["pos"]]
     )
 
 
-def test_infer_single_runway_ref_departure_north_and_south():
-    graph, to_wgs84 = _north_south_runway_graph("18L/36R")
-
-    # Departure rolling north from interface (even if it later turns east while airborne)
-    dep_north = _make_flight(
-        to_wgs84,
-        [
-            (450_000.0, 4_428_000.0),
-            (450_200.0, 4_428_000.0),  # interface
-            (450_200.0, 4_428_250.0),  # north takeoff roll
-            (451_500.0, 4_428_300.0),  # later eastbound turn
-        ],
-        movement=MovementType.DEPARTURE,
-    )
-    assert (
-        infer_single_runway_ref(
-            graph, dep_north, {"18L", "36R"}, is_departure=True, interface_node="3"
-        )
-        == "36R"
-    )
-
-    # Departure rolling south from interface
-    dep_south = _make_flight(
-        to_wgs84,
-        [
-            (450_000.0, 4_428_000.0),
-            (450_200.0, 4_428_000.0),
-            (450_200.0, 4_427_750.0),
-        ],
-        movement=MovementType.DEPARTURE,
-    )
-    assert (
-        infer_single_runway_ref(
-            graph, dep_south, {"18L", "36R"}, is_departure=True, interface_node="3"
-        )
-        == "18L"
-    )
+@pytest.mark.parametrize(
+    ("south_distance", "arrival", "departure"),
+    [
+        (500, None, None),  # Perpendicular intersection at midfield.
+        (180, "18L", "36R"),
+        (220, None, "36R"),
+        (860, "36R", "18L"),
+    ],
+)
+def test_perpendicular_interface_position(south_distance, arrival, departure):
+    graph, transform = _north_south_runway_graph()
+    _set_edge(graph, transform, "5", 450200, 4428000 - south_distance)
+    _set_edge(graph, transform, "4", 450200, 4429000 - south_distance)
+    graph.rebuild_runway_interfaces()
+    dep = Path(graph, [("1", "2", 0), ("2", "3", 0)])
+    arr = Path(graph, [("3", "2", 0), ("2", "1", 0)])
+    for path, direction in ((dep, departure), (arr, arrival)):
+        assert path.od.runway_direction == direction
+        assert path.od.runway_ref == (direction or "18L/36R")
 
 
-def test_infer_single_runway_ref_arrival_north_and_south():
-    graph, to_wgs84 = _north_south_runway_graph("01/19")
-
-    # Arrival landing north (01) and vacating at interface
-    arr_north = _make_flight(
-        to_wgs84,
-        [
-            (450_180.0, 4_427_700.0),
-            (450_200.0, 4_428_000.0),  # interface
-            (450_000.0, 4_428_000.0),  # stand
-        ],
-        movement=MovementType.ARRIVAL,
-    )
-    assert (
-        infer_single_runway_ref(
-            graph, arr_north, {"01", "19"}, is_departure=False, interface_node="3"
-        )
-        == "01"
-    )
-
-    # Arrival landing south (19) and vacating at interface
-    arr_south = _make_flight(
-        to_wgs84,
-        [
-            (450_220.0, 4_428_300.0),
-            (450_200.0, 4_428_000.0),
-            (450_000.0, 4_428_000.0),
-        ],
-        movement=MovementType.ARRIVAL,
-    )
-    assert (
-        infer_single_runway_ref(
-            graph, arr_south, {"01", "19"}, is_departure=False, interface_node="3"
-        )
-        == "19"
-    )
+def test_different_edges_at_one_interface_and_threshold_override():
+    graph, transform = _north_south_runway_graph("36R/18L")
+    raw = graph.graph
+    _set_edge(graph, transform, "2", 450180, 4428080)
+    raw.add_node("6")
+    raw.add_edge("3", "6", key=3, aeroway="taxiway")
+    _set_edge(graph, transform, "6", 450180, 4427920, key=3)
+    graph.rebuild_runway_interfaces()
+    north = Path(graph, [("6", "3", 3)])
+    south = Path(graph, [("2", "3", 0)])
+    assert north.runway_direction(is_departure=True) == "36R"
+    assert south.runway_direction(is_departure=True) == "18L"
+    # Near the southern threshold, choose the longer takeoff run even on a south-facing entry.
+    _set_edge(graph, transform, "5", 450200, 4427970)
+    graph.rebuild_runway_interfaces()
+    assert Path(graph, south.edges).runway_direction(is_departure=True) == "36R"
+    assert Path(graph, [("3", "2", 0)]).runway_direction(is_departure=False) == "36R"
 
 
-def test_infer_single_runway_ref_falls_back_to_track_and_paired_ref():
-    graph, to_wgs84 = _north_south_runway_graph("18L/36R")
+def test_east_west_runway_does_not_depend_on_northing():
+    graph, transform = _north_south_runway_graph("09/27")
+    _set_edge(graph, transform, "4", 450700, 4428000)
+    _set_edge(graph, transform, "5", 449700, 4428000)
+    _set_edge(graph, transform, "2", 450120, 4427980)
+    graph.rebuild_runway_interfaces()
+    assert Path(graph, [("2", "3", 0)]).runway_direction(is_departure=True) == "09"
+    assert Path(graph, [("3", "2", 0)]).runway_direction(is_departure=False) == "27"
 
-    # Stationary points with valid ADS-B track pointing south
-    stationary = _make_flight(
-        to_wgs84,
-        [(450_200.0, 4_428_000.0), (450_200.0, 4_428_000.0)],
-        movement=MovementType.DEPARTURE,
-        track=178.0,
-    )
-    assert (
-        infer_single_runway_ref(
-            graph, stationary, {"18L", "36R"}, is_departure=True, interface_node="3"
-        )
-        == "18L"
-    )
 
-    # Purely perpendicular motion with no track falls back to paired ref
-    orthogonal = _make_flight(
-        to_wgs84,
-        [(450_000.0, 4_428_000.0), (450_200.0, 4_428_000.0)],
-        movement=MovementType.DEPARTURE,
+def test_shared_runway_intersection_does_not_invent_a_combined_label():
+    graph, _ = _north_south_runway_graph()
+    graph.graph.edges["3", "5", 0]["ref"] = "09/27"
+    graph.rebuild_runway_interfaces()
+    path = Path(graph, [("1", "2", 0), ("2", "3", 0)])
+    assert path.od.runway_ref is None
+    assert Matcher._decode_od(path, True).runways == ()
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_direction_is_independent_of_track_and_reported_label(partial):
+    from tests.test_path_map import make_flight
+
+    graph, transform = _north_south_runway_graph()
+    _set_edge(graph, transform, "2", 450180, 4427920)
+    graph.graph.edges["1", "2", 0]["geometry"] = LineString(
+        [graph.graph.nodes[n]["pos"] for n in ("1", "2")]
     )
-    assert (
-        infer_single_runway_ref(
-            graph, orthogonal, {"18L", "36R"}, is_departure=True, interface_node="3"
-        )
-        == "18L/36R"
-    )
+    graph.rebuild_runway_interfaces()
+    matcher = Matcher(graph, MatchConfig(candidate_radius=2))
+    points = [(450090, 4427960), (450190, 4427960), (450195, 4427980)]
+    for track, reported in [(180, None), (0, "18L")]:
+        flight = make_flight(transform, points[1:] if partial else points)
+        flight.dep_stand_position = "101"
+        flight.org_runway = reported
+        for obs in flight.observations:
+            obs.metadata["track"] = track
+        (outcome,) = match_batch(matcher, [("one", flight)])
+        assert outcome.status == "success"
+        assert outcome.path.od.runway_direction == "36R"
+        assert outcome.diagnostics.decoded_od.runway == "36R"
+        assert outcome.runway_ref == (reported or "36R")
+        assert outcome.diagnostics.stage == ("od_bounded" if partial else "trajectory")
+        if not partial:
+            assert outcome.diagnostics.reported_runway == reported
+        assert flight.org_runway == reported

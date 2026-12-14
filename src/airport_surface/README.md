@@ -28,7 +28,8 @@ raw_graph = build_graph("ZBAA", "EPSG:32650")
 | 文件 | 职责 |
 |---|---|
 | `identifiers.py` | 规范标识类型定义与校验：`NodeId`（非零十进制字符串，正数为 OSM 节点，负数为人工节点）、`OsmId`、`EdgeKey`、`EdgeId`。 |
-| `models.py` | 核心数据对象：`AirportGraph`、`GraphMetadata`、`SourceNode`、`SourceEdge`、`SourceSegment`，以及投影辅助、机位索引（`stand_to_edges`）与跑道接口索引（`runway_interfaces`）。 |
+| `models.py` | 核心数据对象：`AirportGraph`、`GraphMetadata`、`SourceNode`、`SourceEdge`、`SourceSegment`，以及投影辅助、机位索引（`stand_to_edges`）与跑道接口索引（`RunwayInterface`）。 |
+| `runway_direction.py` | 根据物理跑道轴线、接口位置和滑行道切线预计算进离港方向。 |
 | `source_chain.py` | 来源链算法与几何重建：切分（`split_source_chain`）、压缩（`compact_source_segments`）、反转（`reverse_source_segments`）、累计里程（`cumulative_distances`）与由来源区间重建 WGS84 折线（`geometry_from_source_segments`）。 |
 | `validation.py` | 图结构不变量校验：端点一致性（`validate_edge_endpoints`）、来源链可重建性（`validate_edge_sources`）、来源全覆盖性（`validate_source_intervals`）。 |
 | `persistence.py` | Schema v2 JSON 序列化、原子写盘（`save_graph`）、加载（`load_graph`）与内容哈希（`graph_id`）。 |

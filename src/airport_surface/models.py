@@ -28,6 +28,7 @@ from .identifiers import (
     validate_edge_key,
     validate_node_id,
 )
+from .runway_direction import Directions, build_runway_axes, interface_directions
 
 
 def _freeze_source_value(value: Any) -> Any:
@@ -220,6 +221,11 @@ class RunwayInterface:
     runway_refs: frozenset[str]
     taxiway_edges: tuple[EdgeId, ...]
     runway_edges: tuple[EdgeId, ...] = ()
+    directions: Mapping[EdgeId, Directions] = field(default_factory=dict, hash=False)
+
+    def direction(self, edge: EdgeId, *, is_departure: bool) -> str | None:
+        pair = self.directions.get(canonical_edge_id(edge))
+        return pair[1 if is_departure else 0] if pair else None
 
 
 class AirportGraph:
@@ -386,6 +392,7 @@ class AirportGraph:
                 for node in {u, v}:
                     incident.setdefault(node, {"runway": [], "taxiway": []})[kind].append(edge_id)
         forward: dict[str, list[EdgeId]] = {}
+        axes = build_runway_axes(self)
         self._interfaces_by_node: dict[NodeId, RunwayInterface] = {}
         for node, kinds in incident.items():
             if not (kinds["runway"] and kinds["taxiway"]):
@@ -393,8 +400,17 @@ class AirportGraph:
             runway_edges = tuple(kinds["runway"])
             taxiway_edges = tuple(kinds["taxiway"])
             refs = frozenset(ref for edge in runway_edges for ref in self._runway_refs[edge])
+            directions: dict[EdgeId, Directions] = {}
+            if all(frozenset(self._runway_refs[e]) == refs for e in runway_edges):
+                if len(refs) == 1:
+                    ref = next(iter(refs))
+                    directions = {edge: (ref, ref) for edge in taxiway_edges}
+                elif axis := axes.get(refs):
+                    directions = {
+                        edge: interface_directions(self, node, edge, axis) for edge in taxiway_edges
+                    }
             self._interfaces_by_node[node] = RunwayInterface(
-                node, refs, taxiway_edges, runway_edges
+                node, refs, taxiway_edges, runway_edges, MappingProxyType(directions)
             )
             for taxiway_edge in taxiway_edges:
                 for ref in refs:

@@ -96,6 +96,10 @@ and responses in the route. Session-specific matching state is managed by
 Equal scores keep the first state. Boundary edges use directed tuple order;
 observation candidates use distance, then canonical edge ID, with the canonical
 direction first. Stable index order also fixes neighbor order for equal-cost
-route reconstruction. Track is only a fallback for ambiguous runway motion.
-Workers carry the first finite track from the runway end (last for departures,
-first for arrivals). It does not enter the path score.
+route reconstruction. Workers do not carry ADS-B track samples. After runway
+trimming, each path looks up its arrival or departure direction from the actual
+taxiway edge and interface node. The graph precomputes these directions from
+the taxiway tangent and the position along the physical runway. A flight can
+report only a single designator. If it is missing, the match result may retain
+a physical pair such as `01/19` for the route library. Only a uniquely decoded
+first-pass direction is eligible for flight runway backfill.

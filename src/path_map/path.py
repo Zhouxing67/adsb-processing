@@ -14,6 +14,7 @@ from airport_surface import (
     EdgeId,
     EdgeKey,
     NodeId,
+    RunwayInterface,
     canonical_edge_id,
     graph_id,
 )
@@ -84,10 +85,13 @@ class PathOD:
     stand_ref: str
     runway_refs: frozenset[str]
     interface_node: NodeId
+    runway_direction: str | None = None
 
     @property
     def runway_ref(self) -> str | None:
-        return "/".join(sorted(self.runway_refs)) if self.runway_refs else None
+        if self.runway_direction:
+            return self.runway_direction
+        return "/".join(sorted(self.runway_refs)) if 1 <= len(self.runway_refs) <= 2 else None
 
     @property
     def origin(self) -> str | None:
@@ -201,15 +205,16 @@ class Path(Sequence[DirectedEdge]):
             for e in self._edges
         )
 
-    def _resolve_runway_endpoint(
-        self, edge: DirectedEdge, *, is_departure: bool
-    ) -> tuple[NodeId, frozenset[str]] | None:
-        """Verify ``edge`` is a runway-interface taxiway oriented at an interface node."""
-        interface_node = edge.to_ if is_departure else edge.from_
-        interface = self.airport_graph.runway_interface_at(interface_node)
-        if interface is None or canonical_edge_id(edge.id) not in interface.taxiway_edges:
+    def _runway_interface(self, is_departure: bool) -> tuple[RunwayInterface, EdgeId] | None:
+        if not self._edges:
             return None
-        return interface_node, interface.runway_refs
+        edge = self._edges[-1 if is_departure else 0]
+        node = edge.to_ if is_departure else edge.from_
+        interface = self.airport_graph.runway_interface_at(node)
+        key = canonical_edge_id(edge.id)
+        if interface is None or key not in interface.taxiway_edges:
+            return None
+        return interface, key
 
     def endpoints(
         self, *, is_departure: bool
@@ -218,10 +223,19 @@ class Path(Sequence[DirectedEdge]):
         if not self._edges:
             return None, None
         stand = self.airport_graph.stand_for_edge(self._edges[0 if is_departure else -1].id)
-        runway = self._resolve_runway_endpoint(
-            self._edges[-1 if is_departure else 0], is_departure=is_departure
-        )
-        return stand, runway
+        endpoint = self._runway_interface(is_departure)
+        if endpoint is None:
+            return stand, None
+        interface, _ = endpoint
+        return stand, (interface.node, interface.runway_refs)
+
+    def runway_direction(self, *, is_departure: bool) -> str | None:
+        """Resolve the matched interface even when the stand end is missing."""
+        endpoint = self._runway_interface(is_departure)
+        if endpoint is None:
+            return None
+        interface, key = endpoint
+        return interface.direction(key, is_departure=is_departure)
 
     @cached_property
     def od(self) -> PathOD | None:
@@ -229,7 +243,13 @@ class Path(Sequence[DirectedEdge]):
             stand, runway = self.endpoints(is_departure=departure)
             if stand is not None and runway is not None:
                 node, refs = runway
-                return PathOD("departure" if departure else "arrival", stand, refs, node)
+                return PathOD(
+                    movement="departure" if departure else "arrival",
+                    stand_ref=stand,
+                    runway_refs=refs,
+                    interface_node=node,
+                    runway_direction=self.runway_direction(is_departure=departure),
+                )
         return None
 
     @property

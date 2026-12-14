@@ -648,7 +648,7 @@ def test_missing_runway_ref_infers_nearby_runway_within_inference_radius():
     path = matcher.map_flight(flight)
 
     assert od.runway_source == "inferred"
-    assert od.runway_ref == "01"
+    assert od.runway_ref == "01/19"
     assert path.od is not None
     assert path.od.stand_ref == "009"
     assert path.od.runway_refs == frozenset({"01", "19"})
@@ -682,6 +682,19 @@ def test_phase1_pure_trajectory_succeeds_without_od_labels(movement):
     assert diagnostics.decoded_od.runway is None  # Physical 01/19, ambiguous direction.
 
 
+@pytest.mark.parametrize("label", ["01/19", "01/99"])
+def test_reported_runway_must_be_a_single_designator(label):
+    graph, transform = straight_od_graph()
+    flight = make_flight(transform, [(450_002, 4_428_000), (450_015, 4_428_000)])
+    flight.org_runway = label
+    matcher = Matcher(graph, MatchConfig(candidate_radius=2.0))
+    with pytest.raises(MapMatchingError) as exc_info:
+        matcher.match_with_diagnostics(flight)
+    assert exc_info.value.code == MapMatchingFailure.UNKNOWN_OD
+    assert exc_info.value.diagnostics.conflicts == ("runway",)
+    assert exc_info.value.diagnostics.decoded_od.runways == ("01", "19")
+
+
 def test_conflicting_source_labels_keep_phase1_evidence_but_fail_formal_match():
     from path_map import match_batch
 
@@ -710,7 +723,8 @@ def test_phase1_runway_only_evidence_survives_missing_stand_failure():
     assert outcome.runway_ref == "01"
     assert outcome.diagnostics.phase1_result == "incomplete_od"
     assert outcome.diagnostics.decoded_od.stand is None
-    assert outcome.diagnostics.decoded_od.runway == "19"
+    assert outcome.diagnostics.decoded_od.runway is None
+    assert outcome.diagnostics.decoded_od.runways == ("01", "19")
 
 
 def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stand():

@@ -634,25 +634,27 @@ def test_pipeline_strategy_chunking_and_cancellation(monkeypatch):
         assert chunk_sizes == [4, 1, 32]
 
 
-@pytest.mark.parametrize(("movement", "expected"), [("arrival", "01"), ("departure", "19")])
-def test_worker_preserves_runway_end_track_when_motion_is_ambiguous(movement, expected):
-    from flight_builders import make_flight
-
+@pytest.mark.parametrize("movement", ["arrival", "departure"])
+def test_worker_and_serial_ignore_runway_end_track(movement):
     from path_map.batch import _RawMatchInput
-    from path_map.engine.runway_direction import infer_single_runway_ref
-    from tests.test_path_map import straight_od_graph
+    from tests.test_path_map import make_flight, straight_od_graph
 
     airport, transform = straight_od_graph()
-    flight = make_flight(
-        "stationary", [transform.transform(450_020, 4_428_000)] * 4,
-        movement=movement,
-        observation_metadata=[{"track": "bad"}, {"track": 10}, {"track": 190}, {"track": None}],
-    )
-    worker = _RawMatchInput.from_flight("stationary", flight).to_flight()
+    points = [(450_002, 4_428_000), (450_015, 4_428_000)]
+    if movement == "arrival":
+        points.reverse()
+    flight = make_flight(transform, points, movement=movement)
+    flight.org_runway = flight.dst_runway = None
+    for obs in flight.observations:
+        obs.metadata["track"] = 190
+    worker = _RawMatchInput.from_flight("test", flight).to_flight()
+    assert all("track" not in obs.metadata for obs in worker.observations)
+    matcher = Matcher(airport, MatchConfig(candidate_radius=1.0))
     for sample in (flight, worker):
-        assert infer_single_runway_ref(
-            airport, sample, ["01", "19"], is_departure=movement == "departure"
-        ) == expected
+        outcome, = match_batch(matcher, [("test", sample)])
+        assert outcome.status == "success"
+        assert outcome.runway_ref == "01/19"
+        assert outcome.diagnostics.decoded_od.runway is None
 
 
 def test_report_io_failure_preserves_pipeline_exception_and_workbench_result(tmp_path, monkeypatch):

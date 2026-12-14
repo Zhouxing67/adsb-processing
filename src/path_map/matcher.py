@@ -16,7 +16,6 @@ from .engine.candidates import Candidate, CandidateIndex
 from .engine.edge_dtw import decode_arrival_route, decode_departure_route
 from .engine.recovery import PointLike, ProjectedPoint, project_observations
 from .engine.router import DirectedNetworkRouter
-from .engine.runway_direction import infer_single_runway_ref
 from .models import (
     ConflictField,
     DecodedOD,
@@ -141,7 +140,7 @@ class Matcher:
             raise
         assessment = self._assess_endpoints(flight, pure_path)
         if pure_path is not None and assessment.phase1_result != "direction_mismatch":
-            assessment = replace(assessment, decoded_od=self._decode_od(flight, pure_path))
+            assessment = replace(assessment, decoded_od=self._decode_od(pure_path, is_departure))
         try:
             # A conflicting source label invalidates the match, not the observed endpoints.
             self._validate_reported_od(flight)
@@ -189,16 +188,15 @@ class Matcher:
         return layers, matched_observations
 
     @staticmethod
-    def _decode_od(flight: Flight, path: Path) -> DecodedOD:
-        departure = flight.movement == MovementType.DEPARTURE
-        stand, runway = path.endpoints(is_departure=departure)
+    def _decode_od(path: Path, is_departure: bool) -> DecodedOD:
+        stand, runway = path.endpoints(is_departure=is_departure)
         if runway is None:
             return DecodedOD(stand)
-        node, refs = runway
-        ref = infer_single_runway_ref(
-            path.airport_graph, flight, refs, is_departure=departure, interface_node=node
-        )
-        return DecodedOD(stand, ref if ref in refs else None, tuple(sorted(refs)))
+        _, refs = runway
+        if len(refs) > 2:
+            return DecodedOD(stand)
+        direction = path.runway_direction(is_departure=is_departure)
+        return DecodedOD(stand, direction, tuple(sorted(refs)))
 
     def _decode_pure_path(
         self,
@@ -424,12 +422,8 @@ class Matcher:
                 context={"fields": ["runway"]},
             )
         refs = self.airport_graph.runway_edge_refs(hit)
-        inferred_ref = infer_single_runway_ref(
-            self.airport_graph,
-            flight,
-            refs,
-            is_departure=is_departure,
-        )
+        # Before decoding there is no taxiway interface to determine direction.
+        inferred_ref = "/".join(sorted(refs)) or None
         od = FlightOD(movement, stand, inferred_ref, "inferred", hit)
         boundary = self._runway_boundary(refs[0] if refs else None, is_departure)
         return _RunwaySpec(od, boundary.boundary_edges, boundary.roll_edges)

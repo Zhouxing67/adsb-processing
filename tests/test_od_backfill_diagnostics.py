@@ -181,7 +181,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 {"dep_stand_position": "BAD", "org_runway": "18L"},
             ],
         ),
-        # f_ambig: ambiguous runway direction ("01/19") -> backfill both updates stand only
+        # Ambiguous direction allows stand correction only. Keep the runway conflict.
         make_flight(
             "f_ambig",
             [(116.5800, 40.0700), (116.5810, 40.0700)],
@@ -192,8 +192,33 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 {"dep_stand_position": "BAD", "org_runway": "18L"},
             ],
         ),
+        # Missing runway stays missing when the direction is ambiguous.
+        make_flight(
+            "f_ambig_missing",
+            [(116.5800, 40.0700), (116.5810, 40.0700)],
+            start_time=datetime(2024, 9, 1, 7, 0, tzinfo=timezone.utc),
+            movement="departure",
+            observation_metadata=[
+                {"dep_stand_position": "009"},
+                {"dep_stand_position": "009"},
+            ],
+        ),
+        # f_ambig_keep: valid single-direction runway "01" must NOT be downgraded to "01/19"
+        make_flight(
+            "f_ambig_keep",
+            [(116.5800, 40.0700), (116.5810, 40.0700)],
+            start_time=datetime(2024, 9, 1, 8, 0, tzinfo=timezone.utc),
+            movement="departure",
+            observation_metadata=[
+                {"dep_stand_position": "009", "org_runway": "01"},
+                {"dep_stand_position": "009", "org_runway": "01"},
+            ],
+        ),
     ]
-    movements = ["departure", "arrival", "departure", "departure", "departure", "departure"]
+    movements = [
+        "departure", "arrival", "departure", "departure",
+        "departure", "departure", "departure", "departure",
+    ]
     db = create_flight_database(flights, movements)
     try:
         with psycopg.connect(_psycopg_dsn()) as conn, conn.cursor() as cur:
@@ -204,6 +229,8 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 ("departure", "f_both_r", "18L", None),
                 ("departure", "f_both_all", "18L", None),
                 ("departure", "f_ambig", "18L", None),
+                ("departure", "f_ambig_missing", None, None),
+                ("departure", "f_ambig_keep", "01", None),
             ):
                 cur.execute(
                     """
@@ -246,6 +273,22 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 "conflicts": ["stand", "runway"],
             },
         )
+        _seed_result(
+            db, gid, "departure", "f_ambig_missing", stand_ref="009", runway_ref="01/19",
+            diagnostics={
+                "phase1_result": "accepted", "stage": "trajectory", "movement": "departure",
+                "reported_stand": "009", "reported_runway": None,
+                "conflicts": [],
+            },
+        )
+        _seed_result(
+            db, gid, "departure", "f_ambig_keep", stand_ref="009", runway_ref="01/19",
+            diagnostics={
+                "phase1_result": "accepted", "stage": "trajectory", "movement": "departure",
+                "reported_stand": "009", "reported_runway": "01",
+                "conflicts": [],
+            },
+        )
 
         # Link f_both_all to a route_library entry to verify route_id and path stay untouched
         route = RouteEntry.from_path(
@@ -267,7 +310,10 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
         keys = {
             fid: database_flight_key(mov, fid)
             for fid, mov in zip(
-                ("f_stand", "f_runway", "f_both_s", "f_both_r", "f_both_all", "f_ambig"),
+                (
+                    "f_stand", "f_runway", "f_both_s", "f_both_r",
+                    "f_both_all", "f_ambig", "f_ambig_missing", "f_ambig_keep",
+                ),
                 movements,
                 strict=True,
             )
@@ -278,7 +324,10 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 "/api/od-backfill/preview", json={"flight_keys": list(keys.values())}
             )
             assert preview.status_code == 200
-            tokens = {row["flight_key"]: row["token"] for row in preview.json()}
+            preview_by_key = {row["flight_key"]: row for row in preview.json()}
+            tokens = {key: row["token"] for key, row in preview_by_key.items()}
+            for fid in ("f_ambig", "f_ambig_missing", "f_ambig_keep"):
+                assert preview_by_key[keys[fid]]["decoded_runway"] is None
 
             # 1. Single stand conflict -> backfill stand -> no current conflicts
             r1 = client.post("/api/od-backfill", json={
@@ -308,12 +357,17 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             })
             assert r4.status_code == 200 and r4.json()["updated"] == 1
 
-            # 5. Batch backfill "both" for f_both_all + f_ambig independently
+            # 5. Batch backfill "both" for f_both_all + f_ambig + f_ambig_missing + f_ambig_keep
             r5 = client.post("/api/od-backfill", json={
                 "field": "both",
                 "targets": [
                     {"flight_key": keys["f_both_all"], "token": tokens[keys["f_both_all"]]},
                     {"flight_key": keys["f_ambig"], "token": tokens[keys["f_ambig"]]},
+                    {
+                        "flight_key": keys["f_ambig_missing"],
+                        "token": tokens[keys["f_ambig_missing"]],
+                    },
+                    {"flight_key": keys["f_ambig_keep"], "token": tokens[keys["f_ambig_keep"]]},
                 ],
             })
             assert r5.status_code == 200 and r5.json()["updated"] == 2
@@ -365,6 +419,11 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             assert m_ambig["conflicts"] == ["runway"]  # type: ignore[index]
             assert m_ambig["reported_stand"] == "BAD"  # type: ignore[index]
             assert m_ambig["reported_runway"] == "18L"  # type: ignore[index]
+            for fid, expected in (
+                ("f_ambig", "18L"), ("f_ambig_missing", None), ("f_ambig_keep", "01")
+            ):
+                summary = client.get(f"/api/flights/{keys[fid]}").json()["summary"]
+                assert summary["runway"] == expected
 
             # Verify conflict filters, pagination, selection, detail, and geometry all agree
             def _keys_for(conflict_type: str) -> set[str]:
@@ -378,7 +437,13 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 assert cat_keys == sel_keys
                 return cat_keys
 
-            assert _keys_for("none") == {keys["f_stand"], keys["f_runway"], keys["f_both_all"]}
+            assert _keys_for("none") == {
+                keys["f_stand"],
+                keys["f_runway"],
+                keys["f_both_all"],
+                keys["f_ambig_missing"],
+                keys["f_ambig_keep"],
+            }
             assert _keys_for("stand") == {keys["f_both_r"]}
             assert _keys_for("runway") == {keys["f_both_s"], keys["f_ambig"]}
             assert _keys_for("both") == set()

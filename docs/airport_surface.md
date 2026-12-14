@@ -15,7 +15,7 @@
 ```mermaid
 flowchart TD
     Id["identifiers.py\n规范标识校验: NodeId / OsmId / EdgeKey / EdgeId"]
-    Models["models.py\n核心模型: AirportGraph / SourceNode / SourceEdge / SourceSegment\n投影转换与业务索引 (stand_to_edges / runway_interfaces)"]
+    Models["models.py\n核心模型: AirportGraph / SourceNode / SourceEdge / SourceSegment\n投影转换与业务索引 (stand_to_edges / RunwayInterface)"]
     Chain["source_chain.py\n来源链操作与几何重建: 切分 / 压缩 / 反转 / 累计里程 / 折线重建"]
     Valid["validation.py\n三大不变量校验: 端点一致 / 来源可重建 / 来源全覆盖"]
     Persist["persistence.py\nSchema v2 JSON 原子读写与 SHA-256 graph_id"]
@@ -102,7 +102,7 @@ SourceSegment(
 `AirportGraph` 从当前拓扑和边属性派生两套业务索引，供工作台检索和 `path_map` 构造 OD 边界使用：
 
 - **机位索引（`stand_to_edges` / `edge_to_stand`）**：由 `rebuild_stand_index()` 构建。扫描所有 `aeroway == "parking_position"` 且 `ref` 非空（去空白后）的边，按 `str(ref)` 聚合为 `dict[str, tuple[EdgeId, ...]]`（允许同一机位对应多条边），并维护反向映射 `edge_to_stand` 与方向无关查询 `stand_for_edge()`。
-- **跑道接口与边界边索引（`runway_interfaces` / `runway_to_edges`）**：由 `rebuild_runway_interfaces()` 构建。先找出同时关联至少一条 `aeroway == "runway"` 边和至少一条 `aeroway == "taxiway"` 边的节点（`runway_interfaces[node] = {"runway": ..., "taxiway": ...}`，供工作台 `[R]` 标注使用），再对称派生跑道侧边界边索引：`runway_to_edges` 按单向大写跑道号（如 `"18L"`、`"36R"`）映射到连接该跑道交叉口的 `taxiway` 边，使机位侧与跑道侧在 `path_map` 中统一以边为边界。
+- **跑道接口与边界边索引**由 `rebuild_runway_interfaces()` 构建。通过 `runway_interface_at(node)` 查询跑道与滑行道共用的节点。`RunwayInterface.direction(edge, is_departure=...)` 按实际滑行道边和进离港查询预计算方向，见[跑道方向推断](path_map.md#跑道方向推断)。`runway_to_edges` 按单向跑道号映射到滑行道边界边。
 
 > 直接修改底层 `graph` 后需手动调用上述两个 `rebuild_*` 方法；通过工作台 `EditorSession` 执行的编辑会自动同步刷新。
 
@@ -148,7 +148,7 @@ flowchart TD
 
 - **唯一支持的格式**：只读写显式声明 `schema_version = 2` 的 JSON 文档，不隐式兼容旧版 v1 或外部 NetworkX 图格式。
 - **确定性内容标识 `graph_id`**：对排除 `graph_id` 和 `stand_clusters` 后的 JSON 载荷做 `sort_keys=True` 规范化序列化后计算 `sha256:...`。机位类别调整保留原 ID。批处理将此 ID 写入路径记录，用于关联对应的图快照。
-- **原子写入与加载校验**：`save_graph()` 先写入 `.tmp` 临时文件再原子替换目标文件；`load_graph()` 读取时会校验 `schema_version` 与 `graph_id` 哈希完整性，并自动重建 `stand_to_edges` 与 `runway_interfaces`。
+- **原子写入与加载校验**：`save_graph()` 先写入 `.tmp` 临时文件再原子替换目标文件；`load_graph()` 读取时会校验 `schema_version` 与 `graph_id` 哈希完整性，并自动重建 `stand_to_edges` 与跑道接口索引。
 
 ---
 
