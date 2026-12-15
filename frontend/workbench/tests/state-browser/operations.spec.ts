@@ -131,17 +131,17 @@ test('bulk OD uses distinct snapshots and skips unchanged flights', async ({ pag
   ] }));
   await page.route('**/api/od-backfill', route => {
     requests.push(route.request().postDataJSON());
-    return route.fulfill({ json: { updated: 2, skipped: 0 } });
+    return route.fulfill({ json: { updated: 2, skipped: 0, preserved: 0, invalidated: 2, invalidated_keys: ['A', 'B'] } });
   });
   await page.goto('/tests/state-browser/harness.html?operations');
   const open = page.getByRole('button', { name: '批量回填', exact: true });
   await open.click();
   await page.getByRole('button', { name: '批量回填机位' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('按各自解码结果回填 1 班');
+  await expect(page.getByRole('alertdialog')).toContainText('将回填 1 班，其中 1 班原匹配将失效');
   await page.getByRole('alertdialog').getByText('取消').click();
   await open.click();
   await page.getByRole('button', { name: '批量回填OD' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('按各自解码结果回填 2 班');
+  await expect(page.getByRole('alertdialog')).toContainText('将回填 2 班，其中 2 班原匹配将失效');
   expect(requests).toEqual([]);
   await page.getByRole('button', { name: '确认回填' }).click();
   await expect.poll(() => requests).toEqual([{ field: 'both', targets: [

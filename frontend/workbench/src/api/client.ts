@@ -81,8 +81,11 @@ export const api = {
   updateRunway: (key: string, runway: string | null) => request<void>(`/api/flights/${encodeURIComponent(key)}/runway`, json('PATCH', { runway })),
   updateRunwaysBatch: (flight_keys: string[], runway: string | null) =>
     request<Api['schemas']['BatchUpdateRunwayResponse']>('/api/flights/runways/batch', json('PATCH', { flight_keys, runway })),
-  previewOD: (flight_keys: string[], signal?: AbortSignal) =>
-    request<Api['schemas']['ODSnapshot'][]>('/api/od-backfill/preview', { ...json('POST', { flight_keys }), signal }),
+  previewOD: (
+    flight_keys: string[],
+    field: Api['schemas']['ODBackfillRequest']['field'] = 'both',
+    signal?: AbortSignal,
+  ) => request<Api['schemas']['ODSnapshot'][]>('/api/od-backfill/preview', { ...json('POST', { flight_keys, field }), signal }),
   backfillOD: (body: Api['schemas']['ODBackfillRequest']) =>
     request<Api['schemas']['ODBackfillResult']>('/api/od-backfill', json('POST', body)),
   recommendStands: (key: string, signal: AbortSignal) =>

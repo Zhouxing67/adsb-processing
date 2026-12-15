@@ -4,9 +4,12 @@ import type { FlightFieldBatchResult } from '@/api/flightQueries';
 export interface FlightFieldUpdateDefinition<Value> {
   label: string;
   normalize(value: Value): Value;
-  updateOne(key: string, value: Value): Promise<unknown>;
   updateMany(keys: string[], value: Value): Promise<FlightFieldBatchResult>;
-  refresh(client: QueryClient, completedKeys: string[]): Promise<void>;
+  refresh(
+    client: QueryClient,
+    completedKeys: string[],
+    options: { invalidatedMatchKeys: string[] },
+  ): Promise<void>;
 }
 export interface FlightFieldUpdateRequest<Value> {
   mode: 'single' | 'batch';
@@ -43,17 +46,7 @@ export async function executeFlightFieldUpdate<Value>(
   if (!keys.length || (input.mode === 'single' && keys.length !== 1)) throw new Error('请选择要修改的航班');
   const request = { ...input, keys, value: definition.normalize(input.value) };
   const commit = effects.prepare?.(request);
-  let write: FlightFieldBatchResult;
-  if (request.mode === 'single') {
-    try {
-      await definition.updateOne(keys[0], request.value);
-      write = { updated: 1, completedKeys: keys, failedError: null };
-    } catch (failedError) {
-      write = { updated: 0, completedKeys: [], failedError };
-    }
-  } else {
-    write = await definition.updateMany(keys, request.value);
-  }
+  const write = await definition.updateMany(keys, request.value);
   const completed = new Set(write.completedKeys);
   const result: FlightFieldUpdateResult = {
     updated: write.updated,
@@ -67,8 +60,11 @@ export async function executeFlightFieldUpdate<Value>(
     if (write.failedError !== null) {
       try { effects.onPartialFailure?.(result); } catch (error) { result.refreshError ??= error; }
     }
-    try { await definition.refresh(client, result.completedKeys); }
-    catch (error) { result.refreshError ??= error; }
+    try {
+      await definition.refresh(client, result.completedKeys, {
+        invalidatedMatchKeys: write.invalidatedMatchKeys,
+      });
+    } catch (error) { result.refreshError ??= error; }
   }
   if (write.failedError !== null) {
     const reason = write.failedError instanceof Error ? write.failedError.message : `批量修改${definition.label}失败`;

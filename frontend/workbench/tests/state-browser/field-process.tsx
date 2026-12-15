@@ -24,7 +24,7 @@ export function FieldProcessHarness() {
   const runwayProcess = useFlightFieldUpdateProcess(runwayFieldUpdate);
   const partial = useFlightFieldUpdateProcess({
     ...standFieldUpdate,
-    updateMany: async (keys: string[]) => ({ updated: 1, completedKeys: keys.slice(0, 1), failedError: new Error('写入失败') }),
+    updateMany: async (keys: string[]) => ({ updated: 1, invalidatedMatchKeys: keys.slice(0, 1), completedKeys: keys.slice(0, 1), failedError: new Error('写入失败') }),
     refresh: async () => { throw new Error('刷新失败'); },
   });
   const queued = useStandAssignStore(store => store.queuedKeys);

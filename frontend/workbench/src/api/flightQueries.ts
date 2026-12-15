@@ -51,6 +51,7 @@ export interface FlightFieldBatchResult {
   updated: number;
   completedKeys: string[];
   failedError: unknown | null;
+  invalidatedMatchKeys: string[];
 }
 
 /** Clear stale matched paths in the single TanStack Query geometry cache while preserving raw trajectories. */
@@ -79,54 +80,65 @@ function invalidateCachedFlightMatches(queryClient: QueryClient, flightKeys: str
 export function flightODOptions(key: string) {
   return queryOptions({
     queryKey: [...flightQueryKeys.od(), key],
-    queryFn: async ({ signal }) => (await api.previewOD([key], signal)).find(item => item.flight_key === key) ?? null,
+    queryFn: async ({ signal }) => (await api.previewOD([key], 'both', signal)).find(item => item.flight_key === key) ?? null,
     retry: false,
     gcTime: 30_000,
   });
 }
 
-/** Synchronize cached geometries, details, routes, and catalogues after flight OD/field mutations. */
-export async function invalidateAfterFlightFieldUpdate(
-  queryClient: QueryClient,
-  flightKeys: string[],
-  options?: { invalidatedMatchKeys?: string[] },
-) {
-  if (!flightKeys.length) return;
-  const matchKeys = options?.invalidatedMatchKeys ?? flightKeys;
-  if (matchKeys.length) invalidateCachedFlightMatches(queryClient, matchKeys);
-  const invalidations = [
-    queryClient.invalidateQueries({ queryKey: flightQueryKeys.od() }),
-    queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }, { throwOnError: true }),
-    queryClient.invalidateQueries({ queryKey: routeQueryKeys.coverage() }, { throwOnError: true }),
-    queryClient.invalidateQueries({ queryKey: routeQueryKeys.anomalies() }, { throwOnError: true }),
-    queryClient.invalidateQueries({ queryKey: routeQueryKeys.geometries() }, { throwOnError: true }),
-    queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }, { throwOnError: true }),
-  ];
-  if (flightKeys.length === 1) {
-    const [flightKey] = flightKeys;
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: [...flightQueryKeys.details(), flightKey] }, { throwOnError: true }),
-      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometry(flightKey) }, { throwOnError: true }),
-    );
-  } else {
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }, { throwOnError: true }),
-      queryClient.invalidateQueries({ queryKey: flightQueryKeys.geometries() }, { throwOnError: true }),
-    );
-  }
-  const results = await Promise.allSettled(invalidations);
+/** Refresh all affected views and report errors only after all refetches settle. */
+async function refreshQueries(client: QueryClient, keys: readonly (readonly unknown[])[]) {
+  const results = await Promise.allSettled(keys.map(queryKey =>
+    client.invalidateQueries({ queryKey }, { throwOnError: true }),
+  ));
   const failed = results.find(result => result.status === 'rejected');
   if (failed?.status === 'rejected') throw failed.reason;
 }
+
+function flightFieldQueries(flightKeys: string[]) {
+  return [
+    flightQueryKeys.od(),
+    flightQueryKeys.catalogues(),
+    flightKeys.length === 1
+      ? [...flightQueryKeys.details(), flightKeys[0]]
+      : flightQueryKeys.details(),
+  ];
+}
+
+export function invalidateStaleFlightOD(client: QueryClient, flightKeys: string[]) {
+  return refreshQueries(client, flightFieldQueries(flightKeys));
+}
+
+/** Disabled map observers need an explicit clear for the exact keys reported by the server. */
+export async function invalidateAfterFlightFieldUpdate(
+  queryClient: QueryClient,
+  flightKeys: string[],
+  options?: { invalidatedMatchKeys: string[] },
+) {
+  if (!flightKeys.length) return;
+  const matchKeys = options?.invalidatedMatchKeys ?? flightKeys;
+  invalidateCachedFlightMatches(queryClient, matchKeys);
+  await refreshQueries(queryClient, [
+    ...flightFieldQueries(flightKeys),
+    routeQueryKeys.libraries(),
+    routeQueryKeys.coverage(),
+    routeQueryKeys.anomalies(),
+    routeQueryKeys.geometries(),
+    flightKeys.length === 1 ? flightQueryKeys.geometry(flightKeys[0]) : flightQueryKeys.geometries(),
+  ]);
+}
+
+type SubmitFieldBatch = typeof api.updateStandsBatch;
 
 /** Submit flight field updates in chunks respecting the backend batch size limit. */
 async function updateFlightFieldInBatches(
   flightKeys: string[],
   value: string | null,
   chunkSize: number,
-  submitBatch: (keys: string[], nextValue: string | null) => Promise<{ updated: number }>,
+  submitBatch: SubmitFieldBatch,
 ): Promise<FlightFieldBatchResult> {
   const completedKeys: string[] = [];
+  const invalidatedMatchKeys: string[] = [];
   let updated = 0;
   for (let offset = 0; offset < flightKeys.length; offset += chunkSize) {
     const chunk = flightKeys.slice(offset, offset + chunkSize);
@@ -134,11 +146,12 @@ async function updateFlightFieldInBatches(
       const result = await submitBatch(chunk, value);
       updated += result.updated;
       completedKeys.push(...chunk);
+      invalidatedMatchKeys.push(...result.invalidated_keys);
     } catch (failure) {
-      return { updated, completedKeys, failedError: failure };
+      return { updated, completedKeys, failedError: failure, invalidatedMatchKeys };
     }
   }
-  return { updated, completedKeys, failedError: null };
+  return { updated, completedKeys, failedError: null, invalidatedMatchKeys };
 }
 
 /** Submit stand updates in chunks respecting the backend batch size limit. */
@@ -146,7 +159,7 @@ export function updateStandsInBatches(
   flightKeys: string[],
   standPosition: string | null,
   chunkSize = BATCH_STAND_UPDATE_LIMIT,
-  submitBatch: (keys: string[], stand: string | null) => Promise<{ updated: number }> = api.updateStandsBatch,
+  submitBatch: SubmitFieldBatch = api.updateStandsBatch,
 ): Promise<FlightFieldBatchResult> {
   return updateFlightFieldInBatches(flightKeys, standPosition, chunkSize, submitBatch);
 }
@@ -156,7 +169,7 @@ export function updateRunwaysInBatches(
   flightKeys: string[],
   runway: string | null,
   chunkSize = BATCH_STAND_UPDATE_LIMIT,
-  submitBatch: (keys: string[], nextRunway: string | null) => Promise<{ updated: number }> = api.updateRunwaysBatch,
+  submitBatch: SubmitFieldBatch = api.updateRunwaysBatch,
 ): Promise<FlightFieldBatchResult> {
   return updateFlightFieldInBatches(flightKeys, runway, chunkSize, submitBatch);
 }

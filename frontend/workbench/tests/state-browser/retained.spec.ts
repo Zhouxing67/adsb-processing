@@ -30,10 +30,10 @@ test('stand edits retain the updated excluded row without selection and refresh 
     const key = new URL(route.request().url()).pathname.split('/')[3];
     return route.fulfill({ json: { flight_key: key, flight_id: key, flight: { type: 'FeatureCollection', features: [] }, path: null, match: flight(key).match } });
   });
-  await page.route('**/api/flights/A/stand', route => {
+  await page.route('**/api/flights/stands/batch', route => {
     stand = route.request().postDataJSON().stand_position;
     count = stand === '009' ? 1 : 0;
-    return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { updated: 1, invalidated_keys: ['A'] } });
   });
   await page.route('**/api/routes?**', route => route.fulfill({ json: { items: [routeItem()], total: 1 } }));
   await page.route('**/api/routes/R/geometry', route => route.fulfill({ json: { route: routeItem(), path: { type: 'FeatureCollection', features: [] } } }));

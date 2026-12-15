@@ -25,6 +25,11 @@ class FlightKeysRequest(ApiModel):
     flight_keys: list[str]
 
 
+class ODPreviewRequest(ApiModel):
+    flight_keys: list[str]
+    field: Literal["stand", "runway", "both"] = "both"
+
+
 class ODTarget(ApiModel):
     flight_key: str
     token: str
@@ -40,6 +45,7 @@ class ODBackfillResult(ApiModel):
     preserved: int
     invalidated: int
     skipped: int
+    invalidated_keys: list[str]
 
 
 class FlightFilterRequest(ApiModel):
@@ -178,6 +184,7 @@ class BatchUpdateStandRequest(ApiModel):
 
 class BatchUpdateStandResponse(ApiModel):
     updated: int
+    invalidated_keys: list[str]
 
 
 class BatchUpdateRunwayRequest(ApiModel):
@@ -192,6 +199,7 @@ class BatchUpdateRunwayRequest(ApiModel):
 
 class BatchUpdateRunwayResponse(ApiModel):
     updated: int
+    invalidated_keys: list[str]
 
 
 class FlightDetailResponse(ApiModel):

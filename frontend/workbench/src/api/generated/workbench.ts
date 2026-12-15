@@ -928,6 +928,8 @@ export interface components {
         };
         /** BatchUpdateRunwayResponse */
         BatchUpdateRunwayResponse: {
+            /** Invalidated Keys */
+            invalidated_keys: string[];
             /** Updated */
             updated: number;
         };
@@ -940,6 +942,8 @@ export interface components {
         };
         /** BatchUpdateStandResponse */
         BatchUpdateStandResponse: {
+            /** Invalidated Keys */
+            invalidated_keys: string[];
             /** Updated */
             updated: number;
         };
@@ -1603,11 +1607,6 @@ export interface components {
             match: components["schemas"]["MatchResultResponse"];
             path: components["schemas"]["GeoJsonFeatureCollection"] | null;
         };
-        /** FlightKeysRequest */
-        FlightKeysRequest: {
-            /** Flight Keys */
-            flight_keys: string[];
-        };
         /** FlightSelectionResponse */
         FlightSelectionResponse: {
             /** Count */
@@ -1992,12 +1991,25 @@ export interface components {
         ODBackfillResult: {
             /** Invalidated */
             invalidated: number;
+            /** Invalidated Keys */
+            invalidated_keys: string[];
             /** Preserved */
             preserved: number;
             /** Skipped */
             skipped: number;
             /** Updated */
             updated: number;
+        };
+        /** ODPreviewRequest */
+        ODPreviewRequest: {
+            /**
+             * Field
+             * @default both
+             * @enum {string}
+             */
+            field: "stand" | "runway" | "both";
+            /** Flight Keys */
+            flight_keys: string[];
         };
         /** ODSnapshot */
         ODSnapshot: {
@@ -3777,7 +3789,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FlightKeysRequest"];
+                "application/json": components["schemas"]["ODPreviewRequest"];
             };
         };
         responses: {

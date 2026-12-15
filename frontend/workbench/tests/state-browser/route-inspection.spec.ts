@@ -120,7 +120,7 @@ test('focused rail tabs keep route and flight action shortcuts available', async
 
 test('M confirms with Enter and S returns focus to the inspection item after closing', async ({ page }) => {
   const { flight } = await setup(page);
-  await page.route('**/api/flights/F1/stand', route => route.fulfill({ status: 204 }));
+  await page.route('**/api/flights/stands/batch', route => route.fulfill({ json: { updated: 1, invalidated_keys: ['F1'] } }));
   await page.route('**/api/flights/F1?**', route => route.fulfill({ json: { summary: flight, match: flight.match } }));
   await chooseMapSource(page, '航班', '表格投影');
   const trigger = page.getByTestId('route-rail').locator('[data-flight-key="F1"]').getByRole('button').first();
@@ -341,7 +341,7 @@ test('support-flight button and F share a non-pinning action, including in the r
 
 test('flight shortcuts pin, toggle geometry, edit stands, and separate marking from advancing', async ({ page }) => {
   const { flight } = await setup(page);
-  await page.route('**/api/flights/F1/stand', route => { flight.stand_position = ''; return route.fulfill({ status: 204 }); });
+  await page.route('**/api/flights/stands/batch', route => { flight.stand_position = ''; return route.fulfill({ json: { updated: 1, invalidated_keys: ['F1'] } }); });
   await page.route('**/api/flights/F1?**', route => route.fulfill({ json: { summary: flight, match: flight.match } }));
   const table = page.getByTestId('flight-table');
   await chooseMapSource(page, '航班', '表格投影');

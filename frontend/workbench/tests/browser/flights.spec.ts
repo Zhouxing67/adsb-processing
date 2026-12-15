@@ -458,17 +458,17 @@ test('OD bulk backfill confirms field-specific evidence before submitting', asyn
   });
   await page.route('**/api/od-backfill', route => {
     reviewed = route.request().postDataJSON();
-    return route.fulfill({ json: { updated: 1, skipped: 0 } });
+    return route.fulfill({ json: { updated: 1, skipped: 0, preserved: 0, invalidated: 1, invalidated_keys: ['arrival:F00'] } });
   });
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await page.getByRole('checkbox', { name: '选择航班 F00', exact: true }).click();
   await page.getByRole('button', { name: '批量回填', exact: true }).click();
   await page.getByRole('button', { name: '批量回填跑道', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('所选 1 班，按各自解码结果回填 1 班。');
+  await expect(page.getByRole('alertdialog')).toContainText('所选 1 班，将回填 1 班，其中 1 班原匹配将失效。');
   expect(reviewed).toBeNull();
   await page.getByRole('button', { name: '确认回填' }).click();
-  await expect(page.getByText('已回填 1 班，跳过 0 班')).toBeVisible();
+  await expect(page.getByText('已回填 1 班，保留匹配 0 班，待重新匹配 1 班')).toBeVisible();
   expect(reviewed).toEqual({
     field: 'runway',
     targets: [{ flight_key: 'arrival:F00', token: 'snapshot' }],
@@ -845,10 +845,10 @@ test('focused flight backfills only the observed stand after a failed match', as
   await expect(rail.getByRole('button', { name: '回填跑道' })).toBeDisabled();
   const saved = page.waitForResponse(r => r.url().endsWith('/api/od-backfill'));
   await page.keyboard.press('2');
-  expect(await (await saved).json()).toEqual({ updated: 1, skipped: 0 });
+  expect(await (await saved).json()).toEqual({ updated: 1, skipped: 0, preserved: 0, invalidated: 1, invalidated_keys: ['departure:F03'] });
   await expect(apply).toBeDisabled();
   await expect(row).toContainText('A01');
   await expect(row).toHaveAttribute('data-current', 'true');
   const detail = await page.request.get('/api/flights/departure:F03');
-  expect(await detail.json()).toMatchObject({ summary: { stand_position: 'A01' }, match: { status: 'failed', has_path: false } });
+  expect(await detail.json()).toMatchObject({ summary: { stand_position: 'A01' }, match: { status: 'unmatched', has_path: false } });
 });

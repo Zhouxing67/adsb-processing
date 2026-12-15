@@ -117,7 +117,7 @@ test('updateStandsInBatches chunks keys and reports partial success on later bat
   const sent = [];
   const ok = await updateStandsInBatches(['k1', 'k2', 'k3', 'k4', 'k5'], 'A01', 2, async keys => {
     sent.push(keys);
-    return { updated: keys.length };
+    return { updated: keys.length, invalidated_keys: keys };
   });
   assert.deepEqual(sent, [['k1', 'k2'], ['k3', 'k4'], ['k5']]);
   assert.equal(ok.updated, 5);
@@ -128,9 +128,10 @@ test('updateStandsInBatches chunks keys and reports partial success on later bat
   const partial = await updateStandsInBatches(['k1', 'k2', 'k3'], 'A01', 2, async keys => {
     attempt += 1;
     if (attempt === 2) throw new Error('batch 2 failed');
-    return { updated: keys.length };
+    return { updated: keys.length, invalidated_keys: keys };
   });
   assert.equal(partial.updated, 2);
+  assert.deepEqual(partial.invalidatedMatchKeys, ['k1', 'k2']);
   assert.deepEqual(partial.completedKeys, ['k1', 'k2']);
   assert.ok(partial.failedError instanceof Error);
 });

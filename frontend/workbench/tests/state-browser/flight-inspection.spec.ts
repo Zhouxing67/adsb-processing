@@ -23,7 +23,7 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   });
   await page.route('**/api/od-backfill', route => {
     writes.push(route.request().postDataJSON());
-    return route.fulfill({ json: { updated: 1, skipped: 0 } });
+    return route.fulfill({ json: { updated: 1, skipped: 0, invalidated: 0, invalidated_keys: [], preserved: 1 } });
   });
   const empty = { type: 'FeatureCollection', features: [] };
   const item = (index: number) => ({
@@ -55,7 +55,7 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
     })) } });
   });
   await page.route('**/api/flights/K1?**', route => route.fulfill({ json: { summary: item(1), match: item(1).match } }));
-  await page.route('**/api/flights/K1/stand', route => { stand = '010'; return route.fulfill({ status: 204 }); });
+  await page.route('**/api/flights/stands/batch', route => { stand = '010'; return route.fulfill({ json: { updated: 1, invalidated_keys: ['K1'] } }); });
   await page.route('**/api/flights/*/geometry', async route => {
     geometryReads++;
     const key = new URL(route.request().url()).pathname.split('/')[3];

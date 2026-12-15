@@ -25,13 +25,13 @@ from .schemas import (
     FlightGeometryBatchRequest,
     FlightGeometryBatchResponse,
     FlightGeometryResponse,
-    FlightKeysRequest,
     FlightSelectionResponse,
     MatchStatusResponse,
     MatchSubmissionResponse,
     MoveObservationRequest,
     ODBackfillRequest,
     ODBackfillResult,
+    ODPreviewRequest,
     StandRecommendations,
 )
 from .workbench import FlightFilter, FlightWorkbench
@@ -85,10 +85,10 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
     router = APIRouter()
 
     @router.post("/api/od-backfill/preview")
-    def preview(body: FlightKeysRequest) -> list[ODSnapshot]:
+    def preview(body: ODPreviewRequest) -> list[ODSnapshot]:
         if len(body.flight_keys) > 1000:
             raise HTTPException(422, "每次最多查询 1000 班")
-        return flight_workbench.od.preview(body.flight_keys)
+        return flight_workbench.od.preview(body.flight_keys, field=body.field)
 
     @router.post("/api/od-backfill")
     def backfill(body: ODBackfillRequest) -> ODBackfillResult:
@@ -101,6 +101,7 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
             preserved=outcome.preserved,
             invalidated=outcome.invalidated,
             skipped=len(tokens) - outcome.updated,
+            invalidated_keys=list(outcome.invalidated_keys),
         )
 
     @router.get("/api/flights")

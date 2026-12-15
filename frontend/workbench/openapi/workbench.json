@@ -171,13 +171,21 @@
       "BatchUpdateRunwayResponse": {
         "additionalProperties": false,
         "properties": {
+          "invalidated_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Invalidated Keys",
+            "type": "array"
+          },
           "updated": {
             "title": "Updated",
             "type": "integer"
           }
         },
         "required": [
-          "updated"
+          "updated",
+          "invalidated_keys"
         ],
         "title": "BatchUpdateRunwayResponse",
         "type": "object"
@@ -216,13 +224,21 @@
       "BatchUpdateStandResponse": {
         "additionalProperties": false,
         "properties": {
+          "invalidated_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Invalidated Keys",
+            "type": "array"
+          },
           "updated": {
             "title": "Updated",
             "type": "integer"
           }
         },
         "required": [
-          "updated"
+          "updated",
+          "invalidated_keys"
         ],
         "title": "BatchUpdateStandResponse",
         "type": "object"
@@ -2397,23 +2413,6 @@
         "title": "FlightGeometryResponse",
         "type": "object"
       },
-      "FlightKeysRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "flight_keys": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Flight Keys",
-            "type": "array"
-          }
-        },
-        "required": [
-          "flight_keys"
-        ],
-        "title": "FlightKeysRequest",
-        "type": "object"
-      },
       "FlightSelectionResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3482,6 +3481,13 @@
             "title": "Invalidated",
             "type": "integer"
           },
+          "invalidated_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Invalidated Keys",
+            "type": "array"
+          },
           "preserved": {
             "title": "Preserved",
             "type": "integer"
@@ -3499,9 +3505,37 @@
           "updated",
           "preserved",
           "invalidated",
-          "skipped"
+          "skipped",
+          "invalidated_keys"
         ],
         "title": "ODBackfillResult",
+        "type": "object"
+      },
+      "ODPreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "default": "both",
+            "enum": [
+              "stand",
+              "runway",
+              "both"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "flight_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flight Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "flight_keys"
+        ],
+        "title": "ODPreviewRequest",
         "type": "object"
       },
       "ODSnapshot": {
@@ -6944,7 +6978,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FlightKeysRequest"
+                "$ref": "#/components/schemas/ODPreviewRequest"
               }
             }
           },

@@ -18,6 +18,11 @@ export function useFlightFieldUpdateProcess<Value>(definition: FlightFieldUpdate
     onMutate: () => (options.clearError ?? clearError)(),
     mutationFn: (request: FlightFieldUpdateRequest<Value>) => executeFlightFieldUpdate(client, definition, request, options),
     onSuccess: (result, request) => {
+      if (!result.updated) {
+        showStatus(`${definition.label}未变更`);
+        if (result.refreshError) (options.onError ?? showError)('数据未变更，刷新失败');
+        return;
+      }
       showStatus(options.successMessage?.(result, request) ?? `已更新 ${result.updated} 条航班${definition.label}`);
       if (result.refreshError) (options.onError ?? showError)(`${definition.label}已保存，刷新失败，请刷新重试`);
     },

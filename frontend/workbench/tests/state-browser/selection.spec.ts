@@ -40,7 +40,7 @@ for (const kind of ['route', 'flight'] as const) {
       const body = route.request().postDataJSON();
       expect(body[kind === 'route' ? 'route_ids' : 'flight_keys']).toEqual(['A2']);
       members = [];
-      return route.fulfill({ json: { updated_count: 1, route_ids: ['A2'], status: 'verified', updated: 1 } });
+      return route.fulfill({ json: { updated_count: 1, route_ids: ['A2'], status: 'verified', updated: 1, invalidated_keys: ['A2'] } });
     });
     await page.goto(`/tests/state-browser/harness.html?${selectionPath}`);
     const click = (name: string) => page.getByRole('button', { name, exact: true }).click();

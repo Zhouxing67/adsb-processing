@@ -6,6 +6,7 @@ export interface GeoFeature<G, P = Record<string, unknown>> { type: 'Feature'; g
 
 export type ODSnapshot = Api['schemas']['ODSnapshot'];
 export type ODBackfillRequest = Api['schemas']['ODBackfillRequest'];
+export type ODBackfillResult = Api['schemas']['ODBackfillResult'];
 export type NodeId = Api['schemas']['NodeIdField'];
 export type EdgeIdentity = Api['schemas']['EdgeIdentity'];
 export type NodeProperties = Api['schemas']['NodeProperties'];

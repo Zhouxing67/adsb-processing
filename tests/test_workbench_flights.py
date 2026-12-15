@@ -566,10 +566,18 @@ def test_failed_match_and_backfill_http_round_trip():
             target = {"flight_key": key, "token": snapshot["token"]}
             request = {"field": "stand", "targets": [target]}
             assert client.post(url, json=request).json() == {
-                "updated": 1, "preserved": 0, "invalidated": 1, "skipped": 0,
+                "updated": 1,
+                "preserved": 0,
+                "invalidated": 1,
+                "skipped": 0,
+                "invalidated_keys": [key],
             }
             assert client.post(url, json=request).json() == {
-                "updated": 0, "preserved": 0, "invalidated": 0, "skipped": 1,
+                "updated": 0,
+                "preserved": 0,
+                "invalidated": 0,
+                "skipped": 1,
+                "invalidated_keys": [],
             }
             fresh, = client.post(url + "/preview", json=keys).json()
             assert fresh["stand"] == "009" and fresh["runway"] == "99"
@@ -823,7 +831,8 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
                 json={"flight_keys": [old_key, empty_key], "stand_position": "202B"},
             )
             assert ok_resp.status_code == 200
-            assert ok_resp.json() == {"updated": 2}
+            assert ok_resp.json()["updated"] == 2
+            assert set(ok_resp.json()["invalidated_keys"]) == {old_key, empty_key}
 
             after_invalid = client.get("/api/flights", params={"invalid_stand_only": "true"})
             assert after_invalid.status_code == 200
@@ -838,7 +847,7 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
                 json={"flight_keys": [empty_key], "stand_position": None},
             )
             assert clear_resp.status_code == 200
-            assert clear_resp.json() == {"updated": 1}
+            assert clear_resp.json() == {"updated": 1, "invalidated_keys": [empty_key]}
             cleared_fields = client.get(f"/api/flights/{empty_key}").json()["fields"]
             assert cleared_fields["arr_stand_position"] is None
 

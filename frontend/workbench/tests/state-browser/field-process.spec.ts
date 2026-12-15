@@ -6,18 +6,19 @@ test('shared process retains failed rail drafts, blocks duplicate writes and com
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
-  await page.route('**/api/flights/A/stand', route => {
-    attempts += 1;
-    return route.fulfill(attempts === 1 ? { status: 503, json: {} } : { status: 204 });
-  });
-  await page.route('**/api/flights/D/stand', async route => {
-    doubleWrites += 1;
-    await held;
-    await route.fulfill({ status: 204 });
-  });
-  await page.route('**/api/flights/stands/batch', route => {
-    expect(route.request().postDataJSON()).toEqual({ flight_keys: ['A', 'B'], stand_position: '009' });
-    return route.fulfill({ json: { updated: 2 } });
+  await page.route('**/api/flights/stands/batch', async route => {
+    const body = route.request().postDataJSON();
+    const keys = body.flight_keys;
+    if (keys.length === 1 && keys[0] === 'A') {
+      attempts += 1;
+      if (attempts === 1) return route.fulfill({ status: 503, json: {} });
+    } else if (keys.length === 1 && keys[0] === 'D') {
+      doubleWrites += 1;
+      await held;
+    } else {
+      expect(body).toEqual({ flight_keys: ['A', 'B'], stand_position: '009' });
+    }
+    return route.fulfill({ json: { updated: keys.length, invalidated_keys: keys } });
   });
   await page.goto('/tests/state-browser/harness.html?field-process');
   await page.getByRole('button', { name: '修改 A 机位' }).click();
@@ -72,17 +73,17 @@ test('runway editors support inline, rail, batch, retry retention, shortcut bloc
       },
     },
   }));
-  await page.route('**/api/flights/A/runway', route => {
-    singleAttempts += 1;
-    if (singleAttempts === 1) return route.fulfill({ status: 503, json: { error: '暂时不可用' } });
-    matchStatus = 'unmatched';
-    return route.fulfill({ status: 204 });
-  });
   await page.route('**/api/flights/runways/batch', route => {
     const body = route.request().postDataJSON() as { flight_keys: string[]; runway: string | null };
-    batchCalls.push(body);
+    if (body.flight_keys.length === 1) {
+      expect(body.flight_keys).toEqual(['A']);
+      singleAttempts += 1;
+      if (singleAttempts === 1) return route.fulfill({ status: 503, json: { error: '暂时不可用' } });
+    } else {
+      batchCalls.push(body);
+    }
     matchStatus = 'unmatched';
-    return route.fulfill({ json: { updated: body.flight_keys.length } });
+    return route.fulfill({ json: { updated: body.flight_keys.length, invalidated_keys: body.flight_keys } });
   });
 
   await page.goto('/tests/state-browser/harness.html?field-process');
@@ -154,13 +155,11 @@ test('Enter on Cancel never submits in table, rail, or batch runway editors; man
   const detailRequests: string[] = [];
 
   await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
-  await page.route('**/api/flights/*/runway', route => {
-    singleWrites += 1;
-    return route.fulfill({ status: 204 });
-  });
   await page.route('**/api/flights/runways/batch', route => {
-    batchWrites += 1;
-    return route.fulfill({ json: { updated: 2 } });
+    const keys = route.request().postDataJSON().flight_keys;
+    if (keys.length === 1) singleWrites += 1;
+    else batchWrites += 1;
+    return route.fulfill({ json: { updated: keys.length, invalidated_keys: keys } });
   });
   await page.route('**/api/flights/M*?all_fields=*', route => {
     detailRequests.push(route.request().url());

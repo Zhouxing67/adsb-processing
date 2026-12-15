@@ -336,6 +336,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             })
             assert r1.status_code == 200 and r1.json() == {
                 "updated": 1, "preserved": 0, "invalidated": 1, "skipped": 0,
+                "invalidated_keys": [keys["f_stand"]],
             }
 
             # 2. Single runway conflict (od_bounded) -> backfill runway -> match invalidated
@@ -345,6 +346,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             })
             assert r2.status_code == 200 and r2.json() == {
                 "updated": 1, "preserved": 0, "invalidated": 1, "skipped": 0,
+                "invalidated_keys": [keys["f_runway"]],
             }
 
             # 3. Dual conflict -> stand only -> match invalidated, runway remains original
@@ -354,6 +356,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             })
             assert r3.status_code == 200 and r3.json() == {
                 "updated": 1, "preserved": 0, "invalidated": 1, "skipped": 0,
+                "invalidated_keys": [keys["f_both_s"]],
             }
 
             # 4. Dual conflict -> runway only -> match invalidated, stand remains original
@@ -363,6 +366,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             })
             assert r4.status_code == 200 and r4.json() == {
                 "updated": 1, "preserved": 0, "invalidated": 1, "skipped": 0,
+                "invalidated_keys": [keys["f_both_r"]],
             }
 
             # 5. Batch backfill "both" for f_both_all + f_ambig + f_ambig_missing + f_ambig_keep
@@ -380,6 +384,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             })
             assert r5.status_code == 200 and r5.json() == {
                 "updated": 2, "preserved": 0, "invalidated": 2, "skipped": 2,
+                "invalidated_keys": [keys["f_both_all"], keys["f_ambig"]],
             }
 
             # Verify stale token is rejected without modifying DB
@@ -389,6 +394,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             })
             assert r_stale.status_code == 200 and r_stale.json() == {
                 "updated": 0, "preserved": 0, "invalidated": 0, "skipped": 1,
+                "invalidated_keys": [],
             }
 
             # All od_bounded/label_conflict backfilled flights are now unmatched;
@@ -629,7 +635,13 @@ def test_backfill_preserves_phase1_accepted_and_excludes_invalidated_from_route_
                 "targets": [{"flight_key": k, "token": by_key[k]["token"]} for k in keys.values()],
             })
             assert res.status_code == 200
-            assert res.json() == {"updated": 4, "preserved": 2, "invalidated": 2, "skipped": 0}
+            assert res.json() == {
+                "updated": 4,
+                "preserved": 2,
+                "invalidated": 2,
+                "skipped": 0,
+                "invalidated_keys": [keys["p1_failed_accepted"], keys["p2_conflict"]],
+            }
 
             # Preserved flights keep path, diagnostics, and route_id
             assert _fetch_match_row(gid, "departure", "p1_stand")["route_id"] == route.route_id
@@ -643,5 +655,146 @@ def test_backfill_preserves_phase1_accepted_and_excludes_invalidated_from_route_
             imp = client.post("/api/routes/import-matches", json={})
             assert imp.status_code == 200
             assert imp.json()["evaluated_flights"] == 2
+    finally:
+        db.close()
+
+
+def test_preview_field_matches_execution_preservation_and_invalidated_keys() -> None:
+    """Single-field preview must match actual execution preservation verdict."""
+    airport_graph = _surface_graph()
+    gid = graph_id(airport_graph)
+    flights = [
+        make_flight(
+            "f_partial_stand",
+            [(116.5800, 40.0700), (116.5810, 40.0700)],
+            start_time=datetime(2024, 9, 1, 1, 0, tzinfo=timezone.utc),
+            movement="departure",
+            dep_stand_position=None,
+            org_runway="18L",
+        ),
+        make_flight(
+            "f_partial_runway",
+            [(116.5800, 40.0700), (116.5810, 40.0700)],
+            start_time=datetime(2024, 9, 1, 2, 0, tzinfo=timezone.utc),
+            movement="departure",
+            dep_stand_position=None,
+            org_runway="18L",
+        ),
+        make_flight(
+            "f_partial_both",
+            [(116.5800, 40.0700), (116.5810, 40.0700)],
+            start_time=datetime(2024, 9, 1, 3, 0, tzinfo=timezone.utc),
+            movement="departure",
+            dep_stand_position=None,
+            org_runway="18L",
+        ),
+    ]
+    db = create_flight_database(flights, ["departure"] * 3)
+    try:
+        for fid in ("f_partial_stand", "f_partial_runway", "f_partial_both"):
+            _seed_result(
+                db,
+                gid,
+                "departure",
+                fid,
+                stand_ref="009",
+                runway_ref="01/19",
+                diagnostics={
+                    "phase1_result": "accepted",
+                    "stage": "trajectory",
+                    "movement": "departure",
+                    "conflicts": ["runway"],
+                },
+            )
+            with psycopg.connect(_psycopg_dsn()) as conn, conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE public.flight_match_results
+                    SET diagnostics = jsonb_set(
+                        diagnostics,
+                        '{decoded_od}',
+                        '{"stand": "009", "runway": "01", "runways": ["01", "19"]}'::jsonb
+                    )
+                    WHERE graph_id = %s AND movement = 'departure' AND flight_id = %s
+                    """,
+                    (gid, fid),
+                )
+                conn.commit()
+
+        k_s = database_flight_key("departure", "f_partial_stand")
+        k_r = database_flight_key("departure", "f_partial_runway")
+        k_b = database_flight_key("departure", "f_partial_both")
+
+        with TestClient(create_flight_app(airport_graph, flight_database=db)) as client:
+            p_stand = {
+                row["flight_key"]: row
+                for row in client.post(
+                    "/api/od-backfill/preview",
+                    json={"flight_keys": [k_s], "field": "stand"},
+                ).json()
+            }
+            p_runway = {
+                row["flight_key"]: row
+                for row in client.post(
+                    "/api/od-backfill/preview",
+                    json={"flight_keys": [k_r], "field": "runway"},
+                ).json()
+            }
+            p_both = {
+                row["flight_key"]: row
+                for row in client.post(
+                    "/api/od-backfill/preview",
+                    json={"flight_keys": [k_b], "field": "both"},
+                ).json()
+            }
+
+            assert p_stand[k_s]["preserves_match"] is False
+            assert p_runway[k_r]["preserves_match"] is True
+            assert p_both[k_b]["preserves_match"] is True
+
+            res_s = client.post(
+                "/api/od-backfill",
+                json={
+                    "field": "stand",
+                    "targets": [{"flight_key": k_s, "token": p_stand[k_s]["token"]}],
+                },
+            ).json()
+            assert res_s == {
+                "updated": 1,
+                "preserved": 0,
+                "invalidated": 1,
+                "skipped": 0,
+                "invalidated_keys": [k_s],
+            }
+
+            res_r = client.post(
+                "/api/od-backfill",
+                json={
+                    "field": "runway",
+                    "targets": [{"flight_key": k_r, "token": p_runway[k_r]["token"]}],
+                },
+            ).json()
+            assert res_r == {
+                "updated": 1,
+                "preserved": 1,
+                "invalidated": 0,
+                "skipped": 0,
+                "invalidated_keys": [],
+            }
+
+            res_b = client.post(
+                "/api/od-backfill",
+                json={
+                    "field": "both",
+                    "targets": [{"flight_key": k_b, "token": p_both[k_b]["token"]}],
+                },
+            ).json()
+            assert res_b == {
+                "updated": 1,
+                "preserved": 1,
+                "invalidated": 0,
+                "skipped": 0,
+                "invalidated_keys": [],
+            }
     finally:
         db.close()

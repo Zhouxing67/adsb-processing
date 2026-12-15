@@ -98,21 +98,27 @@ def _seed_match_and_review(
     org_runway: str | None,
     dst_runway: str | None,
     other_graph_id: str = "other-graph-v0",
+    with_conflicts: bool = True,
 ) -> RouteEntry:
     gid = graph_id(airport_graph)
+    conflicts_sql = (
+        """'{"dep_stand_position": ["009", "010"],
+            "arr_stand_position": ["009", "010"],
+            "org_runway": ["01", "19"],
+            "dst_runway": ["18L", "36R"],
+            "number": ["CA1", "CA2"]}'::jsonb"""
+        if with_conflicts
+        else "'{}'::jsonb"
+    )
     with psycopg.connect(_psycopg_dsn()) as conn, conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             UPDATE public.flights
             SET org_runway = %s,
                 dst_runway = %s,
-                od_review = '{"stand": {"action": "accepted", "value": "009"},
-                              "runway": {"action": "rejected", "value": "19"}}'::jsonb,
-                conflict_fields = '{"dep_stand_position": ["009", "010"],
-                                    "arr_stand_position": ["009", "010"],
-                                    "org_runway": ["01", "19"],
-                                    "dst_runway": ["18L", "36R"],
-                                    "number": ["CA1", "CA2"]}'::jsonb
+                od_review = '{{"stand": {{"action": "accepted", "value": "009"}},
+                              "runway": {{"action": "rejected", "value": "19"}}}}'::jsonb,
+                conflict_fields = {conflicts_sql}
             WHERE movement = %s AND flight_id = %s
             """,
             (org_runway, dst_runway, movement, flight_id),
@@ -270,10 +276,22 @@ def test_update_runway_batch_mixed_clear_validation_and_noop() -> None:
     )
     db = create_flight_database([dep, arr], ["departure", "arrival"])
     _seed_match_and_review(
-        db, airport_graph, "departure", "dep-2", org_runway="01", dst_runway="REMOTE_ARR"
+        db,
+        airport_graph,
+        "departure",
+        "dep-2",
+        org_runway="01",
+        dst_runway="REMOTE_ARR",
+        with_conflicts=False,
     )
     _seed_match_and_review(
-        db, airport_graph, "arrival", "arr-2", org_runway="REMOTE_DEP", dst_runway="18L"
+        db,
+        airport_graph,
+        "arrival",
+        "arr-2",
+        org_runway="REMOTE_DEP",
+        dst_runway="18L",
+        with_conflicts=False,
     )
 
     dep_key = database_flight_key("departure", "dep-2")
@@ -307,7 +325,7 @@ def test_update_runway_batch_mixed_clear_validation_and_noop() -> None:
             json={"flight_keys": [dep_key], "runway": " 01 "},
         )
         assert noop_resp.status_code == 200
-        assert noop_resp.json() == {"updated": 0}
+        assert noop_resp.json() == {"updated": 0, "invalidated_keys": []}
         assert _fetch_flight_row("departure", "dep-2")["updated_at"] == before_ts
         assert dep_key in db.match_results.get_by_keys(gid, [dep_key])
 
@@ -318,7 +336,7 @@ def test_update_runway_batch_mixed_clear_validation_and_noop() -> None:
         )
         assert mixed_resp.status_code == 200
         # dep-2 changed ("01" -> "18L"), arr-2 was already "18L" (no-op!)
-        assert mixed_resp.json() == {"updated": 1}
+        assert mixed_resp.json() == {"updated": 1, "invalidated_keys": [dep_key]}
         assert _fetch_flight_row("departure", "dep-2")["org_runway"] == "18L"
         assert _fetch_flight_row("departure", "dep-2")["dst_runway"] == "REMOTE_ARR"
         assert dep_key not in db.match_results.get_by_keys(gid, [dep_key])
@@ -330,7 +348,8 @@ def test_update_runway_batch_mixed_clear_validation_and_noop() -> None:
             json={"flight_keys": [dep_key, arr_key], "runway": None},
         )
         assert clear_resp.status_code == 200
-        assert clear_resp.json() == {"updated": 2}
+        assert clear_resp.json()["updated"] == 2
+        assert set(clear_resp.json()["invalidated_keys"]) == {dep_key, arr_key}
         assert _fetch_flight_row("departure", "dep-2")["org_runway"] is None
         assert _fetch_flight_row("departure", "dep-2")["dst_runway"] == "REMOTE_ARR"
         assert _fetch_flight_row("arrival", "arr-2")["dst_runway"] is None

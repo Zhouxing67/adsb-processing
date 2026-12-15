@@ -9,7 +9,7 @@ from datetime import date
 from functools import cached_property
 from math import ceil
 from pathlib import Path
-from typing import Any, Literal, Sequence
+from typing import Any, Literal, Sequence, TypedDict
 from zoneinfo import ZoneInfo
 
 from airport_surface import AirportGraph, extract_airport_od
@@ -28,6 +28,7 @@ from flight.catalogue import (
 from flight.database import (
     FlightDatabase,
     StandRepository,
+    database_flight_key,
     flight_source_name,
     parse_flight_key,
 )
@@ -129,6 +130,16 @@ class FlightFilter:
             stands=tuple(self.stands),
             runways=tuple(self.runways),
         )
+
+
+class ODUpdateResult(TypedDict):
+    updated: int
+    invalidated_keys: list[str]
+
+
+def _od_update_result(changed_pairs: Sequence[tuple[str, str]]) -> ODUpdateResult:
+    keys = [database_flight_key(movement, fid) for movement, fid in changed_pairs]
+    return {"updated": len(keys), "invalidated_keys": keys}
 
 
 class FlightWorkbench:
@@ -317,7 +328,7 @@ class FlightWorkbench:
     def update_stand(self, key: str, stand: str | None) -> None:
         self.update_stands_batch([key], stand)
 
-    def update_stands_batch(self, flight_keys: Sequence[str], stand: str | None) -> dict[str, int]:
+    def update_stands_batch(self, flight_keys: Sequence[str], stand: str | None) -> ODUpdateResult:
         deduped, pairs = self._resolve_od_update_targets(flight_keys)
         graph_id = self.match_tasks.graph_id
         with self.lock:
@@ -329,14 +340,14 @@ class FlightWorkbench:
                         FlightMatchResultRepository(tx).delete_many(graph_id, changed_pairs)
             except self.flight_database.database_error as error:
                 raise RuntimeError("机位批量更新事务失败") from error
-        return {"updated": len(changed_pairs)}
+        return _od_update_result(changed_pairs)
 
     def update_runway(self, key: str, runway: str | None) -> None:
         self.update_runways_batch([key], runway)
 
     def update_runways_batch(
         self, flight_keys: Sequence[str], runway: str | None
-    ) -> dict[str, int]:
+    ) -> ODUpdateResult:
         normalized = self._validate_runway_value(runway)
         deduped, pairs = self._resolve_od_update_targets(flight_keys)
         graph_id = self.match_tasks.graph_id
@@ -349,7 +360,7 @@ class FlightWorkbench:
                         FlightMatchResultRepository(tx).delete_many(graph_id, changed_pairs)
             except self.flight_database.database_error as error:
                 raise RuntimeError("跑道批量更新事务失败") from error
-        return {"updated": len(changed_pairs)}
+        return _od_update_result(changed_pairs)
 
     def _match_status_filter(self, filters: FlightFilter) -> FlightMatchStatusFilter | None:
         """Build the persisted match filter after compatibility validation."""
