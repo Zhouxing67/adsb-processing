@@ -50,3 +50,30 @@ test('route library status select supports filtering, chip clearing, reset, and 
   await expect(page.getByText('关联路径筛选只能与匹配成功组合', { exact: true })).toBeVisible();
   await expect(page.getByTestId('route-library-status')).toHaveText('');
 });
+
+test('decoded OD select supports filtering, chip clearing, and unmatched conflict detection', async ({ page }) => {
+  await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
+  await page.goto('/tests/state-browser/harness.html?filtering');
+
+  const decodedOd = page.getByRole('combobox', { name: '轨迹解码', exact: true });
+  await expect(decodedOd).toHaveText('轨迹解码：不限');
+  await decodedOd.click();
+  await page.getByRole('option', { name: '已解码机位', exact: true }).click();
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
+
+  await expect(page.getByTestId('decoded-od-type')).toHaveText('stand');
+  await expect(page.getByText('轨迹解码: 已解码机位', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: '移除筛选 轨迹解码: 已解码机位', exact: true }).click();
+  await expect(page.getByTestId('decoded-od-type')).toHaveText('');
+  await expect(page.getByText('轨迹解码: 已解码机位', { exact: true })).toHaveCount(0);
+
+  await page.getByRole('combobox', { name: '匹配状态', exact: true }).click();
+  await page.getByRole('option', { name: '未匹配', exact: true }).click();
+  await decodedOd.click();
+  await page.getByRole('option', { name: '仅解码机位', exact: true }).click();
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
+
+  await expect(page.getByText('轨迹解码不能与未匹配组合', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('decoded-od-type')).toHaveText('');
+});

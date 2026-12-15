@@ -15,9 +15,11 @@ from zoneinfo import ZoneInfo
 from airport_surface import AirportGraph, extract_airport_od
 from flight import Flight
 from flight.catalogue import (
+    DECODED_OD_FILTER_TYPES,
     ROUTE_LIBRARY_FILTER_STATUSES,
     STAND_COLUMNS,
     CataloguePageRow,
+    DecodedODFilterType,
     FlightMatchStatusFilter,
     FlightQuery,
     FlightRouteLibraryFilter,
@@ -74,6 +76,7 @@ class FlightFilter:
     status: str | None = None
     failure_type: str | None = None
     conflict_type: str | None = None
+    decoded_od_type: DecodedODFilterType | None = None
     min_points: int = 0
     max_points: int | None = None
     stands: tuple[str, ...] = ()
@@ -105,6 +108,10 @@ class FlightFilter:
             raise ValueError("关联路径筛选只能与匹配成功组合")
         if self.conflict_type and self.status == "unmatched":
             raise ValueError("标签冲突不能与未匹配组合")
+        if self.decoded_od_type and self.decoded_od_type not in DECODED_OD_FILTER_TYPES:
+            raise ValueError("unknown decoded_od_type")
+        if self.decoded_od_type and self.status == "unmatched":
+            raise ValueError("轨迹解码不能与未匹配组合")
         if self.min_points < 0:
             raise ValueError("min_points must be a non-negative integer")
         maximum = dataset_max_points if self.max_points is None else self.max_points
@@ -352,7 +359,7 @@ class FlightWorkbench:
             effective_status = "failed"
         else:
             effective_status = status
-        if not (effective_status or filters.conflict_type):
+        if not (effective_status or filters.conflict_type or filters.decoded_od_type):
             return None
         effective_failure = filters.failure_type
         return FlightMatchStatusFilter(
@@ -360,6 +367,7 @@ class FlightWorkbench:
             status=effective_status,
             failure_type=effective_failure,
             conflict_type=filters.conflict_type,
+            decoded_od_type=filters.decoded_od_type,
         )
 
     def _flight_query(self, filters: FlightFilter) -> FlightQuery:

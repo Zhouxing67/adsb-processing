@@ -2941,6 +2941,7 @@ export interface operations {
                 movement_type?: string | null;
                 match_status?: string | null;
                 conflict_type?: ("none" | "any" | "stand" | "runway" | "both") | null;
+                decoded_od_type?: ("stand" | "runway" | "both" | "stand_only" | "runway_only" | "none") | null;
                 failure_type?: string | null;
                 min_points?: number;
                 max_points?: number | null;
@@ -2995,6 +2996,7 @@ export interface operations {
                 movement_type?: string | null;
                 match_status?: string | null;
                 conflict_type?: ("none" | "any" | "stand" | "runway" | "both") | null;
+                decoded_od_type?: ("stand" | "runway" | "both" | "stand_only" | "runway_only" | "none") | null;
                 failure_type?: string | null;
                 min_points?: number;
                 max_points?: number | null;

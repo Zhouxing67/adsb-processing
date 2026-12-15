@@ -127,6 +127,10 @@ RouteLibraryFilterStatus = Literal["unimported", "imported", "not_rejected", "re
 ROUTE_LIBRARY_FILTER_STATUSES: frozenset[str] = frozenset(
     {"unimported", "imported", "not_rejected", "rejected"}
 )
+DecodedODFilterType = Literal["stand", "runway", "both", "stand_only", "runway_only", "none"]
+DECODED_OD_FILTER_TYPES: frozenset[str] = frozenset(
+    {"stand", "runway", "both", "stand_only", "runway_only", "none"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +141,7 @@ class FlightMatchStatusFilter:
     status: str | None = None
     failure_type: str | None = None
     conflict_type: str | None = None
+    decoded_od_type: DecodedODFilterType | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +193,30 @@ def _build_match_status_clause(flt: FlightMatchStatusFilter) -> ColumnElement[bo
                         ["stand", "runway"] if flt.conflict_type == "both" else [flt.conflict_type]
                     )
                     query = query.where(diagnostics.contains({"conflicts": fields}))
+        if flt.decoded_od_type:
+            diagnostics = FlightMatchResultRow.diagnostics
+            decoded_stand = func.nullif(func.btrim(diagnostics[("decoded_od", "stand")].astext), "")
+            decoded_runway = func.nullif(
+                func.btrim(diagnostics[("decoded_od", "runway")].astext), ""
+            )
+            has_stand = decoded_stand.is_not(None)
+            has_runway = decoded_runway.is_not(None)
+            no_stand = decoded_stand.is_(None)
+            no_runway = decoded_runway.is_(None)
+            if flt.decoded_od_type == "stand":
+                query = query.where(has_stand)
+            elif flt.decoded_od_type == "runway":
+                query = query.where(has_runway)
+            elif flt.decoded_od_type == "both":
+                query = query.where(has_stand, has_runway)
+            elif flt.decoded_od_type == "stand_only":
+                query = query.where(has_stand, no_runway)
+            elif flt.decoded_od_type == "runway_only":
+                query = query.where(no_stand, has_runway)
+            elif flt.decoded_od_type == "none":
+                query = query.where(no_stand, no_runway)
+            else:
+                raise ValueError(f"Unsupported decoded_od_type: {flt.decoded_od_type!r}")
         persisted = exists(query)
 
     return persisted

@@ -5524,6 +5524,30 @@
           },
           {
             "in": "query",
+            "name": "decoded_od_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "stand",
+                    "runway",
+                    "both",
+                    "stand_only",
+                    "runway_only",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decoded Od Type"
+            }
+          },
+          {
+            "in": "query",
             "name": "failure_type",
             "required": false,
             "schema": {
@@ -5785,6 +5809,30 @@
                 }
               ],
               "title": "Conflict Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "decoded_od_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "stand",
+                    "runway",
+                    "both",
+                    "stand_only",
+                    "runway_only",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decoded Od Type"
             }
           },
           {

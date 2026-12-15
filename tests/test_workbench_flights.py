@@ -982,6 +982,8 @@ def test_batch_loading_is_read_only_and_load_failure_settles_task(monkeypatch):
     {"status": "unmatched", "route_id": "R1"},
     {"failure_type": "missing_od", "route_id": "R1"},
     {"status": "unmatched", "conflict_type": "any"},
+    {"status": "unmatched", "decoded_od_type": "stand"},
+    {"status": "unmatched", "decoded_od_type": "none"},
 ])
 def test_contradictory_flight_filters_are_rejected(criteria):
     with pytest.raises(ValueError):
@@ -997,6 +999,10 @@ def test_contradictory_flight_filters_are_rejected(criteria):
     {"route_library_status": "imported"},
     {"status": "success", "conflict_type": "both"},
     {"status": "failed", "conflict_type": "any"},
+    {"status": "failed", "failure_type": "missing_od", "decoded_od_type": "stand"},
+    {"status": "success", "decoded_od_type": "both"},
+    {"route_library_status": "not_rejected", "decoded_od_type": "runway"},
+    {"decoded_od_type": "none"},
     {"issues_only": True, "status": "unmatched"},
 ])
 def test_compatible_flight_filters_remain_available(criteria):
@@ -1185,3 +1191,198 @@ def test_observation_failure_rolls_back_edit_summary_and_results(monkeypatch) ->
         workbench.edit_observation(key, int(original["observations"][0]["observation_id"]))
     assert workbench.detail(key) == original
     workbench.close()
+
+
+def test_decoded_od_type_filter_matrix_special_cases_and_invariants() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from fastapi.testclient import TestClient
+    from flight_builders import make_flight
+
+    from airport_workbench.flights.application import create_flight_app
+    from flight.match_results import FlightMatchResultRecord
+
+    beijing = timezone(timedelta(hours=8))
+
+    def _flight(fid: str, *, stand: str | None, runway: str | None):
+        return make_flight(
+            fid,
+            [(116.59, 40.07), (116.595, 40.07), (116.60, 40.07)],
+            movement="departure",
+            number=f"CA{fid}",
+            start_time=datetime(2024, 6, 15, 8, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
+            step_seconds=60,
+            dep_stand_position=stand,
+            org_runway=runway,
+        )
+
+    flights = [
+        _flight("F_BOTH", stand="999", runway="01"),
+        _flight("F_STAND_ONLY", stand=None, runway="01"),
+        _flight("F_RUNWAY_ONLY", stand="501", runway=None),
+        _flight("F_EMPTY_DECODED", stand="501", runway="36R"),
+        _flight("F_NO_DIAG", stand="501", runway="36R"),
+        _flight("F_UNMATCHED", stand="501", runway="36R"),
+        _flight("F_TRAJ_ONLY", stand="501", runway="36R"),
+    ]
+    workbench = FlightWorkbench(SmallGraph(), flights, movement_types=["departure"] * len(flights))
+    graph_id = workbench.match_tasks.graph_id
+    store = workbench.flight_database
+    try:
+        store.match_results.upsert_many(
+            [
+                # Both stand and runway decoded with label_conflict (conflict is independent)
+                FlightMatchResultRecord(
+                    graph_id=graph_id,
+                    movement="departure",
+                    flight_id="F_BOTH",
+                    status="success",
+                    stand_ref="501",
+                    runway_ref="36R",
+                    diagnostics={
+                        "phase1_result": "label_conflict",
+                        "conflicts": ["stand"],
+                        "decoded_od": {"stand": "501", "runway": "36R", "runways": ["36R"]},
+                    },
+                ),
+                # Phase 1 incomplete_od + final match failed + missing_od + empty stand;
+                # runways has bidirectional refs but runway is null -> stand_only, NOT runway.
+                FlightMatchResultRecord(
+                    graph_id=graph_id,
+                    movement="departure",
+                    flight_id="F_STAND_ONLY",
+                    status="failed",
+                    failure_type="missing_od",
+                    diagnostics={
+                        "phase1_result": "incomplete_od",
+                        "decoded_od": {
+                            "stand": "501",
+                            "runway": None,
+                            "runways": ["18L", "36R"],
+                        },
+                    },
+                ),
+                # Phase 2 succeeded with stand_ref="501", but phase 1 only decoded runway ->
+                # runway_only, must NOT count as decoded stand.
+                FlightMatchResultRecord(
+                    graph_id=graph_id,
+                    movement="departure",
+                    flight_id="F_RUNWAY_ONLY",
+                    status="success",
+                    stand_ref="501",
+                    runway_ref="36R",
+                    diagnostics={
+                        "phase1_result": "incomplete_od",
+                        "decoded_od": {"stand": None, "runway": "36R", "runways": ["36R"]},
+                    },
+                ),
+                # Phase 2 succeeded with stand_ref & runway_ref, but decoded_od has empty/whitespace
+                # strings and bidirectional runways -> none.
+                FlightMatchResultRecord(
+                    graph_id=graph_id,
+                    movement="departure",
+                    flight_id="F_EMPTY_DECODED",
+                    status="success",
+                    stand_ref="501",
+                    runway_ref="36R",
+                    diagnostics={
+                        "phase1_result": "no_path",
+                        "decoded_od": {
+                            "stand": "",
+                            "runway": "   ",
+                            "runways": ["18L", "36R"],
+                        },
+                    },
+                ),
+                # Matched record with missing diagnostics -> none.
+                FlightMatchResultRecord(
+                    graph_id=graph_id,
+                    movement="departure",
+                    flight_id="F_NO_DIAG",
+                    status="failed",
+                    failure_type="no_legal_path",
+                    diagnostics=None,
+                ),
+                # Historical trajectory_only record on current graph -> excluded as non-standard.
+                FlightMatchResultRecord(
+                    graph_id=graph_id,
+                    movement="departure",
+                    flight_id="F_TRAJ_ONLY",
+                    status="success",
+                    config={"trajectory_only": True},
+                    diagnostics={
+                        "decoded_od": {"stand": "501", "runway": "36R", "runways": ["36R"]},
+                    },
+                ),
+                # Another graph's match record for F_UNMATCHED -> must not interfere.
+                FlightMatchResultRecord(
+                    graph_id="other-graph-v99",
+                    movement="departure",
+                    flight_id="F_UNMATCHED",
+                    status="success",
+                    diagnostics={
+                        "decoded_od": {"stand": "501", "runway": "36R", "runways": ["36R"]},
+                    },
+                ),
+            ]
+        )
+
+        app = create_flight_app(SmallGraph(), flight_database=store)
+
+        def _query_ids(client: TestClient, params: dict[str, object]) -> set[str]:
+            res = client.get("/api/flights", params=params)
+            assert res.status_code == 200
+            body = res.json()
+            sel = client.get("/api/flight-selection", params=params)
+            assert sel.status_code == 200
+            sel_body = sel.json()
+            assert sel_body["count"] == body["total"]
+            assert set(sel_body["flight_keys"]) == {row["flight_key"] for row in body["items"]}
+            return {row["flight_id"] for row in body["items"]}
+
+        with TestClient(app) as client:
+            stand_ids = _query_ids(client, {"decoded_od_type": "stand"})
+            runway_ids = _query_ids(client, {"decoded_od_type": "runway"})
+            both_ids = _query_ids(client, {"decoded_od_type": "both"})
+            stand_only_ids = _query_ids(client, {"decoded_od_type": "stand_only"})
+            runway_only_ids = _query_ids(client, {"decoded_od_type": "runway_only"})
+            none_ids = _query_ids(client, {"decoded_od_type": "none"})
+
+            assert both_ids == {"F_BOTH"}
+            assert stand_only_ids == {"F_STAND_ONLY"}
+            assert runway_only_ids == {"F_RUNWAY_ONLY"}
+            assert none_ids == {"F_EMPTY_DECODED", "F_NO_DIAG"}
+            assert stand_ids == {"F_BOTH", "F_STAND_ONLY"}
+            assert runway_ids == {"F_BOTH", "F_RUNWAY_ONLY"}
+
+            # Cardinality invariants
+            assert len(stand_ids) == len(both_ids) + len(stand_only_ids)
+            assert len(runway_ids) == len(both_ids) + len(runway_only_ids)
+            matched_standard = _query_ids(client, {"match_status": "success"}) | _query_ids(
+                client, {"match_status": "failed"}
+            )
+            assert len(matched_standard) == (
+                len(both_ids) + len(stand_only_ids) + len(runway_only_ids) + len(none_ids)
+            )
+
+            # Key rescue workflow: failed + missing_od + empty stand + decoded stand
+            assert _query_ids(
+                client,
+                {
+                    "match_status": "failed",
+                    "failure_type": "missing_od",
+                    "stands": [""],
+                    "decoded_od_type": "stand",
+                },
+            ) == {"F_STAND_ONLY"}
+
+            # Contradictory & invalid parameters
+            assert client.get(
+                "/api/flights",
+                params={"decoded_od_type": "stand", "match_status": "unmatched"},
+            ).status_code == 400
+            assert client.get(
+                "/api/flights", params={"decoded_od_type": "invalid_value"}
+            ).status_code == 422
+    finally:
+        workbench.close()

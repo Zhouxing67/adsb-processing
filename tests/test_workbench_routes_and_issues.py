@@ -1188,7 +1188,7 @@ def test_route_library_status_filter_matrix_and_combinations():
         session.execute(
             text(
                 "ALTER TABLE public.flight_match_results "
-                "DROP CONSTRAINT flight_match_results_route_id_fkey"
+                "DROP CONSTRAINT IF EXISTS flight_match_results_route_id_fkey"
             )
         )
         session.execute(
@@ -1245,55 +1245,75 @@ def test_route_library_status_filter_matrix_and_combinations():
         assert set(sel_body["flight_keys"]) == {row["flight_key"] for row in body["items"]}
         return {row["flight_id"] for row in body["items"]}
 
-    with TestClient(app) as client:
-        success_ids = _query_ids(client, {"match_status": "success"})
-        unimported_ids = _query_ids(client, {"route_library_status": "unimported"})
-        imported_ids = _query_ids(client, {"route_library_status": "imported"})
-        not_rejected_ids = _query_ids(client, {"route_library_status": "not_rejected"})
-        rejected_ids = _query_ids(client, {"route_library_status": "rejected"})
+    try:
+        with TestClient(app) as client:
+            success_ids = _query_ids(client, {"match_status": "success"})
+            unimported_ids = _query_ids(client, {"route_library_status": "unimported"})
+            imported_ids = _query_ids(client, {"route_library_status": "imported"})
+            not_rejected_ids = _query_ids(client, {"route_library_status": "not_rejected"})
+            rejected_ids = _query_ids(client, {"route_library_status": "rejected"})
 
-        assert unimported_ids == {"F_NULL_ROUTE", "F_MISSING_ROUTE"}
-        assert imported_ids == {"F_CANDIDATE", "F_VERIFIED", "F_MANUAL", "F_REJECTED"}
-        assert not_rejected_ids == {"F_CANDIDATE", "F_VERIFIED", "F_MANUAL"}
-        assert rejected_ids == {"F_REJECTED"}
+            assert unimported_ids == {"F_NULL_ROUTE", "F_MISSING_ROUTE"}
+            assert imported_ids == {"F_CANDIDATE", "F_VERIFIED", "F_MANUAL", "F_REJECTED"}
+            assert not_rejected_ids == {"F_CANDIDATE", "F_VERIFIED", "F_MANUAL"}
+            assert rejected_ids == {"F_REJECTED"}
 
-        # Cardinality partition invariants
-        assert len(success_ids) == len(unimported_ids) + len(imported_ids)
-        assert len(imported_ids) == len(not_rejected_ids) + len(rejected_ids)
-        assert unimported_ids.isdisjoint(imported_ids)
-        assert not_rejected_ids.isdisjoint(rejected_ids)
+            # Cardinality partition invariants
+            assert len(success_ids) == len(unimported_ids) + len(imported_ids)
+            assert len(imported_ids) == len(not_rejected_ids) + len(rejected_ids)
+            assert unimported_ids.isdisjoint(imported_ids)
+            assert not_rejected_ids.isdisjoint(rejected_ids)
 
-        # Typical workflow combinations: not_rejected + empty stand / empty runway
-        assert _query_ids(
-            client, {"route_library_status": "not_rejected", "stands": [""]}
-        ) == {"F_CANDIDATE"}
-        assert _query_ids(
-            client, {"route_library_status": "not_rejected", "runways": [""]}
-        ) == {"F_VERIFIED"}
+            # Typical workflow combinations: not_rejected + empty stand / empty runway
+            assert _query_ids(
+                client, {"route_library_status": "not_rejected", "stands": [""]}
+            ) == {"F_CANDIDATE"}
+            assert _query_ids(
+                client, {"route_library_status": "not_rejected", "runways": [""]}
+            ) == {"F_VERIFIED"}
 
-        # Route status update immediately refreshes filter results
-        assert client.patch(
-            f"/api/routes/{route_candidate.route_id}", json={"status": "rejected"}
-        ).status_code == 200
-        assert _query_ids(client, {"route_library_status": "not_rejected"}) == {
-            "F_VERIFIED", "F_MANUAL"
-        }
-        assert _query_ids(client, {"route_library_status": "rejected"}) == {
-            "F_CANDIDATE", "F_REJECTED"
-        }
+            # Route status update immediately refreshes filter results
+            assert client.patch(
+                f"/api/routes/{route_candidate.route_id}", json={"status": "rejected"}
+            ).status_code == 200
+            assert _query_ids(client, {"route_library_status": "not_rejected"}) == {
+                "F_VERIFIED", "F_MANUAL"
+            }
+            assert _query_ids(client, {"route_library_status": "rejected"}) == {
+                "F_CANDIDATE", "F_REJECTED"
+            }
 
-        # Contradictory & invalid parameters
-        assert client.get(
-            "/api/flights",
-            params={"route_library_status": "not_rejected", "match_status": "unmatched"},
-        ).status_code == 400
-        assert client.get(
-            "/api/flights",
-            params={"route_library_status": "unimported", "match_status": "failed"},
-        ).status_code == 400
-        assert client.get(
-            "/api/flights", params={"route_library_status": "invalid_value"}
-        ).status_code == 422
+            # Contradictory & invalid parameters
+            assert client.get(
+                "/api/flights",
+                params={"route_library_status": "not_rejected", "match_status": "unmatched"},
+            ).status_code == 400
+            assert client.get(
+                "/api/flights",
+                params={"route_library_status": "unimported", "match_status": "failed"},
+            ).status_code == 400
+            assert client.get(
+                "/api/flights", params={"route_library_status": "invalid_value"}
+            ).status_code == 422
+    finally:
+        with store.postgres.session() as session:
+            session.execute(
+                text(
+                    "UPDATE public.flight_match_results SET route_id = NULL "
+                    "WHERE graph_id = :graph_id AND movement = 'departure' "
+                    "AND flight_id = 'F_MISSING_ROUTE'"
+                ),
+                {"graph_id": graph_id},
+            )
+            session.execute(
+                text(
+                    "ALTER TABLE public.flight_match_results "
+                    "ADD CONSTRAINT flight_match_results_route_id_fkey "
+                    "FOREIGN KEY (route_id) REFERENCES public.route_library(route_id) "
+                    "ON DELETE SET NULL"
+                )
+            )
+            session.commit()
 
 
 def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(monkeypatch):

@@ -22,5 +22,6 @@ export function FilteringHarness() {
       onReset={() => { setFilters(defaultFlightFilters); setError(''); }} />
     <output data-testid="filter-commits">{commits}</output>
     <output data-testid="route-library-status">{filters.routeLibraryStatus}</output>
+    <output data-testid="decoded-od-type">{filters.decodedOdType}</output>
   </>;
 }

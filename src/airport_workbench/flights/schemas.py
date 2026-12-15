@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import Field, JsonValue, field_validator
 
-from flight.catalogue import RouteLibraryFilterStatus
+from flight.catalogue import DecodedODFilterType, RouteLibraryFilterStatus
 from path_map import MatchDiagnostics
 
 from ..shared.schemas import (
@@ -46,6 +46,7 @@ class FlightFilterRequest(ApiModel):
     movement_type: str | None = None
     match_status: str | None = None
     conflict_type: Literal["none", "any", "stand", "runway", "both"] | None = None
+    decoded_od_type: DecodedODFilterType | None = None
     failure_type: str | None = None
     min_points: int = Field(default=0, ge=0)
     max_points: int | None = Field(default=None, ge=0)

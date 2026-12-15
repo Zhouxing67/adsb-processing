@@ -4,6 +4,7 @@ import type { FlightCatalogue, StandCluster } from '@/api/types';
 import type { TableSortState } from '@/components/ui/workbench-shell';
 import { formatClusterLabel, resolveEffectiveStands } from '@/domain/features';
 import {
+  DECODED_OD_FILTER_LABELS,
   MATCH_CONFLICT_LABELS,
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
   MOVEMENT_LABELS as movementLabels,
@@ -39,6 +40,7 @@ export function buildFlightQueryParams(
     movement_type: filters.movement || undefined,
     match_status: filters.status || undefined,
     conflict_type: filters.conflictType || undefined,
+    decoded_od_type: filters.decodedOdType || undefined,
     failure_type: filters.failureType || undefined,
     min_points: filters.minimum,
     max_points: filters.maximum,
@@ -130,6 +132,13 @@ export function buildFlightFilterChips(
       id: 'conflictType',
       label: MATCH_CONFLICT_LABELS[filters.conflictType],
       clear: () => applyFilterPatch({ conflictType: '' }),
+    });
+  }
+  if (filters.decodedOdType) {
+    chips.push({
+      id: 'decodedOdType',
+      label: `轨迹解码: ${DECODED_OD_FILTER_LABELS[filters.decodedOdType]}`,
+      clear: () => applyFilterPatch({ decodedOdType: '' }),
     });
   }
   if (filters.failureType) {

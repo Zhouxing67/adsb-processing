@@ -19,6 +19,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { IconActionButton, FilterBar, PopoverFooter } from '@/components/ui/workbench-shell';
 import {
+  DECODED_OD_FILTER_LABELS,
   MATCH_CONFLICT_LABELS,
   MATCH_FAILURE_TYPE_LABELS as failureTypeLabels,
   MATCH_STATUS_LABELS as statusLabels,
@@ -45,6 +46,7 @@ export interface DraftFilters {
   status: string;
   failureType: string;
   conflictType: FlightFilters['conflictType'];
+  decodedOdType: FlightFilters['decodedOdType'];
   clusterIds: number[];
   minimum: string;
   maximum: string;
@@ -234,6 +236,24 @@ export const FlightFilterBar = memo(function FlightFilterBar({
           <SelectContent>
             <SelectItem value={ALL_VALUE}>标签冲突：不限</SelectItem>
             {Object.entries(MATCH_CONFLICT_LABELS).map(([key, label]) => (
+              <SelectItem key={key} value={key}>{label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={draft.decodedOdType || ALL_VALUE}
+          onValueChange={value => setDraft(current => ({
+            ...current,
+            decodedOdType: value === ALL_VALUE ? '' : value as keyof typeof DECODED_OD_FILTER_LABELS,
+          }))}
+        >
+          <SelectTrigger aria-label="轨迹解码" className="w-36 shrink-0">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_VALUE}>轨迹解码：不限</SelectItem>
+            {Object.entries(DECODED_OD_FILTER_LABELS).map(([key, label]) => (
               <SelectItem key={key} value={key}>{label}</SelectItem>
             ))}
           </SelectContent>

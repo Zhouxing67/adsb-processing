@@ -43,6 +43,15 @@ export const MATCH_CONFLICT_LABELS = {
   both: '机位和跑道冲突',
 } as const;
 
+export const DECODED_OD_FILTER_LABELS = {
+  stand: '已解码机位',
+  runway: '已解码跑道',
+  both: '完整解码',
+  stand_only: '仅解码机位',
+  runway_only: '仅解码跑道',
+  none: '均未解码',
+} as const;
+
 export const MATCH_FALLBACK_LABELS = {
   no_path: '轨迹无可行路径',
   incomplete_od: '轨迹端点不完整',

@@ -1,4 +1,8 @@
-import type { MATCH_CONFLICT_LABELS, ROUTE_LIBRARY_FILTER_LABELS } from '@/domain/palette';
+import type {
+  DECODED_OD_FILTER_LABELS,
+  MATCH_CONFLICT_LABELS,
+  ROUTE_LIBRARY_FILTER_LABELS,
+} from '@/domain/palette';
 
 export interface FlightFilters {
   query: string;
@@ -7,6 +11,7 @@ export interface FlightFilters {
   status: string;
   failureType: string;
   conflictType: keyof typeof MATCH_CONFLICT_LABELS | '';
+  decodedOdType: keyof typeof DECODED_OD_FILTER_LABELS | '';
   clusterIds: number[];
   minimum: number;
   maximum: number | null;
@@ -28,6 +33,7 @@ export const defaultFlightFilters: FlightFilters = {
   status: '',
   failureType: '',
   conflictType: '',
+  decodedOdType: '',
   clusterIds: [],
   minimum: 0,
   maximum: null,
