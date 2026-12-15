@@ -110,7 +110,7 @@ export function InspectionSourceSwitch({ source, label, onTable, onManual }: {
   source: string; label: string; onTable(): void; onManual(): void;
 }) {
   return <SegmentedFilter role="group" aria-label={label}>
-    <SegmentedFilterItem pressed={source === 'table'} aria-pressed={source === 'table'} onClick={onTable}>表格投影</SegmentedFilterItem>
-    <SegmentedFilterItem pressed={source === 'manual'} aria-pressed={source === 'manual'} onClick={onManual}>手动维护</SegmentedFilterItem>
+    <SegmentedFilterItem pressed={source === 'table'} aria-pressed={source === 'table'} onClick={onTable}>跟随表格</SegmentedFilterItem>
+    <SegmentedFilterItem pressed={source === 'manual'} aria-pressed={source === 'manual'} onClick={onManual}>自选列表</SegmentedFilterItem>
   </SegmentedFilter>;
 }

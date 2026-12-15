@@ -111,7 +111,7 @@ test('batch editing requires an explicit change, supports notes alone and retain
   await page.getByRole('option', { name: '清空备注' }).click();
   await page.getByRole('button', { name: '应用', exact: true }).click();
   await expect(page.getByTestId('review-patch')).toHaveText('{"status":null,"note":null}');
-  await page.getByRole('button', { name: '批量改机位', exact: true }).click();
+  await page.getByRole('button', { name: '批量修改机位', exact: true }).click();
   await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await page.getByRole('radio', { name: 'A01', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
@@ -137,11 +137,11 @@ test('bulk OD uses distinct snapshots and skips unchanged flights', async ({ pag
   const open = page.getByRole('button', { name: '批量回填', exact: true });
   await open.click();
   await page.getByRole('button', { name: '批量回填机位' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('将回填 1 班，其中 1 班原匹配将失效');
+  await expect(page.getByRole('alertdialog')).toContainText('将回填 1 架次，其中 1 架次原匹配将失效');
   await page.getByRole('alertdialog').getByText('取消').click();
   await open.click();
   await page.getByRole('button', { name: '批量回填OD' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('将回填 2 班，其中 2 班原匹配将失效');
+  await expect(page.getByRole('alertdialog')).toContainText('将回填 2 架次，其中 2 架次原匹配将失效');
   expect(requests).toEqual([]);
   await page.getByRole('button', { name: '确认回填' }).click();
   await expect.poll(() => requests).toEqual([{ field: 'both', targets: [

@@ -61,7 +61,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
     surfaceBrowseActions.selectFeature({ value: sorted[0], focus: true });
     if (sorted.length > 1) {
       setMatchedEdges(sorted);
-      showStatus(`找到 ${sorted.length} 条平行边（${label}），可在搜索面板中逐条切换`);
+      showStatus(`找到 ${sorted.length} 条平行边（${label}）`);
     } else {
       setMatchedEdges([]);
     }
@@ -167,7 +167,7 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
               if (isComposingKey(event.nativeEvent)) return;
               if (event.key === 'Enter') search();
             }}
-            placeholder="节点 ID 或完整边 ID"
+            placeholder="节点 ID 或边 ID"
           />
           <Button variant="outline" size="default" className="w-[76px] shrink-0" onClick={search}>
             选中

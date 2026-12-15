@@ -288,9 +288,9 @@ export const FlightFilterBar = memo(function FlightFilterBar({
             options={clusterOptions}
             value={draft.clusterIds.map(String)}
             onChange={next => setDraft(current => ({ ...current, clusterIds: next.map(Number) }))}
-            placeholder="全部机位类"
-            searchPlaceholder="搜索机位类…"
-            ariaLabel="机位类"
+            placeholder="全部机位组"
+            searchPlaceholder="搜索机位组…"
+            ariaLabel="机位组"
             className="w-[132px] shrink-0"
           />
         )}
@@ -464,7 +464,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
                 checked={draft.invalidStand}
                 onCheckedChange={checked => setDraft(current => ({ ...current, invalidStand: checked === true }))}
               />
-              <span>无效机位</span>
+              <span>非图内或多值机位</span>
             </Label>
 
             <PopoverFooter>

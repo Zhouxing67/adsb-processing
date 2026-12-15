@@ -200,7 +200,7 @@ export function BatchRunwayPopover({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-foreground">批量修改跑道</span>
-            <span className="text-[11px] text-muted-foreground tabular-nums">{selectedCount} 条</span>
+            <span className="text-[11px] text-muted-foreground tabular-nums">{selectedCount} 架次</span>
           </div>
           <RunwayOptionList
             value={value === null ? '__keep__' : value || '__empty__'}
@@ -212,11 +212,6 @@ export function BatchRunwayPopover({
               保持不变
             </Label>
           </RunwayOptionList>
-          {value !== null && (
-            <p className="m-0 text-[11px] text-muted-foreground tabular-nums">
-              将更新 {selectedCount} 条航班为 {value || '空跑道'}
-            </p>
-          )}
           <PopoverFooter>
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
               取消

@@ -278,7 +278,7 @@ function StandardGraphDialog({
                   </p>
                 ))}
               </div>
-              <p className="m-0 text-[11px] text-muted-foreground">SourceEdge 不会被删除。</p>
+              <p className="m-0 text-[11px] text-muted-foreground">原始来源线保留不变。</p>
             </>
           )}
 
@@ -363,7 +363,7 @@ function StandardGraphDialog({
               {unpaired.length > 0 && (
                 <Label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-muted/40 p-2.5 font-normal">
                   <Checkbox checked={discard} onCheckedChange={checked => setDiscard(checked === true)} />
-                  <span>明确删除未配对半边</span>
+                  <span>同时删除未配对半边</span>
                 </Label>
               )}
             </>
@@ -380,7 +380,7 @@ function StandardGraphDialog({
                 >
                   <RadioGroupItem value="-1" className="mt-0.5" />
                   <span className="leading-normal tabular-nums">
-                    投影位置在沿线 {dialog.preview.manual_station_m.toFixed(1)} m（新建人工节点）
+                    沿线精确位置 {dialog.preview.manual_station_m.toFixed(1)} m，新建节点
                   </span>
                 </Label>
                 {dialog.preview.candidates.map((candidate, index) => (
@@ -398,12 +398,6 @@ function StandardGraphDialog({
                   </Label>
                 ))}
               </RadioGroup>
-              {choice >= 0 && dialog.preview.candidates[choice] && (
-                <p className="m-0 text-xs text-accent-amber tabular-nums">
-                  已选择吸附到 OSM {dialog.preview.candidates[choice].id}，相对精确位置偏移{' '}
-                  {dialog.preview.candidates[choice].offset_m.toFixed(2)} m。
-                </p>
-              )}
             </>
           )}
         </div>

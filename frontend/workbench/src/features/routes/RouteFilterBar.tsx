@@ -98,7 +98,7 @@ export function RouteFilterBar({
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input data-table-search
             aria-label="搜索路径库"
-            placeholder="搜索机位、跑道、路径 ID 或备注…"
+            placeholder="搜索机位、跑道、跑道口、路径 ID 或备注…"
             className="pl-8"
             value={draft.query}
             onChange={event => onDraftChange(current => ({ ...current, query: event.target.value }))}
@@ -111,7 +111,7 @@ export function RouteFilterBar({
 
         <Select
           value={draft.movement || ALL_VALUE}
-          onValueChange={value => onImmediatePatch({ movement: value === ALL_VALUE ? '' : value })}
+          onValueChange={value => onDraftChange(current => ({ ...current, movement: value === ALL_VALUE ? '' : value }))}
         >
           <SelectTrigger aria-label="路径进出港" className="w-[104px] shrink-0">
             <SelectValue placeholder="进出港" />
@@ -127,10 +127,10 @@ export function RouteFilterBar({
           <MultiSelectFilter
             options={clusterOptions}
             value={draft.clusterIds.map(String)}
-            onChange={next => onImmediatePatch({ clusterIds: next.map(Number) })}
-            placeholder="全部机位类"
-            searchPlaceholder="搜索机位类…"
-            ariaLabel="路径机位类"
+            onChange={next => onDraftChange(current => ({ ...current, clusterIds: next.map(Number) }))}
+            placeholder="全部机位组"
+            searchPlaceholder="搜索机位组…"
+            ariaLabel="路径机位组"
             className="w-[132px] shrink-0"
           />
         )}
@@ -138,7 +138,7 @@ export function RouteFilterBar({
         <MultiSelectFilter
           options={standOptions}
           value={draft.stands}
-          onChange={next => onImmediatePatch({ stands: next })}
+          onChange={next => onDraftChange(current => ({ ...current, stands: next }))}
           placeholder="全部机位"
           searchPlaceholder="搜索机位…"
           ariaLabel="路径机位"
@@ -148,7 +148,7 @@ export function RouteFilterBar({
         <MultiSelectFilter
           options={runwayOptions}
           value={draft.runways}
-          onChange={next => onImmediatePatch({ runways: next })}
+          onChange={next => onDraftChange(current => ({ ...current, runways: next }))}
           placeholder="全部跑道"
           searchPlaceholder="搜索跑道…"
           ariaLabel="路径跑道"
@@ -158,7 +158,7 @@ export function RouteFilterBar({
         <MultiSelectFilter
           options={runwayInterfaceOptions}
           value={draft.runwayInterfaceNodes}
-          onChange={next => onImmediatePatch({ runwayInterfaceNodes: next })}
+          onChange={next => onDraftChange(current => ({ ...current, runwayInterfaceNodes: next }))}
           placeholder="全部跑道口"
           searchPlaceholder="搜索跑道口 ID…"
           ariaLabel="跑道口 ID"

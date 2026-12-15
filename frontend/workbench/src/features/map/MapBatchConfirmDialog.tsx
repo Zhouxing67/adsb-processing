@@ -23,7 +23,7 @@ export function MapBatchConfirmDialog({ dialog, onClose }: MapBatchConfirmDialog
           <AlertDialogTitle>批量加入地图</AlertDialogTitle>
           <AlertDialogDescription>
             {dialog
-              ? `加入 ${dialog.count} 条${dialog.unitLabel}，可能影响地图流畅度。`
+              ? `加入 ${dialog.count} ${dialog.measureWord}${dialog.unitLabel}，可能影响地图流畅度。`
               : ''}
           </AlertDialogDescription>
         </AlertDialogHeader>

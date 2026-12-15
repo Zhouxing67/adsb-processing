@@ -57,7 +57,7 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
 
   const process = useFlightFieldUpdateProcess(standFieldUpdate, {
     prepare: () => result => standAssignActions.pruneRemovedKeys(result.completedKeys),
-    successMessage: (result, request) => `已将 ${result.updated} 条航班机位修改为 ${request.value ?? '空机位'}`,
+    successMessage: (result, request) => `已将 ${result.updated} 架次航班机位修改为 ${request.value ?? '空机位'}`,
   });
   const submitting = process.isPending;
   const handleCommit = async () => {
@@ -147,7 +147,7 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
       {scopedKeys !== null && (
         <div className="flex items-center justify-between gap-1">
           <Badge variant="secondary" className="gap-1 pr-1 text-[11px] font-normal tabular-nums">
-            <span>框选 {displayedKeys.length} 条</span>
+            <span>框选 {displayedKeys.length} 架次</span>
             <IconActionButton
               variant="ghost"
               size="icon-xs"

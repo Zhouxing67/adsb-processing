@@ -39,7 +39,7 @@ export const FlightRow = memo(function FlightRow({
   onInspect,
   inspectionActive = false,
   retained = false,
-  retentionLabel = '已不符合筛选',
+  retentionLabel = '暂留',
   checked,
   onMap,
   isInspecting,

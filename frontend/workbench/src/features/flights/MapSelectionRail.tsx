@@ -81,7 +81,7 @@ export function MapSelectionRail({
     setTogglingIssue(current => new Set(current).add(key));
     try {
       const res = await updateIssues({ mode: archived ? 'remove' : 'add', keys: [key], reason });
-      if (res) showStatus(archived ? `已将 ${label} 移出异常航班归档` : `已将 ${label} 加入异常航班归档`);
+      if (res) showStatus(archived ? `已将 ${label} 移出异常归档` : `已将 ${label} 加入异常归档`);
     } finally {
       setTogglingIssue(current => {
         const next = new Set(current);
@@ -279,7 +279,7 @@ export function MapSelectionRail({
           <div className="shrink-0 border-b border-border p-3">
             <Label className="flex items-center gap-2 text-xs">
               <Checkbox checked={onlyCurrentCategory} onCheckedChange={value => useMapViewStore.setState({ onlyCurrentCategory: value === true })} />
-              仅显示当前分类
+              仅显示当前页签轨迹/路径
             </Label>
           </div>
           <div className="min-h-0 flex-1">

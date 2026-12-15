@@ -128,7 +128,7 @@ export function FlightBulkBar({
               selectedCount > 0 ? 'font-medium text-primary' : 'text-muted-foreground/75',
             )}
           >
-            已选 {selectedCount} 条
+            已选 {selectedCount} 架次
           </span>
         </ControlGroup>
 

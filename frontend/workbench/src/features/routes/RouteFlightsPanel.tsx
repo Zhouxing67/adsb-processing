@@ -210,7 +210,7 @@ function RouteFlightsCatalogue({
                   ? comparisonLabel
                   : (data?.total ?? 0) <= ROUTE_COMPARISON_LIMIT
                     ? `比对全部（${data?.total ?? 0}）`
-                    : `比对最近 ${ROUTE_COMPARISON_LIMIT} 条`}
+                    : `比对最近 ${ROUTE_COMPARISON_LIMIT} 架次`}
               </span>
             </Button>
             {route.matches_current_graph && (
@@ -221,7 +221,7 @@ function RouteFlightsCatalogue({
                 onClick={() => void ensureRouteOnMap(route, true)}
               >
                 <Route className="h-3.5 w-3.5" />
-                <span>{inspection?.keys.includes(route.route_id) || routeOnMap ? '定位路径' : '路径上地图'}</span>
+                <span>{inspection?.keys.includes(route.route_id) || routeOnMap ? '定位路径' : '加入地图'}</span>
               </Button>
             )}
           </ControlGroup>
@@ -235,7 +235,7 @@ function RouteFlightsCatalogue({
                 checked={autoOverlayOnStep}
                 onCheckedChange={checked => routeInspectionActions.setAutoOverlayOnStep(checked === true)}
               />
-              <span>巡检叠加最近 {ROUTE_COMPARISON_LIMIT} 条</span>
+              <span>巡检叠加最近 {ROUTE_COMPARISON_LIMIT} 架次</span>
             </Label>
           </div>
         </PanelSection>
@@ -307,7 +307,7 @@ function RouteFlightsCatalogue({
       </DataTableContainer>
       <PaginationFooter>
         <TablePagination page={data?.page || 0} totalPages={data?.total_pages ?? 0}
-          totalItems={data?.total ?? 0} pageSize={pageSize} disabled={loading}
+          totalItems={data?.total ?? 0} itemLabel="架次" pageSize={pageSize} disabled={loading}
           onPageChange={flightsQuery.changePage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
       </PaginationFooter>
     </aside>

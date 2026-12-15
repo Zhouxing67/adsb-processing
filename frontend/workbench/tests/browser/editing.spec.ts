@@ -10,7 +10,7 @@ test('graph editor is a single React application and edits properties', async ({
   await expect(page.getByRole('button', { name: /^删除/ })).toBeVisible();
   expect(requests).not.toContain('/api/flights');
   await page.getByRole('button', { name: /搜索/ }).click();
-  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1—2[0]');
+  await page.getByPlaceholder('节点 ID 或边 ID').fill('1—2[0]');
   await page.getByRole('button', { name: '选中', exact: true }).click();
   await expect(page.locator('.details')).toBeVisible();
   await page.locator('.property-form label').filter({ hasText: 'name' }).locator('input').fill('Updated Stand');
@@ -43,7 +43,7 @@ test('editing auto-opens collapsed right rail on selection and guards empty sear
   await page.getByRole('button', { name: '选中', exact: true }).click();
   await expect(page.locator('.status')).toContainText('请输入节点 ID 或边 ID');
   await expect(page.locator('.details')).toHaveCount(0);
-  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1—2[0]');
+  await page.getByPlaceholder('节点 ID 或边 ID').fill('1—2[0]');
   await page.getByRole('button', { name: '选中', exact: true }).click();
   await expect(page.locator('.details')).toBeVisible();
   await expect(page.locator('.property-form').getByRole('combobox')).toBeVisible();
@@ -77,7 +77,7 @@ test('graph workflow browses and edits without starting flight queries', async (
   await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === '/api/source-edges' && response.ok()), sources.check()]);
   await sources.uncheck();
   await page.getByRole('button', { name: '搜索', exact: true }).click();
-  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1');
+  await page.getByPlaceholder('节点 ID 或边 ID').fill('1');
   await page.getByRole('button', { name: '选中', exact: true }).click();
   await expect(page.locator('.details')).toBeVisible();
   await page.getByRole('button', { name: '编辑图', exact: true }).click();
@@ -102,7 +102,7 @@ test('actual graph root never initializes flight split layout while browsing or 
   await expect(page.getByRole('navigation', { name: '编辑工具' })).toBeVisible();
   await page.getByRole('button', { name: '退出编辑', exact: true }).click();
   await page.getByRole('button', { name: '搜索', exact: true }).click();
-  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1');
+  await page.getByPlaceholder('节点 ID 或边 ID').fill('1');
   await page.getByRole('button', { name: '选中', exact: true }).click();
   await expect(page.locator('.details')).toBeVisible();
   await expect(page.getByTestId('workspace-split-handle')).toHaveCount(0);

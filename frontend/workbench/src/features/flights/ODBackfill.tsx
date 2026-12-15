@@ -26,9 +26,9 @@ function changes(item: ODSnapshot, field: Field) {
 
 function formatBackfillSummary(outcome: ODBackfillExecutionOutcome, totalSelected: number) {
   const skipped = totalSelected - outcome.updated;
-  const base = `已回填 ${outcome.updated} 班，保留匹配 ${outcome.preserved} 班，待重新匹配 ${outcome.invalidated} 班`;
-  const summary = skipped > 0 ? `${base}，跳过 ${skipped} 班` : base;
-  return outcome.refreshError ? `${summary}，界面刷新失败请手动刷新` : summary;
+  const base = `已回填 ${outcome.updated} 架次，保留匹配 ${outcome.preserved} 架次，待重新匹配 ${outcome.invalidated} 架次`;
+  const summary = skipped > 0 ? `${base}，跳过 ${skipped} 架次` : base;
+  return outcome.refreshError ? `${summary}，刷新失败，请手动刷新` : summary;
 }
 
 export function useTrajectoryOD(key: string | null, version: string | null | undefined, blocked: boolean) {
@@ -142,8 +142,8 @@ export function ODBulk({ selectedCount, disabled = false, getSelected }: {
           <AlertDialogTitle>{preview && `批量回填${labels[preview.request.field]}`}</AlertDialogTitle>
           <AlertDialogDescription>{preview && (
             preview.estimatedInvalidatedCount > 0
-              ? `所选 ${preview.keys.length} 班，将回填 ${preview.request.targets.length} 班，其中 ${preview.estimatedInvalidatedCount} 班原匹配将失效。已有标签将被覆盖，无法撤销。`
-              : `所选 ${preview.keys.length} 班，将回填 ${preview.request.targets.length} 班，原匹配将保留。已有标签将被覆盖，无法撤销。`
+              ? `所选 ${preview.keys.length} 架次，将回填 ${preview.request.targets.length} 架次，其中 ${preview.estimatedInvalidatedCount} 架次原匹配将失效。已有标签将被覆盖，无法撤销。`
+              : `所选 ${preview.keys.length} 架次，将回填 ${preview.request.targets.length} 架次，原匹配将保留。已有标签将被覆盖，无法撤销。`
           )}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel>

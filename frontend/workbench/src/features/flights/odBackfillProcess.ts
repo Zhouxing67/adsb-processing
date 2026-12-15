@@ -80,7 +80,7 @@ export async function executeODBackfill(
   if (writeError !== null) {
     if (updated > 0) {
       throw new Error(
-        `已回填 ${updated} 班，保留匹配 ${preserved} 班，待重新匹配 ${invalidated} 班，剩余批次请刷新核对`,
+        `已回填 ${updated} 架次，保留匹配 ${preserved} 架次，待重新匹配 ${invalidated} 架次，剩余批次请刷新核对`,
         { cause: writeError },
       );
     }

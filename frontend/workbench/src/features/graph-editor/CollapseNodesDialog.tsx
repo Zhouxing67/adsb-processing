@@ -223,7 +223,7 @@ export function CollapseNodesDialog({
                   className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-background shadow-2xs"
                   style={{ backgroundColor: HUB_POINT_COLOR }}
                 />
-                汇聚中心（Hub）
+                汇聚中心
               </h3>
               <Toggle
                 variant="outline"
@@ -245,7 +245,7 @@ export function CollapseNodesDialog({
             )}
             {preview.is_new_hub && (
               <div className="rounded-md border border-primary/40 bg-primary/5 px-2.5 py-2 text-[11px] text-foreground tabular-nums">
-                新建人工汇聚中心：{preview.hub_position[0].toFixed(6)}, {preview.hub_position[1].toFixed(6)}
+                自定义汇聚中心：{preview.hub_position[0].toFixed(6)}, {preview.hub_position[1].toFixed(6)}
               </div>
             )}
             <RadioGroup
@@ -278,7 +278,7 @@ export function CollapseNodesDialog({
                     <span className="flex shrink-0 items-center gap-1">
                       {node.is_runway_interface && (
                         <Badge variant="secondary" className="h-4 px-1 text-[11px]">
-                          跑道接口
+                          跑道口
                         </Badge>
                       )}
                       {node.has_parking_edge && (
@@ -367,7 +367,7 @@ export function CollapseNodesDialog({
                         }
                       >
                         <span className="truncate font-mono text-muted-foreground">
-                          {edge.outer_node} → Hub
+                          {edge.outer_node} → 汇聚中心
                         </span>
                         <span className="shrink-0 text-foreground">{strategyLabels[edge.strategy]}</span>
                       </Button>

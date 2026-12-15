@@ -193,7 +193,7 @@ export function useGraphEditorMachine() {
       send({ type: 'SELECT', selection });
       showStatus(selection.length
           ? `已选 ${selection.length} 个节点，请预览简化`
-          : '点击或按住 Shift 框选待塌缩节点');
+          : '点击或按住 Shift 框选待简化节点');
       return;
     }
     if (editorTool === 'draw') {
@@ -211,7 +211,7 @@ export function useGraphEditorMachine() {
     }
     if (editorTool === 'cluster') {
       if (!isParkingEdgeFeature(feature)) {
-        showStatus('请选择停机位边进行聚类');
+        showStatus('请选择停机位边');
         return;
       }
       const matchesTarget = (item: SelectedFeature) => !isNode(item) && isSameEdge(item.properties, feature.properties);
@@ -221,8 +221,8 @@ export function useGraphEditorMachine() {
         : [...machine.selection, feature];
       send({ type: 'SELECT', selection });
       showStatus(selection.length
-          ? `已选 ${selection.length} 条机位边，选择或新建类别`
-          : '点击多条机位边加入新类别或已有类别');
+          ? `已选 ${selection.length} 条机位边，选择或新建机位组`
+          : '点击多条机位边加入机位组');
       return;
     }
   }, [editorTool, workbenchState, machine.phase, machine.selection, machine.drawPoints, machine.dialog, collapsePickingHub, drawAeroway, drawRef, previewGraphCommand, runGraphCommand, openDialog, previewCollapse, reset]);
@@ -279,7 +279,7 @@ export function useGraphEditorMachine() {
     }
     if (added > 0) send({ type: 'SELECT', selection: next });
     showStatus(added > 0
-          ? `框选新增 ${added} 个节点，共已选 ${next.length} 个待塌缩节点`
+          ? `框选新增 ${added} 个节点，共已选 ${next.length} 个待简化节点`
           : `框选区域内 ${nodeIncoming.length} 个节点均已在选择中（共 ${next.length} 个）`);
   }, [machine.selection]);
   const loadNodesForCollapse = useCallback((nodeIds: NodeId[], autoPreview = true) => {

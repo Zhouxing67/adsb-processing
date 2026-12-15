@@ -88,7 +88,7 @@ export function FlightWorkspace() {
           onClearInspectedClusterEdges={topology.clearHighlight} />}
         footer={<WorkspaceFooter shellLeft={layout.shellLeft} splitView={splitView} draggedView={layout.draggedView}
           splitViews={splitViews} currentView={currentView} hasDetail={Boolean(session.detailKey)}
-          tabTitle={splitView ? '拖回标签栏退出分屏，或拖到内容区切换左右分屏' : '拖到内容区左侧或右侧分屏'}
+          tabTitle={splitView ? '拖回标签栏退出分屏' : '拖至内容区分屏'}
           onDragOver={event => { if (layout.draggedView) event.preventDefault(); }} onDrop={layout.returnToSingleView}
           onDragStart={layout.startDrag} onDragEnd={layout.finishDrag} onSelectView={navigateTo} />}>
         {splitViews ? <>

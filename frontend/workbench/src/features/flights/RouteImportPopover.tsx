@@ -59,7 +59,7 @@ export function RouteImportPopover({ disabled, selectionBlocked = false, getSele
           queryClient.invalidateQueries({ queryKey: routeQueryKeys.all }),
           queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
         ]);
-        showStatus(`路径库入库完成：评估 ${summary.evaluated_flights} 架次，去重 ${summary.unique_routes} 条（新增 ${summary.inserted_routes}、已存在 ${summary.existing_routes}）`);
+        showStatus(`已入库：新增 ${summary.inserted_routes} 条，已存在 ${summary.existing_routes} 条（${summary.evaluated_flights} 架次）`);
       }
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : '入路径库失败';
@@ -108,7 +108,7 @@ export function RouteImportPopover({ disabled, selectionBlocked = false, getSele
             )}
           >
             <RadioGroupItem value="selected" disabled={importing || selectionBlocked || selectedCount === 0} />
-            <span>已勾选航班（{selectedCount}）</span>
+            <span>已勾选航班（{selectedCount} 架次）</span>
           </Label>
         </RadioGroup>
         {error && (

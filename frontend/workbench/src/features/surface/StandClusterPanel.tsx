@@ -79,14 +79,14 @@ export function StandClusterPanel({
   return (
     <section className="space-y-3 border-b border-border pb-5">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="m-0 text-xs font-semibold text-foreground">机位类别</h3>
+        <h3 className="m-0 text-xs font-semibold text-foreground">机位组</h3>
         <Badge variant="secondary" className="h-5 px-1.5 font-mono text-[11px] tabular-nums">
           {clusteredParkingEdges} / {totalParkingEdges}
         </Badge>
       </div>
       {clusters.length === 0 ? (
         <p className="m-0 text-[11px] text-muted-foreground">
-          暂无机位类别
+          暂无机位组
         </p>
       ) : (
         <ScrollArea className="h-60 rounded-md border border-border/70 bg-muted/20 p-1.5">
@@ -104,7 +104,7 @@ export function StandClusterPanel({
                         <IconActionButton
                           size="icon-xs"
                           disabled={graphBusy}
-                          label="保存类别名称"
+                          label="保存机位组名称"
                           tooltip="保存"
                           onClick={() => void commitRename(cluster.c_id)}
                         >
@@ -130,7 +130,7 @@ export function StandClusterPanel({
                             <IconActionButton
                               size="icon-xs"
                               disabled={graphBusy}
-                              label={`重命名类别 #${cluster.c_id}`}
+                              label={`重命名机位组 #${cluster.c_id}`}
                               tooltip="重命名"
                               onClick={() => startRename(cluster)}
                             >
@@ -139,8 +139,8 @@ export function StandClusterPanel({
                             <IconActionButton
                               size="icon-xs"
                               disabled={graphBusy}
-                              label={`删除类别 #${cluster.c_id}`}
-                              tooltip="删除类别"
+                              label={`删除机位组 #${cluster.c_id}`}
+                              tooltip="删除机位组"
                               onClick={() => setPendingDelete(cluster)}
                             >
                               <Trash2 className="h-3 w-3 text-destructive" />
@@ -155,7 +155,7 @@ export function StandClusterPanel({
                     <Input
                       autoFocus
                       onFocus={event => event.currentTarget.select()}
-                      aria-label={`编辑类别 #${cluster.c_id} 名称`}
+                      aria-label={`编辑机位组 #${cluster.c_id} 名称`}
                       className="h-6 text-xs"
                       value={draftName}
                       onChange={event => setDraftName(event.target.value)}
@@ -170,7 +170,7 @@ export function StandClusterPanel({
                       variant="ghost"
                       size="xs"
                       className="h-auto min-w-0 flex-1 justify-start gap-1 px-0 py-0 text-left font-normal text-foreground hover:bg-transparent hover:text-primary"
-                      title="定位机位类"
+                      title="定位机位组"
                       onClick={() => onFocusCluster(cluster.c_id)}
                     >
                       <span className="truncate">{formatClusterLabel(cluster)}</span>
@@ -191,7 +191,7 @@ export function StandClusterPanel({
       <AlertDialog open={pendingDelete !== null} onOpenChange={open => { if (!open) setPendingDelete(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除机位类别？</AlertDialogTitle>
+            <AlertDialogTitle>删除机位组？</AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDelete
                 ? `删除 ${formatClusterLabel(pendingDelete)}，含 ${pendingDelete.stands.length} 条机位边。可撤销。`

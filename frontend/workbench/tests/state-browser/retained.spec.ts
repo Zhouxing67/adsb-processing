@@ -43,7 +43,7 @@ test('stand edits retain the updated excluded row without selection and refresh 
     for (const key of ['map-support', 'panel-support', 'list-support']) await expect(page.getByTestId(key)).toHaveText(value);
   };
   await counts('1');
-  await chooseMapSource(page, '航班', '表格投影');
+  await chooseMapSource(page, '航班', '跟随表格');
   await expect(page.getByTestId('retained-inspection-key')).toHaveText('A');
   externalRefresh = true;
   await page.getByRole('button', { name: '刷新航班列表', exact: true }).click();
@@ -74,7 +74,7 @@ test('stand edits retain the updated excluded row without selection and refresh 
   await expect(page.getByRole('row').nth(1)).toContainText('A');
   await counts('0');
   await page.getByRole('checkbox', { name: '选择本页航班', exact: true }).check();
-  await expect(page.getByText('已选 2 条', { exact: true })).toBeVisible();
+  await expect(page.getByText('已选 2 架次', { exact: true })).toBeVisible();
   await expect(row().getByRole('checkbox')).not.toBeChecked();
   // Editing back restores ordinary membership and checkbox behavior.
   await edit('009');

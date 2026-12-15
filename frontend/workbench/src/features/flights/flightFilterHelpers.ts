@@ -155,7 +155,7 @@ export function buildFlightFilterChips(
     });
     chips.push({
       id: 'clusters',
-      label: `机位类: ${labels.join(', ')}`,
+      label: `机位组: ${labels.join(', ')}`,
       clear: () => applyFilterPatch({ clusterIds: [] }),
     });
   }
@@ -181,7 +181,7 @@ export function buildFlightFilterChips(
     });
   }
   if (filters.invalidStand) {
-    chips.push({ id: 'invalidStand', label: '无效机位', clear: () => applyFilterPatch({ invalidStand: false }) });
+    chips.push({ id: 'invalidStand', label: '非图内或多值机位', clear: () => applyFilterPatch({ invalidStand: false }) });
   }
   return chips;
 }

@@ -73,7 +73,7 @@ export const MATCH_FAILURE_TYPE_LABELS: Record<string, string> = {
 export const ROUTE_STATUS_LABELS: Record<string, string> = {
   candidate: '待审校',
   verified: '已通过',
-  rejected: '已驳回',
+  rejected: '已拒绝',
   manual: '手动',
 };
 

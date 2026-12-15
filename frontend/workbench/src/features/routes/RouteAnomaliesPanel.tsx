@@ -32,8 +32,8 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
   const { loadRoutesBatch, ensureRoute } = useMapEntries();
   const [focusingId, setFocusingId] = useState<string | null>(null);
   const rejectMutation = useBatchUpdateRouteReview({
-    onSuccess: summary => showStatus(`已批量驳回 ${summary.updated_count} 条异常路径`),
-    errorMessage: '批量驳回失败',
+    onSuccess: summary => showStatus(`已批量拒绝 ${summary.updated_count} 条异常路径`),
+    errorMessage: '批量拒绝失败',
   });
   const rejecting = rejectMutation.isPending;
 
@@ -130,7 +130,7 @@ export function RouteAnomaliesPanel({ result, splitView, onClose }: RouteAnomali
           >
             <Ban className="h-3.5 w-3.5" />
             <span>
-              {rejectableIds.length === 0 ? '均已驳回' : `全部驳回（${rejectableIds.length}）`}
+              {rejectableIds.length === 0 ? '均已拒绝' : `全部拒绝（${rejectableIds.length}）`}
             </span>
           </Button>
         </ControlGroup></PanelSection>

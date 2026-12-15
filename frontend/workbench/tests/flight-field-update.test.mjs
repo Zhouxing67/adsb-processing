@@ -54,7 +54,7 @@ test('partial batches commit and refresh successful keys and expose only failed 
   } catch (error) { failure = error; }
   assert.ok(failure instanceof FlightFieldUpdateFailure);
   assert.deepEqual(failure.result.failedKeys, ['B']);
-  assert.match(failure.message, /已更新 1 条航班机位/);
+  assert.match(failure.message, /已更新 1 架次航班机位/);
   assert.deepEqual(events, [['batch', ['A', 'B']], ['commit', ['A']], ['remove-selection', ['A']], ['refresh', ['A']]]);
   definition.updateMany = async keys => { events.push(['retry', keys]); return { updated: keys.length, completedKeys: keys, invalidatedMatchKeys: keys, failedError: null }; };
   await executeFlightFieldUpdate(client, definition, { mode: 'batch', keys: failure.result.failedKeys, value: '010' });
@@ -324,7 +324,7 @@ test('executeODBackfill syncs committed chunks on partial failure and never mask
       1,
     ),
     error => {
-      assert.match(error.message, /已回填 1 班，保留匹配 0 班，待重新匹配 1 班/);
+      assert.match(error.message, /已回填 1 架次，保留匹配 0 架次，待重新匹配 1 架次/);
       assert.equal(error.cause?.message, 'chunk 2 failed');
       return true;
     },

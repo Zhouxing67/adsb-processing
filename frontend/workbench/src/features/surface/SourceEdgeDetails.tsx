@@ -56,10 +56,10 @@ export function SourceEdgeDetails({
             <dt className="text-muted-foreground">线路类型</dt>
             <dd className="m-0 text-foreground">{p.aeroway ?? '—'}</dd>
 
-            <dt className="text-muted-foreground">ref</dt>
+            <dt className="text-muted-foreground">编号</dt>
             <dd className="m-0 text-foreground">{p.ref ?? '—'}</dd>
 
-            <dt className="text-muted-foreground">name</dt>
+            <dt className="text-muted-foreground">名称</dt>
             <dd className="m-0 text-foreground">{p.name ?? '—'}</dd>
 
             <dt className="text-muted-foreground">OSM way ID</dt>

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test.beforeEach(async ({ page }) => { await page.goto('/tests/state-browser/ui-actions.html'); });
 
 test('labels distinguish result and archive; row actions share geometry and reveal on keyboard focus', async ({ page }) => {
-  await expect(page.getByTestId('actions')).toContainText('失败已驳回异常归档');
+  await expect(page.getByTestId('actions')).toContainText('失败已拒绝异常归档');
   const retry = page.getByRole('button', { name: '重新匹配', exact: true });
   await page.mouse.move(900, 600);
   await expect(retry).toHaveCSS('opacity', '0');

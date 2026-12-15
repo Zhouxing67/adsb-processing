@@ -66,7 +66,7 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
       standAssignActions.setBoxSelectActive(false);
       if (!keys.length) { showStatus('框选范围内无航班端点'); return; }
       standAssignActions.setScopedKeys(keys);
-      onOpenLeftRail(); showStatus(`已框选 ${keys.length} 条航班`);
+      onOpenLeftRail(); showStatus(`已框选 ${keys.length} 架次航班`);
     },
     onComparisonFlightClick: key => {
       routeInspectionActions.selectComparisonFlight(key);

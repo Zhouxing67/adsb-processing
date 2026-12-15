@@ -51,7 +51,7 @@ export function FlightConfirmDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>提交航班匹配</AlertDialogTitle>
           <AlertDialogDescription>
-            {`匹配 ${dialog?.keys.length ?? 0} 条航班。`}
+            {`匹配 ${dialog?.keys.length ?? 0} 架次航班。`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <Label className="inline-flex cursor-pointer items-center gap-2 text-xs font-normal text-foreground">
@@ -60,7 +60,7 @@ export function FlightConfirmDialog({
             checked={Boolean(dialog?.force)}
             onCheckedChange={checked => onForceChange(checked === true)}
           />
-          <span>重跑已匹配航班</span>
+          <span>重跑已成功航班</span>
         </Label>
         <AlertDialogFooter>
           <AlertDialogCancel>取消</AlertDialogCancel>

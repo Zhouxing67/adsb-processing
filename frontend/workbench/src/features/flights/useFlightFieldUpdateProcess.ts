@@ -23,7 +23,7 @@ export function useFlightFieldUpdateProcess<Value>(definition: FlightFieldUpdate
         if (result.refreshError) (options.onError ?? showError)('数据未变更，刷新失败');
         return;
       }
-      showStatus(options.successMessage?.(result, request) ?? `已更新 ${result.updated} 条航班${definition.label}`);
+      showStatus(options.successMessage?.(result, request) ?? `已更新 ${result.updated} 架次航班${definition.label}`);
       if (result.refreshError) (options.onError ?? showError)(`${definition.label}已保存，刷新失败，请刷新重试`);
     },
     onError: error => {

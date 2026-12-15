@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-export async function chooseMapSource(page: Page, kind: '航班' | '路径', source: '表格投影' | '手动维护') {
+export async function chooseMapSource(page: Page, kind: '航班' | '路径', source: '跟随表格' | '自选列表') {
   const tab = page.getByRole('tab', { name: kind });
   if (!await tab.isVisible()) await page.getByRole('button', { name: 'toggle test rail', exact: true }).click();
   await tab.click();

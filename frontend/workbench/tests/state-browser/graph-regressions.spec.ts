@@ -87,7 +87,7 @@ test('flight workflow neither renders nor requests unsupported diagnostics', asy
   await expect(page.locator('#root')).toBeAttached();
   // Wait for the React component to commit, including its disabled query observer.
   await page.waitForFunction(() => document.getElementById('root')?.getAttribute('data-ready') === 'true');
-  await expect(page.getByRole('heading', { name: '路径匹配诊断（130°）', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '路径匹配诊断 130°', exact: true })).toHaveCount(0);
   expect(requests).toBe(0);
 });
 

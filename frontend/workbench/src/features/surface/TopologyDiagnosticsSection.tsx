@@ -162,7 +162,7 @@ export function TopologyDiagnosticsSection({
 
   if (diagnosticsQuery.isError || !diagnosticsQuery.data) {
     return <section className="space-y-1.5 py-4">
-      <h3 className="m-0 text-xs font-semibold text-foreground">路径匹配诊断（130°）</h3>
+      <h3 className="m-0 text-xs font-semibold text-foreground">路径匹配诊断 130°</h3>
       {diagnosticsQuery.isError ? <Alert variant="destructive">
         <AlertDescription>{diagnosticsQuery.error instanceof Error ? diagnosticsQuery.error.message : '诊断读取失败'}</AlertDescription>
         <Button variant="outline" size="sm" onClick={() => void diagnosticsQuery.refetch()}>重试</Button>
@@ -187,7 +187,7 @@ export function TopologyDiagnosticsSection({
   return (
     <section className="space-y-1.5 py-4">
       <div className="flex items-center justify-between">
-        <h3 className="m-0 text-xs font-semibold text-foreground">路径匹配诊断（130°）</h3>
+        <h3 className="m-0 text-xs font-semibold text-foreground">路径匹配诊断 130°</h3>
         {diagnosticsQuery.isFetching && (
           <span className="text-[11px] text-muted-foreground">计算中…</span>
         )}
@@ -227,7 +227,7 @@ export function TopologyDiagnosticsSection({
               {totalSharp > 0 && (
                 <ChevronDown className={cn('h-3 w-3 transition-transform', openGroup !== 'sharp' && '-rotate-90')} />
               )}
-              受阻转角（&gt; 130°）
+              受阻转角 &gt; 130°
             </span>
             <span className={cn(totalSharp > 0 ? 'font-semibold text-destructive' : 'text-muted-foreground')}>
               {totalSharp}
@@ -354,7 +354,7 @@ export function TopologyDiagnosticsSection({
               {complexJunctions.length > 0 && (
                 <ChevronDown className={cn('h-3 w-3 transition-transform', openGroup !== 'complex' && '-rotate-90')} />
               )}
-              复杂路口（微环簇）
+              复杂路口
             </span>
             <span
               className={cn(

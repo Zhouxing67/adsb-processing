@@ -9,6 +9,7 @@ interface Options {
   fetchKeys(signal: AbortSignal): Promise<FilteredKeys>;
   selected: Set<string>;
   unitLabel: string;
+  measureWord?: string;
   revision?: number;
   refreshing?: boolean;
   scope?: string;
@@ -89,7 +90,8 @@ export function useFilteredSelection(options: Options) {
       });
       if (!live()) return;
       (checked ? snapshot.options.merge : snapshot.options.remove)(result.keys);
-      showStatus(checked ? `已选择当前筛选的 ${result.count} 条${snapshot.options.unitLabel}` : `已取消当前筛选的 ${result.count} 条${snapshot.options.unitLabel}`);
+      const measure = snapshot.options.measureWord ?? '条';
+      showStatus(checked ? `已选择当前筛选的 ${result.count} ${measure}${snapshot.options.unitLabel}` : `已取消当前筛选的 ${result.count} ${measure}${snapshot.options.unitLabel}`);
     } catch (error) {
       if (live()) snapshot.options.onError(`选择校验失败：${error instanceof Error ? error.message : '选择失败'}`);
     }

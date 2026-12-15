@@ -126,7 +126,7 @@ test('runway editors support inline, rail, batch, retry retention, shortcut bloc
   await page.getByRole('button', { name: '批量修改跑道' }).click();
   const batchDialog = page.getByRole('dialog', { name: '批量修改跑道' });
   await batchDialog.getByRole('radio', { name: '36R', exact: true }).click();
-  await expect(batchDialog).toContainText('将更新 2 条航班为 36R');
+  await expect(batchDialog).toContainText('2 架次');
   await batchDialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(batchDialog).toHaveCount(0);
 

@@ -196,7 +196,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                       tone="danger"
                       reveal={route.status === 'rejected' || current ? undefined : 'rail'}
                       disabled={tableInspection.savingReview}
-                      label={`驳回路径 ${entry.label}`}
+                      label={`拒绝路径 ${entry.label}`}
                       tooltip={shortcutHint('reject')}
                       onClick={() => void reviewRoute(routeId, 'rejected')}
                     >

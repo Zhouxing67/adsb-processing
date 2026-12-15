@@ -20,11 +20,11 @@ const fieldLabels: Record<string, string> = {
   aeroway: '类型',
   name: '名称',
   ref: '编号',
-  cluster_id: '机位类别',
+  cluster_id: '机位组',
   source_type: '来源',
   u: '起点',
   v: '终点',
-  key: 'Key',
+  key: '序号',
   geometry_length_m: '长度',
   validation_color: '验证颜色',
   degree: '连接数',
@@ -86,7 +86,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
     if (key === 'geometry_length_m' && value != null) return `${value} m`;
     if (key === 'source_type' && typeof value === 'string') return value.toUpperCase();
     if (key === 'cluster_id') {
-      if (typeof value !== 'number') return '未分类';
+      if (typeof value !== 'number') return '未归组';
       const found = standClusters.find(cluster => cluster.c_id === value);
       return found ? formatClusterLabel(found) : `#${value}`;
     }
@@ -102,7 +102,6 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
             <div key={key} className="grid grid-cols-[minmax(90px,40%)_minmax(0,1fr)] gap-2 py-1.5">
               <dt className="text-muted-foreground">
                 <span className="block">{fieldLabels[key] ?? key}</span>
-                {fieldLabels[key] && <small className="block text-[11px] text-muted-foreground/75">{key}</small>}
               </dt>
               <dd className="m-0 flex items-center gap-1.5 break-words text-foreground tabular-nums">
                 {key === 'validation_color' && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) && (
@@ -175,7 +174,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
             onClick={onBack}
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>返回{backLabel ? ` ${backLabel}` : '聚类列表'}</span>
+            <span>返回{backLabel ? ` ${backLabel}` : '机位组列表'}</span>
           </Button>
         </div>
       )}
@@ -188,17 +187,15 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
 
         {editing && workbenchState?.capabilities.can_edit_graph && isParkingEdge && (
           <section className="grid gap-3 border-t border-border py-4">
-            <h3 className="m-0 text-xs font-semibold text-foreground">机位类别</h3>
+            <h3 className="m-0 text-xs font-semibold text-foreground">机位组</h3>
             <div className="grid gap-1 text-xs text-muted-foreground">
-              <span className="flex items-baseline gap-1">
-                所属类别 <small className="text-[11px] text-muted-foreground/75">cluster_id</small>
-              </span>
+              <span>所属机位组</span>
               <Select value={effectiveClusterValue} onValueChange={setClusterIdValue}>
-                <SelectTrigger aria-label="所属类别" className="w-full">
+                <SelectTrigger aria-label="所属机位组" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__none__">（未分类）</SelectItem>
+                  <SelectItem value="__none__">未归组</SelectItem>
                   {standClusters.map(cluster => (
                     <SelectItem key={cluster.c_id} value={String(cluster.c_id)}>
                       {formatClusterLabel(cluster)}
@@ -208,7 +205,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
               </Select>
             </div>
             <Button variant="outline" disabled={graphBusy || clusterUnchanged} onClick={() => void saveCluster()}>
-              更新类别
+              更新机位组
             </Button>
           </section>
         )}
@@ -231,7 +228,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__empty__">（无）</SelectItem>
+                  <SelectItem value="__empty__">无</SelectItem>
                   {aerowayTypes.map(item => (
                     <SelectItem key={item} value={item}>
                       {item}

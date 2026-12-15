@@ -14,7 +14,6 @@
 .sheet-table [data-kind="sequence"] { width: var(--table-sequence-width); min-width: var(--table-sequence-width); }
 .sheet-table [data-kind="numeric"] { width: var(--table-number-width); min-width: var(--table-number-width); }
 .sheet-table [data-kind="time"] { width: var(--table-time-width); min-width: var(--table-time-width); }
-.sheet-table [data-kind="note"] { width: 100%; max-width: var(--table-note-width); }
 .sheet-table [data-kind="note"] .table-inline-edit { max-width: var(--table-note-width); }
 .sheet-table [data-sticky="start"] { position: sticky; left: 0; z-index: var(--table-sticky-layer); background: var(--state-item-bg, var(--background)); border-right: 1px solid var(--border); }
 .sheet-table th[data-sticky="start"] { z-index: var(--table-sticky-header-layer); background: var(--muted); }

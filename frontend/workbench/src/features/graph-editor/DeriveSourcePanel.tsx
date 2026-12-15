@@ -49,7 +49,7 @@ function actionLabel(endpoint: DeriveEndpointPreview): { text: string; tone: str
   if (endpoint.planned_node_id) {
     return { text: `新建节点 ${endpoint.planned_node_id}`, tone: 'text-accent-amber' };
   }
-  return { text: '新建人工节点', tone: 'text-accent-amber' };
+  return { text: '新建节点', tone: 'text-accent-amber' };
 }
 
 interface EndpointCardProps {

@@ -69,7 +69,7 @@ export async function executeFlightFieldUpdate<Value>(
   if (write.failedError !== null) {
     const reason = write.failedError instanceof Error ? write.failedError.message : `批量修改${definition.label}失败`;
     throw new FlightFieldUpdateFailure(result.updated > 0
-      ? `已更新 ${result.updated} 条航班${definition.label}，剩余批次失败：${reason}` : reason, result, write.failedError);
+      ? `已更新 ${result.updated} 架次航班${definition.label}，剩余批次失败：${reason}` : reason, result, write.failedError);
   }
   return result;
 }

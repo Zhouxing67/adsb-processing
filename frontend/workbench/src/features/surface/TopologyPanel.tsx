@@ -202,7 +202,7 @@ export function TopologyPanel({
     count: standClusters.length,
     cursor: Math.max(0, clusterReviewIndex),
     active: Boolean(topologyOpen && topology && clusterReviewIndex >= 0),
-    category: '机位聚类巡检',
+    category: '机位组巡检',
     onSelect: showClusterReview,
     onExit: () => {
       if (selectedFeature && detailsOpen) {
@@ -232,7 +232,7 @@ export function TopologyPanel({
   const anomalyRows: Array<{ key: AnomalyKey; label: string; items: AnomalyItem[] }> = [
     { key: 'isolated', label: '孤立节点', items: anomalyGroups.isolated },
     { key: 'parallel', label: '平行边组', items: anomalyGroups.parallel },
-    { key: 'deadend', label: '断头滑行道', items: anomalyGroups.deadend },
+    { key: 'deadend', label: '悬挂端点', items: anomalyGroups.deadend },
     ...(anomalyGroups.islands.length > 0
       ? [{ key: 'islands' as const, label: '离散孤岛', items: anomalyGroups.islands }]
       : []),
@@ -417,7 +417,7 @@ export function TopologyPanel({
                     {angleResults.map(item => (
                       <div key={item.sharedNodeId} className="space-y-0.5">
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-[11px] text-muted-foreground">转角（偏转）</span>
+                          <span className="text-[11px] text-muted-foreground">偏转角</span>
                           <strong className="text-sm font-semibold text-primary">{item.turnDegrees.toFixed(1)}°</strong>
                         </div>
                         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -433,7 +433,7 @@ export function TopologyPanel({
           </section>
 
           <SequentialReviewSection
-            title="逐机位聚类检查"
+            title="逐机位组检查"
             total={standClusters.length}
             currentIndex={clusterReviewIndex}
             currentLabel={

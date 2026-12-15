@@ -98,7 +98,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
       const result = await api.filteredFlights(selectionParams, signal);
       return { keys: result.flight_keys, count: result.count };
     },
-    selected: matchSelection, unitLabel: '航班',
+    selected: matchSelection, unitLabel: '航班', measureWord: '架次',
     revision: catalogueQuery.dataUpdatedAt, refreshing: catalogueQuery.isFetching || catalogueQuery.isError,
     scope: catalogue?.graph_id, clear: () => matchSelectionActions.setSelection([]),
     merge: matchSelectionActions.mergeSelection, remove: matchSelectionActions.removeSelection, onError: setError,
@@ -125,8 +125,8 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     if (!keys?.length) return;
     const res = await updateIssues({ mode, keys });
     if (res) showStatus(mode === 'add'
-      ? `异常归档完成：新增 ${res.inserted} 条，已存在 ${res.existing} 条`
-      : `已从异常归档移出 ${res.deleted} 条航班`);
+      ? `异常归档：新增 ${res.inserted} 架次，已存在 ${res.existing} 架次`
+      : `已从异常归档移出 ${res.deleted} 架次航班`);
   };
 
   const applyFilters = useCallback((nextFilters: FlightFilters) => {
@@ -168,6 +168,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
   const mapLoader = useMapBatchLoader<{ flight_key: string; label?: string }, MapFlightInput>({
     domain: 'flights',
     unitLabel: '航班',
+    measureWord: '架次',
     fetchBatch: loadFlightsBatch,
     batchSize: FLIGHT_BATCH_SIZE,
     onCommitAdd: entries => mapActions.addFlights({ entries: entries.filter(({ key }) => !useMapLayerStore.getState().flightsLayer.entries.has(key)) }),
@@ -183,7 +184,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     if (!pending.length) {
       if (matchSelection.size > 0) {
         mapActions.fitFlights({ preserveView: splitView });
-        showStatus(`所选 ${matchSelection.size} 条航班均已在地图中`);
+        showStatus(`所选 ${matchSelection.size} 架次航班均已在地图中`);
       }
       return;
     }

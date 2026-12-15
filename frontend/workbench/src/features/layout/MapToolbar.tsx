@@ -64,8 +64,8 @@ export function MapToolbar({
           active={zoomLocked}
           size="icon"
           aria-pressed={zoomLocked}
-          label={zoomLocked ? '解除缩放锁' : '锁定缩放'}
-          tooltip={zoomLocked ? '解锁缩放' : '锁定缩放'}
+          label={zoomLocked ? '解除定位缩放锁' : '锁定定位缩放'}
+          tooltip={zoomLocked ? '解除定位缩放锁' : '锁定定位缩放'}
           onClick={onToggleZoomLocked}
         >
           {zoomLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
@@ -78,8 +78,8 @@ export function MapToolbar({
             active={spreadRoutes}
             size="icon"
             aria-pressed={spreadRoutes}
-            label="路径分束"
-            tooltip={spreadRoutes ? '关闭路径分束' : '开启路径分束'}
+            label="共边分束与聚合"
+            tooltip={spreadRoutes ? '关闭共边分束与聚合' : '开启共边分束与聚合'}
             onClick={onToggleSpreadRoutes}
           >
             <GitFork className="h-4 w-4" />
@@ -128,7 +128,7 @@ export function MapToolbar({
                     checked={includeAnnotations}
                     onCheckedChange={checked => setIncludeAnnotations(checked === true)}
                   />
-                  <span>附带比例尺与图例</span>
+                  <span>{onToggleSpreadRoutes ? '附带比例尺与走廊图例' : '附带比例尺'}</span>
                 </Label>
               </div>
             </PopoverContent>

@@ -126,14 +126,14 @@ export function useDeriveSourceController() {
         const result = await requestPreview(sourceId, nextStart, endSpec);
         if (result) {
           setPickMode('end');
-          showStatus('已设置起点。请点击来源线设置终点，或直接确认');
+          showStatus('已设起点，点击来源线设终点');
         }
       } else if (pickMode === 'end') {
         const nextEnd: DeriveEndpointSpec = { longitude, latitude, create_new_node: false };
         const result = await requestPreview(sourceId, startSpec, nextEnd);
         if (result) {
           setPickMode('start');
-          showStatus('已设置终点。请在右侧面板检查并确认构造');
+          showStatus('已设终点');
         }
       }
     },

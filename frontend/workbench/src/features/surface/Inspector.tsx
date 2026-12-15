@@ -70,7 +70,7 @@ export function Inspector({
         },
         { label: '最大分量', value: topology.largest_component.toLocaleString(), warn: false },
         { label: '度为 1', value: topology.dangling_count.toLocaleString(), warn: false },
-        { label: '机位类', value: standClusters.length.toLocaleString(), warn: false },
+        { label: '机位组', value: standClusters.length.toLocaleString(), warn: false },
       ]
     : [];
 
@@ -187,7 +187,7 @@ export function Inspector({
                   <i className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[3px] bg-accent-amber font-mono text-[11px] leading-none font-bold not-italic text-primary-foreground">
                     R
                   </i>
-                  <span>跑道接口</span>
+                  <span>跑道口</span>
                 </span>
                 <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                   {partition.runwayInterfaceNodes.length}
@@ -219,7 +219,7 @@ export function Inspector({
                   checked={layers.colorByCluster}
                   onCheckedChange={checked => onLayers({ ...layers, colorByCluster: checked === true })}
                 />
-                <span>按类别着色</span>
+                <span>按机位组着色</span>
               </Label>
 
               <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">

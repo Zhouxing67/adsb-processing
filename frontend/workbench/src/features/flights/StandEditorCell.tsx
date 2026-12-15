@@ -52,7 +52,7 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
               ? 'stand-edit-trigger'
               : 'stand-edit-trigger text-muted-foreground hover:text-foreground'
           }
-          title="编辑机位"
+          title="修改机位"
         >
           {item.stand_position || '选择机位'}
         </InlineEditTrigger>
@@ -64,7 +64,7 @@ export function StandEditorCell({ item, standOptions, onSave }: StandEditorCellP
           className="w-64 space-y-3 "
         >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-foreground">编辑机位</span>
+          <span className="text-xs font-semibold text-foreground">修改机位</span>
           <Button variant="outline" size="xs" onClick={() => toggleRecommendations()}>
             {showRecommendations ? '返回机位搜索' : '推荐机位'}
           </Button>

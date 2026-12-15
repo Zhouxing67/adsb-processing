@@ -9,6 +9,7 @@ const BULK_MAP_CONFIRM_THRESHOLD = 50;
 export interface PendingBulkMapConfirm {
   count: number;
   unitLabel: string;
+  measureWord: string;
   onConfirm(): void;
 }
 
@@ -17,6 +18,7 @@ type MapBatchCommit<T> = (entries: Array<{ key: string; value: T }>) => void;
 interface UseMapBatchLoaderOptions<TItem, TEntry> {
   domain: 'flights' | 'routes';
   unitLabel: string;
+  measureWord?: string;
   batchSize?: number;
   fetchBatch(items: TItem[], signal: AbortSignal): Promise<Array<{ key: string; value: TEntry }>>;
   onCommitAdd(entries: Array<{ key: string; value: TEntry }>): void;
@@ -26,6 +28,7 @@ interface UseMapBatchLoaderOptions<TItem, TEntry> {
 export function useMapBatchLoader<TItem, TEntry>({
   domain,
   unitLabel,
+  measureWord = '条',
   batchSize,
   fetchBatch,
   onCommitAdd,
@@ -89,13 +92,13 @@ export function useMapBatchLoader<TItem, TEntry>({
         if (!stillValid() || signal.aborted) return;
         if (entries.length === 0) {
           if (failed > 0) {
-            showError(`批量加载${unitLabel}失败（${failed} 条失败）`);
+            showError(`批量加载${unitLabel}失败（${failed} ${measureWord}失败）`);
           }
           return;
         }
         (commit ?? callbacks.onCommitAdd)(entries);
-        const suffix = failed > 0 ? `（${failed} 条加载失败）` : '';
-        showStatus(`已将 ${entries.length} 条${unitLabel}批量加入地图${suffix}`);
+        const suffix = failed > 0 ? `（${failed} ${measureWord}加载失败）` : '';
+        showStatus(`已将 ${entries.length} ${measureWord}${unitLabel}批量加入地图${suffix}`);
       } finally {
         if (abortRef.current === controller) {
           abortRef.current = null;
@@ -108,7 +111,7 @@ export function useMapBatchLoader<TItem, TEntry>({
         }
       }
     },
-    [domain, unitLabel, batchSize],
+    [domain, unitLabel, measureWord, batchSize],
   );
 
   const addItems = useCallback(
@@ -118,6 +121,7 @@ export function useMapBatchLoader<TItem, TEntry>({
         setConfirmDialog({
           count: items.length,
           unitLabel,
+          measureWord,
           onConfirm: () => {
             setConfirmDialog(null);
             void runBatch(items, commit);
@@ -127,7 +131,7 @@ export function useMapBatchLoader<TItem, TEntry>({
       }
       void runBatch(items, commit);
     },
-    [unitLabel, runBatch],
+    [unitLabel, measureWord, runBatch],
   );
 
   const cancel = useCallback(() => {

@@ -62,7 +62,7 @@ export function RouteCoveragePanel({
         {
           label: '机位覆盖',
           value: `${coverage.effective_covered_stands} / ${coverage.total_stands}`,
-          sub: `${coverage.clustered_stands} 个机位已归入 ${coverage.cluster_count} 类`,
+          sub: `${coverage.clustered_stands} 个机位已归入 ${coverage.cluster_count} 组`,
           tone: 'text-accent-teal',
         },
         {
@@ -246,7 +246,7 @@ export function RouteCoveragePanel({
                           )}
                         />
                       )}
-                      未归类未覆盖机位
+                      未覆盖独立机位
                     </span>
                     <span
                       className={cn(

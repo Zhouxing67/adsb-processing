@@ -8,7 +8,7 @@ test('flight catalogue, selection, matching, detail and map are React-owned', as
   await page.getByRole('button', { name: '过滤', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
   await page.locator('.sheet-table tbody [role="checkbox"]').first().click();
-  await expect(page.getByText('已选 1 条')).toBeVisible();
+  await expect(page.getByText('已选 1 架次')).toBeVisible();
   await page.getByRole('button', { name: '匹配所选航班', exact: true }).click();
   await page.getByRole('button', { name: '确认提交', exact: true }).click();
   await expect(page.getByRole('button', { name: '匹配所选航班', exact: true })).toBeEnabled({ timeout: 20_000 });
@@ -127,12 +127,14 @@ test('route interface filter searches and selects multiple IDs', async ({ page }
   await expect(page.getByRole('checkbox', { name: '34', exact: true })).toHaveCount(0);
   await page.getByRole('checkbox', { name: '12', exact: true }).click();
   await search.fill('56');
+  await page.getByRole('checkbox', { name: '56', exact: true }).click();
+  await page.keyboard.press('Escape');
   const filtered = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname === '/api/routes'
       && url.searchParams.getAll('runway_interface_nodes').join(',') === '12,56';
   });
-  await page.getByRole('checkbox', { name: '56', exact: true }).click();
+  await page.getByRole('button', { name: '过滤', exact: true }).click();
   await filtered;
 });
 
@@ -239,7 +241,7 @@ test('all filtered flights can be displayed without a ten-flight cap', async ({ 
     release();
   }
   await selectAll.click();
-  await expect(page.getByText('已选 23 条')).toBeVisible();
+  await expect(page.getByText('已选 23 架次')).toBeVisible();
   await page.getByRole('button', { name: '所选加入地图', exact: true }).click();
   await expect(page.locator('.map-selection .selected-chip')).toHaveCount(23);
   // Only the current flight loads observations for direct map editing.
@@ -262,7 +264,7 @@ test('cross-page select all excludes flights outside the filter', async ({ page 
   await page.getByRole('button', { name: '过滤', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
   await page.locator('.sheet-table tbody [role="checkbox"]').first().click();
-  await expect(page.getByText('已选 1 条')).toBeVisible();
+  await expect(page.getByText('已选 1 架次')).toBeVisible();
 
   // Switch filter to F0 (10 matching flights, 5 per page) and select page 1
   await page.getByPlaceholder('航班号 / ID').fill('F0');
@@ -297,10 +299,10 @@ test('cross-page select all excludes flights outside the filter', async ({ page 
   await expect(page.getByRole('button', { name: '上一页', exact: true })).toBeEnabled();
   releaseSelection();
   // Paging replaces the validation snapshot; its late select-all result must not merge stale keys.
-  await expect(page.getByText('已选 5 条')).toBeVisible();
+  await expect(page.getByText('已选 5 架次')).toBeVisible();
   await expect(selectAll).not.toBeChecked();
   await selectAll.click();
-  await expect(page.getByText('已选 10 条')).toBeVisible();
+  await expect(page.getByText('已选 10 架次')).toBeVisible();
   await expect(selectAll).toBeChecked();
 });
 
@@ -311,7 +313,7 @@ test('selection and map display survive paging and filters survive reload', asyn
   await page.getByRole('button', { name: '下一页', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(3);
   await page.locator('.sheet-table tbody [role="checkbox"]').first().click();
-  await expect(page.getByText('已选 2 条')).toBeVisible();
+  await expect(page.getByText('已选 2 架次')).toBeVisible();
   await page.getByRole('button', { name: '所选加入地图', exact: true }).click();
   await expect(page.locator('.map-selection .selected-chip')).toHaveCount(2);
   await page.reload();
@@ -437,7 +439,7 @@ test('clicking a flight on map highlights sidebar item, switches left rail tabs,
   await page.getByRole('button', { name: '加入地图', exact: true }).first().click();
   await page.getByRole('button', { name: '地图', exact: true }).click();
   await page.getByRole('tab', { name: '图层' }).click();
-  await page.getByRole('checkbox', { name: '仅显示当前分类' }).uncheck();
+  await page.getByRole('checkbox', { name: '仅显示当前页签轨迹/路径' }).uncheck();
   await page.getByRole('tab', { name: '路径' }).click();
   await expect(page.getByText('尚无地图展示路径')).toBeVisible();
   const mapEl = page.locator('#map[data-map-engine="deckgl"]');
@@ -465,10 +467,10 @@ test('OD bulk backfill confirms field-specific evidence before submitting', asyn
   await page.getByRole('checkbox', { name: '选择航班 F00', exact: true }).click();
   await page.getByRole('button', { name: '批量回填', exact: true }).click();
   await page.getByRole('button', { name: '批量回填跑道', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('所选 1 班，将回填 1 班，其中 1 班原匹配将失效。');
+  await expect(page.getByRole('alertdialog')).toContainText('所选 1 架次，将回填 1 架次，其中 1 架次原匹配将失效。');
   expect(reviewed).toBeNull();
   await page.getByRole('button', { name: '确认回填' }).click();
-  await expect(page.getByText('已回填 1 班，保留匹配 0 班，待重新匹配 1 班')).toBeVisible();
+  await expect(page.getByText('已回填 1 架次，保留匹配 0 架次，待重新匹配 1 架次')).toBeVisible();
   expect(reviewed).toEqual({
     field: 'runway',
     targets: [{ flight_key: 'arrival:F00', token: 'snapshot' }],
@@ -727,7 +729,7 @@ test('flight workflow browses the surface without exposing graph editing command
   });
   await page.goto('/');
   await page.getByRole('button', { name: '搜索', exact: true }).click();
-  await page.getByPlaceholder('节点 ID 或完整边 ID').fill('1');
+  await page.getByPlaceholder('节点 ID 或边 ID').fill('1');
   await page.getByRole('button', { name: '选中', exact: true }).click();
   await expect(page.locator('.details')).toBeVisible();
   await expect(page.getByRole('button', { name: '编辑图', exact: true })).toHaveCount(0);
@@ -786,7 +788,7 @@ test('stand locate reveals the map from a flight-route split and consumes the ne
   await expect(page.getByTestId('workspace-split-handle')).toBeVisible();
   await expect(map).toHaveCount(0);
   await page.getByRole('button', { name: '覆盖率', exact: true }).click();
-  await page.getByRole('button', { name: /未归类未覆盖机位/ }).click();
+  await page.getByRole('button', { name: /未覆盖独立机位/ }).click();
   await page.locator('.right-rail').getByRole('button', { name: 'A01', exact: true }).click();
   await expect(map).toBeVisible();
   await expect(map).not.toHaveAttribute('data-camera', cameraBefore!);

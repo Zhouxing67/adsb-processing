@@ -54,10 +54,10 @@ test('map floating surface uses shared elevation and keeps toggle and export act
   const search = toolbar.getByRole('button', { name: '搜索', exact: true });
   await search.click();
   await expect(search).toHaveAttribute('data-active', 'true');
-  await toolbar.getByRole('button', { name: '锁定缩放', exact: true }).click();
-  const locked = toolbar.getByRole('button', { name: '解除缩放锁', exact: true });
+  await toolbar.getByRole('button', { name: '锁定定位缩放', exact: true }).click();
+  const locked = toolbar.getByRole('button', { name: '解除定位缩放锁', exact: true });
   await expect(locked).toHaveAttribute('aria-pressed', 'true');
-  const spread = toolbar.getByRole('button', { name: '路径分束', exact: true });
+  const spread = toolbar.getByRole('button', { name: '共边分束与聚合', exact: true });
   await spread.click();
   await expect(spread).toHaveAttribute('aria-pressed', 'false');
   await toolbar.getByRole('button', { name: '导出图片', exact: true }).click();
@@ -103,8 +103,8 @@ test('checkboxes and radios share flat focus and disabled tokens while retaining
 test('inspection choices and rail actions use shared states and respond to inline sizing', async ({ page }) => {
   await page.goto('/tests/state-browser/ui-controls.html');
   const group = page.getByRole('group', { name: 'Inspection source' });
-  const table = group.getByRole('button', { name: '表格投影' });
-  const manual = group.getByRole('button', { name: '手动维护' });
+  const table = group.getByRole('button', { name: '跟随表格' });
+  const manual = group.getByRole('button', { name: '自选列表' });
   await expect(table).toHaveAttribute('aria-pressed', 'true');
   await expect(table).toHaveCSS('background-color', 'rgb(29, 95, 167)');
   await manual.click();

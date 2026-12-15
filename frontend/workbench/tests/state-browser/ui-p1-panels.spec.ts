@@ -13,13 +13,13 @@ test('real supporting panels share header, section and control geometry without 
     await expect(page.getByTestId(id).locator('.workbench-metric-grid')).toHaveCSS('gap', '8px');
   }
   const anomaly = page.getByTestId('anomalies');
-  const reject = anomaly.getByRole('button', { name: '全部驳回（1）', exact: true });
+  const reject = anomaly.getByRole('button', { name: '全部拒绝（1）', exact: true });
   await expect(reject).toHaveCSS('height', '28px');
   await expect(reject).toBeEnabled();
   await expect(reject).toHaveCSS('box-shadow', 'none');
   await expect(anomaly.locator('h2').locator('..').locator('svg')).toHaveCSS('color', 'rgb(200, 100, 40)');
   const coverage = page.getByTestId('coverage');
-  await coverage.getByRole('button', { name: /未归类未覆盖机位/ }).click();
+  await coverage.getByRole('button', { name: /未覆盖独立机位/ }).click();
   await coverage.getByRole('button', { name: '001', exact: true }).click();
   await expect(page.getByTestId('focused')).toHaveText('001');
   await coverage.getByRole('button', { name: '关闭覆盖率概览', exact: true }).click();

@@ -75,7 +75,7 @@ export function RouteBulkBar({
       <ControlGroup spacing="groups">
         <Label className="inline-flex cursor-pointer items-center gap-1.5 font-normal text-foreground">
           <Checkbox
-            aria-label="选择本页可叠加路径"
+            aria-label="选择本页路径"
             disabled={selectablePageCount === 0}
             checked={selectablePageCount > 0 && allPageSelected}
             onCheckedChange={onTogglePage}
@@ -157,11 +157,9 @@ export function RouteBulkBar({
           </PopoverTrigger>
           {reviewOpen && (
             <PopoverContent align="end" className="w-60 space-y-3 ">
-              <div>
-                <div className="text-xs font-semibold text-foreground">批量编辑路径</div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                  将对已选 {selectedCount} 条路径生效
-                </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">批量编辑路径</span>
+                <span className="text-[11px] text-muted-foreground tabular-nums">{selectedCount} 条</span>
               </div>
               <RouteStatusRadioGroup value={draftStatus} onValueChange={setDraftStatus} allowKeep disabled={batchSavingReview} />
               <Select value={noteMode} onValueChange={setNoteMode} disabled={batchSavingReview}>
@@ -205,7 +203,7 @@ export function RouteBulkBar({
           variant="outline"
           size="sm"
           disabled={selectionBlocked || !selectedCount || Boolean(addingProgress) || detectingAnomalies}
-          title="检测闭合环路"
+          title="检测环路与异常折返"
           onClick={onDetectSelectedAnomalies}
         >
           <ShieldAlert className="h-3.5 w-3.5" />

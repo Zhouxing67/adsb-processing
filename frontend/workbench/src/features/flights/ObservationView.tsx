@@ -52,7 +52,7 @@ function formatObservationCell(column: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
   const key = column.toLowerCase();
   if (key.includes('time') && typeof value === 'string') {
-    return value.replace('T', ' ').replace(/(?:Z|[+-]\d{2}:\d{2})$/, ' UTC');
+    return value.replace('T', ' ').replace(/(?:Z|[+-]00:00)$/, ' UTC');
   }
   if (typeof value === 'number' && Number.isFinite(value)) {
     if (key === 'longitude' || key === 'latitude') {

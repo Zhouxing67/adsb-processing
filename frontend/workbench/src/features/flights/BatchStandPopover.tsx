@@ -56,14 +56,14 @@ export function BatchStandPopover({
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm" disabled={disabled || !selectedCount}>
           <Pencil className="h-3.5 w-3.5" />
-          <span>批量改机位</span>
+          <span>批量修改机位</span>
         </Button>
       </PopoverTrigger>
       {open && (
         <PopoverContent role="dialog" aria-label="批量修改机位" className="w-64 space-y-3 ">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-foreground">批量改机位</span>
-            <span className="text-[11px] text-muted-foreground tabular-nums">{selectedCount} 条</span>
+            <span className="text-xs font-semibold text-foreground">批量修改机位</span>
+            <span className="text-[11px] text-muted-foreground tabular-nums">{selectedCount} 架次</span>
           </div>
           <Input
             type="search"

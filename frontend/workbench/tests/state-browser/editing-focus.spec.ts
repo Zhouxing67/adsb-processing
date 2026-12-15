@@ -16,8 +16,8 @@ test('stand editing focuses search on open and on return from recommendations', 
 
 test('renaming selects the existing name and IME Enter never submits edits', async ({ page }) => {
   await page.goto('/tests/state-browser/editing-focus.html');
-  await page.getByRole('button', { name: '重命名类别 #1' }).click();
-  const rename = page.getByRole('textbox', { name: '编辑类别 #1 名称' });
+  await page.getByRole('button', { name: '重命名机位组 #1' }).click();
+  const rename = page.getByRole('textbox', { name: '编辑机位组 #1 名称' });
   await expect(rename).toBeFocused();
   expect(await rename.evaluate(input => (input as HTMLInputElement).selectionEnd! - (input as HTMLInputElement).selectionStart!)).toBe('原名称'.length);
   await rename.fill('新名称');
