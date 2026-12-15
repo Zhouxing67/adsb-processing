@@ -206,7 +206,14 @@ def test_update_runway_respects_movement_direction_and_preserves_other_fields() 
         assert dep_row["org_runway"] == "19"
         assert dep_row["dst_runway"] == "36L"
         assert dep_row["stand"] == "009"
-        assert dep_row["od_review"] == {"stand": {"action": "accepted", "value": "009"}}
+        assert dep_row["od_review"]["stand"] == {"action": "accepted", "value": "009"}  # type: ignore[index]
+        dep_runway_rev = dep_row["od_review"]["runway"]  # type: ignore[index]
+        assert dep_runway_rev["original_value"] == "01"
+        assert dep_runway_rev["previous_value"] == "01"
+        assert dep_runway_rev["original_conflicts"] == ["01", "19"]
+        assert dep_runway_rev["source"] == "manual"
+        assert dep_runway_rev["legacy"] == {"action": "rejected", "value": "19"}
+        assert datetime.fromisoformat(dep_runway_rev["updated_at"]).tzinfo is not None
         assert "org_runway" not in dep_row["conflict_fields"]  # type: ignore[operator]
         assert dep_row["conflict_fields"]["dst_runway"] == ["18L", "36R"]  # type: ignore[index]
         assert dep_row["conflict_fields"]["dep_stand_position"] == ["009", "010"]  # type: ignore[index]
@@ -220,7 +227,14 @@ def test_update_runway_respects_movement_direction_and_preserves_other_fields() 
         assert arr_row["dst_runway"] == "36R"
         assert arr_row["org_runway"] == "02R"
         assert arr_row["stand"] == "009"
-        assert arr_row["od_review"] == {"stand": {"action": "accepted", "value": "009"}}
+        assert arr_row["od_review"]["stand"] == {"action": "accepted", "value": "009"}  # type: ignore[index]
+        arr_runway_rev = arr_row["od_review"]["runway"]  # type: ignore[index]
+        assert arr_runway_rev["original_value"] == "18L"
+        assert arr_runway_rev["previous_value"] == "18L"
+        assert arr_runway_rev["original_conflicts"] == ["18L", "36R"]
+        assert arr_runway_rev["source"] == "manual"
+        assert arr_runway_rev["legacy"] == {"action": "rejected", "value": "19"}
+        assert datetime.fromisoformat(arr_runway_rev["updated_at"]).tzinfo is not None
         assert "dst_runway" not in arr_row["conflict_fields"]  # type: ignore[operator]
         assert arr_row["conflict_fields"]["org_runway"] == ["01", "19"]  # type: ignore[index]
         assert arr_row["conflict_fields"]["arr_stand_position"] == ["009", "010"]  # type: ignore[index]
