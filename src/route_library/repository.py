@@ -17,6 +17,7 @@ from sqlalchemy import (
     func,
     or_,
     select,
+    text,
     update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
@@ -272,6 +273,9 @@ class RouteLibraryRepository:
         deduped = list(
             {(item.movement, item.flight_id): item for item in flight_matches}.values()
         )
+        # A generic plan can estimate unnest at 10 rows and scan the entire
+        # batch for each newly inserted route before statistics catch up.
+        session.execute(text("SET LOCAL plan_cache_mode = force_custom_plan"))
         for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
             chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
             unnest = (
@@ -291,6 +295,7 @@ class RouteLibraryRepository:
                     _MR.graph_id == RouteLibraryRow.graph_id,
                     _MR.movement == unnest.c.movement,
                     _MR.flight_id == unnest.c.flight_id,
+                    _MR.route_id.is_distinct_from(unnest.c.route_id),
                 )
             )
 

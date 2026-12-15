@@ -22,6 +22,7 @@ from match_pipeline import import_routes_from_match_results
 from path_map import DirectedEdge, Path, PathGraphMismatch
 from route_library import (
     RouteEntry,
+    RouteFlightMatch,
     RouteLibraryRepository,
     RouteSource,
     RouteStatus,
@@ -536,6 +537,27 @@ def test_route_entry_resolve_accepts_precomputed_graph_id_without_rehashing(
 
     with pytest.raises(PathGraphMismatch):
         entry.resolve(airport_graph, actual_graph_id="sha256:different")
+
+
+def test_route_binding_uses_transaction_local_custom_plan_before_batches(monkeypatch):
+    from unittest.mock import Mock
+
+    from sqlalchemy.orm import Session
+
+    monkeypatch.setattr("route_library.repository.BATCH_INSERT_SIZE", 1)
+    session = Mock(spec=Session)
+    routes = RouteLibraryRepository(Mock())
+    routes._bind_flight_matches(session, [])
+    session.execute.assert_not_called()
+    routes._bind_flight_matches(
+        session, [RouteFlightMatch("route", "departure", str(i)) for i in range(12)]
+    )
+    statements = [str(call.args[0]) for call in session.execute.call_args_list]
+    assert statements[0] == "SET LOCAL plan_cache_mode = force_custom_plan"
+    assert len(statements) == 13
+    for stmt in statements[1:]:
+        assert stmt.startswith("UPDATE ")
+        assert "IS DISTINCT FROM" in stmt
 
 
 def test_flight_count_is_idempotent_after_incremental_import(tmp_path):
