@@ -24,7 +24,7 @@ export interface FlightFilters {
   invalidStand: boolean;
 }
 
-export type FlightSortColumn = 'point_count' | 'start_time';
+export type FlightSortColumn = 'flight_number' | 'stand' | 'runway' | 'point_count' | 'start_time';
 
 export const defaultFlightFilters: FlightFilters = {
   query: '',

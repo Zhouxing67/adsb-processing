@@ -11,8 +11,22 @@ import { SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
 
 export type FlightCatalogueSortColumn = NonNullable<FlightCatalogueQuery['sort_by']>;
 const SORT_LABELS = {
-  point_count: '观测点', effective_point_count: '有效点', start_time: '开始时间',
+  flight_number: '航班号',
+  stand: '机位',
+  runway: '跑道',
+  point_count: '观测点',
+  effective_point_count: '有效点',
+  start_time: '开始时间',
 } satisfies Record<FlightCatalogueSortColumn, string>;
+
+const SORT_KINDS = {
+  flight_number: 'identifier',
+  stand: 'identifier',
+  runway: 'identifier',
+  point_count: 'numeric',
+  effective_point_count: 'numeric',
+  start_time: 'time',
+} as const satisfies Record<FlightCatalogueSortColumn, 'identifier' | 'numeric' | 'time'>;
 
 export function FlightCatalogueSortHead({ column, active, direction, disabled, onToggle }: {
   column: FlightCatalogueSortColumn;
@@ -21,7 +35,7 @@ export function FlightCatalogueSortHead({ column, active, direction, disabled, o
   disabled?: boolean;
   onToggle(): void;
 }) {
-  return <SortableTableHead kind={column === 'start_time' ? 'time' : 'numeric'}
+  return <SortableTableHead kind={SORT_KINDS[column]}
     label={SORT_LABELS[column]} active={active} direction={direction}
     disabled={disabled} onToggle={onToggle} />;
 }

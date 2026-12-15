@@ -122,10 +122,28 @@ export const FlightPanel = memo(function FlightPanel({
                   onCheckedChange={toggleSelectPage}
                 />
               </TableHead>
-              <TableHead>航班</TableHead>
+              <FlightCatalogueSortHead
+                column="flight_number"
+                active={sort.sortBy === 'flight_number'}
+                direction={sort.sortDir}
+                disabled={loading}
+                onToggle={() => toggleSort('flight_number')}
+              />
               <TableHead>进出港</TableHead>
-              <TableHead kind="identifier">机位</TableHead>
-              <TableHead kind="identifier">跑道</TableHead>
+              <FlightCatalogueSortHead
+                column="stand"
+                active={sort.sortBy === 'stand'}
+                direction={sort.sortDir}
+                disabled={loading}
+                onToggle={() => toggleSort('stand')}
+              />
+              <FlightCatalogueSortHead
+                column="runway"
+                active={sort.sortBy === 'runway'}
+                direction={sort.sortDir}
+                disabled={loading}
+                onToggle={() => toggleSort('runway')}
+              />
               <TableHead>状态</TableHead>
               <FlightCatalogueSortHead
                 column="point_count"

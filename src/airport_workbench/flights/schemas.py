@@ -37,6 +37,8 @@ class ODBackfillRequest(ApiModel):
 
 class ODBackfillResult(ApiModel):
     updated: int
+    preserved: int
+    invalidated: int
     skipped: int
 
 
@@ -79,7 +81,14 @@ class FlightFilterRequest(ApiModel):
         return normalize_code_list(values)
 
 
-FlightSortBy = Literal["point_count", "effective_point_count", "start_time"]
+FlightSortBy = Literal[
+    "flight_number",
+    "stand",
+    "runway",
+    "point_count",
+    "effective_point_count",
+    "start_time",
+]
 
 
 class FlightCatalogueRequest(FlightFilterRequest):

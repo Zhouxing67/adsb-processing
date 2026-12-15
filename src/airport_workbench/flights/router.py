@@ -95,8 +95,13 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
         tokens = {target.flight_key: target.token for target in body.targets}
         if len(tokens) != len(body.targets):
             raise HTTPException(422, "不能重复提交航班")
-        updated = flight_workbench.backfill(tokens, body.field)
-        return ODBackfillResult(updated=updated, skipped=len(tokens) - updated)
+        outcome = flight_workbench.backfill(tokens, body.field)
+        return ODBackfillResult(
+            updated=outcome.updated,
+            preserved=outcome.preserved,
+            invalidated=outcome.invalidated,
+            skipped=len(tokens) - outcome.updated,
+        )
 
     @router.get("/api/flights")
     def flights_catalogue(

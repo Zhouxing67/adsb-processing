@@ -85,13 +85,19 @@ export function flightODOptions(key: string) {
   });
 }
 
-/** Synchronize cached geometries, details, and catalogues after flight field mutations. */
-export async function invalidateAfterFlightFieldUpdate(queryClient: QueryClient, flightKeys: string[]) {
+/** Synchronize cached geometries, details, routes, and catalogues after flight OD/field mutations. */
+export async function invalidateAfterFlightFieldUpdate(
+  queryClient: QueryClient,
+  flightKeys: string[],
+  options?: { invalidatedMatchKeys?: string[] },
+) {
   if (!flightKeys.length) return;
-  invalidateCachedFlightMatches(queryClient, flightKeys);
+  const matchKeys = options?.invalidatedMatchKeys ?? flightKeys;
+  if (matchKeys.length) invalidateCachedFlightMatches(queryClient, matchKeys);
   const invalidations = [
     queryClient.invalidateQueries({ queryKey: flightQueryKeys.od() }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }, { throwOnError: true }),
+    queryClient.invalidateQueries({ queryKey: routeQueryKeys.coverage() }, { throwOnError: true }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.anomalies() }, { throwOnError: true }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.geometries() }, { throwOnError: true }),
     queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }, { throwOnError: true }),

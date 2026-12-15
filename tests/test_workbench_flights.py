@@ -514,6 +514,8 @@ def test_legacy_decode_is_unmatched_until_standard_match():
 
 
 def test_failed_match_and_backfill_http_round_trip():
+    import time
+
     from fastapi import FastAPI
     from test_path_map import make_flight, straight_od_graph
 
@@ -538,7 +540,10 @@ def test_failed_match_and_backfill_http_round_trip():
             assert response.status_code == 422
             response = client.post("/api/matches", json=keys)
             assert response.json()["queued_count"] == 1
-            wb.match_tasks.executor.shutdown(wait=True)
+            for _ in range(100):
+                if client.get("/api/matches").json()["progress"]["complete"]:
+                    break
+                time.sleep(0.02)
             geometry = client.get(f"/api/flights/{key}/geometry").json()
             assert geometry["match"]["status"] == "failed"
             assert not geometry["match"]["has_path"]
@@ -560,11 +565,21 @@ def test_failed_match_and_backfill_http_round_trip():
             assert "stand" not in record.diagnostics and "runways" not in record.diagnostics
             target = {"flight_key": key, "token": snapshot["token"]}
             request = {"field": "stand", "targets": [target]}
-            assert client.post(url, json=request).json() == {"updated": 1, "skipped": 0}
-            assert client.post(url, json=request).json() == {"updated": 0, "skipped": 1}
+            assert client.post(url, json=request).json() == {
+                "updated": 1, "preserved": 0, "invalidated": 1, "skipped": 0,
+            }
+            assert client.post(url, json=request).json() == {
+                "updated": 0, "preserved": 0, "invalidated": 0, "skipped": 1,
+            }
             fresh, = client.post(url + "/preview", json=keys).json()
             assert fresh["stand"] == "009" and fresh["runway"] == "99"
-            assert client.get(f"/api/flights/{key}/geometry").json()["path"] == geometry["path"]
+            assert fresh["match_updated_at"] is None
+            assert wb.filtered_keys(FlightFilter(status="unmatched"))["flight_keys"] == [key]
+            assert "F1" not in repo.existing_flight_ids(wb.match_tasks.graph_id, "departure")
+            rematch = client.post("/api/matches", json=keys).json()
+            assert rematch["queued_count"] == 1
+            wb.match_tasks.executor.shutdown(wait=True)
+            assert client.get(f"/api/flights/{key}/geometry").json()["path"] is None
     finally:
         wb.close()
 
@@ -581,54 +596,86 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
     graph = wb.match_tasks.graph_id
     try:
         with wb.flight_database.postgres.session(write=True) as session:
-            session.execute(text("UPDATE public.flights SET stand='wrong', org_runway='01', "
-                                 "dst_runway='19'"))
+            session.execute(
+                text(
+                    "UPDATE public.flights SET stand = CASE flight_id "
+                    "WHEN 'D' THEN NULL WHEN 'B' THEN NULL ELSE 'wrong' END, "
+                    "org_runway = '01', dst_runway = CASE flight_id "
+                    "WHEN 'B' THEN '01' ELSE '19' END"
+                )
+            )
         repo = wb.flight_database.match_results
         repo.upsert_many([
+            # D: phase-1 accepted + trajectory + missing stand -> preserved after stand backfill
             FlightMatchResultRecord(
-                graph_id=graph, movement=k.split(":")[0], flight_id=k[-1], status="success",
-                stand_ref="009", runway_ref=runway, edges_json='[["1","2",0],["2","3",0]]',
+                graph_id=graph, movement="departure", flight_id="D", status="success",
+                stand_ref="009", runway_ref="01/19", edges_json='[["1","2",0],["2","3",0]]',
+                coverage_ratio=0.42,
+                diagnostics={
+                    "phase1_result": "accepted",
+                    "stage": "trajectory",
+                    "decoded_od": {"stand": "009", "runway": "01", "runways": ["01", "19"]},
+                },
+            ),
+            # A: phase-2 od_bounded + label_conflict -> invalidated after backfill
+            FlightMatchResultRecord(
+                graph_id=graph, movement="arrival", flight_id="A", status="success",
+                stand_ref="009", runway_ref="01", edges_json='[["1","2",0],["2","3",0]]',
                 coverage_ratio=0.42,
                 diagnostics={
                     "phase1_result": "label_conflict",
-                    "stage": stage,
-                    "decoded_od": {
-                        "stand": "009", "runway": runway, "runways": runway.split("/"),
-                    } if k != keys[3] else None,
+                    "stage": "od_bounded",
+                    "decoded_od": {"stand": "009", "runway": "01", "runways": ["01"]},
                 },
-            )
-            for k, runway, stage in zip(keys, ["19", "01", "18L/36R", "01"],
-                                        ["trajectory", "od_bounded", "trajectory", "od_bounded"])
+            ),
+            # B: phase-1 accepted + trajectory + bidirectional runway_ref="01/19" ->
+            # missing stand backfilled, decoded_runway is None -> preserved
+            FlightMatchResultRecord(
+                graph_id=graph, movement="arrival", flight_id="B", status="success",
+                stand_ref="009", runway_ref="01/19", edges_json='[["1","2",0],["2","3",0]]',
+                coverage_ratio=0.42,
+                diagnostics={
+                    "phase1_result": "accepted",
+                    "stage": "trajectory",
+                    "decoded_od": {"stand": "009", "runway": None, "runways": ["01", "19"]},
+                },
+            ),
+            # C: no decoded_od -> skipped, match record untouched
+            FlightMatchResultRecord(
+                graph_id=graph, movement="arrival", flight_id="C", status="success",
+                stand_ref="009", runway_ref="01", edges_json='[["1","2",0],["2","3",0]]',
+                coverage_ratio=0.42,
+                diagnostics={"phase1_result": "label_conflict", "stage": "od_bounded"},
+            ),
         ])
         before = repo.get_by_keys(graph, keys)
         snapshots = {s.flight_key: s for s in wb.od.preview(keys)}
+        assert snapshots[keys[0]].preserves_match is True
+        assert snapshots[keys[1]].preserves_match is False
+        assert snapshots[keys[2]].preserves_match is True
         assert snapshots[keys[2]].decoded_runway is None
         assert snapshots[keys[3]].decoded_stand is None
         tokens = {k: s.token for k, s in snapshots.items()}
         wb.match_tasks.active_keys = frozenset([keys[0]])
-        assert wb.backfill(tokens, "both") == 2
+        first = wb.backfill(tokens, "both")
+        assert (first.updated, first.preserved, first.invalidated) == (2, 1, 1)
         wb.match_tasks.active_keys = frozenset()
-        assert wb.backfill(tokens, "runway") == 1
-        assert wb.backfill(tokens, "both") == 0
+        second = wb.backfill(tokens, "stand")
+        assert (second.updated, second.preserved, second.invalidated) == (1, 1, 0)
+        third = wb.backfill(tokens, "both")
+        assert (third.updated, third.preserved, third.invalidated) == (0, 0, 0)
         after = repo.get_by_keys(graph, keys)
-        from dataclasses import replace
-
-        assert {k: replace(v, diagnostics=None) for k, v in after.items()} == {
-            k: replace(v, diagnostics=None) for k, v in before.items()
-        }
-        resolved = after[keys[1]].diagnostics
-        assert resolved and resolved["phase1_result"] == "label_conflict"
-        assert after[keys[1]].diagnostics["conflicts"] == []  # type: ignore[index]
-        assert after[keys[2]].diagnostics["conflicts"] == ["runway"]  # type: ignore[index]
-        assert after[keys[3]].diagnostics == before[keys[3]].diagnostics
-        assert after[keys[0]].diagnostics["conflicts"] == ["stand"]  # type: ignore[index]
+        assert keys[1] not in after  # A invalidated
+        assert after[keys[0]].edges_json == before[keys[0]].edges_json  # D preserved
+        assert after[keys[2]].edges_json == before[keys[2]].edges_json  # B preserved
+        assert after[keys[3]].diagnostics == before[keys[3]].diagnostics  # C untouched
         with wb.flight_database.postgres.session() as session:
             rows = session.execute(text(
                 "SELECT flight_id,stand,org_runway,dst_runway FROM public.flights "
                 "ORDER BY flight_id"
             )).all()
-        assert rows == [("A", "009", "01", "01"), ("B", "009", "01", "19"),
-                        ("C", "wrong", "01", "19"), ("D", "wrong", "19", "19")]
+        assert rows == [("A", "009", "01", "01"), ("B", "009", "01", "01"),
+                        ("C", "wrong", "01", "19"), ("D", "009", "01", "19")]
     finally:
         wb.close()
 
@@ -1384,5 +1431,69 @@ def test_decoded_od_type_filter_matrix_special_cases_and_invariants() -> None:
             assert client.get(
                 "/api/flights", params={"decoded_od_type": "invalid_value"}
             ).status_code == 422
+    finally:
+        workbench.close()
+
+
+def test_catalogue_sorts_by_flight_number_stand_and_runway_with_nulls_last() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from fastapi.testclient import TestClient
+    from flight_builders import make_flight
+
+    from airport_workbench.flights.application import create_flight_app
+
+    beijing = timezone(timedelta(hours=8))
+
+    def _flight(
+        fid: str,
+        *,
+        movement: str = "departure",
+        number: str | None = None,
+        stand: str | None = None,
+        runway: str | None = None,
+    ):
+        kwargs: dict[str, object] = {}
+        if movement == "departure":
+            kwargs["dep_stand_position"] = stand
+            kwargs["org_runway"] = runway
+        else:
+            kwargs["arr_stand_position"] = stand
+            kwargs["dst_runway"] = runway
+        return make_flight(
+            fid,
+            [(116.59, 40.07), (116.595, 40.07)],
+            movement=movement,
+            number=number,
+            start_time=datetime(2024, 6, 15, 8, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
+            step_seconds=60,
+            **kwargs,
+        )
+
+    flights = [
+        _flight("F1", movement="departure", number="MU200", stand="502", runway="18L"),
+        _flight("F2", movement="arrival", number="CA100", stand="101", runway="36R"),
+        _flight("F3", movement="departure", number="ZH300", stand=None, runway=None),
+        _flight("F4", movement="arrival", number=None, stand="305", runway="01"),
+    ]
+    workbench = FlightWorkbench(
+        SmallGraph(),
+        flights,
+        movement_types=["departure", "arrival", "departure", "arrival"],
+    )
+    try:
+        app = create_flight_app(SmallGraph(), flight_database=workbench.flight_database)
+        with TestClient(app) as client:
+            def _order(sort_by: str, sort_dir: str) -> list[str]:
+                res = client.get("/api/flights", params={"sort_by": sort_by, "sort_dir": sort_dir})
+                assert res.status_code == 200
+                return [item["flight_id"] for item in res.json()["items"]]
+
+            assert _order("flight_number", "asc") == ["F2", "F1", "F3", "F4"]
+            assert _order("flight_number", "desc") == ["F3", "F1", "F2", "F4"]
+            assert _order("stand", "asc") == ["F2", "F4", "F1", "F3"]
+            assert _order("stand", "desc") == ["F1", "F4", "F2", "F3"]
+            assert _order("runway", "asc") == ["F4", "F1", "F2", "F3"]
+            assert _order("runway", "desc") == ["F2", "F1", "F4", "F3"]
     finally:
         workbench.close()

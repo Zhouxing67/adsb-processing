@@ -34,7 +34,7 @@ from flight.database import (
 from flight.match_results import FlightMatchResultRepository
 from flight.models import FlightSummary
 from flight.observations import FlightObservationRepository
-from flight.od_backfill import ODBackfill, ODField
+from flight.od_backfill import ODBackfill, ODBackfillOutcome, ODField
 from path_map import MapMatchingFailure, MatchConfig
 from utils.json_value import to_json_value
 
@@ -324,11 +324,12 @@ class FlightWorkbench:
             self._assert_not_actively_matching(deduped, "机位")
             try:
                 with self.flight_database.postgres.transaction() as tx:
-                    updated = StandRepository(tx).update_batch(pairs, stand)
-                    FlightMatchResultRepository(tx).delete_many(graph_id, pairs)
+                    changed_pairs = StandRepository(tx).update_batch(pairs, stand)
+                    if changed_pairs:
+                        FlightMatchResultRepository(tx).delete_many(graph_id, changed_pairs)
             except self.flight_database.database_error as error:
                 raise RuntimeError("机位批量更新事务失败") from error
-        return {"updated": updated}
+        return {"updated": len(changed_pairs)}
 
     def update_runway(self, key: str, runway: str | None) -> None:
         self.update_runways_batch([key], runway)
@@ -480,7 +481,7 @@ class FlightWorkbench:
             frozenset(self._graph_stand_options), self._graph_runway_set,
         )
 
-    def backfill(self, tokens: dict[str, str], field: ODField) -> int:
+    def backfill(self, tokens: dict[str, str], field: ODField) -> ODBackfillOutcome:
         with self.lock:
             available = {k: t for k, t in tokens.items() if not self.match_tasks.is_active(k)}
             return self.od.apply(available, field)

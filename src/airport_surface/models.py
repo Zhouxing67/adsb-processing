@@ -14,6 +14,8 @@ from shapely.geometry import LineString, Point
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import transform
 
+from utils.runway import parse_runway_refs as parse_runway_refs
+
 from .geometry import (
     DEFAULT_TANGENT_SAMPLE_M,
     edge_end_tangents,
@@ -208,11 +210,6 @@ def normalize_surface_attributes(attrs: Mapping[str, Any], *, edge: bool = False
                 raise ValueError(f"不支持的 aeroway 类型：{value}")
         result[key] = value or None
     return result
-
-
-def parse_runway_refs(raw_ref: object) -> tuple[str, ...]:
-    """Split a runway ref into its ordered uppercase designators."""
-    return tuple(part.strip() for part in str(raw_ref or "").upper().split("/") if part.strip())
 
 
 @dataclass(frozen=True, slots=True)

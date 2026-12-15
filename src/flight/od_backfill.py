@@ -1,4 +1,4 @@
-"""Project and apply independently decoded endpoints without changing the matched path."""
+"""Project and apply independently decoded endpoints with conditional match invalidation."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -9,8 +9,12 @@ from typing import Any, Literal
 from sqlalchemy import and_, select, tuple_
 
 from db import ConnectionProvider
+from db.connection import TransactionConnection
+from utils.runway import parse_runway_refs
 
+from .database import _UNSET, apply_flight_od_mutation
 from .keys import database_flight_key, parse_flight_key
+from .match_results import FlightMatchResultRepository
 from .tables import FlightMatchResultRow as Match
 from .tables import FlightRow
 
@@ -28,15 +32,49 @@ def reconcile_backfill_diagnostics(
         return None
     evidence = dict(diagnostics)
     decoded = evidence.get("decoded_od")
-    if not decoded or evidence.get("phase1_result") not in ("accepted", "label_conflict"):
+    if not isinstance(decoded, dict) or evidence.get("phase1_result") not in (
+        "accepted",
+        "label_conflict",
+    ):
         return evidence
     conflicts: list[str] = []
     if stand and stand != decoded.get("stand"):
         conflicts.append("stand")
-    if runway and runway not in (decoded.get("runways") or [decoded.get("runway")]):
-        conflicts.append("runway")
+    if runway:
+        decoded_runways = set(decoded.get("runways") or parse_runway_refs(decoded.get("runway")))
+        final_runways = set(parse_runway_refs(runway))
+        if not decoded_runways or not final_runways or not final_runways.issubset(decoded_runways):
+            conflicts.append("runway")
     evidence["conflicts"] = conflicts
     return evidence
+
+
+def should_preserve_match_after_backfill(
+    match: Match | None,
+    *,
+    stand: str | None,
+    runway: str | None,
+) -> bool:
+    """Preserve a formal match only when phase-1 trajectory matching remains strictly valid."""
+    if match is None or match.status != "success":
+        return False
+    evidence = match.diagnostics
+    if not isinstance(evidence, dict):
+        return False
+    if evidence.get("stage") != "trajectory" or evidence.get("phase1_result") != "accepted":
+        return False
+    decoded = evidence.get("decoded_od")
+    if not isinstance(decoded, dict):
+        return False
+    if stand and (not match.stand_ref or stand != match.stand_ref):
+        return False
+    if runway:
+        path_runways = set(parse_runway_refs(match.runway_ref))
+        final_runways = set(parse_runway_refs(runway))
+        if not path_runways or not final_runways or not final_runways.issubset(path_runways):
+            return False
+    reconciled = reconcile_backfill_diagnostics(evidence, stand=stand, runway=runway)
+    return bool(reconciled) and not reconciled.get("conflicts")
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +86,14 @@ class ODSnapshot:
     decoded_runway: str | None
     match_updated_at: datetime | None
     token: str
+    preserves_match: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ODBackfillOutcome:
+    updated: int = 0
+    preserved: int = 0
+    invalidated: int = 0
 
 
 class ODBackfill:
@@ -98,6 +144,11 @@ class ODBackfill:
                 stand_ref = stand
             if (ref := decoded.get("runway")) in self.runways:
                 runway_ref = ref
+        preserves = should_preserve_match_after_backfill(
+            match,
+            stand=stand_ref or flight.stand,
+            runway=runway_ref or runway,
+        )
         identity = (
             self.graph,
             key,
@@ -110,51 +161,62 @@ class ODBackfill:
             match.edges_json if match else None,
         )
         token = sha256(repr(identity).encode()).hexdigest()
-        return ODSnapshot(key, flight.stand, runway, stand_ref, runway_ref, version, token)
+        return ODSnapshot(
+            key, flight.stand, runway, stand_ref, runway_ref, version, token, preserves
+        )
 
     def preview(self, keys: Sequence[str]) -> list[ODSnapshot]:
         with self.database.session() as session:
             return [self._snapshot(f, m) for f, m in session.execute(self._query(keys, lock=False))]
 
-    def apply(self, tokens: Mapping[str, str], field: ODField) -> int:
-        updated = 0
+    def apply(self, tokens: Mapping[str, str], field: ODField) -> ODBackfillOutcome:
         if not tokens:
-            return updated
+            return ODBackfillOutcome()
+        preserved = 0
+        invalidated_pairs: list[tuple[str, str]] = []
+        now = datetime.now(UTC)
         with self.database.session(write=True) as session:
             for flight, match in session.execute(self._query(list(tokens), lock=True)):
                 item = self._snapshot(flight, match)
                 if tokens.get(item.flight_key) != item.token:
                     continue
+                target_stand = (
+                    item.decoded_stand if field != "runway" and item.decoded_stand else _UNSET
+                )
+                target_runway = (
+                    item.decoded_runway if field != "stand" and item.decoded_runway else _UNSET
+                )
+                changed = apply_flight_od_mutation(
+                    flight,
+                    stand=target_stand,
+                    runway=target_runway,
+                    source="backfill",
+                    now=now,
+                )
+                if not changed:
+                    continue
                 departure = flight.movement == "departure"
-                conflicts = dict(flight.conflict_fields)
-                history = dict(flight.od_review or {})
-                changed = False
-                if field != "runway" and item.decoded_stand and item.decoded_stand != item.stand:
-                    flight.stand = item.decoded_stand
-                    flight.stand_count = 1
-                    flight.stand_updated_at = datetime.now(UTC)
-                    conflicts.pop("dep_stand_position" if departure else "arr_stand_position", None)
-                    history.pop("stand", None)
-                    changed = True
-                if field != "stand" and item.decoded_runway and item.decoded_runway != item.runway:
-                    if departure:
-                        flight.org_runway = item.decoded_runway
-                    else:
-                        flight.dst_runway = item.decoded_runway
-                    conflicts.pop("org_runway" if departure else "dst_runway", None)
-                    history.pop("runway", None)
-                    changed = True
-                if changed:
-                    flight.conflict_fields = conflicts
-                    if flight.od_review:
-                        flight.od_review = history
-                    flight.updated_at = datetime.now(UTC)
-                    if match.diagnostics is not None:
-                        final_runway = flight.org_runway if departure else flight.dst_runway
-                        match.diagnostics = reconcile_backfill_diagnostics(
-                            match.diagnostics,
-                            stand=flight.stand,
-                            runway=final_runway,
-                        )
-                    updated += 1
-        return updated
+                final_runway = flight.org_runway if departure else flight.dst_runway
+                if should_preserve_match_after_backfill(
+                    match,
+                    stand=flight.stand,
+                    runway=final_runway,
+                ):
+                    match.diagnostics = reconcile_backfill_diagnostics(
+                        match.diagnostics,
+                        stand=flight.stand,
+                        runway=final_runway,
+                    )
+                    preserved += 1
+                else:
+                    invalidated_pairs.append((flight.movement, flight.flight_id))
+            if invalidated_pairs:
+                session.flush()
+                tx = TransactionConnection(session, database_error=self.database.database_error)
+                FlightMatchResultRepository(tx).delete_many(self.graph, invalidated_pairs)
+        invalidated = len(invalidated_pairs)
+        return ODBackfillOutcome(
+            updated=preserved + invalidated,
+            preserved=preserved,
+            invalidated=invalidated,
+        )

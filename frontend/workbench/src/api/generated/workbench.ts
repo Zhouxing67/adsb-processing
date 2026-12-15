@@ -1990,6 +1990,10 @@ export interface components {
         };
         /** ODBackfillResult */
         ODBackfillResult: {
+            /** Invalidated */
+            invalidated: number;
+            /** Preserved */
+            preserved: number;
             /** Skipped */
             skipped: number;
             /** Updated */
@@ -2005,6 +2009,11 @@ export interface components {
             flight_key: string;
             /** Match Updated At */
             match_updated_at: string | null;
+            /**
+             * Preserves Match
+             * @default false
+             */
+            preserves_match: boolean;
             /** Runway */
             runway: string | null;
             /** Stand */
@@ -3009,7 +3018,7 @@ export interface operations {
                 invalid_stand_only?: boolean;
                 page?: number;
                 page_size?: number;
-                sort_by?: ("point_count" | "effective_point_count" | "start_time") | null;
+                sort_by?: ("flight_number" | "stand" | "runway" | "point_count" | "effective_point_count" | "start_time") | null;
                 sort_dir?: ("asc" | "desc") | null;
             };
             header?: never;

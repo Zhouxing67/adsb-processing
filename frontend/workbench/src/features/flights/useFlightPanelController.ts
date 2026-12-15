@@ -35,7 +35,7 @@ import {
   flightQueryKeys,
 } from '@/api/flightQueries';
 
-const FLIGHT_SORT_COLUMNS: readonly FlightSortColumn[] = ['point_count', 'start_time'];
+const FLIGHT_SORT_COLUMNS: readonly FlightSortColumn[] = ['flight_number', 'stand', 'runway', 'point_count', 'start_time'];
 
 interface ControllerOptions {
   active: boolean;

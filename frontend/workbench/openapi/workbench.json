@@ -3478,6 +3478,14 @@
       "ODBackfillResult": {
         "additionalProperties": false,
         "properties": {
+          "invalidated": {
+            "title": "Invalidated",
+            "type": "integer"
+          },
+          "preserved": {
+            "title": "Preserved",
+            "type": "integer"
+          },
           "skipped": {
             "title": "Skipped",
             "type": "integer"
@@ -3489,6 +3497,8 @@
         },
         "required": [
           "updated",
+          "preserved",
+          "invalidated",
           "skipped"
         ],
         "title": "ODBackfillResult",
@@ -3533,6 +3543,11 @@
               }
             ],
             "title": "Match Updated At"
+          },
+          "preserves_match": {
+            "default": false,
+            "title": "Preserves Match",
+            "type": "boolean"
           },
           "runway": {
             "anyOf": [
@@ -6009,6 +6024,9 @@
               "anyOf": [
                 {
                   "enum": [
+                    "flight_number",
+                    "stand",
+                    "runway",
                     "point_count",
                     "effective_point_count",
                     "start_time"

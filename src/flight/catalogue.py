@@ -46,12 +46,36 @@ STAND_COLUMNS = {
     "arrival": ("flights", "arr_stand_position"),
 }
 
-def _effective_runway_expr() -> ColumnElement[str | None]:
+def _effective_runway_expr(row: Any = FlightRow) -> ColumnElement[str | None]:
     return func.nullif(
         func.btrim(
             case(
-                (FlightRow.movement == "departure", FlightRow.org_runway),
-                (FlightRow.movement == "arrival", FlightRow.dst_runway),
+                (row.movement == "departure", row.org_runway),
+                (row.movement == "arrival", row.dst_runway),
+                else_=None,
+            )
+        ),
+        "",
+    )
+
+
+def _effective_flight_number_expr(row: Any = FlightRow) -> ColumnElement[str | None]:
+    return func.nullif(
+        func.btrim(
+            case(
+                (and_(row.number_count == 1, row.number.is_not(None)), row.number),
+                else_=None,
+            )
+        ),
+        "",
+    )
+
+
+def _effective_stand_expr(row: Any = FlightRow) -> ColumnElement[str | None]:
+    return func.nullif(
+        func.btrim(
+            case(
+                (and_(row.stand_count <= 1, row.stand.is_not(None)), row.stand),
                 else_=None,
             )
         ),
@@ -84,10 +108,16 @@ def _flight_order_by(
     default_order = (row.movement, row.flight_id)
     if sort_by is None:
         return default_order
-    column = {
+    nullable_columns: dict[str, ColumnElement[Any]] = {
+        "flight_number": _effective_flight_number_expr(row),
+        "stand": _effective_stand_expr(row),
+        "runway": _effective_runway_expr(row),
+    }
+    column: Any = {
         "point_count": row.point_count,
         "effective_point_count": row.effective_point_count,
         "start_time": row.start_time,
+        **nullable_columns,
     }.get(sort_by)
     if column is None:
         raise ValueError(f"Unsupported flight sort_by: {sort_by!r}")
@@ -95,6 +125,8 @@ def _flight_order_by(
     if direction not in {"asc", "desc"}:
         raise ValueError(f"Unsupported sort_dir: {sort_dir!r}")
     primary = column.desc() if direction == "desc" else column.asc()
+    if sort_by in nullable_columns:
+        primary = primary.nullslast()
     return (primary, *default_order)
 
 

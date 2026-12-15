@@ -154,3 +154,31 @@ test('runwayFieldUpdate normalizes codes and extractGraphRunwayOptions splits bi
   assert.deepEqual(submitted, [[['A', 'B'], '19'], [['C'], '19']]);
   assert.deepEqual(batchResult, { updated: 3, completedKeys: ['A', 'B', 'C'], failedError: null });
 });
+
+test('invalidateAfterFlightFieldUpdate selectively clears invalidated matches while preserving kept paths', async t => {
+  const { flightQueryKeys, invalidateAfterFlightFieldUpdate } = await import('../src/api/flightQueries.ts');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const sample = key => ({
+    flight_key: key,
+    flight_id: key,
+    flight: { type: 'FeatureCollection', features: [] },
+    path: { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: {} }] },
+    match: {
+      flight_key: key, graph_id: 'g1', config: {}, status: 'success',
+      error: null, error_kind: null, failure_type: null, diagnostics: null,
+      elapsed_seconds: 0.1, updated_at: '2026-01-01T00:00:00Z', has_path: true,
+    },
+  });
+  client.setQueryData(flightQueryKeys.geometry('A'), sample('A'));
+  client.setQueryData(flightQueryKeys.geometry('B'), sample('B'));
+
+  await invalidateAfterFlightFieldUpdate(client, ['A', 'B'], { invalidatedMatchKeys: ['B'] });
+
+  const geomA = client.getQueryData(flightQueryKeys.geometry('A'));
+  const geomB = client.getQueryData(flightQueryKeys.geometry('B'));
+  assert.ok(geomA.path !== null && geomA.match.status === 'success');
+  assert.equal(geomB.path, null);
+  assert.equal(geomB.match.status, 'unmatched');
+  assert.equal(geomB.match.has_path, false);
+});
