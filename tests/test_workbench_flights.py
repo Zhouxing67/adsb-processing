@@ -648,7 +648,7 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
                     "decoded_od": {"stand": "009", "runway": None, "runways": ["01", "19"]},
                 },
             ),
-            # C: no decoded_od -> skipped, match record untouched
+            # C: no decoded_od -> use both final path endpoints and invalidate
             FlightMatchResultRecord(
                 graph_id=graph, movement="arrival", flight_id="C", status="success",
                 stand_ref="009", runway_ref="01", edges_json='[["1","2",0],["2","3",0]]',
@@ -662,11 +662,12 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
         assert snapshots[keys[1]].preserves_match is False
         assert snapshots[keys[2]].preserves_match is True
         assert snapshots[keys[2]].decoded_runway is None
-        assert snapshots[keys[3]].decoded_stand is None
+        assert snapshots[keys[3]].decoded_stand == "009"
+        assert snapshots[keys[3]].decoded_runway == "01"
         tokens = {k: s.token for k, s in snapshots.items()}
         wb.match_tasks.active_keys = frozenset([keys[0]])
         first = wb.backfill(tokens, "both")
-        assert (first.updated, first.preserved, first.invalidated) == (2, 1, 1)
+        assert (first.updated, first.preserved, first.invalidated) == (3, 1, 2)
         wb.match_tasks.active_keys = frozenset()
         second = wb.backfill(tokens, "stand")
         assert (second.updated, second.preserved, second.invalidated) == (1, 1, 0)
@@ -676,14 +677,14 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
         assert keys[1] not in after  # A invalidated
         assert after[keys[0]].edges_json == before[keys[0]].edges_json  # D preserved
         assert after[keys[2]].edges_json == before[keys[2]].edges_json  # B preserved
-        assert after[keys[3]].diagnostics == before[keys[3]].diagnostics  # C untouched
+        assert keys[3] not in after  # C invalidated
         with wb.flight_database.postgres.session() as session:
             rows = session.execute(text(
                 "SELECT flight_id,stand,org_runway,dst_runway FROM public.flights "
                 "ORDER BY flight_id"
             )).all()
         assert rows == [("A", "009", "01", "01"), ("B", "009", "01", "01"),
-                        ("C", "wrong", "01", "19"), ("D", "009", "01", "19")]
+                        ("C", "009", "01", "01"), ("D", "009", "01", "19")]
     finally:
         wb.close()
 

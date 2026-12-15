@@ -982,3 +982,41 @@ def test_large_batch_od_edits_and_backfill_sql_efficiency() -> None:
         event.remove(Engine, "before_cursor_execute", _track_sql)
         wb.close()
         db.close()
+
+
+def test_final_path_fallback_per_endpoint() -> None:
+    graph = _graph()
+    gid = graph_id(graph)
+    dep = make_flight(
+        "fallback",
+        [(116.5800, 40.0700), (116.5810, 40.0700)],
+        start_time=datetime(2024, 9, 1, 1, 0, tzinfo=UTC),
+        movement="departure",
+        dep_stand_position="009",
+    )
+    db = create_flight_database([dep], ["departure"])
+    key = database_flight_key("departure", "fallback")
+    wb = FlightWorkbench(graph, flight_database=db)
+    try:
+        for decoded, expected in [(None, "36R"), ("INVALID", "36R"), ("01", "01")]:
+            _seed_match(
+                db, gid, "departure", "fallback",
+                stand_ref="009", runway_ref="36R",
+                decoded_stand=None, decoded_runway=decoded, phase1_result="incomplete_od",
+            )
+            item, = wb.od.preview([key])
+            assert (item.decoded_stand, item.decoded_runway) == ("009", expected)
+        _seed_match(
+            db, gid, "departure", "fallback",
+            stand_ref="009", runway_ref="36R",
+            decoded_stand=None, decoded_runway=None, phase1_result="incomplete_od",
+        )
+        item, = wb.od.preview([key], field="runway")
+        assert item.runway is None and item.decoded_runway == "36R"
+        outcome = wb.backfill({key: item.token}, "runway")
+        assert (outcome.updated, outcome.invalidated) == (1, 1)
+        row = _fetch_flight("departure", "fallback")
+        assert (row["stand"], row["org_runway"]) == ("009", "36R")
+    finally:
+        wb.close()
+        db.close()

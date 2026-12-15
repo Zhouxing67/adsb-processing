@@ -1,4 +1,4 @@
-"""Project and apply independently decoded endpoints with conditional match invalidation."""
+"""Backfill each OD field from phase one or the final matched path."""
 
 from __future__ import annotations
 
@@ -208,6 +208,18 @@ class ODBackfill:
                 stand_ref = stand
             if (ref := decoded.get("runway")) in self.runways:
                 runway_ref = ref
+        # Keep each usable phase-one endpoint, even if it already matches the label.
+        if (
+            match is not None
+            and match.status == "success"
+            and match.edges_json
+            and evidence.get("phase1_result") != "direction_mismatch"
+            and evidence.get("movement") in (None, flight.movement)
+        ):
+            if stand_ref is None and match.stand_ref in self.stands:
+                stand_ref = match.stand_ref
+            if runway_ref is None and match.runway_ref in self.runways:
+                runway_ref = match.runway_ref
         plan = plan_od_backfill(
             current_stand=flight.stand,
             current_runway=runway,
