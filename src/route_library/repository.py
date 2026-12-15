@@ -394,27 +394,21 @@ class RouteLibraryRepository:
         status: RouteStatus | str | None = None,
         query: str = "",
     ) -> list[RouteEntry]:
-        """Query routes using the (graph_id, movement, stand_ref, runway_ref) index."""
-        resolved_stands = (
-            [stand_ref, *stand_refs]
-            if stand_ref is not None and stand_refs is not None
-            else ([stand_ref] if stand_ref is not None else stand_refs)
-        )
-        resolved_runways = (
-            [runway_ref, *runway_refs]
-            if runway_ref is not None and runway_refs is not None
-            else ([runway_ref] if runway_ref is not None else runway_refs)
-        )
+        """Query routes by OD. Singular filters intersect with any supplied lists."""
         clauses = _build_route_clauses(
             graph_id=graph_id,
             movement=movement,
-            stand_refs=resolved_stands,
-            runway_refs=resolved_runways,
+            stand_refs=stand_refs,
+            runway_refs=runway_refs,
             status=status,
             query=query,
         )
         if clauses is None:
             return []
+        if stand_ref is not None:
+            clauses.append(RouteLibraryRow.stand_ref == normalize_stand_ref(stand_ref))
+        if runway_ref is not None:
+            clauses.append(RouteLibraryRow.runway_ref == normalize_runway_ref(runway_ref))
         fc = _flight_count_subquery()
         flight_count_expr = func.coalesce(fc.c.flight_count, 0)
         stmt = (

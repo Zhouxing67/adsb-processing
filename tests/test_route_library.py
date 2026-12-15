@@ -852,6 +852,21 @@ def test_route_filters_support_plural_page_queries_and_singular_find_by_od():
 
         singular_matches = repo.find_by_od(graph_id=gid, stand_ref="009", runway_ref="01")
         assert [entry.route_id for entry in singular_matches] == [entries[0].route_id]
+
+        mixed = repo.find_by_od(
+            graph_id=gid,
+            stand_ref=" 009 ",
+            stand_refs=["009", "010"],
+            runway_ref="01",
+            runway_refs=[" 01 ", "19"],
+        )
+        assert [entry.route_id for entry in mixed] == [entries[0].route_id]
+        assert repo.find_by_od(graph_id=gid, stand_ref="009", stand_refs=["010"]) == []
+        assert repo.find_by_od(graph_id=gid, runway_ref="01", runway_refs=["19"]) == []
+        assert repo.find_by_od(graph_id=gid, stand_ref="009", stand_refs=[]) == []
+        assert repo.find_by_od(graph_id=gid, runway_ref="01", runway_refs=[]) == []
+        with pytest.raises(ValueError, match="runway_ref"):
+            repo.find_by_od(graph_id=gid, runway_ref=" ")
     finally:
         store.close()
 
