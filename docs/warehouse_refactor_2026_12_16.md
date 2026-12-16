@@ -64,7 +64,7 @@
 
 ### 3.4 运维与体检同步
 - `adsb doctor`（`src/cli/doctor.py`）更新必备表与字段检查清单（`flights.runway`、`adsb_observations.deleted`、`issues`、`flight_match_results.phase1_succeeded` / `phase2_succeeded`）。
-- `adsb backup`（`src/cli/backup.py`）同步将快照表清单中的 `match_issues` 更新为 `issues`。
+- `adsb backup`（`src/cli/backup.py`）同步将快照表清单中的 `match_issues` 更新为 `issues`，并在 `restore` 命令中新增 `--force-cover` 选项支持同库原子覆盖（先在临时库恢复校验，再踢连接并重命名切换，图文件哈希一致时静默跳过）。
 
 ---
 

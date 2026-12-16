@@ -1,16 +1,13 @@
 import { isComposingKey } from '@/lib/keyboard';
 import { ControlGroup, FilterRow } from '@/components/ui/control-layout';
-import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react';
-import { CalendarBlank as CalendarIcon, Funnel as Filter, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
-import { format, isValid, parseISO } from 'date-fns';
-import type { DateRange } from 'react-day-picker';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { Funnel as Filter, ArrowCounterClockwise as RotateCcw, MagnifyingGlass as Search, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
 import type { FlightCatalogue, StandCluster } from '@/api/types';
 import { formatClusterLabel } from '@/domain/features';
 import type { FlightFilters } from '@/state/flights/storage';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -25,19 +22,10 @@ import {
   MATCH_STATUS_LABELS as statusLabels,
   ROUTE_LIBRARY_FILTER_LABELS,
 } from '@/domain/palette';
+import { DateRangeFilterPopover } from './DateRangeFilterPopover';
 import { toFlightDraft, validateFlightDraft } from './flightFilterHelpers';
 
 const ALL_VALUE = '__all__';
-
-function toDate(value: string): Date | undefined {
-  if (!value) return undefined;
-  const parsed = parseISO(value);
-  return isValid(parsed) ? parsed : undefined;
-}
-
-function toIsoDate(value?: Date): string {
-  return value && isValid(value) ? format(value, 'yyyy-MM-dd') : '';
-}
 
 export interface DraftFilters {
   query: string;
@@ -65,8 +53,6 @@ export interface ActiveFilterChip {
   clear(): void;
 }
 
-const Calendar = lazy(async () => ({ default: (await import('@/components/ui/calendar')).Calendar }));
-
 interface FlightFilterBarProps {
   filters: FlightFilters;
   catalogue: FlightCatalogue | null;
@@ -84,15 +70,9 @@ interface FlightFilterBarProps {
 function draftWithDatasetBounds(
   filters: FlightFilters,
   datasetMaxPoints: number | null,
-  datasetMinDate: string,
-  datasetMaxDate: string,
 ): DraftFilters {
   const next = toFlightDraft(filters);
   if (next.maximum === '' && datasetMaxPoints !== null) next.maximum = String(datasetMaxPoints);
-  if (!next.start && !next.end && datasetMinDate && datasetMaxDate) {
-    next.start = datasetMinDate;
-    next.end = datasetMaxDate;
-  }
   return next;
 }
 
@@ -113,14 +93,13 @@ export const FlightFilterBar = memo(function FlightFilterBar({
   const datasetMinDate = catalogue?.dataset_min_date ?? '';
   const datasetMaxDate = catalogue?.dataset_max_date ?? '';
   const [draft, setDraft] = useState<DraftFilters>(() =>
-    draftWithDatasetBounds(filters, datasetMaxPoints, datasetMinDate, datasetMaxDate),
+    draftWithDatasetBounds(filters, datasetMaxPoints),
   );
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [datePickerOpen, setDatePickerOpen] = useState(false);
 
   useEffect(() => {
-    setDraft(draftWithDatasetBounds(filters, datasetMaxPoints, datasetMinDate, datasetMaxDate));
-  }, [filters, datasetMaxPoints, datasetMinDate, datasetMaxDate]);
+    setDraft(draftWithDatasetBounds(filters, datasetMaxPoints));
+  }, [filters, datasetMaxPoints]);
 
   const handleValidateAndApply = () => {
     const result = validateFlightDraft(draft, catalogue);
@@ -361,64 +340,13 @@ export const FlightFilterBar = memo(function FlightFilterBar({
               </Label>
             </div>
 
-            <div className="space-y-1">
-              <span className="text-xs text-muted-foreground">日期范围</span>
-              <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="default"
-                    aria-label="日期范围"
-                    className="w-full justify-start gap-2 font-normal text-foreground tabular-nums"
-                  >
-                    <CalendarIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="truncate">
-                      {draft.start && draft.end
-                        ? `${draft.start} 至 ${draft.end}`
-                        : draft.start
-                          ? `${draft.start} 起`
-                          : draft.end
-                            ? `至 ${draft.end}`
-                            : '选择日期范围'}
-                    </span>
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="start" padding="none" className="w-auto">
-                  <Suspense fallback={<div className="grid h-64 w-64 place-items-center"><Spinner /></div>}>
-                    <Calendar
-                      mode="range"
-                      defaultMonth={toDate(draft.start) ?? toDate(catalogue?.dataset_min_date ?? '')}
-                      selected={{ from: toDate(draft.start), to: toDate(draft.end) } as DateRange}
-                      onSelect={range => {
-                        setDraft(current => ({
-                          ...current,
-                          start: toIsoDate(range?.from),
-                          end: toIsoDate(range?.to ?? range?.from),
-                        }));
-                      }}
-                    />
-                  </Suspense>
-                  <div className="flex items-center justify-between border-t border-border px-3 py-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setDraft(current => ({
-                          ...current,
-                          start: catalogue?.dataset_min_date ?? '',
-                          end: catalogue?.dataset_max_date ?? '',
-                        }));
-                      }}
-                    >
-                      恢复全部日期
-                    </Button>
-                    <Button variant="default" size="sm" onClick={() => setDatePickerOpen(false)}>
-                      确定
-                    </Button>
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
+            <DateRangeFilterPopover
+              start={draft.start}
+              end={draft.end}
+              minDate={datasetMinDate}
+              maxDate={datasetMaxDate}
+              onChange={(start, end) => setDraft(current => ({ ...current, start, end }))}
+            />
 
             {catalogue && (
               <Label

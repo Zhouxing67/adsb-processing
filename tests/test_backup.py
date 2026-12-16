@@ -165,7 +165,132 @@ def test_postgres_roundtrip_and_rollback(tmp_path, graph, monkeypatch):
             assert not (tmp_path / f"{broken}.json").exists()
             with connect(dsn, broken) as conn:
                 assert conn.execute("SELECT to_regclass('public.flights')").fetchone() == (None,)
+
+            # Force-cover failure during restore leaves existing target DB and graph intact.
+            with pytest.raises(backup.SnapshotError, match="interrupted"):
+                backup.restore_snapshot(dsn, bundle, target, tmp_path, force_cover=True)
+            with connect(dsn, target) as conn:
+                assert conn.execute("SELECT stand FROM flights").fetchone() == ("停机位\n01\t",)
+
+            # Force-cover succeeds even with an active connection open and skips identical graph.
+            monkeypatch.setattr(backup, "_restore_table", restore)
+            with connect(dsn, target) as conn:
+                conn.execute("UPDATE public.flights SET stand = 'DIRTY'")
+                conn.commit()
+            graph_mtime_before = restored.stat().st_mtime_ns
+            active_conn = connect(dsn, target)
+            try:
+                active_conn.execute("SELECT 1")
+                covered = backup.restore_snapshot(dsn, bundle, target, tmp_path, force_cover=True)
+            finally:
+                active_conn.close()
+            assert covered == restored
+            assert restored.stat().st_mtime_ns == graph_mtime_before
+            with connect(dsn, target) as conn:
+                assert conn.execute("SELECT stand FROM flights").fetchone() == ("停机位\n01\t",)
         finally:
             for name in (source, target, broken):
                 if admin.execute("SELECT 1 FROM pg_database WHERE datname=%s", (name,)).fetchone():
                     admin.execute(drop.format(sql.Identifier(name)))
+
+
+def test_force_cover_refuses_system_databases(tmp_path):
+    for name in ("postgres", "template0", "template1"):
+        with pytest.raises(backup.SnapshotError, match="系统库"):
+            backup.restore_snapshot("", tmp_path / "unused.zip", name, tmp_path, force_cover=True)
+
+
+def test_publish_graph_force_cover_skips_identical_and_replaces_changed(tmp_path):
+    target = tmp_path / "adsb.json"
+    staged_same = tmp_path / "staged_same.json"
+    staged_new = tmp_path / "staged_new.json"
+    original = b'{"version": 1}'
+    updated = b'{"version": 2}'
+    target.write_bytes(original)
+    staged_same.write_bytes(original)
+    staged_new.write_bytes(updated)
+
+    before_mtime = target.stat().st_mtime_ns
+    backup._publish_graph(
+        staged_same,
+        target,
+        hashlib.sha256(original).hexdigest(),
+        force_cover=True,
+    )
+    assert target.read_bytes() == original
+    assert target.stat().st_mtime_ns == before_mtime
+    assert staged_same.exists()
+
+    backup._publish_graph(
+        staged_new,
+        target,
+        hashlib.sha256(updated).hexdigest(),
+        force_cover=True,
+    )
+    assert target.read_bytes() == updated
+    assert not staged_new.exists()
+
+
+def test_force_cover_rolls_back_rename_on_swap_failure(monkeypatch):
+    events: list[tuple[str, ...]] = []
+
+    class FakeAdmin:
+        autocommit = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(backup, "_connect", lambda dsn, db=None: FakeAdmin())
+    monkeypatch.setattr(backup, "_database_exists", lambda admin, db: True)
+    monkeypatch.setattr(
+        backup, "_terminate_connections", lambda admin, db: events.append(("term", db))
+    )
+    monkeypatch.setattr(
+        backup, "_drop_database_force", lambda admin, db: events.append(("drop", db))
+    )
+
+    def fake_rename(admin, old_name, new_name):
+        events.append(("rename", old_name, new_name))
+        if old_name == "adsb_rst_1":
+            raise RuntimeError("swap failed")
+
+    monkeypatch.setattr(backup, "_rename_database", fake_rename)
+
+    with pytest.raises(RuntimeError, match="swap failed"):
+        backup._swap_in_restored_database("dsn", "adsb", "adsb_rst_1", "adsb_old_1")
+
+    assert events == [
+        ("term", "adsb"),
+        ("rename", "adsb", "adsb_old_1"),
+        ("term", "adsb_rst_1"),
+        ("rename", "adsb_rst_1", "adsb"),
+        ("rename", "adsb_old_1", "adsb"),
+        ("drop", "adsb_rst_1"),
+    ]
+
+
+def test_cli_restore_passes_force_cover_flag(tmp_path, monkeypatch):
+    captured: dict[str, object] = {}
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.local.toml").write_text(
+        "graph_path = 'graph.json'\n[database]\ndsn = 'postgresql://u:p@localhost/adsb'\n",
+        encoding="utf-8",
+    )
+
+    def fake_restore(dsn, bundle, database, directory, *, force_cover=False):
+        captured.update(
+            dsn=dsn, bundle=bundle, database=database, directory=directory, force_cover=force_cover
+        )
+        return directory / f"{database}.json"
+
+    monkeypatch.setattr(backup, "restore_snapshot", fake_restore)
+    result = runner.invoke(
+        app,
+        ["backup", "restore", "snap.zip", "--new-db", "adsb", "--force-cover"],
+    )
+    assert result.exit_code == 0
+    assert captured["database"] == "adsb"
+    assert captured["force_cover"] is True

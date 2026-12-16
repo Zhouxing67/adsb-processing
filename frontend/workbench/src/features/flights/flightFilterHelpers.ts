@@ -1,3 +1,4 @@
+import { addMonths, endOfMonth, format, isValid, parseISO, startOfMonth } from 'date-fns';
 import { flightFilterConflict } from '@/domain/flightFilterCompatibility';
 import type { FlightCatalogueQuery } from '@/api/client';
 import type { FlightCatalogue, StandCluster } from '@/api/types';
@@ -13,6 +14,39 @@ import {
 } from '@/domain/palette';
 import type { FlightFilters, FlightSortColumn } from '@/state/flights/storage';
 import type { DraftFilters } from './FlightFilterBar';
+
+export interface MonthPreset {
+  label: string;
+  start: string;
+  end: string;
+  month: Date;
+}
+
+export function buildMonthPresets(
+  minDate?: string | null,
+  maxDate?: string | null,
+): MonthPreset[] {
+  if (!minDate || !maxDate) return [];
+  const min = parseISO(minDate);
+  const max = parseISO(maxDate);
+  if (!isValid(min) || !isValid(max) || min > max) return [];
+  const presets: MonthPreset[] = [];
+  let cursor = startOfMonth(min);
+  const last = startOfMonth(max);
+  while (cursor <= last && presets.length < 12) {
+    const start = cursor < min ? min : cursor;
+    const monthEnd = endOfMonth(cursor);
+    const end = monthEnd > max ? max : monthEnd;
+    presets.push({
+      label: format(cursor, 'yyyy-MM'),
+      start: format(start, 'yyyy-MM-dd'),
+      end: format(end, 'yyyy-MM-dd'),
+      month: cursor,
+    });
+    cursor = addMonths(cursor, 1);
+  }
+  return presets;
+}
 
 export function toFlightDraft(value: FlightFilters): DraftFilters {
   return {

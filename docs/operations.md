@@ -104,19 +104,22 @@
 **前置要求**：
 - 使用与备份时表结构一致的项目代码版本。
 - `config.local.toml` 中的 `[database].dsn` 指向目标 PostgreSQL 服务器（主机、端口、账号密码有效；**即使原业务库或原机场图文件已经不存在，仍可执行恢复**）。
-- 该数据库账号必须能连接维护库 `postgres`，并具备 PostgreSQL **建库权限（`CREATEDB`）**。
+- 该数据库账号必须能连接维护库 `postgres`，并具备 PostgreSQL **建库权限（`CREATEDB`）**；若使用 `--force-cover` 覆盖已有库，还需具备目标库的拥有者或超级用户权限。
 
 **执行恢复**：
 
 ```powershell
-# --new-db 须以小写字母开头，仅含小写字母、数字和下划线，最长 63 位
+# 默认恢复到全新数据库（--new-db 须以小写字母开头，仅含小写字母、数字和下划线，最长 63 位）
 .venv\Scripts\adsb.exe backup restore outputs/backups/<备份文件名>.zip --new-db adsb_recovered
+
+# 如需同库覆盖已有数据库，追加 --force-cover（先在临时库完整恢复校验，通过后再原子切换并断开旧连接）
+.venv\Scripts\adsb.exe backup restore outputs/backups/<备份文件名>.zip --new-db adsb --force-cover
 ```
 
 恢复行为与安全保护：
-1. 先离线校验备份包中的 `manifest.json`、机场图哈希/标识与 7 张表哈希/行数；若目标库名已存在或 `data/recovered/<new_db>.json` 已存在，直接拒绝覆盖。
-2. 新建数据库 `<new_db>`，按当前仓库 DDL 建表并导入全部 7 张表数据、校验导入行数并重置自增序列。
-3. 将备份中的机场图独立写入 `data/recovered/<new_db>.json`。
+1. 先离线校验备份包中的 `manifest.json`、机场图哈希/标识与 7 张表哈希/行数；默认模式下若目标库名或 `data/recovered/<new_db>.json` 已存在，直接拒绝覆盖；无论是否开启 `--force-cover`，一律拒绝覆盖系统库（`postgres`/`template0`/`template1`）。
+2. 默认模式直接新建 `<new_db>` 并导入全部 7 张表；`--force-cover` 模式先在独立临时库建表、导入全部 7 张表、校验行数并重置自增序列，提交成功后再踢掉目标库活跃连接、将旧库重命名挪开、把临时库重命名为目标库（若改名失败立刻把旧库改回原名），最后才删除旧库，确保中途失败不伤原库。
+3. 将备份中的机场图独立写入 `data/recovered/<new_db>.json`（开启 `--force-cover` 且目标图文件已存在时，先比对 SHA-256，一致则静默跳过，不一致则同盘原子替换）。
 4. **不修改当前 `config.local.toml`**。
 
 **切换到恢复后的环境**：
@@ -162,4 +165,4 @@
 | `doctor` 报 `[失败] 机场图`（未找到或无法加载） | `config.local.toml` 的 `graph_path` 写错、相对路径不对或 JSON 损坏 | 检查 `graph_path` 是否相对于仓库根目录有效；文件损坏时从备份恢复。 |
 | 工作台打开后看不到已有匹配结果或路径库 | 机场图被编辑保存后 `graph_id` 已变化，与库中旧记录的 `graph_id` 不一致 | 确认 `graph_path` 是否指向原图；若确为新版本图，需在新图上重新运行匹配与 `adsb routes import`。 |
 | `adsb backup create` 失败 | 备份期间正在保存机场图、数据库连接异常、或磁盘空间不足 | 暂停机场图编辑与批量任务，检查磁盘空间与数据库连接后重试。 |
-| `adsb backup restore` 失败 | 目标库名或 `data/recovered/<new_db>.json` 已存在、账号缺少 `CREATEDB` 权限、备份包损坏或代码版本表列不匹配 | 保持原配置不动；按提示更换全新 `--new-db` 名称、授予建库权限、先用 `backup verify` 验证压缩包，或切回备份时的代码版本。 |
+| `adsb backup restore` 失败 | 默认模式下目标库名或 `data/recovered/<new_db>.json` 已存在、账号缺少 `CREATEDB`/目标库拥有者权限、指定了系统库、备份包损坏或代码版本表列不匹配 | 保持原配置不动；按提示更换全新 `--new-db`（或确认后加 `--force-cover` 覆盖非系统库）、补齐权限、先用 `backup verify` 验证压缩包，或切回备份时的代码版本。 |

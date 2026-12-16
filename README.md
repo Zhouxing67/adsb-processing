@@ -69,8 +69,11 @@ flowchart LR
 # 离线校验指定备份包（无需连接数据库）
 .venv\Scripts\adsb.exe backup verify outputs/backups/<文件名>.zip
 
-# 恢复到全新数据库与独立机场图（不覆盖原库，不修改当前 config.local.toml）
+# 恢复到全新数据库与独立机场图（默认不覆盖原库，不修改当前 config.local.toml）
 .venv\Scripts\adsb.exe backup restore outputs/backups/<文件名>.zip --new-db adsb_recovered
+
+# 覆盖恢复到已有数据库（先在临时库恢复校验，通过后再原子切换并断开旧连接）
+.venv\Scripts\adsb.exe backup restore outputs/backups/<文件名>.zip --new-db adsb --force-cover
 ```
 
 备份包含当前 `graph_path` 指向的机场图及 PostgreSQL 全部 7 张核心业务表（含机位、跑道、路径库状态与备注），**不含** `config.local.toml`、原始 CSV 与导出文件，且文件未加密。完整恢复、配置切换、回退与换机迁移步骤见 [部署与运维指南](docs/operations.md#3-日常备份与恢复)。
