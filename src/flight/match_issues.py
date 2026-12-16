@@ -1,4 +1,4 @@
-"""PostgreSQL persistence for archived matching issues (public.match_issues)."""
+"""PostgreSQL persistence for archived flight issues (public.issues)."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def _row_to_entry(row: MatchIssueRow) -> MatchIssueEntry:
 
 
 class MatchIssueRepository:
-    """Manage archived problematic flights in public.match_issues."""
+    """Manage archived problematic flights in public.issues."""
 
     def __init__(self, database: ConnectionProvider) -> None:
         self._database = database

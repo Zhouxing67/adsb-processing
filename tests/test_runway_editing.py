@@ -71,7 +71,7 @@ def _fetch_flight_row(movement: str, flight_id: str) -> dict[str, object]:
     with psycopg.connect(_psycopg_dsn()) as conn, conn.cursor() as cur:
         cur.execute(
             """
-            SELECT stand, org_runway, dst_runway, od_review, conflict_fields, updated_at
+            SELECT stand, runway, org_runway, dst_runway, od_review, conflict_fields, updated_at
             FROM public.flights
             WHERE movement = %s AND flight_id = %s
             """,
@@ -81,11 +81,12 @@ def _fetch_flight_row(movement: str, flight_id: str) -> dict[str, object]:
     assert row is not None
     return {
         "stand": row[0],
-        "org_runway": row[1],
-        "dst_runway": row[2],
-        "od_review": row[3],
-        "conflict_fields": row[4],
-        "updated_at": row[5],
+        "runway": row[1],
+        "org_runway": row[2],
+        "dst_runway": row[3],
+        "od_review": row[4],
+        "conflict_fields": row[5],
+        "updated_at": row[6],
     }
 
 
@@ -101,12 +102,9 @@ def _seed_match_and_review(
     with_conflicts: bool = True,
 ) -> RouteEntry:
     gid = graph_id(airport_graph)
+    runway = org_runway if movement == "departure" else dst_runway
     conflicts_sql = (
-        """'{"dep_stand_position": ["009", "010"],
-            "arr_stand_position": ["009", "010"],
-            "org_runway": ["01", "19"],
-            "dst_runway": ["18L", "36R"],
-            "number": ["CA1", "CA2"]}'::jsonb"""
+        """'{"stand": ["009", "010"], "runway": ["01", "19"]}'::jsonb"""
         if with_conflicts
         else "'{}'::jsonb"
     )
@@ -114,14 +112,15 @@ def _seed_match_and_review(
         cur.execute(
             f"""
             UPDATE public.flights
-            SET org_runway = %s,
+            SET runway = %s,
+                org_runway = %s,
                 dst_runway = %s,
                 od_review = '{{"stand": {{"action": "accepted", "value": "009"}},
                               "runway": {{"action": "rejected", "value": "19"}}}}'::jsonb,
                 conflict_fields = {conflicts_sql}
             WHERE movement = %s AND flight_id = %s
             """,
-            (org_runway, dst_runway, movement, flight_id),
+            (runway, org_runway, dst_runway, movement, flight_id),
         )
         conn.commit()
 
@@ -206,10 +205,11 @@ def test_update_runway_respects_movement_direction_and_preserves_other_fields() 
     arr_key = database_flight_key("arrival", "arr-1")
     workbench = FlightWorkbench(airport_graph, flight_database=db)
     try:
-        # Departure updates org_runway only
+        # Departure updates runway only; raw org_runway/dst_runway remain unchanged
         workbench.update_runway(dep_key, "19")
         dep_row = _fetch_flight_row("departure", "dep-1")
-        assert dep_row["org_runway"] == "19"
+        assert dep_row["runway"] == "19"
+        assert dep_row["org_runway"] == "01"
         assert dep_row["dst_runway"] == "36L"
         assert dep_row["stand"] == "009"
         assert dep_row["od_review"]["stand"] == {"action": "accepted", "value": "009"}  # type: ignore[index]
@@ -220,30 +220,29 @@ def test_update_runway_respects_movement_direction_and_preserves_other_fields() 
         assert dep_runway_rev["source"] == "manual"
         assert dep_runway_rev["legacy"] == {"action": "rejected", "value": "19"}
         assert datetime.fromisoformat(dep_runway_rev["updated_at"]).tzinfo is not None
-        assert "org_runway" not in dep_row["conflict_fields"]  # type: ignore[operator]
-        assert dep_row["conflict_fields"]["dst_runway"] == ["18L", "36R"]  # type: ignore[index]
-        assert dep_row["conflict_fields"]["dep_stand_position"] == ["009", "010"]  # type: ignore[index]
+        assert "runway" not in dep_row["conflict_fields"]  # type: ignore[operator]
+        assert dep_row["conflict_fields"]["stand"] == ["009", "010"]  # type: ignore[index]
         assert dep_key not in db.match_results.get_by_keys(gid, [dep_key])
         assert dep_key in db.match_results.get_by_keys("other-graph-v0", [dep_key])
         assert RouteLibraryRepository(db.postgres).get(dep_route.route_id) is not None
 
-        # Arrival updates dst_runway only
+        # Arrival updates runway only; raw org_runway/dst_runway remain unchanged
         workbench.update_runway(arr_key, "36R")
         arr_row = _fetch_flight_row("arrival", "arr-1")
-        assert arr_row["dst_runway"] == "36R"
+        assert arr_row["runway"] == "36R"
+        assert arr_row["dst_runway"] == "18L"
         assert arr_row["org_runway"] == "02R"
         assert arr_row["stand"] == "009"
         assert arr_row["od_review"]["stand"] == {"action": "accepted", "value": "009"}  # type: ignore[index]
         arr_runway_rev = arr_row["od_review"]["runway"]  # type: ignore[index]
         assert arr_runway_rev["original_value"] == "18L"
         assert arr_runway_rev["previous_value"] == "18L"
-        assert arr_runway_rev["original_conflicts"] == ["18L", "36R"]
+        assert arr_runway_rev["original_conflicts"] == ["01", "19"]
         assert arr_runway_rev["source"] == "manual"
         assert arr_runway_rev["legacy"] == {"action": "rejected", "value": "19"}
         assert datetime.fromisoformat(arr_runway_rev["updated_at"]).tzinfo is not None
-        assert "dst_runway" not in arr_row["conflict_fields"]  # type: ignore[operator]
-        assert arr_row["conflict_fields"]["org_runway"] == ["01", "19"]  # type: ignore[index]
-        assert arr_row["conflict_fields"]["arr_stand_position"] == ["009", "010"]  # type: ignore[index]
+        assert "runway" not in arr_row["conflict_fields"]  # type: ignore[operator]
+        assert arr_row["conflict_fields"]["stand"] == ["009", "010"]  # type: ignore[index]
         assert arr_key not in db.match_results.get_by_keys(gid, [arr_key])
         assert arr_key in db.match_results.get_by_keys("other-graph-v0", [arr_key])
     finally:
@@ -315,7 +314,7 @@ def test_update_runway_batch_mixed_clear_validation_and_noop() -> None:
             json={"flight_keys": [dep_key, "departure:nope"], "runway": "19"},
         )
         assert bad_missing.status_code == 404
-        assert _fetch_flight_row("departure", "dep-2")["org_runway"] == "01"
+        assert _fetch_flight_row("departure", "dep-2")["runway"] == "01"
         assert dep_key in db.match_results.get_by_keys(gid, [dep_key])
 
         # No-op update does NOT write or invalidate match_results
@@ -337,12 +336,13 @@ def test_update_runway_batch_mixed_clear_validation_and_noop() -> None:
         assert mixed_resp.status_code == 200
         # dep-2 changed ("01" -> "18L"), arr-2 was already "18L" (no-op!)
         assert mixed_resp.json() == {"updated": 1, "invalidated_keys": [dep_key]}
-        assert _fetch_flight_row("departure", "dep-2")["org_runway"] == "18L"
+        assert _fetch_flight_row("departure", "dep-2")["runway"] == "18L"
+        assert _fetch_flight_row("departure", "dep-2")["org_runway"] == "01"
         assert _fetch_flight_row("departure", "dep-2")["dst_runway"] == "REMOTE_ARR"
         assert dep_key not in db.match_results.get_by_keys(gid, [dep_key])
         assert arr_key in db.match_results.get_by_keys(gid, [arr_key])
 
-        # Batch clear updates both to None and preserves other airport's runway
+        # Batch clear updates both to None and preserves raw org/dst runways
         clear_resp = client.patch(
             "/api/flights/runways/batch",
             json={"flight_keys": [dep_key, arr_key], "runway": None},
@@ -350,9 +350,11 @@ def test_update_runway_batch_mixed_clear_validation_and_noop() -> None:
         assert clear_resp.status_code == 200
         assert clear_resp.json()["updated"] == 2
         assert set(clear_resp.json()["invalidated_keys"]) == {dep_key, arr_key}
-        assert _fetch_flight_row("departure", "dep-2")["org_runway"] is None
+        assert _fetch_flight_row("departure", "dep-2")["runway"] is None
+        assert _fetch_flight_row("departure", "dep-2")["org_runway"] == "01"
         assert _fetch_flight_row("departure", "dep-2")["dst_runway"] == "REMOTE_ARR"
-        assert _fetch_flight_row("arrival", "arr-2")["dst_runway"] is None
+        assert _fetch_flight_row("arrival", "arr-2")["runway"] is None
+        assert _fetch_flight_row("arrival", "arr-2")["dst_runway"] == "18L"
         assert _fetch_flight_row("arrival", "arr-2")["org_runway"] == "REMOTE_DEP"
         assert arr_key not in db.match_results.get_by_keys(gid, [arr_key])
     db.close()
@@ -383,7 +385,7 @@ def test_update_runway_rejects_active_match_and_rolls_back_on_db_failure(monkeyp
         monkeypatch.setattr(workbench.match_tasks, "is_active", lambda key: key == dep_key)
         with pytest.raises(ActiveMatchConflict):
             workbench.update_runway(dep_key, "19")
-        assert _fetch_flight_row("departure", "dep-3")["org_runway"] == "01"
+        assert _fetch_flight_row("departure", "dep-3")["runway"] == "01"
         monkeypatch.setattr(workbench.match_tasks, "is_active", lambda _key: False)
 
         # 2. Simulated DB error during match_results invalidation rolls back flights table too
@@ -400,7 +402,7 @@ def test_update_runway_rejects_active_match_and_rolls_back_on_db_failure(monkeyp
         assert exc_info.value.__cause__ is injected_error
 
         after = _fetch_flight_row("departure", "dep-3")
-        assert after["org_runway"] == "01"
+        assert after["runway"] == "01"
         assert after["od_review"] == {
             "stand": {"action": "accepted", "value": "009"},
             "runway": {"action": "rejected", "value": "19"},

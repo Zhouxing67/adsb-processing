@@ -38,8 +38,7 @@ flights = [
         start_time=datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
         step_seconds=60,
         actual_arr=datetime(2024, 1, 1, 0, 2, 0, tzinfo=timezone.utc),
-        arr_stand_position="A01" if i == 0 else None,
-        dep_stand_position="D02" if i == 1 else None,
+        stand="A01" if i == 0 else ("D02" if i == 1 else None),
     )
     for i in range(args.flights)
 ]

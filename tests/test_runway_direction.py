@@ -139,8 +139,8 @@ def test_direction_is_independent_of_track_and_reported_label(partial):
     points = [(450090, 4427960), (450190, 4427960), (450195, 4427980)]
     for track, reported in [(180, None), (0, "18L")]:
         flight = make_flight(transform, points[1:] if partial else points)
-        flight.dep_stand_position = "101"
-        flight.org_runway = reported
+        flight.stand = "101"
+        flight.runway = reported
         for obs in flight.observations:
             obs.metadata["track"] = track
         (outcome,) = match_batch(matcher, [("one", flight)])
@@ -149,6 +149,8 @@ def test_direction_is_independent_of_track_and_reported_label(partial):
         assert outcome.diagnostics.decoded_od.runway == "36R"
         assert outcome.runway_ref == (reported or "36R")
         assert outcome.diagnostics.stage == ("od_bounded" if partial else "trajectory")
+        assert outcome.phase1_succeeded is (not partial)
+        assert outcome.phase2_succeeded is (True if partial else None)
         if not partial:
             assert outcome.diagnostics.reported_runway == reported
-        assert flight.org_runway == reported
+        assert flight.runway == reported

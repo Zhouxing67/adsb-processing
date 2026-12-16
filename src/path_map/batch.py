@@ -68,6 +68,8 @@ class MatchOutcome:
     coverage_ratio: float | None = None
     max_gap_m: float | None = None
     diagnostics: MatchDiagnostics | None = None
+    phase1_succeeded: bool | None = None
+    phase2_succeeded: bool | None = None
 
     def diagnostics_record(self) -> dict[str, Any] | None:
         return asdict(self.diagnostics) if self.diagnostics else None
@@ -90,6 +92,15 @@ class MatchOutcome:
         max_gap_m: float | None = None,
         diagnostics: MatchDiagnostics | None = None,
     ) -> MatchOutcome:
+        phase1_succeeded: bool | None = None
+        phase2_succeeded: bool | None = None
+        if diagnostics is not None:
+            if diagnostics.stage == "trajectory":
+                phase1_succeeded = True
+                phase2_succeeded = None
+            elif diagnostics.stage == "od_bounded":
+                phase1_succeeded = False
+                phase2_succeeded = True
         return cls(
             key=key,
             observation_count=observation_count,
@@ -100,6 +111,8 @@ class MatchOutcome:
             coverage_ratio=coverage_ratio,
             max_gap_m=max_gap_m,
             diagnostics=diagnostics,
+            phase1_succeeded=phase1_succeeded,
+            phase2_succeeded=phase2_succeeded,
         )
 
     @classmethod
@@ -119,6 +132,8 @@ class MatchOutcome:
             elapsed_seconds=elapsed_seconds,
             reason=str(error),
             diagnostics=error.diagnostics,
+            phase1_succeeded=False,
+            phase2_succeeded=False if error.phase2_attempted else None,
             failure_type=error.code.value,
             error_kind="matching",
             stand_ref=stand_ref,
@@ -289,6 +304,8 @@ class _RawMatchOutcome:
     coverage_ratio: float | None = None
     max_gap_m: float | None = None
     diagnostics: MatchDiagnostics | None = None
+    phase1_succeeded: bool | None = None
+    phase2_succeeded: bool | None = None
 
     @classmethod
     def from_outcome(cls, outcome: MatchOutcome) -> _RawMatchOutcome:
@@ -305,6 +322,8 @@ class _RawMatchOutcome:
             coverage_ratio=outcome.coverage_ratio,
             max_gap_m=outcome.max_gap_m,
             diagnostics=outcome.diagnostics,
+            phase1_succeeded=outcome.phase1_succeeded,
+            phase2_succeeded=outcome.phase2_succeeded,
         )
 
     def materialize(self, airport_graph: AirportGraph) -> MatchOutcome:
@@ -326,6 +345,8 @@ class _RawMatchOutcome:
             coverage_ratio=self.coverage_ratio,
             max_gap_m=self.max_gap_m,
             diagnostics=self.diagnostics,
+            phase1_succeeded=self.phase1_succeeded,
+            phase2_succeeded=self.phase2_succeeded,
         )
 
 
@@ -336,10 +357,8 @@ class _RawMatchInput:
     key: str
     flight_id: str
     movement: str | None
-    org_runway: str | None
-    dst_runway: str | None
-    dep_stand_position: str | None
-    arr_stand_position: str | None
+    stand: str | None
+    runway: str | None
     od_error: str | None
     longitudes: array[float]
     latitudes: array[float]
@@ -351,10 +370,8 @@ class _RawMatchInput:
             key=key,
             flight_id=flight.flight_id,
             movement=flight.movement,
-            org_runway=flight.org_runway,
-            dst_runway=flight.dst_runway,
-            dep_stand_position=flight.dep_stand_position,
-            arr_stand_position=flight.arr_stand_position,
+            stand=flight.stand,
+            runway=flight.runway,
             od_error=flight.od_error,
             longitudes=array("d", (point.longitude for point in obs)),
             latitudes=array("d", (point.latitude for point in obs)),
@@ -375,10 +392,8 @@ class _RawMatchInput:
             flight_id=flight_id,
             movement=self.movement,
             observations=observations,
-            org_runway=self.org_runway,
-            dst_runway=self.dst_runway,
-            dep_stand_position=self.dep_stand_position,
-            arr_stand_position=self.arr_stand_position,
+            stand=self.stand,
+            runway=self.runway,
             od_error=self.od_error,
         )
 

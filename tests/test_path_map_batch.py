@@ -82,12 +82,7 @@ def _make_od_test_flight(
 ) -> Flight:
     from flight_builders import make_flight
 
-    extra: dict[str, str] = {}
-    if stand is not None:
-        extra["dep_stand_position" if movement == "departure" else "arr_stand_position"] = stand
-    if runway is not None:
-        extra["org_runway" if movement == "departure" else "dst_runway"] = runway
-    return make_flight(flight_id, [(116.6, 40.07)], movement=movement, **extra)
+    return make_flight(flight_id, [(116.6, 40.07)], movement=movement, stand=stand, runway=runway)
 
 
 def test_batch_infers_missing_stand_and_runway_from_path():
@@ -141,8 +136,8 @@ def test_parallel_batch_matcher_matches_serial_results():
             pts,
             movement="departure",
             step_seconds=60,
-            dep_stand_position="009",
-            org_runway="01",
+            stand="009",
+            runway="01",
         )
         for idx in range(6)
     ]
@@ -161,8 +156,8 @@ def test_parallel_batch_matcher_matches_serial_results():
     }
     with ParallelBatchMatcher(airport_graph, config, workers=2, chunk_size=2) as runner:
         parallel_outcomes = list(runner.match_iter(items))
-        good_flights[0].dep_stand_position = "wrong"
-        good_flights[0].org_runway = "99"
+        good_flights[0].stand = "wrong"
+        good_flights[0].runway = "99"
         ordinary, = runner.match_iter(items[:1])
         assert ordinary.status == "failed"
         assert ordinary.diagnostics.decoded_od.stand == "009"
@@ -356,8 +351,8 @@ def test_raw_match_input_roundtrip_preserves_matching_fields():
         [(116.591234, 40.072345), (116.592345, 40.073456)],
         movement="departure",
         step_seconds=5,
-        dep_stand_position="301",
-        org_runway="36R",
+        stand="301",
+        runway="36R",
         observation_metadata=[{"altitude": 120.0}, {"altitude": 125.0}],
     )
     rebuilt = _RawMatchInput.from_flight("k1", dep).to_flight()
@@ -475,7 +470,6 @@ def test_async_match_result_writer_batches_and_propagates_errors():
         graph_identity="g1",
         repository=FakeRepo(),  # type: ignore[arg-type]
         config={},
-        source="batch",
         batch_size=2,
     )
     with AsyncMatchResultWriter(writer, max_pending_batches=2) as async_writer:
@@ -496,7 +490,6 @@ def test_async_match_result_writer_batches_and_propagates_errors():
         graph_identity="g1",
         repository=FakeRepo(fail=True),  # type: ignore[arg-type]
         config={},
-        source="batch",
         batch_size=1,
     )
     with pytest.raises(RuntimeError, match="pg write failed"):
@@ -644,7 +637,7 @@ def test_worker_and_serial_ignore_runway_end_track(movement):
     if movement == "arrival":
         points.reverse()
     flight = make_flight(transform, points, movement=movement)
-    flight.org_runway = flight.dst_runway = None
+    flight.runway = None
     for obs in flight.observations:
         obs.metadata["track"] = 190
     worker = _RawMatchInput.from_flight("test", flight).to_flight()

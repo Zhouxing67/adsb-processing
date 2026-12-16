@@ -83,7 +83,7 @@ def test_invalid_archive_refused_before_connection(tmp_path, contents, monkeypat
     else:
         manifest = json.loads(contents["manifest.json"])
         if fault == "rows":
-            manifest["tables"]["match_issues"]["rows"] = 1
+            manifest["tables"]["issues"]["rows"] = 1
         else:
             manifest["version"] = 99
         contents["manifest.json"] = json.dumps(manifest).encode()

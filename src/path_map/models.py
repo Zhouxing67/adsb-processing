@@ -63,6 +63,7 @@ class MapMatchingError(ValueError):
     ) -> None:
         super().__init__(message)
         self.diagnostics: MatchDiagnostics | None = None
+        self.phase2_attempted: bool = False
         self.code = code
         self.context = dict(context or {})
 

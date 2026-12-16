@@ -13,8 +13,8 @@ def test_flight_dataclass_properties():
     flight = Flight(
         flight_id="A",
         movement="departure",
-        dep_stand_position="009",
-        org_runway="01",
+        stand="009",
+        runway="01",
         observations=(
             FlightObservation("A", t0, 116.0, 40.0, {"altitude": 20.0}),
             FlightObservation("A", t1, 116.1, 40.1, {"groundspeed": 15.0}),

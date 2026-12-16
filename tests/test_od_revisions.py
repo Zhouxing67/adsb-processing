@@ -68,7 +68,7 @@ def _fetch_flight(movement: str, flight_id: str) -> dict[str, Any]:
     with psycopg.connect(_psycopg_dsn()) as conn, conn.cursor() as cur:
         cur.execute(
             """
-            SELECT stand, stand_count, stand_updated_at, org_runway, dst_runway,
+            SELECT stand, runway, org_runway, dst_runway,
                    conflict_fields, od_review, updated_at
             FROM public.flights
             WHERE movement = %s AND flight_id = %s
@@ -79,13 +79,12 @@ def _fetch_flight(movement: str, flight_id: str) -> dict[str, Any]:
     assert row is not None
     return {
         "stand": row[0],
-        "stand_count": row[1],
-        "stand_updated_at": row[2],
-        "org_runway": row[3],
-        "dst_runway": row[4],
-        "conflict_fields": row[5],
-        "od_review": row[6],
-        "updated_at": row[7],
+        "runway": row[1],
+        "org_runway": row[2],
+        "dst_runway": row[3],
+        "conflict_fields": row[4],
+        "od_review": row[5],
+        "updated_at": row[6],
     }
 
 
@@ -146,8 +145,8 @@ def test_consecutive_manual_and_backfill_revisions_restore_clear_and_field_indep
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 1, 0, tzinfo=UTC),
         movement="departure",
-        dep_stand_position="010",
-        org_runway="18L",
+        stand="010",
+        runway="18L",
     )
     db = create_flight_database([dep], ["departure"])
     dep_key = database_flight_key("departure", "dep-chain")
@@ -172,7 +171,7 @@ def test_consecutive_manual_and_backfill_revisions_restore_clear_and_field_indep
         assert (out.updated, out.preserved, out.invalidated) == (1, 0, 1)
 
         row = _fetch_flight("departure", "dep-chain")
-        assert row["org_runway"] == "01"
+        assert row["runway"] == "01"
         assert row["stand"] == "010"
         assert "stand" not in row["od_review"]
         assert row["od_review"]["runway"]["original_value"] == "18L"
@@ -197,7 +196,7 @@ def test_consecutive_manual_and_backfill_revisions_restore_clear_and_field_indep
         # Restoring original value still retains revision history
         wb.update_runway(dep_key, "18L")
         r4 = _fetch_flight("departure", "dep-chain")["od_review"]["runway"]
-        assert _fetch_flight("departure", "dep-chain")["org_runway"] == "18L"
+        assert _fetch_flight("departure", "dep-chain")["runway"] == "18L"
         assert r4["original_value"] == "18L"
         assert r4["previous_value"] == "36R"
         assert r4["source"] == "manual"
@@ -205,7 +204,7 @@ def test_consecutive_manual_and_backfill_revisions_restore_clear_and_field_indep
         # Manual clear records change from 18L -> None
         wb.update_runway(dep_key, None)
         r5 = _fetch_flight("departure", "dep-chain")["od_review"]["runway"]
-        assert _fetch_flight("departure", "dep-chain")["org_runway"] is None
+        assert _fetch_flight("departure", "dep-chain")["runway"] is None
         assert r5["original_value"] == "18L"
         assert r5["previous_value"] == "18L"
         assert r5["source"] == "manual"
@@ -262,8 +261,8 @@ def test_original_null_stays_null_across_multiple_revisions() -> None:
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 1, 0, tzinfo=UTC),
         movement="departure",
-        dep_stand_position=None,
-        org_runway=None,
+        stand=None,
+        runway=None,
     )
     db = create_flight_database([dep], ["departure"])
     dep_key = database_flight_key("departure", "dep-null")
@@ -317,8 +316,8 @@ def test_noop_updates_and_stale_tokens_do_not_create_or_touch_revisions() -> Non
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 1, 0, tzinfo=UTC),
         movement="departure",
-        dep_stand_position="009",
-        org_runway="01",
+        stand="009",
+        runway="01",
     )
     db = create_flight_database([dep], ["departure"])
     dep_key = database_flight_key("departure", "dep-noop")
@@ -372,25 +371,20 @@ def test_original_conflicts_and_stand_metadata_preserved_across_edits() -> None:
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 1, 0, tzinfo=UTC),
         movement="departure",
-        dep_stand_position=None,
-        org_runway=None,
+        stand=None,
+        runway=None,
     )
     db = create_flight_database([dep], ["departure"])
     dep_key = database_flight_key("departure", "dep-conflict")
-    initial_stand_ts = datetime(2024, 9, 1, 0, 30, tzinfo=UTC)
     with psycopg.connect(_psycopg_dsn()) as conn, conn.cursor() as cur:
         cur.execute(
             """
             UPDATE public.flights
             SET stand = NULL,
-                stand_count = 2,
-                stand_updated_at = %s,
-                conflict_fields = '{"dep_stand_position": ["009", "010"],
-                                    "org_runway": ["01", "19"],
-                                    "number": ["CA1", "CA2"]}'::jsonb
+                conflict_fields = '{"stand": ["009", "010"],
+                                    "runway": ["01", "19"]}'::jsonb
             WHERE movement = 'departure' AND flight_id = 'dep-conflict'
-            """,
-            (initial_stand_ts,),
+            """
         )
         conn.commit()
 
@@ -399,14 +393,9 @@ def test_original_conflicts_and_stand_metadata_preserved_across_edits() -> None:
         wb.update_stand(dep_key, "009")
         wb.update_runway(dep_key, "01")
         row1 = _fetch_flight("departure", "dep-conflict")
-        assert row1["conflict_fields"] == {"number": ["CA1", "CA2"]}
+        assert row1["conflict_fields"] == {}
         assert row1["od_review"]["stand"]["original_value"] is None
         assert row1["od_review"]["stand"]["original_conflicts"] == ["009", "010"]
-        assert row1["od_review"]["stand"]["original_stand_count"] == 2
-        assert (
-            datetime.fromisoformat(row1["od_review"]["stand"]["original_stand_updated_at"])
-            == initial_stand_ts
-        )
         assert row1["od_review"]["runway"]["original_value"] is None
         assert row1["od_review"]["runway"]["original_conflicts"] == ["01", "19"]
 
@@ -416,7 +405,6 @@ def test_original_conflicts_and_stand_metadata_preserved_across_edits() -> None:
         row2 = _fetch_flight("departure", "dep-conflict")
         assert row2["od_review"]["stand"]["original_value"] is None
         assert row2["od_review"]["stand"]["original_conflicts"] == ["009", "010"]
-        assert row2["od_review"]["stand"]["original_stand_count"] == 2
         assert row2["od_review"]["stand"]["previous_value"] == "009"
         assert row2["od_review"]["runway"]["original_value"] is None
         assert row2["od_review"]["runway"]["original_conflicts"] == ["01", "19"]
@@ -433,16 +421,16 @@ def test_legacy_od_review_compatibility() -> None:
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 1, 0, tzinfo=UTC),
         movement="departure",
-        dep_stand_position="010",
-        org_runway="01",
+        stand="010",
+        runway="01",
     )
     f_rejected = make_flight(
         "f-rejected",
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 2, 0, tzinfo=UTC),
         movement="departure",
-        dep_stand_position="009",
-        org_runway="18L",
+        stand="009",
+        runway="18L",
     )
     db = create_flight_database([f_written, f_rejected], ["departure", "departure"])
     written_legacy = {
@@ -484,8 +472,6 @@ def test_legacy_od_review_compatibility() -> None:
         wb.update_stand(k_written, "009")
         w_row = _fetch_flight("departure", "f-written")
         assert w_row["od_review"]["stand"]["original_value"] is None
-        assert w_row["od_review"]["stand"]["original_stand_count"] == 0
-        assert w_row["od_review"]["stand"]["original_stand_updated_at"] is None
         assert w_row["od_review"]["stand"]["previous_value"] == "010"
         assert w_row["od_review"]["stand"]["source"] == "manual"
         assert w_row["od_review"]["stand"]["legacy"] == written_legacy["stand"]
@@ -518,8 +504,8 @@ def test_transaction_failure_rolls_back_labels_and_revisions(monkeypatch) -> Non
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 1, 0, tzinfo=UTC),
         movement="departure",
-        dep_stand_position="009",
-        org_runway="01",
+        stand="009",
+        runway="01",
     )
     db = create_flight_database([dep], ["departure"])
     dep_key = database_flight_key("departure", "dep-rb")
@@ -558,7 +544,7 @@ def test_transaction_failure_rolls_back_labels_and_revisions(monkeypatch) -> Non
             backfill.apply({dep_key: snap.token}, "both")
         after = _fetch_flight("departure", "dep-rb")
         assert after["stand"] == "009"
-        assert after["org_runway"] == "01"
+        assert after["runway"] == "01"
         assert after["od_review"] is None
     finally:
         wb.close()
@@ -575,8 +561,8 @@ def test_batch_updates_record_per_flight_history_efficiently() -> None:
             [(116.5800, 40.0700), (116.5810, 40.0700)],
             start_time=base + timedelta(minutes=idx),
             movement="departure",
-            dep_stand_position="009" if idx % 3 == 0 else (None if idx % 3 == 1 else f"S{idx:03d}"),
-            org_runway="01" if idx % 2 == 0 else "18L",
+            stand="009" if idx % 3 == 0 else (None if idx % 3 == 1 else f"S{idx:03d}"),
+            runway="01" if idx % 2 == 0 else "18L",
         )
         for idx in range(count)
     ]
@@ -639,12 +625,8 @@ def test_compute_od_mutation_normalizes_legacy_whitespace_and_preserves_legacy_d
         "previous_stand_updated_at": None,
     }
     mutation = compute_od_mutation(
-        movement="departure",
         current_stand="010",
-        current_stand_count=1,
-        current_stand_updated_at=None,
-        current_org_runway="01",
-        current_dst_runway=None,
+        current_runway="01",
         current_conflicts={},
         current_od_review={"stand": legacy},
         stand="009",
@@ -658,19 +640,17 @@ def test_compute_od_mutation_normalizes_legacy_whitespace_and_preserves_legacy_d
 
 
 @pytest.mark.parametrize(
-    ("current_stand", "stand_count", "conflicts", "target_stand", "source", "should_mutate"),
+    ("current_stand", "conflicts", "target_stand", "source", "should_mutate"),
     [
-        ("009", 1, {}, "009", "manual", False),
-        ("009", 2, {"dep_stand_position": ["009", "010"]}, "009", "manual", True),
-        ("009", 2, {}, "009", "manual", True),
-        (None, 0, {}, None, "manual", False),
-        (None, 2, {"dep_stand_position": ["009", "010"]}, None, "manual", True),
-        ("009", 2, {"dep_stand_position": ["009", "010"]}, "009", "backfill", False),
+        ("009", {}, "009", "manual", False),
+        ("009", {"stand": ["009", "010"]}, "009", "manual", True),
+        (None, {}, None, "manual", False),
+        (None, {"stand": ["009", "010"]}, None, "manual", True),
+        ("009", {"stand": ["009", "010"]}, "009", "backfill", False),
     ],
 )
 def test_compute_od_mutation_stand_conflict_resolution_rules(
     current_stand: str | None,
-    stand_count: int,
     conflicts: dict[str, Any],
     target_stand: str | None,
     source: Any,
@@ -680,12 +660,8 @@ def test_compute_od_mutation_stand_conflict_resolution_rules(
 
     now = datetime(2026, 12, 15, 2, 10, tzinfo=UTC)
     mutation = compute_od_mutation(
-        movement="departure",
         current_stand=current_stand,
-        current_stand_count=stand_count,
-        current_stand_updated_at=None,
-        current_org_runway="01",
-        current_dst_runway=None,
+        current_runway="01",
         current_conflicts=conflicts,
         current_od_review=None,
         stand=target_stand,
@@ -697,23 +673,21 @@ def test_compute_od_mutation_stand_conflict_resolution_rules(
         return
     assert mutation is not None
     assert mutation.stand == target_stand
-    assert mutation.stand_count == (0 if target_stand is None else 1)
-    assert "dep_stand_position" not in mutation.conflict_fields
+    assert "stand" not in mutation.conflict_fields
     assert mutation.od_review["stand"]["original_value"] == current_stand
     assert mutation.od_review["stand"]["previous_value"] == current_stand
-    assert mutation.od_review["stand"]["original_stand_count"] == stand_count
-    if "dep_stand_position" in conflicts:
-        assert mutation.od_review["stand"]["original_conflicts"] == conflicts["dep_stand_position"]
+    if "stand" in conflicts:
+        assert mutation.od_review["stand"]["original_conflicts"] == conflicts["stand"]
 
 
 @pytest.mark.parametrize(
     ("current_runway", "conflicts", "target_runway", "source", "should_mutate"),
     [
         ("01", {}, "01", "manual", False),
-        ("01", {"org_runway": ["01", "19"]}, "01", "manual", True),
+        ("01", {"runway": ["01", "19"]}, "01", "manual", True),
         (None, {}, None, "manual", False),
-        (None, {"org_runway": ["01", "19"]}, None, "manual", True),
-        ("01", {"org_runway": ["01", "19"]}, "01", "backfill", False),
+        (None, {"runway": ["01", "19"]}, None, "manual", True),
+        ("01", {"runway": ["01", "19"]}, "01", "backfill", False),
     ],
 )
 def test_compute_od_mutation_runway_conflict_resolution_rules(
@@ -727,12 +701,8 @@ def test_compute_od_mutation_runway_conflict_resolution_rules(
 
     now = datetime(2026, 12, 15, 2, 10, tzinfo=UTC)
     mutation = compute_od_mutation(
-        movement="departure",
         current_stand="009",
-        current_stand_count=1,
-        current_stand_updated_at=None,
-        current_org_runway=current_runway,
-        current_dst_runway="36L",
+        current_runway=current_runway,
         current_conflicts=conflicts,
         current_od_review=None,
         runway=target_runway,
@@ -743,12 +713,11 @@ def test_compute_od_mutation_runway_conflict_resolution_rules(
         assert mutation is None
         return
     assert mutation is not None
-    assert mutation.org_runway == target_runway
-    assert mutation.dst_runway == "36L"
-    assert "org_runway" not in mutation.conflict_fields
+    assert mutation.runway == target_runway
+    assert "runway" not in mutation.conflict_fields
     assert mutation.od_review["runway"]["original_value"] == current_runway
     assert mutation.od_review["runway"]["previous_value"] == current_runway
-    assert mutation.od_review["runway"]["original_conflicts"] == conflicts["org_runway"]
+    assert mutation.od_review["runway"]["original_conflicts"] == conflicts["runway"]
 
 
 def test_manual_same_value_confirm_and_clear_resolve_db_conflicts_and_survive_rematch(
@@ -763,25 +732,24 @@ def test_manual_same_value_confirm_and_clear_resolve_db_conflicts_and_survive_re
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 1, 0, tzinfo=UTC),
         movement="departure",
-        dep_stand_position="009",
-        org_runway="01",
+        stand="009",
+        runway="01",
     )
     f_clear = make_flight(
         "f-clear",
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 2, 0, tzinfo=UTC),
         movement="departure",
-        dep_stand_position=None,
-        org_runway=None,
+        stand=None,
+        runway=None,
     )
     db = create_flight_database([f_confirm, f_clear], ["departure", "departure"])
     with psycopg.connect(_psycopg_dsn()) as conn, conn.cursor() as cur:
         cur.execute(
             """
             UPDATE public.flights
-            SET stand_count = 2,
-                conflict_fields = '{"dep_stand_position": ["009", "010"],
-                                    "org_runway": ["01", "19"]}'::jsonb
+            SET conflict_fields = '{"stand": ["009", "010"],
+                                    "runway": ["01", "19"]}'::jsonb
             WHERE movement = 'departure'
             """
         )
@@ -812,8 +780,8 @@ def test_manual_same_value_confirm_and_clear_resolve_db_conflicts_and_survive_re
             "updated": 1, "invalidated_keys": [k_confirm],
         }
         c_row = _fetch_flight("departure", "f-confirm")
-        assert c_row["stand"] == "009" and c_row["stand_count"] == 1
-        assert c_row["org_runway"] == "01"
+        assert c_row["stand"] == "009"
+        assert c_row["runway"] == "01"
         assert c_row["conflict_fields"] == {}
         assert c_row["od_review"]["stand"]["original_conflicts"] == ["009", "010"]
         assert c_row["od_review"]["runway"]["original_conflicts"] == ["01", "19"]
@@ -827,8 +795,8 @@ def test_manual_same_value_confirm_and_clear_resolve_db_conflicts_and_survive_re
             "updated": 1, "invalidated_keys": [k_clear],
         }
         cl_row = _fetch_flight("departure", "f-clear")
-        assert cl_row["stand"] is None and cl_row["stand_count"] == 0
-        assert cl_row["org_runway"] is None
+        assert cl_row["stand"] is None
+        assert cl_row["runway"] is None
         assert cl_row["conflict_fields"] == {}
         assert cl_row["od_review"]["stand"]["original_value"] is None
         assert cl_row["od_review"]["stand"]["original_conflicts"] == ["009", "010"]
@@ -867,20 +835,19 @@ def test_large_batch_od_edits_and_backfill_sql_efficiency() -> None:
         cur.executemany(
             """
             INSERT INTO public.flights (
-                movement, flight_id, stand, stand_count, org_runway,
+                movement, flight_id, stand, runway,
                 start_time, end_time, point_count, effective_point_count,
-                number_count, conflict_fields, updated_at
+                conflict_fields, updated_at
             ) VALUES (
-                'departure', %s, %s, %s, %s,
+                'departure', %s, %s, %s,
                 %s, %s, 2, 2,
-                1, '{}'::jsonb, %s
+                '{}'::jsonb, %s
             )
             """,
             [
                 (
                     f"perf-{i:04d}",
                     "009" if i % 4 == 0 else (None if i % 4 == 1 else f"S{i % 50:02d}"),
-                    0 if i % 4 == 1 else 1,
                     "01" if i % 2 == 0 else "18L",
                     base + timedelta(seconds=i),
                     base + timedelta(seconds=i + 60),
@@ -895,11 +862,11 @@ def test_large_batch_od_edits_and_backfill_sql_efficiency() -> None:
             INSERT INTO public.flight_match_results (
                 graph_id, movement, flight_id, status, stand_ref, runway_ref,
                 edges_json, edge_count, total_length_m, observation_count,
-                elapsed_seconds, source, config_json, diagnostics, updated_at
+                elapsed_seconds, config_json, diagnostics, updated_at
             ) VALUES (
                 %s, 'departure', %s, 'success', '009', '01/19',
                 '[["1","2",0],["2","3",0]]', 2, 100.0, 2,
-                0.1, 'test', '{}'::jsonb, %s::jsonb, %s
+                0.1, '{}'::jsonb, %s::jsonb, %s
             )
             """,
             [
@@ -992,7 +959,7 @@ def test_final_path_fallback_per_endpoint() -> None:
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 1, 0, tzinfo=UTC),
         movement="departure",
-        dep_stand_position="009",
+        stand="009",
     )
     db = create_flight_database([dep], ["departure"])
     key = database_flight_key("departure", "fallback")
@@ -1016,7 +983,7 @@ def test_final_path_fallback_per_endpoint() -> None:
         outcome = wb.backfill({key: item.token}, "runway")
         assert (outcome.updated, outcome.invalidated) == (1, 1)
         row = _fetch_flight("departure", "fallback")
-        assert (row["stand"], row["org_runway"]) == ("009", "36R")
+        assert (row["stand"], row["runway"]) == ("009", "36R")
     finally:
         wb.close()
         db.close()

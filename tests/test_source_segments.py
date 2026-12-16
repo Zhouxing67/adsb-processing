@@ -644,8 +644,8 @@ def test_hmm_geometry_and_length_remain_stable_after_safe_manual_simplification(
         [position(x, 0) for x in (1, 5, 9, 11, 15, 19)],
         movement="departure",
         step_seconds=1,
-        dep_stand_position="009",
-        org_runway="01",
+        stand="009",
+        runway="01",
     )
     config = MatchConfig(candidate_radius=5, max_candidates=4, gps_sigma=2)
 

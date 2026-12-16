@@ -23,8 +23,6 @@ from .od_mutation import (
     UnsetType,
     build_od_update,
     compute_od_mutation,
-    runway_conflict_column,
-    stand_conflict_column,
 )
 from .tables import FlightRow
 
@@ -40,9 +38,7 @@ __all__ = [
     "database_flight_key",
     "flight_source_name",
     "parse_flight_key",
-    "runway_conflict_column",
     "split_flight_keys",
-    "stand_conflict_column",
     "write_od_updates",
 ]
 
@@ -92,10 +88,7 @@ class StandRepository:
                         FlightRow.movement,
                         FlightRow.flight_id,
                         FlightRow.stand,
-                        FlightRow.stand_count,
-                        FlightRow.stand_updated_at,
-                        FlightRow.org_runway,
-                        FlightRow.dst_runway,
+                        FlightRow.runway,
                         FlightRow.conflict_fields,
                         FlightRow.od_review,
                     ))

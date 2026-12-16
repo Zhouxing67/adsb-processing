@@ -240,7 +240,7 @@ def test_batch_submission_is_not_limited_by_map_capacity_and_conflicts_are_expli
 
     detail = workbench.detail(keys[-1])
     assert detail["fields"]["number"] is None
-    assert detail["inconsistent_fields"]["number"] == ["CCA1", "CCA2"]
+    assert detail["inconsistent_fields"] == {}
 
 
 def test_partial_match_failure_keeps_other_success(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -417,10 +417,10 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
                 pk = cur.execute(
                     """
                     INSERT INTO public.flights (
-                        movement, flight_id, number, number_count,
+                        movement, flight_id, number,
                         start_time, end_time, point_count, source_month
                     ) VALUES (
-                        %s, 'same', 'CA1', 1,
+                        %s, 'same', 'CA1',
                         TIMESTAMPTZ '2024-06-15 00:05:00+08',
                         TIMESTAMPTZ '2024-06-15 00:06:00+08',
                         2, '2024-06'
@@ -471,18 +471,18 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
 
         workbench.update_stand(arrival, "009")
         assert workbench.filtered_keys(FlightFilter(**criteria))["flight_keys"] == [departure]
-        assert workbench.detail(arrival)["fields"]["arr_stand_position"] == "009"
-        assert workbench.detail(departure)["fields"]["dep_stand_position"] is None
+        assert workbench.detail(arrival)["fields"]["stand"] == "009"
+        assert workbench.detail(departure)["fields"]["stand"] is None
         assert [flight.point_count for flight in store.observations.iterate("arrival", None)] == [2]
         assert list(store.observations.iterate("arrival", 0)) == []
 
         with psycopg.connect(pg_dsn) as db:
             assert db.execute(
-                "SELECT stand, stand_count FROM public.flights "
+                "SELECT stand FROM public.flights "
                 "WHERE movement = 'arrival' AND flight_id = 'same'"
-            ).fetchall() == [("009", 1)]
+            ).fetchall() == [("009",)]
         restarted = FlightWorkbench(SmallGraph(), flight_database=store)
-        assert restarted.detail(arrival)["fields"]["arr_stand_position"] == "009"
+        assert restarted.detail(arrival)["fields"]["stand"] == "009"
 
         graph = SmallGraph().graph
         graph.add_node("2", pos=(116.001, 40.001))
@@ -493,7 +493,7 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
             assert response.status_code == 204
             assert client.get("/api/flight-selection", params={"stands": ""}).json()["count"] == 2
             assert (
-                client.get(f"/api/flights/{arrival}").json()["fields"]["arr_stand_position"] is None
+                client.get(f"/api/flights/{arrival}").json()["fields"]["stand"] is None
             )
     finally:
         store.close()
@@ -524,8 +524,8 @@ def test_failed_match_and_backfill_http_round_trip():
 
     graph, transform = straight_od_graph()
     item = make_flight(transform, [(450_003, 4_428_000), (450_015, 4_428_000)])
-    item.dep_stand_position = "wrong"
-    item.org_runway = "99"
+    item.stand = "wrong"
+    item.runway = "99"
     wb = FlightWorkbench(
         graph, [item], movement_types=["departure"],
         match_config=MatchConfig(candidate_radius=2), match_workers=1,
@@ -608,8 +608,7 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
                 text(
                     "UPDATE public.flights SET stand = CASE flight_id "
                     "WHEN 'D' THEN NULL WHEN 'B' THEN NULL ELSE 'wrong' END, "
-                    "org_runway = '01', dst_runway = CASE flight_id "
-                    "WHEN 'B' THEN '01' ELSE '19' END"
+                    "runway = CASE flight_id WHEN 'D' THEN '01' WHEN 'B' THEN '01' ELSE '19' END"
                 )
             )
         repo = wb.flight_database.match_results
@@ -680,11 +679,11 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
         assert keys[3] not in after  # C invalidated
         with wb.flight_database.postgres.session() as session:
             rows = session.execute(text(
-                "SELECT flight_id,stand,org_runway,dst_runway FROM public.flights "
+                "SELECT flight_id,stand,runway FROM public.flights "
                 "ORDER BY flight_id"
             )).all()
-        assert rows == [("A", "009", "01", "01"), ("B", "009", "01", "01"),
-                        ("C", "009", "01", "01"), ("D", "009", "01", "19")]
+        assert rows == [("A", "009", "01"), ("B", "009", "01"),
+                        ("C", "009", "01"), ("D", "009", "01")]
     finally:
         wb.close()
 
@@ -733,9 +732,9 @@ def test_label_conflict_filter_counts_and_selects_before_pagination():
 
 def test_catalogue_and_selection_filter_by_multiple_runways_and_empty_runway() -> None:
     dep_01 = flight_with_points("dep-01", 3)
-    dep_01.org_runway = "01"
+    dep_01.runway = "01"
     arr_36r = flight_with_points("arr-36r", 3)
-    arr_36r.dst_runway = "36R"
+    arr_36r.runway = "36R"
     dep_empty = flight_with_points("dep-empty", 3)
 
     workbench = FlightWorkbench(
@@ -819,7 +818,7 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
             )
             assert missing_stand_field_resp.status_code == 422
             unchanged_fields = client.get(f"/api/flights/{old_key}").json()["fields"]
-            assert unchanged_fields["dep_stand_position"] == "OLD99"
+            assert unchanged_fields["stand"] == "OLD99"
 
             missing_resp = client.patch(
                 "/api/flights/stands/batch",
@@ -840,8 +839,8 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
             assert after_invalid.json()["total"] == 0
             old_fields = client.get(f"/api/flights/{old_key}").json()["fields"]
             empty_fields = client.get(f"/api/flights/{empty_key}").json()["fields"]
-            assert old_fields["dep_stand_position"] == "202B"
-            assert empty_fields["arr_stand_position"] == "202B"
+            assert old_fields["stand"] == "202B"
+            assert empty_fields["stand"] == "202B"
 
             clear_resp = client.patch(
                 "/api/flights/stands/batch",
@@ -850,7 +849,7 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
             assert clear_resp.status_code == 200
             assert clear_resp.json() == {"updated": 1, "invalidated_keys": [empty_key]}
             cleared_fields = client.get(f"/api/flights/{empty_key}").json()["fields"]
-            assert cleared_fields["arr_stand_position"] is None
+            assert cleared_fields["stand"] is None
 
         from airport_workbench.shared.errors import ActiveMatchConflict
 
@@ -1066,43 +1065,6 @@ def test_compatible_flight_filters_remain_available(criteria):
     assert FlightFilter(**criteria).validate(100).max_points == 100
 
 
-def test_legacy_od_migration_writes_accepted_values_before_dropping_view():
-    from pathlib import Path as FilePath
-
-    from sqlalchemy import text
-
-    wb = FlightWorkbench(
-        SmallGraph(), [flight_with_points("legacy", 3)], movement_types=["arrival"]
-    )
-    graph = wb.match_tasks.graph_id
-    root = FilePath(__file__).resolve().parents[1]
-    try:
-        decisions = {
-            "stand": {"action": "accepted", "value": "010", "graph_id": graph, "evidence": "old"},
-            "runway": {"action": "accepted", "value": "09", "graph_id": graph, "evidence": "old"},
-        }
-        with wb.flight_database.postgres.session(write=True) as session:
-            session.execute(
-                text("UPDATE public.flights SET stand = '', od_review = CAST(:review AS jsonb)"),
-                {"review": json.dumps(decisions)},
-            )
-            session.connection().exec_driver_sql(
-                (root / "sql/schema/test_fixtures/legacy_od_candidates.sql").read_text(
-                    encoding="utf-8"
-                )
-            )
-        with wb.flight_database.postgres.session(write=True) as session:
-            session.connection().exec_driver_sql(
-                (root / "sql/schema/migrate_od_completion.sql").read_text(encoding="utf-8")
-            )
-        row = wb.catalogue()["items"][0]
-        assert row["stand_position"] == "010" and row["runway"] == "09"
-        with wb.flight_database.postgres.session() as session:
-            assert session.scalar(text("SELECT to_regclass('public.flight_od_candidates')")) is None
-    finally:
-        wb.close()
-
-
 def test_no_label_conflict_requires_explicit_assessment_and_filters_before_pagination():
     ids = [
         "clear",
@@ -1269,8 +1231,8 @@ def test_decoded_od_type_filter_matrix_special_cases_and_invariants() -> None:
             number=f"CA{fid}",
             start_time=datetime(2024, 6, 15, 8, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
             step_seconds=60,
-            dep_stand_position=stand,
-            org_runway=runway,
+            stand=stand,
+            runway=runway,
         )
 
     flights = [
@@ -1463,13 +1425,6 @@ def test_catalogue_sorts_by_flight_number_stand_and_runway_with_nulls_last() -> 
         stand: str | None = None,
         runway: str | None = None,
     ):
-        kwargs: dict[str, object] = {}
-        if movement == "departure":
-            kwargs["dep_stand_position"] = stand
-            kwargs["org_runway"] = runway
-        else:
-            kwargs["arr_stand_position"] = stand
-            kwargs["dst_runway"] = runway
         return make_flight(
             fid,
             [(116.59, 40.07), (116.595, 40.07)],
@@ -1477,7 +1432,8 @@ def test_catalogue_sorts_by_flight_number_stand_and_runway_with_nulls_last() -> 
             number=number,
             start_time=datetime(2024, 6, 15, 8, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
             step_seconds=60,
-            **kwargs,
+            stand=stand,
+            runway=runway,
         )
 
     flights = [

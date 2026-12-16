@@ -194,7 +194,7 @@ class ODBackfill:
         field: ODField = "both",
     ) -> tuple[ODSnapshot, ODBackfillPlan]:
         key = database_flight_key(flight.movement, flight.flight_id)
-        runway = flight.org_runway if flight.movement == "departure" else flight.dst_runway
+        runway = flight.runway
         stand_ref = runway_ref = None
         version = match.updated_at if match else None
         evidence = match.diagnostics if match and match.diagnostics else {}

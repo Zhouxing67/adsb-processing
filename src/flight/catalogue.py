@@ -14,7 +14,6 @@ from sqlalchemy import (
     Text,
     and_,
     any_,
-    case,
     cast,
     exists,
     false,
@@ -41,46 +40,16 @@ from .tables import (
 
 BEIJING = "Asia/Shanghai"
 
-STAND_COLUMNS = {
-    "departure": ("flights", "dep_stand_position"),
-    "arrival": ("flights", "arr_stand_position"),
-}
-
 def _effective_runway_expr(row: Any = FlightRow) -> ColumnElement[str | None]:
-    return func.nullif(
-        func.btrim(
-            case(
-                (row.movement == "departure", row.org_runway),
-                (row.movement == "arrival", row.dst_runway),
-                else_=None,
-            )
-        ),
-        "",
-    )
+    return func.nullif(func.btrim(row.runway), "")
 
 
 def _effective_flight_number_expr(row: Any = FlightRow) -> ColumnElement[str | None]:
-    return func.nullif(
-        func.btrim(
-            case(
-                (and_(row.number_count == 1, row.number.is_not(None)), row.number),
-                else_=None,
-            )
-        ),
-        "",
-    )
+    return func.nullif(func.btrim(row.number), "")
 
 
 def _effective_stand_expr(row: Any = FlightRow) -> ColumnElement[str | None]:
-    return func.nullif(
-        func.btrim(
-            case(
-                (and_(row.stand_count <= 1, row.stand.is_not(None)), row.stand),
-                else_=None,
-            )
-        ),
-        "",
-    )
+    return func.nullif(func.btrim(row.stand), "")
 
 
 def _key_membership_clause(
@@ -131,25 +100,16 @@ def _flight_order_by(
 
 
 def _row_to_summary(row: FlightRow) -> FlightSummary:
-    raw_runway = (
-        row.org_runway
-        if row.movement == "departure"
-        else row.dst_runway
-        if row.movement == "arrival"
-        else None
-    )
-    runway = raw_runway or ""
+    runway = row.runway or ""
     assert row.start_time is not None and row.end_time is not None
     return FlightSummary(
         movement=row.movement,
         flight_id=row.flight_id,
-        flight_number=row.number if row.number_count == 1 and row.number is not None else None,
-        number_count=row.number_count,
+        flight_number=row.number,
         start_time=row.start_time.astimezone(timezone.utc),
         end_time=row.end_time.astimezone(timezone.utc),
         point_count=row.point_count,
-        stand_position=row.stand if row.stand_count <= 1 and row.stand is not None else None,
-        stand_count=row.stand_count,
+        stand_position=row.stand,
         runway=runway or None,
         effective_point_count=row.effective_point_count,
     )
@@ -332,7 +292,6 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
             or_(
                 func.strpos(func.lower(FlightRow.flight_id), search) > 0,
                 and_(
-                    FlightRow.number_count == 1,
                     FlightRow.number.is_not(None),
                     func.strpos(func.lower(FlightRow.number), search) > 0,
                 ),
@@ -343,7 +302,7 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
         stand = FlightRow.stand.expression
         clauses.append(
             and_(
-                FlightRow.stand_count <= 1,
+                ~FlightRow.conflict_fields.has_key("stand"),
                 func.coalesce(stand, "") == any_(cast(list(criteria.stands), ARRAY(Text))),
             )
         )
@@ -352,7 +311,7 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
         if criteria.valid_stands:
             clauses.append(
                 or_(
-                    FlightRow.stand_count > 1,
+                    FlightRow.conflict_fields.has_key("stand"),
                     and_(
                         FlightRow.stand.is_not(None),
                         not_(
@@ -362,12 +321,17 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
                 )
             )
         else:
-            clauses.append(or_(FlightRow.stand_count > 1, FlightRow.stand.is_not(None)))
+            clauses.append(
+                or_(FlightRow.conflict_fields.has_key("stand"), FlightRow.stand.is_not(None))
+            )
 
     if criteria.runways:
         clauses.append(
-            func.coalesce(_effective_runway_expr(), "")
-            == any_(cast(list(criteria.runways), ARRAY(Text)))
+            and_(
+                ~FlightRow.conflict_fields.has_key("runway"),
+                func.coalesce(_effective_runway_expr(), "")
+                == any_(cast(list(criteria.runways), ARRAY(Text))),
+            )
         )
 
     if criteria.start_date is not None:
@@ -435,28 +399,18 @@ def _issue_count_stmt() -> Any:
 
 def _mapping_to_summary(row: Any) -> FlightSummary:
     movement = str(row["movement"])
-    raw_runway = (
-        row["org_runway"]
-        if movement == "departure"
-        else row["dst_runway"]
-        if movement == "arrival"
-        else None
-    )
+    raw_runway = row["runway"]
     runway = str(raw_runway) if raw_runway is not None else ""
     number = row["number"]
-    number_count = int(row["number_count"])
     stand = row["stand"]
-    stand_count = int(row["stand_count"])
     return FlightSummary(
         movement=movement,
         flight_id=str(row["flight_id"]),
-        flight_number=str(number) if number_count == 1 and number is not None else None,
-        number_count=number_count,
+        flight_number=str(number) if number is not None else None,
         start_time=row["start_time"].astimezone(timezone.utc),
         end_time=row["end_time"].astimezone(timezone.utc),
         point_count=int(row["point_count"]),
-        stand_position=str(stand) if stand_count <= 1 and stand is not None else None,
-        stand_count=stand_count,
+        stand_position=str(stand) if stand is not None else None,
         runway=runway or None,
         effective_point_count=int(row["effective_point_count"]),
     )
@@ -512,7 +466,7 @@ class FlightCatalogueRepository:
         with self._database.session() as session:
             stands = session.scalars(
                 select(FlightRow.stand).distinct()
-                .where(*valid_time, FlightRow.stand_count <= 1, FlightRow.stand.is_not(None))
+                .where(*valid_time, FlightRow.stand.is_not(None))
                 .order_by(FlightRow.stand)
             ).all()
             runways = session.scalars(
@@ -587,15 +541,12 @@ class FlightCatalogueRepository:
                     FlightRow.movement,
                     FlightRow.flight_id,
                     FlightRow.number,
-                    FlightRow.number_count,
                     FlightRow.start_time,
                     FlightRow.end_time,
                     FlightRow.point_count,
                     FlightRow.effective_point_count,
                     FlightRow.stand,
-                    FlightRow.stand_count,
-                    FlightRow.org_runway,
-                    FlightRow.dst_runway,
+                    FlightRow.runway,
                 )
                 .where(*clauses)
                 .order_by(*order_by)
@@ -611,15 +562,12 @@ class FlightCatalogueRepository:
                         fl.movement,
                         fl.flight_id,
                         fl.number,
-                        fl.number_count,
                         fl.start_time,
                         fl.end_time,
                         fl.point_count,
                         fl.effective_point_count,
                         fl.stand,
-                        fl.stand_count,
-                        fl.org_runway,
-                        fl.dst_runway,
+                        fl.runway,
                         MatchIssueRow.flight_id.is_not(None).label("is_issue"),
                         MatchIssueRow.reason.label("issue_reason"),
                         FlightMatchResultRow.graph_id.label("mr_graph_id"),

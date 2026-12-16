@@ -243,7 +243,7 @@ def test_doctor_reports_missing_tables_and_columns(monkeypatch) -> None:
     assert db_res.status == "pass"
     assert tbl_res.status == "fail"
     assert "route_library" in tbl_res.detail
-    assert "flights(stand, od_review)" in tbl_res.detail
+    assert "flights(stand, runway, od_review)" in tbl_res.detail
 
 
 def test_doctor_reports_missing_frontend_index_and_referenced_assets(

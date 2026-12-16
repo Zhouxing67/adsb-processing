@@ -1,5 +1,5 @@
 -- -----------------------------------------------------------------------------
--- 全库清理超阈值观测及有效点少于 6 个的航班，默认提交。
+-- 全库软删除超阈值观测，并对剩余有效点少于 6 个的航班软删除全部残留观测，默认提交。
 --    将下方参数 max_gs_kt / max_alt 替换为目标阈值；NULL 表示不限制。
 -- -----------------------------------------------------------------------------
 BEGIN;
@@ -12,18 +12,22 @@ WITH params AS (
         30.0::real AS max_gs_kt,
         NULL::real AS max_alt
 ),
-deleted AS (
-    DELETE FROM public.adsb_observations o
-    USING params p
-    WHERE (p.max_gs_kt IS NOT NULL AND o.groundspeed IS NOT NULL AND o.groundspeed > p.max_gs_kt)
-       OR (p.max_alt IS NOT NULL AND o.altitude IS NOT NULL AND o.altitude > p.max_alt)
+soft_deleted AS (
+    UPDATE public.adsb_observations o
+    SET deleted = TRUE
+    FROM params p
+    WHERE NOT o.deleted
+      AND (
+          (p.max_gs_kt IS NOT NULL AND o.groundspeed IS NOT NULL AND o.groundspeed > p.max_gs_kt)
+          OR (p.max_alt IS NOT NULL AND o.altitude IS NOT NULL AND o.altitude > p.max_alt)
+      )
     RETURNING o.flight_pk
 )
 INSERT INTO _affected_flights (flight_pk)
 SELECT DISTINCT flight_pk
-FROM deleted;
+FROM soft_deleted;
 
--- 独立语句重新聚合（新语句快照严格可见已删除结果）
+-- 独立语句按未软删观测重新聚合受影响航班汇总。
 WITH agg AS (
     SELECT
         a.flight_pk,
@@ -33,7 +37,9 @@ WITH agg AS (
         COUNT(DISTINCT (o.longitude, o.latitude)) FILTER (WHERE o.ts IS NOT NULL)::INTEGER
             AS effective_point_count
     FROM _affected_flights a
-    LEFT JOIN public.adsb_observations o ON o.flight_pk = a.flight_pk
+    LEFT JOIN public.adsb_observations o
+      ON o.flight_pk = a.flight_pk
+     AND NOT o.deleted
     GROUP BY a.flight_pk
 )
 UPDATE public.flights f
@@ -46,39 +52,42 @@ SET
 FROM agg
 WHERE f.flight_pk = agg.flight_pk;
 
--- 收集有效点低于 6 的待删航班，以及所有需要失效旧匹配结果的受影响航班。
-CREATE TEMP TABLE _deleted_flights ON COMMIT DROP AS
+-- 收集剩余有效点低于 6 的航班，软删除其残留观测并清零汇总。
+CREATE TEMP TABLE _pruned_flights ON COMMIT DROP AS
 SELECT flight_pk, movement, flight_id
 FROM public.flights
-WHERE effective_point_count < 6;
+WHERE effective_point_count < 6
+  AND point_count > 0;
 
+UPDATE public.adsb_observations o
+SET deleted = TRUE
+FROM _pruned_flights p
+WHERE o.flight_pk = p.flight_pk
+  AND NOT o.deleted;
+
+UPDATE public.flights f
+SET
+    start_time = NULL,
+    end_time = NULL,
+    point_count = 0,
+    effective_point_count = 0,
+    updated_at = now()
+FROM _pruned_flights p
+WHERE f.flight_pk = p.flight_pk;
+
+-- 失效所有轨迹变化航班在各图下的旧匹配结果。
 CREATE TEMP TABLE _stale_match_flights ON COMMIT DROP AS
 SELECT f.movement, f.flight_id
 FROM _affected_flights a
 JOIN public.flights f ON f.flight_pk = a.flight_pk
 UNION
 SELECT movement, flight_id
-FROM _deleted_flights;
+FROM _pruned_flights;
 
--- 失效所有轨迹变化或待删航班在各图下的旧匹配结果。
 DELETE FROM public.flight_match_results r
 USING _stale_match_flights s
 WHERE r.movement = s.movement
   AND r.flight_id = s.flight_id;
 
--- 对整班删除的航班清理异常记录、残留观测和航班主表记录。
-DELETE FROM public.match_issues i
-USING _deleted_flights d
-WHERE i.movement = d.movement
-  AND i.flight_id = d.flight_id;
-
-DELETE FROM public.adsb_observations ao
-USING _deleted_flights d
-WHERE ao.flight_pk = d.flight_pk;
-
-DELETE FROM public.flights f
-USING _deleted_flights d
-WHERE f.flight_pk = d.flight_pk;
-
--- 大批量删除提交后建议执行 VACUUM ANALYZE public.adsb_observations;
+-- 大批量更新提交后建议执行 VACUUM ANALYZE public.adsb_observations;
 COMMIT;

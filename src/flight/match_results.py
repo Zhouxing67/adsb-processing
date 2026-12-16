@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Double,
     Integer,
@@ -41,6 +42,8 @@ class FlightMatchResultRecord:
     movement: str
     flight_id: str
     status: str
+    phase1_succeeded: bool | None = None
+    phase2_succeeded: bool | None = None
     failure_type: str | None = None
     error_kind: str | None = None
     reason: str | None = None
@@ -51,9 +54,7 @@ class FlightMatchResultRecord:
     total_length_m: float | None = None
     observation_count: int | None = None
     elapsed_seconds: float = 0.0
-    source: str = "batch"
     config: Mapping[str, Any] = field(default_factory=dict)
-    match_source: str | None = None
     coverage_ratio: float | None = None
     max_gap_m: float | None = None
     updated_at: datetime | None = None
@@ -89,6 +90,8 @@ def _row_to_record(row: FlightMatchResultRow) -> FlightMatchResultRecord:
         movement=row.movement,
         flight_id=row.flight_id,
         status=row.status,
+        phase1_succeeded=row.phase1_succeeded,
+        phase2_succeeded=row.phase2_succeeded,
         failure_type=row.failure_type,
         error_kind=row.error_kind,
         reason=row.reason,
@@ -99,9 +102,7 @@ def _row_to_record(row: FlightMatchResultRow) -> FlightMatchResultRecord:
         total_length_m=row.total_length_m,
         observation_count=row.observation_count,
         elapsed_seconds=float(row.elapsed_seconds or 0.0),
-        source=row.source,
         config=dict(row.config_json) if isinstance(row.config_json, Mapping) else {},
-        match_source=row.match_source,
         coverage_ratio=row.coverage_ratio,
         max_gap_m=row.max_gap_m,
         updated_at=row.updated_at,
@@ -147,6 +148,8 @@ class FlightMatchResultRepository:
             "movement",
             "flight_id",
             "status",
+            "phase1_succeeded",
+            "phase2_succeeded",
             "failure_type",
             "error_kind",
             "reason",
@@ -157,9 +160,7 @@ class FlightMatchResultRepository:
             "total_length_m",
             "observation_count",
             "elapsed_seconds",
-            "source",
             "config_json",
-            "match_source",
             "coverage_ratio",
             "max_gap_m",
             "diagnostics",
@@ -175,6 +176,8 @@ class FlightMatchResultRepository:
                         cast([item.movement for item in chunk], ARRAY(Text)),
                         cast([item.flight_id for item in chunk], ARRAY(Text)),
                         cast([item.status for item in chunk], ARRAY(Text)),
+                        cast([item.phase1_succeeded for item in chunk], ARRAY(Boolean)),
+                        cast([item.phase2_succeeded for item in chunk], ARRAY(Boolean)),
                         cast([item.failure_type for item in chunk], ARRAY(Text)),
                         cast([item.error_kind for item in chunk], ARRAY(Text)),
                         cast([item.reason for item in chunk], ARRAY(Text)),
@@ -185,7 +188,6 @@ class FlightMatchResultRepository:
                         cast([item.total_length_m for item in chunk], ARRAY(Double)),
                         cast([item.observation_count for item in chunk], ARRAY(Integer)),
                         cast([float(item.elapsed_seconds) for item in chunk], ARRAY(Double)),
-                        cast([item.source for item in chunk], ARRAY(Text)),
                         cast(
                             [
                                 json.dumps(
@@ -195,7 +197,6 @@ class FlightMatchResultRepository:
                             ],
                             ARRAY(Text),
                         ),
-                        cast([item.match_source for item in chunk], ARRAY(Text)),
                         cast([item.coverage_ratio for item in chunk], ARRAY(Double)),
                         cast([item.max_gap_m for item in chunk], ARRAY(Double)),
                         cast(
@@ -214,6 +215,8 @@ class FlightMatchResultRepository:
                     u.movement,
                     u.flight_id,
                     u.status,
+                    u.phase1_succeeded,
+                    u.phase2_succeeded,
                     u.failure_type,
                     u.error_kind,
                     u.reason,
@@ -224,9 +227,7 @@ class FlightMatchResultRepository:
                     u.total_length_m,
                     u.observation_count,
                     u.elapsed_seconds,
-                    u.source,
                     cast(u.config_json, JSONB),
-                    u.match_source,
                     u.coverage_ratio,
                     u.max_gap_m,
                     cast(u.diagnostics, JSONB),
@@ -240,6 +241,8 @@ class FlightMatchResultRepository:
                     index_elements=["graph_id", "movement", "flight_id"],
                     set_={
                         "status": excluded.status,
+                        "phase1_succeeded": excluded.phase1_succeeded,
+                        "phase2_succeeded": excluded.phase2_succeeded,
                         "failure_type": excluded.failure_type,
                         "error_kind": excluded.error_kind,
                         "reason": excluded.reason,
@@ -250,9 +253,7 @@ class FlightMatchResultRepository:
                         "total_length_m": excluded.total_length_m,
                         "observation_count": excluded.observation_count,
                         "elapsed_seconds": excluded.elapsed_seconds,
-                        "source": excluded.source,
                         "config_json": excluded.config_json,
-                        "match_source": excluded.match_source,
                         "coverage_ratio": excluded.coverage_ratio,
                         "max_gap_m": excluded.max_gap_m,
                         "diagnostics": excluded.diagnostics,

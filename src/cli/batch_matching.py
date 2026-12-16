@@ -83,7 +83,6 @@ class BatchMatchingRunner:
             airport_graph,
             repository,
             match_config=self.match_config,
-            source="batch",
             workers=self.workers,
         )
         graph_identity = pipeline.graph_id

@@ -17,7 +17,8 @@ SELECT
     ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY altitude)::numeric, 2) AS alt_p95,
     ROUND(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY altitude)::numeric, 2) AS alt_p99,
     ROUND(MAX(altitude)::numeric, 2) AS alt_max
-FROM public.adsb_observations;
+FROM public.adsb_observations
+WHERE NOT deleted;
 
 -- -----------------------------------------------------------------------------
 -- 2. 多组速度/高度阈值保留率对比（只读）
@@ -38,12 +39,14 @@ SELECT
     COUNT(o.ts) AS kept_obs,
     COUNT(DISTINCT o.flight_pk) AS kept_flights,
     ROUND(
-        COUNT(o.ts) * 100.0 / NULLIF((SELECT COUNT(*) FROM public.adsb_observations), 0),
+        COUNT(o.ts) * 100.0
+        / NULLIF((SELECT COUNT(*) FROM public.adsb_observations WHERE NOT deleted), 0),
         2
     ) AS obs_keep_pct
 FROM thresholds t
 LEFT JOIN public.adsb_observations o
-  ON (t.max_gs_kt IS NULL OR o.groundspeed IS NULL OR o.groundspeed <= t.max_gs_kt)
+  ON NOT o.deleted
+ AND (t.max_gs_kt IS NULL OR o.groundspeed IS NULL OR o.groundspeed <= t.max_gs_kt)
  AND (t.max_alt IS NULL OR o.altitude IS NULL OR o.altitude <= t.max_alt)
 GROUP BY t.label, t.max_gs_kt, t.max_alt
 ORDER BY t.max_gs_kt NULLS LAST, t.max_alt NULLS LAST;

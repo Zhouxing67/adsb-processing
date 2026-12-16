@@ -6,11 +6,10 @@
 
 | 路径 | 用途 |
 |---|---|
-| `schema/create_core_tables.sql` | 核心业务表显式 DDL（单一事实来源：`flights`、`adsb_observations`、`ingest_batches`、`route_library`、`flight_match_results`、`match_issues`、`airports_od`）。 |
+| `schema/create_core_tables.sql` | 核心业务表显式 DDL（单一事实来源：`flights`、`adsb_observations`、`ingest_batches`、`route_library`、`flight_match_results`、`issues`、`airports_od`）。 |
 | `schema/create_recovery_database.sql` | `adsb backup restore` 创建隔离恢复库时使用的可信 DDL 模板。 |
-| `schema/migrate_od_completion.sql` | 历史 OD 补全视图迁移脚本（幂等，将旧视图已采纳值回填至 `flights` 并移除旧视图）。 |
-| `analysis/analyze_surface_thresholds.sql` | 只读查询地速、高度分布和各阈值的保留率。 |
-| `maintenance/prune_surface_observations.sql` | 全库删除超阈值观测，再删除有效点少于 6 个的航班及其观测，默认提交。 |
+| `analysis/analyze_surface_thresholds.sql` | 只读查询地速、高度分布和各阈值的保留率（仅统计未软删观测）。 |
+| `maintenance/prune_surface_observations.sql` | 全库软删除超阈值观测，并对剩余有效点少于 6 个的航班软删除残留观测、清零汇总并失效旧匹配结果，默认提交。 |
 | `export/list_distinct_stands.sql` | 查询去重机位清单，结果可导出为 CSV。 |
 
 初始化新库时，从仓库根目录执行以下命令，创建核心业务表和索引。
@@ -19,29 +18,14 @@
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f sql/schema/create_core_tables.sql
 ```
 
-## OD 补全迁移
-
-已有数据库升级时，在停止旧版工作台后执行一次：
-
-```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f sql/schema/migrate_od_completion.sql
-```
-
-迁移会先将旧视图中仍有效的已采纳值写入 `flights.stand` 及本场跑道字段
-（离港 `org_runway`、进港 `dst_runway`），保留撤销所需的审校记录，然后删除
-`flight_od_candidates` 视图。脚本可重复执行；不采纳待复核或已驳回的候选。
-
-当前工作台从当前机场图的第一阶段匹配中读取端点，直接覆盖或补齐机位与本场跑道。
-筛选、导出和匹配读取同一航班字段。`od_review` 仅用于兼容历史数据。手动修改或回填会清理
-对应字段的旧决定。已写入的值不会因之后路径被拒绝而自动消失。
-
 ## 核心表与约定
 
-- **`public.flights`**：航班主表（主键 `flight_pk`，业务唯一键 `(movement, flight_id)`），保存航班静态元数据、机位（`stand`）、起止时间/点数摘要及多值冲突记录（`conflict_fields`）。
-- **`public.adsb_observations`**：进/离港合并的场面轨迹窄表，配 `(flight_pk, ts)` 复合索引与 `source_month` 索引。
+- **`public.flights`**：航班主表（主键 `flight_pk`，业务唯一键 `(movement, flight_id)`），保存航班静态元数据（含原始 `org_runway`/`dst_runway`/`org_stand`/`dst_stand`）、本场权威 OD（`runway`、`stand`）、起止时间/点数摘要、OD 冲突记录（`conflict_fields`，仅记录 `stand`/`runway`）及修订审计（`od_review`）。
+- **`public.adsb_observations`**：进/离港合并的场面轨迹窄表，带 `deleted` 软删除标记，配 `(flight_pk, ts) WHERE NOT deleted` 部分索引与 `source_month` 索引。
 - **`public.ingest_batches`**：按月入库台账表，记录源文件、导入时间及进/离港行数与航班数。
 - **`public.route_library`**：滑行路径库表，配 OD 复合索引 `idx_route_library_od (graph_id, movement, stand_ref, runway_ref)`。
-- **`public.match_issues`**：工作台归档的匹配异常航班表。
+- **`public.issues`**：异常航班表（含入库阶段检测到的元数据冲突与工作台人工归档的问题航班）。
+- **`public.flight_match_results`**：航班匹配结果表，含两阶段匹配标记（`phase1_succeeded`、`phase2_succeeded`）与诊断信息（`diagnostics`）。
 - **时区与单位约定**：
   - 所有时间列统一存 `TIMESTAMPTZ`（原始北京时间按 `Asia/Shanghai` 解析入库）。
   - `groundspeed` 单位为节（`kt`），在入库清洗阶段完成 `km/h -> kt` 换算。

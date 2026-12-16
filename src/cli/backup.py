@@ -28,7 +28,7 @@ TABLES = (
     "flights",
     "adsb_observations",
     "ingest_batches",
-    "match_issues",
+    "issues",
     "route_library",
     "flight_match_results",
     "airports_od",

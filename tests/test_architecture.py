@@ -439,3 +439,23 @@ def test_workbench_workflow_frontend_boundaries():
                 if any(part in resolved for part in forbidden[group]):
                     violations.append(f"{path.name}: {specifier}")
     assert not violations, "Workflow boundary violations:\n" + "\n".join(violations)
+
+
+def test_business_code_only_uses_local_stand_and_runway():
+    """Only the lowest DB table mapping may reference org/dst stand or runway columns."""
+    forbidden = re.compile(
+        r"\b(org_runway|dst_runway|org_stand|dst_stand|dep_stand_position|arr_stand_position)\b"
+    )
+    allowed = {"flight/tables.py"}
+    offenders: list[str] = []
+    for py_file in SRC_DIR.rglob("*.py"):
+        rel = py_file.relative_to(SRC_DIR).as_posix()
+        if rel in allowed:
+            continue
+        matches = sorted(set(forbidden.findall(py_file.read_text(encoding="utf-8"))))
+        if matches:
+            offenders.append(f"{rel}: {matches}")
+    assert not offenders, (
+        "Business code must only access local stand/runway (never org/dst columns):\n"
+        + "\n".join(offenders)
+    )

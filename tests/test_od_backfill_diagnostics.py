@@ -235,10 +235,10 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 cur.execute(
                     """
                     UPDATE public.flights
-                    SET org_runway = %s, dst_runway = %s
+                    SET runway = %s, org_runway = %s, dst_runway = %s
                     WHERE movement = %s AND flight_id = %s
                     """,
-                    (org_r, dst_r, mov, fid),
+                    (org_r if mov == "departure" else dst_r, org_r, dst_r, mov, fid),
                 )
             conn.commit()
         _seed_result(
@@ -526,8 +526,8 @@ def test_backfill_preserves_phase1_accepted_and_excludes_invalidated_from_route_
             [(116.5800, 40.0700), (116.5810, 40.0700)],
             start_time=datetime(2024, 9, 1, 1, 0, tzinfo=timezone.utc),
             movement="departure",
-            dep_stand_position=None,
-            org_runway="01",
+            stand=None,
+            runway="01",
         ),
         # p1_runway: phase1 accepted + trajectory + missing runway + 01/19 -> preserved
         make_flight(
@@ -535,8 +535,8 @@ def test_backfill_preserves_phase1_accepted_and_excludes_invalidated_from_route_
             [(116.5800, 40.0700), (116.5810, 40.0700)],
             start_time=datetime(2024, 9, 1, 2, 0, tzinfo=timezone.utc),
             movement="departure",
-            dep_stand_position="009",
-            org_runway=None,
+            stand="009",
+            runway=None,
         ),
         # p1_failed_accepted: status=failed even with phase1_result=accepted -> invalidated
         make_flight(
@@ -544,8 +544,8 @@ def test_backfill_preserves_phase1_accepted_and_excludes_invalidated_from_route_
             [(116.5800, 40.0700), (116.5810, 40.0700)],
             start_time=datetime(2024, 9, 1, 3, 0, tzinfo=timezone.utc),
             movement="departure",
-            dep_stand_position=None,
-            org_runway="01",
+            stand=None,
+            runway="01",
         ),
         # p2_conflict: od_bounded -> invalidated and excluded from route import
         make_flight(
@@ -553,8 +553,8 @@ def test_backfill_preserves_phase1_accepted_and_excludes_invalidated_from_route_
             [(116.5800, 40.0700), (116.5810, 40.0700)],
             start_time=datetime(2024, 9, 1, 4, 0, tzinfo=timezone.utc),
             movement="departure",
-            dep_stand_position="BAD",
-            org_runway="01",
+            stand="BAD",
+            runway="01",
         ),
     ]
     db = create_flight_database(flights, ["departure"] * len(flights))
@@ -669,24 +669,24 @@ def test_preview_field_matches_execution_preservation_and_invalidated_keys() -> 
             [(116.5800, 40.0700), (116.5810, 40.0700)],
             start_time=datetime(2024, 9, 1, 1, 0, tzinfo=timezone.utc),
             movement="departure",
-            dep_stand_position=None,
-            org_runway="18L",
+            stand=None,
+            runway="18L",
         ),
         make_flight(
             "f_partial_runway",
             [(116.5800, 40.0700), (116.5810, 40.0700)],
             start_time=datetime(2024, 9, 1, 2, 0, tzinfo=timezone.utc),
             movement="departure",
-            dep_stand_position=None,
-            org_runway="18L",
+            stand=None,
+            runway="18L",
         ),
         make_flight(
             "f_partial_both",
             [(116.5800, 40.0700), (116.5810, 40.0700)],
             start_time=datetime(2024, 9, 1, 3, 0, tzinfo=timezone.utc),
             movement="departure",
-            dep_stand_position=None,
-            org_runway="18L",
+            stand=None,
+            runway="18L",
         ),
     ]
     db = create_flight_database(flights, ["departure"] * 3)

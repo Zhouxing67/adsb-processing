@@ -29,8 +29,6 @@ def apply_core_schema(
     sql = schema_path.read_text(encoding="utf-8")
     with connection.cursor() as cur:
         cur.execute(sql)
-        migration = CORE_SCHEMA_SQL.parent / "migrate_od_completion.sql"
-        cur.execute(migration.read_text(encoding="utf-8"))
     connection.commit()
 
 
@@ -101,15 +99,15 @@ def reset_test_database(dsn: str | None = None) -> str:
     resolved = dsn or test_database_dsn()
     with psycopg.connect(_psycopg_dsn(resolved)) as connection:
         _check_test_target(connection)
-        apply_core_schema(connection)
         with connection.cursor() as cur:
             cur.execute(
-                "TRUNCATE TABLE public.adsb_observations, public.flights, "
-                "public.ingest_batches, public.match_issues, public.flight_match_results, "
-                "public.route_library, public.airports_od "
-                "RESTART IDENTITY CASCADE"
+                "DROP TABLE IF EXISTS public.adsb_observations, public.flights, "
+                "public.ingest_batches, public.match_issues, public.issues, "
+                "public.flight_match_results, public.route_library, public.airports_od "
+                "CASCADE"
             )
         connection.commit()
+        apply_core_schema(connection)
     return resolved
 
 
@@ -152,28 +150,39 @@ def create_flight_database(
                     {
                         cleaned
                         for obs in flight.observations
-                        if (cleaned := _clean_text(obs.metadata.get(stand_key)))
+                        if (
+                            cleaned := _clean_text(
+                                obs.metadata.get("stand") or obs.metadata.get(stand_key)
+                            )
+                        )
                     }
                 )
-                if not distinct_stands and (cleaned := _clean_text(getattr(flight, stand_key))):
+                if not distinct_stands and (cleaned := _clean_text(flight.stand)):
                     distinct_stands = [cleaned]
                 distinct_runways = sorted(
                     {
                         cleaned
                         for obs in flight.observations
-                        if (cleaned := _clean_text(obs.metadata.get(runway_key)))
+                        if (
+                            cleaned := _clean_text(
+                                obs.metadata.get("runway") or obs.metadata.get(runway_key)
+                            )
+                        )
                     }
                 )
-                if not distinct_runways and (cleaned := _clean_text(getattr(flight, runway_key))):
+                if not distinct_runways and (cleaned := _clean_text(flight.runway)):
                     distinct_runways = [cleaned]
                 conflicts: dict[str, list[str]] = {}
-                if len(distinct_numbers) > 1:
-                    conflicts["number"] = distinct_numbers
                 if len(distinct_stands) > 1:
-                    conflicts[stand_key] = distinct_stands
+                    conflicts["stand"] = distinct_stands
                 if len(distinct_runways) > 1:
-                    conflicts[runway_key] = distinct_runways
+                    conflicts["runway"] = distinct_runways
                 raw_stand = distinct_stands[0] if len(distinct_stands) == 1 else None
+                raw_runway = distinct_runways[0] if len(distinct_runways) == 1 else None
+                org_stand = raw_stand if movement == "departure" else None
+                dst_stand = raw_stand if movement == "arrival" else None
+                org_runway = raw_runway if movement == "departure" else None
+                dst_runway = raw_runway if movement == "arrival" else None
                 number_val = distinct_numbers[0] if len(distinct_numbers) == 1 else None
                 timestamps = [obs.timestamp.astimezone(timezone.utc) for obs in flight.observations]
                 start_time = min(timestamps) if timestamps else None
@@ -188,14 +197,14 @@ def create_flight_database(
                 pk_row = cur.execute(
                     """
                     INSERT INTO public.flights (
-                        movement, flight_id, number, number_count, a_num, r_type,
-                        org_name, dst_name, org_runway, dst_runway,
-                        stand, stand_count, conflict_fields,
+                        movement, flight_id, number, a_num, r_type,
+                        org_name, dst_name, org_runway, dst_runway, org_stand, dst_stand,
+                        runway, stand, conflict_fields,
                         sche_dep, sche_arr, actual_dep, actual_arr,
                         start_time, end_time, point_count, effective_point_count, source_month
                     ) VALUES (
+                        %s, %s, %s, %s, %s,
                         %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s,
                         %s, %s, %s::jsonb,
                         %s, %s, %s, %s,
                         %s, %s, %s, %s, %s
@@ -206,15 +215,16 @@ def create_flight_database(
                         movement,
                         flight.flight_id,
                         number_val,
-                        len(distinct_numbers),
                         flight.a_num.upper() if flight.a_num else None,
                         flight.r_type,
                         flight.org_name,
                         flight.dst_name,
-                        flight.org_runway,
-                        flight.dst_runway,
+                        org_runway,
+                        dst_runway,
+                        org_stand,
+                        dst_stand,
+                        raw_runway,
                         raw_stand,
-                        len(distinct_stands),
                         json.dumps(conflicts, ensure_ascii=False),
                         _utc_or_none(flight.sche_dep),
                         _utc_or_none(flight.sche_arr),

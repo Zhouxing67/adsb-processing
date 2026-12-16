@@ -17,7 +17,6 @@ from flight import Flight
 from flight.catalogue import (
     DECODED_OD_FILTER_TYPES,
     ROUTE_LIBRARY_FILTER_STATUSES,
-    STAND_COLUMNS,
     CataloguePageRow,
     DecodedODFilterType,
     FlightMatchStatusFilter,
@@ -257,7 +256,7 @@ class FlightWorkbench:
     def recommend_stands(self, key: str) -> StandRecommendations:
         flight = self._flight(key)
         movement = flight.movement
-        if movement is None or movement not in STAND_COLUMNS:
+        if movement not in ("departure", "arrival"):
             return StandRecommendations(high=[])
         return StandRecommendations(high=self._stand_geometry.candidates(flight))
 

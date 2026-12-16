@@ -290,7 +290,7 @@ def test_duckdb_pipeline_filters_dedups_and_verifies_dominant_month(tmp_path: Pa
             ingest.verify_dominant_month(con, "2024-07")
 
         rows = con.execute(
-            "SELECT movement, flight_id, a_num, stand_raw FROM surface_obs ORDER BY ts"
+            "SELECT movement, flight_id, a_num, dst_stand FROM surface_obs ORDER BY ts"
         ).fetchall()
         assert rows == [
             ("arrival", "CA1234_20240601010200", "B-1234", "501"),
@@ -319,8 +319,8 @@ def test_july_csv_without_registration_runways_or_stands(tmp_path: Path):
         assert summary == ingest.IngestSummary(arr_flights=0, arr_rows=0, dep_flights=1, dep_rows=1)
         ingest.verify_dominant_month(con, "2024-07")
         assert con.execute(
-            "SELECT flight_id, a_num, org_runway, dst_runway, stand_raw FROM surface_obs"
-        ).fetchone() == ("CA863_20240701035300", None, None, None, None)
+            "SELECT flight_id, a_num, org_runway, dst_runway, org_stand, dst_stand FROM surface_obs"
+        ).fetchone() == ("CA863_20240701035300", None, None, None, None, None)
 
 
 def test_cross_month_ingest_recomputes_flight_summary_across_months(tmp_path: Path):
@@ -467,27 +467,92 @@ def test_postgres_cross_month_ingest_preserves_stand_and_runway_conflicts(tmp_pa
             row[0]: row[1:]
             for row in pg_con.execute(
                 """
-                SELECT movement, stand, stand_count, org_runway, dst_runway, conflict_fields
+                SELECT movement, stand, runway, org_runway, dst_runway,
+                       org_stand, dst_stand, conflict_fields
                 FROM public.flights
                 ORDER BY movement
                 """
             ).fetchall()
         }
+        issues = {
+            row[0]: row[1]
+            for row in pg_con.execute(
+                "SELECT movement, reason FROM public.issues ORDER BY movement"
+            ).fetchall()
+        }
 
     assert rows["arrival"] == (
         None,
-        2,
+        None,
         "18L",
         None,
-        {"arr_stand_position": ["A1", "B2"], "dst_runway": ["36L", "36R"]},
+        None,
+        None,
+        {"stand": ["A1", "B2"], "runway": ["36L", "36R"]},
     )
     assert rows["departure"] == (
         None,
-        2,
+        None,
         None,
         "36L",
-        {"dep_stand_position": ["D1", "D2"], "org_runway": ["18L", "18R"]},
+        None,
+        None,
+        {"stand": ["D1", "D2"], "runway": ["18L", "18R"]},
     )
+    assert issues["arrival"] == "元数据冲突: dst_runway, dst_stand"
+    assert issues["departure"] == "元数据冲突: org_runway, org_stand"
+
+
+def test_ingest_records_any_metadata_conflict_in_issues_only(tmp_path: Path) -> None:
+    import psycopg
+
+    from tests.flight_database_fixture import reset_test_database
+
+    dsn = reset_test_database()
+    pg_dsn = ingest._normalize_psycopg_dsn(dsn)
+    header = (
+        "fnum,org_name,dst_name,r_type,a_num,org_runway,dst_runway,"
+        "dep_stand_position,arr_stand_position,sche_dep,sche_arr,actual_dep,actual_arr,"
+        "time_,lon,lat,height,speed,vspeed,angle"
+    )
+    csv_path = tmp_path / "M_adsb_data_2024-06.csv"
+    csv_path.write_text(
+        "\n".join(
+            [
+                header,
+                "CA777,北京首都,上海虹桥,A320,B-1111,18L,36R,D1,A1,"
+                "2024-06-15 08:00:00,2024-06-15 10:00:00,2024-06-15 08:05:00,2024-06-15 10:05:00,"
+                "2024-06-15 08:06:00,116.60,40.08,35,10,0,180",
+                "CA777,北京首都,上海虹桥,A321,B-2222,18L,36R,D1,A1,"
+                "2024-06-15 08:00:00,2024-06-15 10:00:00,2024-06-15 08:05:00,2024-06-15 10:05:00,"
+                "2024-06-15 08:07:00,116.61,40.08,35,10,0,180",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with duckdb.connect(":memory:") as con:
+        con.execute(
+            "CREATE TEMP TABLE airport_boundary AS "
+            "SELECT 116.5 AS min_lon, 116.7 AS max_lon, 40.0 AS min_lat, 40.15 AS max_lat"
+        )
+        summary = ingest.build_surface_observations(con, csv_path, spatial_predicate="TRUE")
+        ingest.verify_dominant_month(con, "2024-06")
+        ingest._write_to_postgres(con, pg_dsn, "2024-06", csv_path, summary)
+
+    with psycopg.connect(pg_dsn) as pg_con:
+        flight_row = pg_con.execute(
+            "SELECT a_num, r_type, stand, runway, conflict_fields FROM public.flights"
+        ).fetchone()
+        issue_row = pg_con.execute(
+            "SELECT movement, flight_id, reason, graph_id FROM public.issues"
+        ).fetchone()
+
+    assert flight_row == (None, None, "D1", "18L", {})
+    assert issue_row is not None
+    assert issue_row[0] == "departure"
+    assert issue_row[1] == "CA777_20240615080500"
+    assert "a_num" in issue_row[2] and "r_type" in issue_row[2]
+    assert issue_row[3] is None
 
 
 def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> None:
@@ -574,7 +639,7 @@ def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> 
             )
             cur.execute(
                 """
-                INSERT INTO public.match_issues (movement, flight_id, reason, graph_id)
+                INSERT INTO public.issues (movement, flight_id, reason, graph_id)
                 VALUES
                     ('arrival', 'DEL_1', 'bad', 'g1'),
                     ('arrival', 'MOD_1', 'keep-issue', 'g1'),
@@ -588,17 +653,29 @@ def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> 
                 "SELECT flight_id, point_count, effective_point_count "
                 "FROM public.flights ORDER BY flight_id"
             ).fetchall()
+            obs_counts = cur.execute(
+                """
+                SELECT f.flight_id,
+                       COUNT(*) FILTER (WHERE NOT o.deleted)::INTEGER,
+                       COUNT(*) FILTER (WHERE o.deleted)::INTEGER
+                FROM public.flights f
+                LEFT JOIN public.adsb_observations o ON o.flight_pk = f.flight_pk
+                GROUP BY f.flight_id
+                ORDER BY f.flight_id
+                """
+            ).fetchall()
             remaining_matches = cur.execute(
                 "SELECT graph_id, flight_id "
                 "FROM public.flight_match_results ORDER BY graph_id, flight_id"
             ).fetchall()
             remaining_issues = cur.execute(
-                "SELECT flight_id FROM public.match_issues ORDER BY flight_id"
+                "SELECT flight_id FROM public.issues ORDER BY flight_id"
             ).fetchall()
 
-    assert remaining_flights == [("KEEP_1", 6, 6), ("MOD_1", 6, 6)]
+    assert remaining_flights == [("DEL_1", 0, 0), ("KEEP_1", 6, 6), ("MOD_1", 6, 6)]
+    assert obs_counts == [("DEL_1", 0, 2), ("KEEP_1", 6, 0), ("MOD_1", 6, 1)]
     assert remaining_matches == [("g1", "KEEP_1")]
-    assert remaining_issues == [("KEEP_1",), ("MOD_1",)]
+    assert remaining_issues == [("DEL_1",), ("KEEP_1",), ("MOD_1",)]
 
 
 def test_duckdb_and_api_normalization_agree_on_whitespace_and_case(tmp_path: Path) -> None:
@@ -643,12 +720,12 @@ def test_duckdb_and_api_normalization_agree_on_whitespace_and_case(tmp_path: Pat
         ingest.build_surface_observations(con, csv_path, spatial_predicate="TRUE")
         row = con.execute(
             """
-            SELECT number, flight_id, r_type, a_num, org_runway, dst_runway, stand_raw
+            SELECT number, flight_id, r_type, a_num, org_runway, dst_runway, org_stand, dst_stand
             FROM surface_obs
             """
         ).fetchone()
 
-    assert row == ("CA999", "CA999_20240615100500", "A320", "B-1234", "01L", "36R", "B05")
+    assert row == ("CA999", "CA999_20240615100500", "A320", "B-1234", "01L", "36R", "A12", "B05")
 
     req = RouteSelectionRequest(
         stand_refs=["\u3000\u00a0b05\t", " \t "],

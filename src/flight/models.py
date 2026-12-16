@@ -61,10 +61,8 @@ class Flight:
     r_type: str | None = None
     a_num: str | None = None
 
-    org_runway: str | None = None
-    dst_runway: str | None = None
-    dep_stand_position: str | None = None
-    arr_stand_position: str | None = None
+    stand: str | None = None
+    runway: str | None = None
 
     sche_dep: datetime | None = None
     sche_arr: datetime | None = None
@@ -79,15 +77,11 @@ class Flight:
 
     @property
     def stand_ref(self) -> str | None:
-        if self.movement == "departure":
-            return self.dep_stand_position
-        return self.arr_stand_position if self.movement == "arrival" else None
+        return self.stand
 
     @property
     def runway_ref(self) -> str | None:
-        if self.movement == "departure":
-            return self.org_runway
-        return self.dst_runway if self.movement == "arrival" else None
+        return self.runway
 
     @property
     def point_count(self) -> int:
@@ -103,11 +97,9 @@ class FlightSummary:
     movement: str
     flight_id: str
     flight_number: str | None
-    number_count: int
     start_time: datetime
     end_time: datetime
     point_count: int
     stand_position: str | None
-    stand_count: int = 1
     runway: str | None = None
     effective_point_count: int = 0

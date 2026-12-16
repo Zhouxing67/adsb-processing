@@ -110,7 +110,6 @@ class MatchPipelineSession:
         repository: FlightMatchResultRepository,
         *,
         match_config: MatchConfig | None = None,
-        source: str = "batch",
         workers: int | None = None,
         batch_size: int = BATCH_UPSERT_SIZE,
     ) -> None:
@@ -127,7 +126,6 @@ class MatchPipelineSession:
             self.graph_id,
             repository,
             config=asdict(self.match_config),
-            source=source,
             batch_size=batch_size,
         )
 

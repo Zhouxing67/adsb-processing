@@ -95,17 +95,13 @@ def _make_flight(
     from flight_builders import make_flight
 
     points = [to_wgs84.transform(x, 4_428_000.0) for x in xs]
-    extra = (
-        {"dep_stand_position": stand_ref, "org_runway": runway_ref}
-        if movement == "departure"
-        else {"arr_stand_position": stand_ref, "dst_runway": runway_ref}
-    )
     return make_flight(
         flight_id,
         points,
         movement=movement,
         step_seconds=5,
-        **extra,
+        stand=stand_ref,
+        runway=runway_ref,
     )
 
 
@@ -795,10 +791,11 @@ def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp
             row.flight_id: row for row in database.match_results.list_for_graph(expected_graph_id)
         }
         assert stored["DEP1"].status == "success"
-        assert stored["DEP1"].source == "workbench"
+        assert stored["DEP1"].phase1_succeeded is not None
         assert stored["DEP1"].coverage_ratio == pytest.approx(1.0, abs=1e-3)
         assert stored["DEP1"].max_gap_m is not None
-        assert stored["ARR1"].source == "batch"
+        assert stored["ARR1"].status == "success"
+        assert stored["ARR1"].phase1_succeeded is not None
         assert stored["ARR1"].coverage_ratio == pytest.approx(1.0, abs=1e-3)
         assert stored["ARR1"].max_gap_m is not None
     finally:

@@ -10,31 +10,36 @@
 -- =============================================================================
 
 CREATE TABLE IF NOT EXISTS public.flights (
-    flight_pk          BIGSERIAL PRIMARY KEY,
-    movement           TEXT NOT NULL CHECK (movement IN ('arrival', 'departure')),
-    flight_id          TEXT NOT NULL,
-    number             TEXT,
-    a_num              TEXT,
-    r_type             TEXT,
-    org_name           TEXT,
-    dst_name           TEXT,
-    org_runway         TEXT,
-    dst_runway         TEXT,
-    stand              TEXT,
-    sche_dep           TIMESTAMPTZ,
-    sche_arr           TIMESTAMPTZ,
-    actual_dep         TIMESTAMPTZ,
-    actual_arr         TIMESTAMPTZ,
-    start_time         TIMESTAMPTZ,
-    end_time           TIMESTAMPTZ,
+    flight_pk             BIGSERIAL PRIMARY KEY,
+    movement              TEXT NOT NULL CHECK (movement IN ('arrival', 'departure')),
+    flight_id             TEXT NOT NULL,
+    number                TEXT,
+    a_num                 TEXT,
+    r_type                TEXT,
+    org_name              TEXT,
+    dst_name              TEXT,
+    org_runway            TEXT,
+    dst_runway            TEXT,
+    org_stand             TEXT,
+    dst_stand             TEXT,
+    runway                TEXT,
+    stand                 TEXT,
+    sche_dep              TIMESTAMPTZ,
+    sche_arr              TIMESTAMPTZ,
+    actual_dep            TIMESTAMPTZ,
+    actual_arr            TIMESTAMPTZ,
+    start_time            TIMESTAMPTZ,
+    end_time              TIMESTAMPTZ,
     point_count           INTEGER NOT NULL DEFAULT 0,
     effective_point_count INTEGER NOT NULL DEFAULT 0,
-    number_count          INTEGER NOT NULL DEFAULT 0,
-    stand_count        INTEGER NOT NULL DEFAULT 0,
-    conflict_fields    JSONB NOT NULL DEFAULT '{}'::jsonb,
-    source_month       TEXT,
-    stand_updated_at   TIMESTAMPTZ,
-    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    conflict_fields       JSONB NOT NULL DEFAULT '{}'::jsonb
+        CHECK (
+            jsonb_typeof(conflict_fields) = 'object'
+            AND (conflict_fields - 'stand' - 'runway') = '{}'::jsonb
+        ),
+    od_review             JSONB,
+    source_month          TEXT,
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (movement, flight_id)
 );
 
@@ -73,6 +78,14 @@ CREATE INDEX IF NOT EXISTS idx_flights_stand
 ON public.flights (stand)
 WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
 
+CREATE INDEX IF NOT EXISTS idx_flights_runway
+ON public.flights (runway)
+WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_flights_od_review
+ON public.flights (flight_pk)
+WHERE od_review IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS public.adsb_observations (
     observation_id BIGSERIAL PRIMARY KEY,
     flight_pk     BIGINT NOT NULL,
@@ -83,23 +96,13 @@ CREATE TABLE IF NOT EXISTS public.adsb_observations (
     groundspeed   REAL,
     vertical_rate REAL,
     track         REAL,
-    source_month  TEXT
+    source_month  TEXT,
+    deleted       BOOLEAN NOT NULL DEFAULT FALSE
 );
 
--- Also upgrades existing installations; IDs remain internal record identities.
-ALTER TABLE public.adsb_observations ADD COLUMN IF NOT EXISTS observation_id BIGSERIAL;
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conrelid = 'public.adsb_observations'::regclass AND contype = 'p'
-    ) THEN
-        ALTER TABLE public.adsb_observations ADD PRIMARY KEY (observation_id);
-    END IF;
-END $$;
-
 CREATE INDEX IF NOT EXISTS idx_adsb_observations_flight_ts
-ON public.adsb_observations (flight_pk, ts);
+ON public.adsb_observations (flight_pk, ts)
+WHERE NOT deleted;
 
 CREATE INDEX IF NOT EXISTS idx_adsb_observations_source_month
 ON public.adsb_observations (source_month)
@@ -116,7 +119,7 @@ CREATE TABLE IF NOT EXISTS public.ingest_batches (
     note         TEXT
 );
 
-CREATE TABLE IF NOT EXISTS public.match_issues (
+CREATE TABLE IF NOT EXISTS public.issues (
     issue_id   TEXT PRIMARY KEY DEFAULT 'iss-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 16),
     movement   TEXT NOT NULL CHECK (movement IN ('arrival', 'departure')),
     flight_id  TEXT NOT NULL,
@@ -154,6 +157,9 @@ CREATE TABLE IF NOT EXISTS public.flight_match_results (
     movement          TEXT NOT NULL CHECK (movement IN ('arrival', 'departure')),
     flight_id         TEXT NOT NULL,
     status            TEXT NOT NULL CHECK (status IN ('success', 'failed')),
+    phase1_succeeded  BOOLEAN,
+    phase2_succeeded  BOOLEAN,
+    diagnostics       JSONB,
     failure_type      TEXT,
     error_kind        TEXT,
     reason            TEXT,
@@ -164,17 +170,13 @@ CREATE TABLE IF NOT EXISTS public.flight_match_results (
     total_length_m    DOUBLE PRECISION,
     observation_count INTEGER,
     elapsed_seconds   DOUBLE PRECISION NOT NULL DEFAULT 0,
-    source            TEXT NOT NULL DEFAULT 'batch',
     config_json       JSONB NOT NULL DEFAULT '{}'::jsonb,
-    match_source      TEXT,
     coverage_ratio    DOUBLE PRECISION,
     max_gap_m         DOUBLE PRECISION,
     route_id          TEXT REFERENCES public.route_library(route_id) ON DELETE SET NULL,
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (graph_id, movement, flight_id)
 );
-
-ALTER TABLE public.flight_match_results ADD COLUMN IF NOT EXISTS diagnostics JSONB;
 
 CREATE INDEX IF NOT EXISTS idx_flight_match_results_diagnostics
 ON public.flight_match_results USING gin (diagnostics jsonb_path_ops)
@@ -196,9 +198,3 @@ CREATE TABLE IF NOT EXISTS public.airports_od (
     type TEXT NOT NULL CHECK (type IN ('stand', 'runway')),
     UNIQUE (type, ref)
 );
-
--- Audit decisions for directly applied OD completion.
-ALTER TABLE public.flights ADD COLUMN IF NOT EXISTS od_review JSONB;
-
-CREATE INDEX IF NOT EXISTS idx_flights_od_review
-ON public.flights (flight_pk) WHERE od_review IS NOT NULL;

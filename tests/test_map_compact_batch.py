@@ -49,8 +49,8 @@ def _two_flights_db():
         number="CA1",
         start_time=datetime(2024, 6, 15, 0, 5, 0, tzinfo=beijing).astimezone(timezone.utc),
         step_seconds=10,
-        dep_stand_position="009",
-        org_runway="01",
+        stand="009",
+        runway="01",
     )
     f2 = make_flight(
         "F2",
@@ -59,8 +59,8 @@ def _two_flights_db():
         number="CA2",
         start_time=datetime(2024, 6, 15, 0, 10, 0, tzinfo=beijing).astimezone(timezone.utc),
         step_seconds=10,
-        arr_stand_position="009",
-        dst_runway="01",
+        stand="009",
+        runway="01",
     )
     return create_flight_database([f1, f2], movement_types=["departure", "arrival"])
 

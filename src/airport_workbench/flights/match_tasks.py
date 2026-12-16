@@ -48,7 +48,6 @@ class FlightMatchTasks:
             airport_graph,
             result_repository,
             match_config=config,
-            source="workbench",
             workers=workers,
         )
         self.graph_id = self._pipeline.graph_id

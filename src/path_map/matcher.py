@@ -141,14 +141,17 @@ class Matcher:
         assessment = self._assess_endpoints(flight, pure_path)
         if pure_path is not None and assessment.phase1_result != "direction_mismatch":
             assessment = replace(assessment, decoded_od=self._decode_od(pure_path, is_departure))
+        phase2_attempted = False
         try:
             # A conflicting source label invalidates the match, not the observed endpoints.
             self._validate_reported_od(flight)
             if pure_path is not None and assessment.phase1_result == "accepted":
                 return pure_path, replace(assessment, stage="trajectory")
+            phase2_attempted = True
             path = self._match_phase2_od_bounded(flight, layers, matched_observations, is_departure)
         except MapMatchingError as exc:
             exc.diagnostics = assessment
+            exc.phase2_attempted = phase2_attempted
             raise
         return path, replace(assessment, stage="od_bounded")
 

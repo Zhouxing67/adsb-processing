@@ -56,10 +56,8 @@ def _flight_base_fields(row: FlightRow) -> dict[str, Any]:
         "r_type": row.r_type,
         "org_name": row.org_name,
         "dst_name": row.dst_name,
-        "org_runway": row.org_runway,
-        "dst_runway": row.dst_runway,
-        "dep_stand_position": row.stand if row.movement == "departure" else None,
-        "arr_stand_position": row.stand if row.movement == "arrival" else None,
+        "runway": row.runway,
+        "stand": row.stand,
         "sche_dep": row.sche_dep,
         "sche_arr": row.sche_arr,
         "actual_dep": row.actual_dep,
@@ -68,27 +66,18 @@ def _flight_base_fields(row: FlightRow) -> dict[str, Any]:
 
 
 def _active_conflicts(row: FlightRow) -> dict[str, list[Any]]:
-    stand_col = "dep_stand_position" if row.movement == "departure" else "arr_stand_position"
     result: dict[str, list[Any]] = {}
     if isinstance(row.conflict_fields, Mapping):
-        for field_name, values in row.conflict_fields.items():
+        for field_name in ("stand", "runway"):
+            values = row.conflict_fields.get(field_name)
             if isinstance(values, list) and len(values) > 1:
-                result[str(field_name)] = list(values)
-    if row.number_count > 1 and "number" not in result:
-        result["number"] = []
-    if row.stand_count > 1 and stand_col not in result:
-        result[stand_col] = []
+                result[field_name] = list(values)
     return result
 
 
 def _od_error_for_row(row: FlightRow) -> str | None:
-    od_fields = (
-        ("dep_stand_position", "org_runway")
-        if row.movement == "departure"
-        else ("arr_stand_position", "dst_runway")
-    )
     active = _active_conflicts(row)
-    conflicting = [field for field in od_fields if field in active]
+    conflicting = [field for field in ("stand", "runway") if field in active]
     return f"Conflicting OD fields: {', '.join(conflicting)}" if conflicting else None
 
 
@@ -120,10 +109,8 @@ def _build_flight(flight_row: FlightRow, obs_rows: Iterable[RowMapping]) -> Flig
         dst_name=flight_row.dst_name,
         r_type=flight_row.r_type,
         a_num=flight_row.a_num,
-        org_runway=flight_row.org_runway,
-        dst_runway=flight_row.dst_runway,
-        dep_stand_position=flight_row.stand if movement == "departure" else None,
-        arr_stand_position=flight_row.stand if movement == "arrival" else None,
+        stand=flight_row.stand,
+        runway=flight_row.runway,
         sche_dep=flight_row.sche_dep,
         sche_arr=flight_row.sche_arr,
         actual_dep=flight_row.actual_dep,
@@ -135,7 +122,10 @@ def _build_flight(flight_row: FlightRow, obs_rows: Iterable[RowMapping]) -> Flig
 def _ordered_coordinates(pks: Sequence[int]) -> Select:
     return (
         select(_OBS.flight_pk, _OBS.longitude, _OBS.latitude)
-        .where(_OBS.flight_pk == any_(cast(list(pks), ARRAY(BigInteger))))
+        .where(
+            _OBS.flight_pk == any_(cast(list(pks), ARRAY(BigInteger))),
+            ~_OBS.deleted,
+        )
         .order_by(_OBS.flight_pk, _OBS.ts, _OBS.observation_id)
     )
 
@@ -156,7 +146,7 @@ class FlightObservationRepository:
                 raise ValueError(f"Flight not found: {movement}/{identifier}")
             obs_rows = session.execute(
                 select(*_FULL_OBS_COLUMNS)
-                .where(_OBS.flight_pk == flight_row.flight_pk)
+                .where(_OBS.flight_pk == flight_row.flight_pk, ~_OBS.deleted)
                 .order_by(_OBS.ts, _OBS.observation_id)
             ).mappings()
             return _build_flight(flight_row, obs_rows)
@@ -197,10 +187,8 @@ class FlightObservationRepository:
                         )
                         for _, lon, lat, track in points
                     ),
-                    org_runway=row.org_runway,
-                    dst_runway=row.dst_runway,
-                    dep_stand_position=row.stand if movement == "departure" else None,
-                    arr_stand_position=row.stand if movement == "arrival" else None,
+                    stand=row.stand,
+                    runway=row.runway,
                     od_error=_od_error_for_row(row),
                 )
             return result
@@ -249,7 +237,7 @@ class FlightObservationRepository:
 
             obs_rows = session.execute(
                 select(*_FULL_OBS_COLUMNS)
-                .where(_OBS.flight_pk == flight_row.flight_pk)
+                .where(_OBS.flight_pk == flight_row.flight_pk, ~_OBS.deleted)
                 .order_by(_OBS.ts, _OBS.observation_id)
             ).mappings()
             observations = [
@@ -299,7 +287,7 @@ class FlightObservationRepository:
                 raise KeyError("未知航班")
             rows = session.execute(
                 select(_OBS.observation_id, _OBS.ts)
-                .where(_OBS.flight_pk == flight.flight_pk)
+                .where(_OBS.flight_pk == flight.flight_pk, ~_OBS.deleted)
                 .order_by(_OBS.ts, _OBS.observation_id)
             ).all()
             points = [(int(row[0]), row[1]) for row in rows]
@@ -307,10 +295,12 @@ class FlightObservationRepository:
                 raise KeyError("未知观测点")
             if anchor_id is None:
                 session.execute(
-                    delete(adsb_observations_table).where(
+                    update(adsb_observations_table)
+                    .where(
                         _OBS.flight_pk == flight.flight_pk,
                         _OBS.observation_id == observation_id,
                     )
+                    .values(deleted=True)
                 )
             else:
                 changes = relocate_timestamps(points, observation_id, anchor_id, placement)
@@ -331,7 +321,7 @@ class FlightObservationRepository:
                     func.max(_OBS.ts),
                     func.count(),
                     func.count(func.distinct(func.row(_OBS.longitude, _OBS.latitude))),
-                ).where(_OBS.flight_pk == flight.flight_pk)
+                ).where(_OBS.flight_pk == flight.flight_pk, ~_OBS.deleted)
             ).one()
             flight.start_time, flight.end_time = summary[0], summary[1]
             flight.point_count, flight.effective_point_count = int(summary[2]), int(summary[3])

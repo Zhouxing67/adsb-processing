@@ -68,13 +68,12 @@ def test_get_od_uses_direction_and_preserves_physical_runway(direction):
     points = [(450_001, 4_428_000), (450_026, 4_428_000)]
     departure = direction == MovementType.DEPARTURE
     flight = make_flight(transform, points if departure else points[::-1], movement=direction.value)
-    column = "org_runway" if departure else "dst_runway"
     config = MatchConfig(candidate_radius=1)
     reported = get_od(graph, replace(flight, movement=None), direction, config=config)
     expected = ("009", "01") if departure else ("01", "009")
     assert (reported.origin, reported.destination) == expected
     assert reported.runway_source == "reported"
-    inferred = Matcher(graph, config).get_od(replace(flight, **{column: None}))
+    inferred = Matcher(graph, config).get_od(replace(flight, runway=None))
     assert inferred.runway_source == "inferred"
     assert inferred.runway_ref == "01/19"
     assert graph.graph.edges[inferred.runway_hit_edge]["aeroway"] == "runway"
@@ -82,7 +81,7 @@ def test_get_od_uses_direction_and_preserves_physical_runway(direction):
     with pytest.raises(MapMatchingError) as conflict:
         get_od(
             graph,
-            replace(flight, movement=None, od_error=f"Conflicting OD fields: {column}"),
+            replace(flight, movement=None, od_error="Conflicting OD fields: runway"),
             direction,
         )
     assert conflict.value.code == MapMatchingFailure.INVALID_OD
@@ -125,10 +124,8 @@ def make_flight(
         lon_lat,
         movement=resolved_movement,
         step_seconds=5,
-        dep_stand_position="009",
-        org_runway="01",
-        arr_stand_position="009",
-        dst_runway="01",
+        stand="009",
+        runway="01",
     )
 
 
@@ -188,15 +185,13 @@ def test_fixed_od_finds_legal_alternative_or_reports_failure(departure, detour):
 
 
 @pytest.mark.parametrize(
-    "movement,suffix,stand_column,runway_column",
+    "movement,suffix",
     [
-        ("departure", "dep", "dep_stand_position", "org_runway"),
-        ("arrival", "arr", "arr_stand_position", "dst_runway"),
+        ("departure", "dep"),
+        ("arrival", "arr"),
     ],
 )
-def test_database_flight_matches_using_its_od(
-    tmp_path, movement, suffix, stand_column, runway_column
-):
+def test_database_flight_matches_using_its_od(tmp_path, movement, suffix):
     airport_graph, to_wgs84 = straight_airport_graph()
     graph = airport_graph.graph
     graph.edges["1", "2", 0].update(aeroway="parking_position", ref="009")
@@ -240,7 +235,8 @@ def test_database_flight_matches_using_its_od(
         number="CA123",
         observation_metadata=[{}, {"track": 190.0}, {}],
         sche_dep=datetime(2026, 1, 1, tzinfo=timezone.utc),
-        **{stand_column: "009", runway_column: "01"},
+        stand="009",
+        runway="01",
     )
     database = create_flight_database(
         [sample_flight],
@@ -264,9 +260,9 @@ def test_database_flight_matches_using_its_od(
         assert matcher.map_flight(flight).edge_ids == expected
     finally:
         database.close()
-    missing_runway = replace(flight, **{runway_column: None})
+    missing_runway = replace(flight, runway=None)
     assert matcher.map_flight(missing_runway).edge_ids == expected
-    missing_stand = replace(flight, **{stand_column: None})
+    missing_stand = replace(flight, stand=None)
     with pytest.raises(MapMatchingError, match="Missing flight OD"):
         matcher.map_flight(missing_stand)
 
@@ -592,7 +588,7 @@ def test_runway_roll_observations_disambiguate_symmetric_runway_entries():
             [(x0 - 110, y0), (x0 - 85, y0), (x0, y0 + 80), (x0, y0 + 160)],
             movement="departure",
         ),
-        org_runway=None,
+        runway=None,
     )
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=30))
 
@@ -614,7 +610,7 @@ def test_missing_runway_ref_requires_runway_end_observation():
             [(x0, y0 - 20), (x0, y0 + 40)],
             movement="departure",
         ),
-        org_runway=None,
+        runway=None,
     )
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=20, runway_inference_radius_m=20))
 
@@ -637,7 +633,7 @@ def test_missing_runway_ref_infers_nearby_runway_within_inference_radius():
             [(x0, y0 - 20), (x0, y0 + 40)],
             movement="departure",
         ),
-        org_runway=None,
+        runway=None,
     )
     matcher = Matcher(
         airport_graph,
@@ -668,10 +664,8 @@ def test_phase1_pure_trajectory_succeeds_without_od_labels(movement):
     base = make_flight(to_wgs84, points, movement=movement)
     unlabeled = replace(
         base,
-        dep_stand_position=None,
-        arr_stand_position=None,
-        org_runway=None,
-        dst_runway=None,
+        stand=None,
+        runway=None,
     )
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=1.0))
 
@@ -686,7 +680,7 @@ def test_phase1_pure_trajectory_succeeds_without_od_labels(movement):
 def test_reported_runway_must_be_a_single_designator(label):
     graph, transform = straight_od_graph()
     flight = make_flight(transform, [(450_002, 4_428_000), (450_015, 4_428_000)])
-    flight.org_runway = label
+    flight.runway = label
     matcher = Matcher(graph, MatchConfig(candidate_radius=2.0))
     with pytest.raises(MapMatchingError) as exc_info:
         matcher.match_with_diagnostics(flight)
@@ -700,11 +694,13 @@ def test_conflicting_source_labels_keep_phase1_evidence_but_fail_formal_match():
 
     graph, transform = straight_od_graph()
     flight = make_flight(transform, [(450_002, 4_428_000), (450_015, 4_428_000)])
-    flight.od_error = "Conflicting OD fields: dep_stand_position"
+    flight.od_error = "Conflicting OD fields: stand"
     matcher = Matcher(graph, MatchConfig(candidate_radius=1.0))
 
     outcome, = match_batch(matcher, [("A", flight)])
     assert outcome.failure_type == "invalid_od"
+    assert outcome.phase1_succeeded is False
+    assert outcome.phase2_succeeded is None
     assert outcome.path is None
     assert outcome.diagnostics.decoded_od.stand == "009"
 
@@ -714,12 +710,14 @@ def test_phase1_runway_only_evidence_survives_missing_stand_failure():
 
     graph, transform = straight_od_graph()
     flight = make_flight(transform, [(450_012, 4_428_000), (450_018, 4_428_000)])
-    flight.dep_stand_position = None
+    flight.stand = None
     flight.observations[-1].metadata["track"] = 190
     matcher = Matcher(graph, MatchConfig(candidate_radius=1.0))
 
     outcome, = match_batch(matcher, [("A", flight)])
     assert outcome.status == "failed"
+    assert outcome.phase1_succeeded is False
+    assert outcome.phase2_succeeded is False
     assert outcome.runway_ref == "01"
     assert outcome.diagnostics.phase1_result == "incomplete_od"
     assert outcome.diagnostics.decoded_od.stand is None
@@ -760,11 +758,13 @@ def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stan
     assert path.od.stand_ref == "009"
     assert diagnostics.reported_stand == "009"
 
-    flight.org_runway = "99"
+    flight.runway = "99"
     from path_map.batch import match_batch
 
     result = next(match_batch(matcher, [("A", flight)]))
     assert result.status == "failed" and result.path is None
+    assert result.phase1_succeeded is False
+    assert result.phase2_succeeded is False
     assert result.diagnostics.decoded_od.stand == "010"
     assert result.diagnostics.decoded_od.runway != "99"
     assert result.diagnostics.stage is None
@@ -903,7 +903,7 @@ def test_phase2_rejects_path_terminating_on_intersecting_other_runway():
             [(x0 + 30, y0), (x0 + 100, y0), (x0 + 200, y0)],
             movement="departure",
         ),
-        org_runway="18",
+        runway="18",
     )
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=20))
 

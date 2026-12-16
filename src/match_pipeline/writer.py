@@ -31,7 +31,6 @@ class MatchResultWriter:
         repository: FlightMatchResultRepository,
         *,
         config: Mapping[str, Any],
-        source: str,
         batch_size: int = BATCH_UPSERT_SIZE,
     ) -> None:
         if batch_size < 1:
@@ -40,7 +39,6 @@ class MatchResultWriter:
         self.graph_id = graph_identity
         self.repository = repository
         self.config = dict(config)
-        self.source = source
         self.batch_size = batch_size
         self._edge_lengths: dict[EdgeId, float] = {}
 
@@ -50,6 +48,8 @@ class MatchResultWriter:
         flight_id: str,
         *,
         status: str,
+        phase1_succeeded: bool | None = None,
+        phase2_succeeded: bool | None = None,
         path: Path | None = None,
         failure_type: str | None = None,
         diagnostics: dict[str, Any] | None = None,
@@ -80,6 +80,8 @@ class MatchResultWriter:
             movement=movement,
             flight_id=flight_id,
             status=status,
+            phase1_succeeded=phase1_succeeded,
+            phase2_succeeded=phase2_succeeded,
             failure_type=failure_type,
             diagnostics=diagnostics,
             error_kind=error_kind,
@@ -91,7 +93,6 @@ class MatchResultWriter:
             total_length_m=total_length_m,
             observation_count=observation_count,
             elapsed_seconds=elapsed_seconds,
-            source=self.source,
             config=self.config,
             coverage_ratio=coverage_ratio,
             max_gap_m=max_gap_m,
@@ -108,6 +109,8 @@ class MatchResultWriter:
             movement,
             flight_id,
             status=outcome.status,
+            phase1_succeeded=outcome.phase1_succeeded,
+            phase2_succeeded=outcome.phase2_succeeded,
             path=outcome.path,
             failure_type=outcome.failure_type,
             diagnostics=outcome.diagnostics_record(),

@@ -40,18 +40,20 @@ _RUNTIME_MODULES = (
 )
 
 _REQUIRED_TABLES: dict[str, tuple[str, ...]] = {
-    "flights": ("flight_pk", "movement", "flight_id", "stand", "od_review"),
-    "adsb_observations": ("observation_id", "flight_pk", "ts", "longitude", "latitude"),
+    "flights": ("flight_pk", "movement", "flight_id", "stand", "runway", "od_review"),
+    "adsb_observations": ("observation_id", "flight_pk", "ts", "longitude", "latitude", "deleted"),
     "flight_match_results": (
         "graph_id",
         "movement",
         "flight_id",
         "status",
+        "phase1_succeeded",
+        "phase2_succeeded",
         "diagnostics",
         "route_id",
     ),
     "route_library": ("route_id", "graph_id", "movement", "stand_ref", "runway_ref"),
-    "match_issues": ("issue_id", "movement", "flight_id"),
+    "issues": ("issue_id", "movement", "flight_id"),
 }
 
 _DSN_CRED_RE = re.compile(r"(postgres(?:ql)?(?:\+\w+)?://)([^\n\r/]+)@", re.IGNORECASE)

@@ -58,8 +58,8 @@ def _single_flight_db():
         movement="departure",
         number="CA1",
         start_time=datetime(2024, 6, 15, 0, 5, 0, tzinfo=beijing).astimezone(timezone.utc),
-        dep_stand_position="009",
-        org_runway="01",
+        stand="009",
+        runway="01",
     )
     return create_flight_database([sample], movement_types=["departure"])
 
@@ -599,8 +599,8 @@ def test_route_and_flight_sorting_and_catalogue_traceability():
         number="CA101",
         start_time=datetime(2024, 6, 15, 8, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
         step_seconds=60,
-        dep_stand_position="009",
-        org_runway="01",
+        stand="009",
+        runway="01",
     )
     f_late_sparse = make_flight(
         "F2",
@@ -608,8 +608,8 @@ def test_route_and_flight_sorting_and_catalogue_traceability():
         movement="departure",
         number="CA202",
         start_time=datetime(2024, 6, 15, 10, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
-        dep_stand_position="009",
-        org_runway="01",
+        stand="009",
+        runway="01",
     )
     f_mid = make_flight(
         "F3",
@@ -618,8 +618,8 @@ def test_route_and_flight_sorting_and_catalogue_traceability():
         number="CA303",
         start_time=datetime(2024, 6, 15, 9, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
         step_seconds=60,
-        dep_stand_position="009",
-        org_runway="01",
+        stand="009",
+        runway="01",
     )
     store = create_flight_database(
         [f_early_dense, f_late_sparse, f_mid],
@@ -848,8 +848,8 @@ def test_rejected_route_filter_and_manual_issue_independence():
             number=number,
             start_time=datetime(2024, 6, 15, 8, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
             step_seconds=60,
-            dep_stand_position="009",
-            org_runway="01",
+            stand="009",
+            runway="01",
         )
 
     store = create_flight_database(
@@ -1100,8 +1100,8 @@ def test_route_library_status_filter_matrix_and_combinations():
             number=f"CA{fid}",
             start_time=datetime(2024, 6, 15, 8, 0, 0, tzinfo=beijing).astimezone(timezone.utc),
             step_seconds=60,
-            dep_stand_position=stand,
-            org_runway=runway,
+            stand=stand,
+            runway=runway,
         )
 
     # 8 acceptance matrix cases:
@@ -1402,7 +1402,7 @@ def test_catalogue_options_read_current_database_values_without_refresh_cache():
         # External DML bypasses Workbench and therefore cannot refresh a Python cache.
         with store.postgres.session(write=True) as session:
             session.execute(text(
-                "UPDATE flights SET stand = 'EXTERNAL', org_runway = '99'"
+                "UPDATE flights SET stand = 'EXTERNAL', runway = '99'"
             ))
         updated = client.get("/api/flights").json()
         assert "EXTERNAL" in updated["stand_options"]
@@ -1555,7 +1555,7 @@ def test_route_catalogue_pages_preserve_od_fields_and_share_sorting(monkeypatch)
         make_flight(
             f"F{i:03d}", [(116.59, 40.07)], movement="departure",
             start_time=datetime(2024, 6, 15, tzinfo=timezone.utc) + timedelta(minutes=i // 3),
-            dep_stand_position="009", org_runway=None if i == 202 else "01",
+            stand="009", runway=None if i == 202 else "01",
         )
         for i in range(203)
     ]
