@@ -240,19 +240,31 @@ def create_flight_database(
                 assert pk_row is not None
                 flight_pk = int(pk_row[0])
 
+                rk_by_coord: dict[tuple[float, float], int] = {}
+                ordered_obs = sorted(
+                    enumerate(flight.observations),
+                    key=lambda item: (item[1].timestamp.astimezone(timezone.utc), item[0]),
+                )
+                for _, obs in ordered_obs:
+                    coord = (float(obs.longitude), float(obs.latitude))
+                    if coord not in rk_by_coord:
+                        rk_by_coord[coord] = len(rk_by_coord) * 1024
+
                 for obs in flight.observations:
+                    coord = (float(obs.longitude), float(obs.latitude))
                     cur.execute(
                         """
                         INSERT INTO public.adsb_observations (
-                            flight_pk, ts, longitude, latitude,
+                            flight_pk, ts, rk, longitude, latitude,
                             altitude, groundspeed, vertical_rate, track, source_month
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         (
                             flight_pk,
                             obs.timestamp.astimezone(timezone.utc),
-                            float(obs.longitude),
-                            float(obs.latitude),
+                            rk_by_coord[coord],
+                            coord[0],
+                            coord[1],
                             _finite_float(obs.metadata.get("altitude")),
                             _finite_float(obs.metadata.get("groundspeed")),
                             _finite_float(obs.metadata.get("vertical_rate")),

@@ -61,13 +61,14 @@ class FlightRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
-# Observation identities are stable across timestamp edits; queried via Core select().
+# Observation identities are stable across order edits; queried via Core select().
 adsb_observations_table = Table(
     "adsb_observations",
     Base.metadata,
     Column("observation_id", BigInteger, primary_key=True),
     Column("flight_pk", BigInteger, nullable=False),
     Column("ts", DateTime(timezone=True), nullable=False),
+    Column("rk", BigInteger),
     Column("longitude", Double, nullable=False),
     Column("latitude", Double, nullable=False),
     Column("altitude", Float),

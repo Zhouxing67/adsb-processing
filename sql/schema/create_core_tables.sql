@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS public.adsb_observations (
     observation_id BIGSERIAL PRIMARY KEY,
     flight_pk     BIGINT NOT NULL,
     ts            TIMESTAMPTZ NOT NULL,
+    rk            BIGINT,
     longitude     DOUBLE PRECISION NOT NULL,
     latitude      DOUBLE PRECISION NOT NULL,
     altitude      REAL,
@@ -70,11 +71,12 @@ CREATE TABLE IF NOT EXISTS public.adsb_observations (
     vertical_rate REAL,
     track         REAL,
     source_month  TEXT,
-    deleted       BOOLEAN NOT NULL DEFAULT FALSE
+    deleted       BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT chk_adsb_observations_rk_not_null CHECK (deleted OR rk IS NOT NULL)
 );
 
-CREATE INDEX IF NOT EXISTS idx_adsb_observations_flight_ts
-ON public.adsb_observations (flight_pk, ts)
+CREATE INDEX IF NOT EXISTS idx_adsb_observations_flight_rk
+ON public.adsb_observations (flight_pk, rk, observation_id)
 WHERE NOT deleted;
 
 CREATE INDEX IF NOT EXISTS idx_adsb_observations_source_month

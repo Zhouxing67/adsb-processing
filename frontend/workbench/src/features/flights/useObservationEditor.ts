@@ -5,7 +5,7 @@ import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionSto
 import { selectObservation, useObservationStore } from '@/state/map/useObservationStore';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { previewObservationOrder } from '@/domain/observations';
+import { previewObservationOrder, resolveObservationMoveAnchor } from '@/domain/observations';
 
 type ObservationAction = { kind: 'delete'; id: string } | {
   kind: 'move'; id: string; anchor_id: string; placement: 'before' | 'after';
@@ -21,8 +21,8 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
   useEffect(() => () => { useObservationStore.setState({ targetIndex: null }); }, [flightKey]);
   const observations = current?.observations ?? [];
   const originalIndex = observations.findIndex(row => row.observation_id === selected);
-  const dirty = targetIndex !== null && targetIndex !== originalIndex;
   const rows = previewObservationOrder(observations, selected, targetIndex);
+  const dirty = rows !== observations;
   const setBusy = (busy: boolean) => {
     if (useFlightInspectionStore.getState().currentKey === flightKey) useObservationStore.setState({ busy });
   };
@@ -73,9 +73,10 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
     },
     commit: () => {
       if (!selected || !dirty || mutation.isPending) return;
-      const anchor = rows[targetIndex + 1] ?? rows[targetIndex - 1];
-      mutation.mutate({ kind: 'move', id: selected, anchor_id: String(anchor.observation_id),
-        placement: targetIndex + 1 < rows.length ? 'before' : 'after' });
+      const anchor = resolveObservationMoveAnchor(rows, selected);
+      if (!anchor) return;
+      mutation.mutate({ kind: 'move', id: selected, anchor_id: anchor.anchor_id,
+        placement: anchor.placement });
     },
   };
 }

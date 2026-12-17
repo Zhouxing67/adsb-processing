@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from itertools import groupby
 from typing import Any, Literal
 
@@ -17,12 +18,21 @@ from .models import Flight, FlightObservation
 from .tables import FlightMatchResultRow, FlightRow, adsb_observations_table
 
 FLIGHT_READ_BATCH_SIZE = 1000
+RK_STEP = 1024
 _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _OBS = adsb_observations_table.c
 
 
 type LonLat = tuple[float, float]
 type Trajectory = list[LonLat]
+type ObservationOrderRow = tuple[int, int, float, float]
+
+
+@dataclass(frozen=True, slots=True)
+class _LogicalPointGroup:
+    coord: LonLat
+    rk: int
+    observation_ids: tuple[int, ...]
 
 OBSERVATION_COLUMNS = [
     "timestamp",
@@ -126,7 +136,7 @@ def _ordered_coordinates(pks: Sequence[int]) -> Select:
             _OBS.flight_pk == any_(cast(list(pks), ARRAY(BigInteger))),
             ~_OBS.deleted,
         )
-        .order_by(_OBS.flight_pk, _OBS.ts, _OBS.observation_id)
+        .order_by(_OBS.flight_pk, _OBS.rk, _OBS.ts, _OBS.observation_id)
     )
 
 
@@ -147,7 +157,7 @@ class FlightObservationRepository:
             obs_rows = session.execute(
                 select(*_FULL_OBS_COLUMNS)
                 .where(_OBS.flight_pk == flight_row.flight_pk, ~_OBS.deleted)
-                .order_by(_OBS.ts, _OBS.observation_id)
+                .order_by(_OBS.rk, _OBS.ts, _OBS.observation_id)
             ).mappings()
             return _build_flight(flight_row, obs_rows)
 
@@ -238,7 +248,7 @@ class FlightObservationRepository:
             obs_rows = session.execute(
                 select(*_FULL_OBS_COLUMNS)
                 .where(_OBS.flight_pk == flight_row.flight_pk, ~_OBS.deleted)
-                .order_by(_OBS.ts, _OBS.observation_id)
+                .order_by(_OBS.rk, _OBS.ts, _OBS.observation_id)
             ).mappings()
             observations = [
                 {
@@ -273,7 +283,7 @@ class FlightObservationRepository:
         anchor_id: int | None = None,
         placement: Literal["before", "after"] = "before",
     ) -> None:
-        """Delete or relocate a point, refreshing summaries and invalidating all graph results."""
+        """Delete or relocate a logical point (same lon/lat), updating summaries and cache."""
         with self._database.session(write=True) as session:
             flight = session.scalar(
                 select(FlightRow)
@@ -286,45 +296,60 @@ class FlightObservationRepository:
             if flight is None:
                 raise KeyError("未知航班")
             rows = session.execute(
-                select(_OBS.observation_id, _OBS.ts)
+                select(_OBS.observation_id, _OBS.rk, _OBS.longitude, _OBS.latitude)
                 .where(_OBS.flight_pk == flight.flight_pk, ~_OBS.deleted)
-                .order_by(_OBS.ts, _OBS.observation_id)
+                .order_by(_OBS.rk, _OBS.ts, _OBS.observation_id)
             ).all()
-            points = [(int(row[0]), row[1]) for row in rows]
-            if observation_id not in {point[0] for point in points}:
+            points: list[ObservationOrderRow] = []
+            target_coord: LonLat | None = None
+            for row in rows:
+                obs_id = int(row[0])
+                rk_val = row[1]
+                assert rk_val is not None
+                lon, lat = float(row[2]), float(row[3])
+                points.append((obs_id, int(rk_val), lon, lat))
+                if obs_id == observation_id:
+                    target_coord = (lon, lat)
+            if target_coord is None:
                 raise KeyError("未知观测点")
             if anchor_id is None:
+                target_lon, target_lat = target_coord
                 session.execute(
                     update(adsb_observations_table)
                     .where(
                         _OBS.flight_pk == flight.flight_pk,
-                        _OBS.observation_id == observation_id,
+                        ~_OBS.deleted,
+                        _OBS.longitude == target_lon,
+                        _OBS.latitude == target_lat,
                     )
                     .values(deleted=True)
                 )
+                summary = session.execute(
+                    select(
+                        func.min(_OBS.ts),
+                        func.max(_OBS.ts),
+                        func.count(),
+                        func.count(func.distinct(func.row(_OBS.longitude, _OBS.latitude))),
+                    ).where(_OBS.flight_pk == flight.flight_pk, ~_OBS.deleted)
+                ).one()
+                flight.start_time, flight.end_time = summary[0], summary[1]
+                flight.point_count, flight.effective_point_count = int(summary[2]), int(summary[3])
             else:
-                changes = relocate_timestamps(points, observation_id, anchor_id, placement)
+                changes = relocate_rk(points, observation_id, anchor_id, placement)
                 if not changes:
                     return
-                for point_id, timestamp in changes.items():
+                ids_by_rk: dict[int, list[int]] = {}
+                for point_id, new_rk in changes.items():
+                    ids_by_rk.setdefault(new_rk, []).append(point_id)
+                for new_rk, point_ids in ids_by_rk.items():
                     session.execute(
                         update(adsb_observations_table)
                         .where(
                             _OBS.flight_pk == flight.flight_pk,
-                            _OBS.observation_id == point_id,
+                            _OBS.observation_id == any_(cast(point_ids, ARRAY(BigInteger))),
                         )
-                        .values(ts=timestamp)
+                        .values(rk=new_rk)
                     )
-            summary = session.execute(
-                select(
-                    func.min(_OBS.ts),
-                    func.max(_OBS.ts),
-                    func.count(),
-                    func.count(func.distinct(func.row(_OBS.longitude, _OBS.latitude))),
-                ).where(_OBS.flight_pk == flight.flight_pk, ~_OBS.deleted)
-            ).one()
-            flight.start_time, flight.end_time = summary[0], summary[1]
-            flight.point_count, flight.effective_point_count = int(summary[2]), int(summary[3])
             flight.updated_at = datetime.now(timezone.utc)
             session.execute(
                 delete(FlightMatchResultRow).where(
@@ -376,37 +401,71 @@ class FlightObservationRepository:
             yield [loaded[fid] for fid in chunk_ids if fid in loaded]
 
 
-def relocate_timestamps(
-    points: Sequence[tuple[int, datetime]],
+def _group_logical_points(points: Sequence[ObservationOrderRow]) -> list[_LogicalPointGroup]:
+    by_coord: dict[LonLat, tuple[int, list[int]]] = {}
+    for obs_id, rk, lon, lat in points:
+        coord = (lon, lat)
+        entry = by_coord.get(coord)
+        if entry is None:
+            by_coord[coord] = (rk, [obs_id])
+        else:
+            entry[1].append(obs_id)
+    return [
+        _LogicalPointGroup(coord=coord, rk=rk, observation_ids=tuple(obs_ids))
+        for coord, (rk, obs_ids) in by_coord.items()
+    ]
+
+
+def relocate_rk(
+    points: Sequence[ObservationOrderRow],
     observation_id: int,
     anchor_id: int,
     placement: Literal["before", "after"],
-) -> dict[int, datetime]:
-    """Keep unaffected relative order, shifting only collisions after the inserted point."""
-    original = dict(points)
+) -> dict[int, int]:
+    """Relocate a logical point (same lon/lat) using sparse BIGINT rk with midpoint spacing."""
     if anchor_id == observation_id:
         raise ValueError("目标点不能是自身")
-    if anchor_id not in original:
+    obs_rk = {obs_id: rk for obs_id, rk, _, _ in points}
+    if observation_id not in obs_rk:
+        raise KeyError("未知观测点")
+    if anchor_id not in obs_rk:
         raise KeyError("未知目标观测点")
-    ordered = [point_id for point_id, _ in points if point_id != observation_id]
-    index = ordered.index(anchor_id) + int(placement == "after")
-    ordered.insert(index, observation_id)
-    if ordered == [point_id for point_id, _ in points]:
+
+    groups = _group_logical_points(points)
+    coord_by_obs = {
+        obs_id: group.coord for group in groups for obs_id in group.observation_ids
+    }
+    moved_coord = coord_by_obs[observation_id]
+    anchor_coord = coord_by_obs[anchor_id]
+    if moved_coord == anchor_coord:
         return {}
-    previous = original[ordered[index - 1]] if index else None
-    following = original[ordered[index + 1]] if index + 1 < len(ordered) else None
-    tick = timedelta(microseconds=1)
-    if previous is None:
-        assert following is not None
-        timestamp = following - timedelta(seconds=1)
-    elif following is None:
-        timestamp = previous + timedelta(seconds=1)
-    else:
-        timestamp = previous + max(tick, (following - previous) // 2)
-    changes = {observation_id: timestamp}
-    for point_id in ordered[index + 1 :]:
-        if original[point_id] > timestamp:
-            break
-        timestamp += tick
-        changes[point_id] = timestamp
+
+    moved_group = next(group for group in groups if group.coord == moved_coord)
+    remaining = [group for group in groups if group.coord != moved_coord]
+    anchor_index = next(i for i, group in enumerate(remaining) if group.coord == anchor_coord)
+    target_index = anchor_index + int(placement == "after")
+    reordered = [*remaining[:target_index], moved_group, *remaining[target_index:]]
+    if [group.coord for group in reordered] == [group.coord for group in groups]:
+        return {}
+
+    prev_rk = reordered[target_index - 1].rk if target_index > 0 else None
+    next_rk = reordered[target_index + 1].rk if target_index + 1 < len(reordered) else None
+    if prev_rk is None:
+        assert next_rk is not None
+        new_rk = next_rk - RK_STEP
+        return {obs_id: new_rk for obs_id in moved_group.observation_ids}
+    if next_rk is None:
+        new_rk = prev_rk + RK_STEP
+        return {obs_id: new_rk for obs_id in moved_group.observation_ids}
+    if next_rk - prev_rk >= 2:
+        new_rk = prev_rk + (next_rk - prev_rk) // 2
+        return {obs_id: new_rk for obs_id in moved_group.observation_ids}
+
+    # No integer gap left between neighbors: rebalance all logical points in this flight.
+    changes: dict[int, int] = {}
+    for index, group in enumerate(reordered):
+        assigned_rk = index * RK_STEP
+        for obs_id in group.observation_ids:
+            if obs_rk[obs_id] != assigned_rk:
+                changes[obs_id] = assigned_rk
     return changes

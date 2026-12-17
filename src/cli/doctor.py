@@ -41,7 +41,15 @@ _RUNTIME_MODULES = (
 
 _REQUIRED_TABLES: dict[str, tuple[str, ...]] = {
     "flights": ("flight_pk", "movement", "flight_id", "stand", "runway", "od_review"),
-    "adsb_observations": ("observation_id", "flight_pk", "ts", "longitude", "latitude", "deleted"),
+    "adsb_observations": (
+        "observation_id",
+        "flight_pk",
+        "ts",
+        "rk",
+        "longitude",
+        "latitude",
+        "deleted",
+    ),
     "flight_match_results": (
         "graph_id",
         "movement",

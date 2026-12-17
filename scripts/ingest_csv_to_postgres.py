@@ -542,16 +542,58 @@ ON CONFLICT (movement, flight_id) DO UPDATE SET
 
 _SQL_INSERT_OBSERVATIONS_FROM_STAGING = """
 INSERT INTO public.adsb_observations (
-    flight_pk, ts, longitude, latitude,
+    flight_pk, ts, rk, longitude, latitude,
     altitude, groundspeed, vertical_rate, track, source_month
 )
 SELECT
-    f.flight_pk, s.ts, s.longitude, s.latitude,
+    f.flight_pk, s.ts, 0, s.longitude, s.latitude,
     s.altitude, s.groundspeed, s.vertical_rate, s.track, %(source_month)s
 FROM _staging_obs s
 JOIN public.flights f
   ON f.movement = s.movement
  AND f.flight_id = s.flight_id
+"""
+
+_SQL_ASSIGN_AFFECTED_RK = """
+WITH affected AS (
+    SELECT flight_pk FROM _old_pks
+    UNION
+    SELECT f.flight_pk
+    FROM (SELECT DISTINCT movement, flight_id FROM _staging_obs) s
+    JOIN public.flights f USING (movement, flight_id)
+),
+first_seen AS (
+    SELECT DISTINCT ON (o.flight_pk, o.longitude, o.latitude)
+        o.flight_pk,
+        o.longitude,
+        o.latitude,
+        o.ts AS first_ts,
+        o.observation_id AS first_obs_id
+    FROM public.adsb_observations o
+    JOIN affected a ON a.flight_pk = o.flight_pk
+    WHERE NOT o.deleted
+    ORDER BY o.flight_pk, o.longitude, o.latitude, o.ts, o.observation_id
+),
+ranked_coords AS (
+    SELECT
+        flight_pk,
+        longitude,
+        latitude,
+        (
+            ROW_NUMBER() OVER (
+                PARTITION BY flight_pk
+                ORDER BY first_ts, first_obs_id
+            ) - 1
+        ) * 1024 AS rk
+    FROM first_seen
+)
+UPDATE public.adsb_observations o
+SET rk = r.rk
+FROM ranked_coords r
+WHERE o.flight_pk = r.flight_pk
+  AND o.longitude = r.longitude
+  AND o.latitude = r.latitude
+  AND NOT o.deleted
 """
 
 _SQL_RECOMPUTE_AFFECTED_SUMMARIES = """
@@ -985,6 +1027,7 @@ def _write_to_postgres(
             cur.execute(_SQL_UPSERT_FLIGHTS_FROM_MERGED, params)
             cur.execute(_SQL_UPSERT_METADATA_CONFLICT_ISSUES)
             cur.execute(_SQL_INSERT_OBSERVATIONS_FROM_STAGING, params)
+            cur.execute(_SQL_ASSIGN_AFFECTED_RK)
             cur.execute(_SQL_RECOMPUTE_AFFECTED_SUMMARIES)
             _record_ingest_batch(cur, source_month, csv_path, summary, note)
         pg_con.commit()

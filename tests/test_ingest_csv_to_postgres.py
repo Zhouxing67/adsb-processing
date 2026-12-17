@@ -589,10 +589,10 @@ def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> 
             cur.execute(
                 """
                 INSERT INTO public.adsb_observations (
-                    flight_pk, ts, longitude, latitude, altitude, groundspeed
+                    flight_pk, ts, rk, longitude, latitude, altitude, groundspeed
                 ) VALUES
-                    (%s, '2024-06-01T00:00:00Z', 116.600, 40.080, 0, 50.0),
-                    (%s, '2024-06-01T00:01:00Z', 116.601, 40.080, 0, 10.0)
+                    (%s, '2024-06-01T00:00:00Z', 0, 116.600, 40.080, 0, 50.0),
+                    (%s, '2024-06-01T00:01:00Z', 1024, 116.601, 40.080, 0, 10.0)
                 """,
                 (pks["DEL_1"], pks["DEL_1"]),
             )
@@ -601,16 +601,16 @@ def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> 
                 cur.execute(
                     """
                     INSERT INTO public.adsb_observations (
-                        flight_pk, ts, longitude, latitude, altitude, groundspeed
-                    ) VALUES (%s, %s, %s, 40.080, 0, 10.0)
+                        flight_pk, ts, rk, longitude, latitude, altitude, groundspeed
+                    ) VALUES (%s, %s, %s, %s, 40.080, 0, 10.0)
                     """,
-                    (pks["MOD_1"], f"2024-06-01T00:0{idx}:00Z", 116.600 + idx * 0.001),
+                    (pks["MOD_1"], f"2024-06-01T00:0{idx}:00Z", idx * 1024, 116.600 + idx * 0.001),
                 )
             cur.execute(
                 """
                 INSERT INTO public.adsb_observations (
-                    flight_pk, ts, longitude, latitude, altitude, groundspeed
-                ) VALUES (%s, '2024-06-01T00:09:00Z', 116.620, 40.080, 0, 60.0)
+                    flight_pk, ts, rk, longitude, latitude, altitude, groundspeed
+                ) VALUES (%s, '2024-06-01T00:09:00Z', 6144, 116.620, 40.080, 0, 60.0)
                 """,
                 (pks["MOD_1"],),
             )
@@ -619,10 +619,10 @@ def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> 
                 cur.execute(
                     """
                     INSERT INTO public.adsb_observations (
-                        flight_pk, ts, longitude, latitude, altitude, groundspeed
-                    ) VALUES (%s, %s, %s, 40.090, 0, 10.0)
+                        flight_pk, ts, rk, longitude, latitude, altitude, groundspeed
+                    ) VALUES (%s, %s, %s, %s, 40.090, 0, 10.0)
                     """,
-                    (pks["KEEP_1"], f"2024-06-01T01:0{idx}:00Z", 116.600 + idx * 0.001),
+                    (pks["KEEP_1"], f"2024-06-01T01:0{idx}:00Z", idx * 1024, 116.600 + idx * 0.001),
                 )
 
             # Seed match results across two graphs and match_issues for all three flights
@@ -814,3 +814,78 @@ def test_duckdb_trim_set_matches_python_strip():
             [ingest.TRIM_CHARS, values],
         ).fetchall()
     assert trimmed == [("a12",)] * len(values)
+
+
+def test_add_observation_rk_migration_groups_same_coords_and_ignores_deleted() -> None:
+    import psycopg
+
+    from tests.flight_database_fixture import reset_test_database
+
+    dsn = reset_test_database()
+    pg_dsn = ingest._normalize_psycopg_dsn(dsn)
+    migration_sql = (REPO_ROOT / "sql" / "maintenance" / "add_observation_rk.sql").read_text(
+        encoding="utf-8"
+    )
+
+    with psycopg.connect(pg_dsn, autocommit=True) as con:
+        with con.cursor() as cur:
+            # Simulate a pre-migration database without rk column or new index.
+            cur.execute("DROP INDEX IF EXISTS public.idx_adsb_observations_flight_rk")
+            cur.execute(
+                "ALTER TABLE public.adsb_observations "
+                "DROP CONSTRAINT IF EXISTS chk_adsb_observations_rk_not_null"
+            )
+            cur.execute("ALTER TABLE public.adsb_observations DROP COLUMN IF EXISTS rk")
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS idx_adsb_observations_flight_ts "
+                "ON public.adsb_observations (flight_pk, ts) WHERE NOT deleted"
+            )
+            pk = cur.execute(
+                """
+                INSERT INTO public.flights (movement, flight_id, point_count, effective_point_count)
+                VALUES ('departure', 'MIG_1', 4, 2)
+                RETURNING flight_pk
+                """
+            ).fetchone()[0]
+            # (116.50, 40.07) appears at t1, t2, and mis-timestamped t4; (116.51, 40.07) at t3;
+            # plus one already-deleted observation that must keep rk IS NULL.
+            cur.execute(
+                """
+                INSERT INTO public.adsb_observations (
+                    flight_pk, ts, longitude, latitude, deleted
+                ) VALUES
+                    (%s, '2024-06-01T00:00:00Z', 116.50, 40.07, FALSE),
+                    (%s, '2024-06-01T00:01:00Z', 116.50, 40.07, FALSE),
+                    (%s, '2024-06-01T00:02:00Z', 116.51, 40.07, FALSE),
+                    (%s, '2024-06-01T00:03:00Z', 116.50, 40.07, FALSE),
+                    (%s, '2024-06-01T00:00:30Z', 116.52, 40.07, TRUE)
+                """,
+                (pk, pk, pk, pk, pk),
+            )
+
+            # First run backfills rk; manual rk edits afterwards must survive a re-run.
+            cur.execute(migration_sql)
+            cur.execute(
+                "UPDATE public.adsb_observations SET rk = -1024 "
+                "WHERE flight_pk = %s AND longitude = 116.51 AND NOT deleted",
+                (pk,),
+            )
+            cur.execute(migration_sql)
+
+            rows = cur.execute(
+                """
+                SELECT longitude, rk, deleted
+                FROM public.adsb_observations
+                WHERE flight_pk = %s
+                ORDER BY deleted, rk, ts, observation_id
+                """,
+                (pk,),
+            ).fetchall()
+            assert rows == [
+                (116.51, -1024, False),
+                (116.50, 0, False),
+                (116.50, 0, False),
+                (116.50, 0, False),
+                (116.52, None, True),
+            ]
+

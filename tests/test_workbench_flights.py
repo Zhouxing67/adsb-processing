@@ -433,10 +433,10 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
                 cur.execute(
                     """
                     INSERT INTO public.adsb_observations (
-                        flight_pk, ts, longitude, latitude, source_month
+                        flight_pk, ts, rk, longitude, latitude, source_month
                     ) VALUES
-                        (%s, TIMESTAMPTZ '2024-06-15 00:05:00+08', 116.0, 40.0, '2024-06'),
-                        (%s, TIMESTAMPTZ '2024-06-15 00:06:00+08', 116.1, 40.0, '2024-06')
+                        (%s, TIMESTAMPTZ '2024-06-15 00:05:00+08', 0, 116.0, 40.0, '2024-06'),
+                        (%s, TIMESTAMPTZ '2024-06-15 00:06:00+08', 1024, 116.1, 40.0, '2024-06')
                     """,
                     (pk, pk),
                 )
@@ -1131,7 +1131,9 @@ def test_observation_edit_moves_by_anchor_and_invalidates_all_graph_results() ->
     assert [row["observation_id"] for row in moved["observations"]] == [ids[2], *ids[:2], *ids[3:]]
     assert moved["match"]["status"] == "unmatched"
     assert moved["summary"]["point_count"] == 205
-    assert moved["summary"]["start_time"] < detail["summary"]["start_time"]
+    # Moving by rk preserves original timestamps and flight start/end times.
+    assert moved["summary"]["start_time"] == detail["summary"]["start_time"]
+    assert moved["observations"][0]["timestamp"] == detail["observations"][2]["timestamp"]
     assert workbench.flight_database.match_results.get_by_keys("other-graph", [key]) == {}
     assert workbench.geometry(key)["flight"] != {}
     workbench.close()
@@ -1168,29 +1170,33 @@ def test_observation_edit_rejects_foreign_anchor_and_active_match() -> None:
     workbench.close()
 
 
-def test_observation_duplicate_timestamps_keep_order_and_delete_one_copy() -> None:
-    item = flight_with_points("duplicates", 6)
-    for point in item.observations:
-        point.timestamp = item.observations[0].timestamp
-        point.longitude = item.observations[0].longitude
-        point.latitude = item.observations[0].latitude
+def test_observation_logical_point_groups_move_and_delete_together() -> None:
+    item = flight_with_points("stationary", 6)
+    # Points 0, 1, 2 and mis-timestamped point 4 share coordinate A; points 3 and 5 are distinct.
+    coord_a = (item.observations[0].longitude, item.observations[0].latitude)
+    for idx in (1, 2, 4):
+        item.observations[idx].longitude = coord_a[0]
+        item.observations[idx].latitude = coord_a[1]
     workbench = FlightWorkbench(SmallGraph(), [item])
     key = _all_keys(workbench)[0]
-    ids = [row["observation_id"] for row in workbench.detail(key)["observations"]]
-    workbench.edit_observation(key, int(ids[5]), anchor_id=int(ids[0]), placement="after")
-    rows = workbench.detail(key)["observations"]
-    assert [row["observation_id"] for row in rows] == [ids[0], ids[5], *ids[1:5]]
-    assert [row["timestamp"] for row in rows] == sorted(row["timestamp"] for row in rows)
+    initial = workbench.detail(key)["observations"]
+    # Point 4 (originally after point 3 in timestamp) is grouped with coordinate A by shared rk.
+    assert [(row["longitude"], row["latitude"]) for row in initial[:4]] == [coord_a] * 4
+    ids = [row["observation_id"] for row in initial]
+    original_ts = {row["observation_id"]: row["timestamp"] for row in initial}
+
+    # Moving any point in coordinate A moves all 4 rows together without editing ts.
+    workbench.edit_observation(key, int(ids[1]), anchor_id=int(ids[5]), placement="after")
+    moved = workbench.detail(key)["observations"]
+    assert [row["observation_id"] for row in moved] == [ids[4], ids[5], *ids[:4]]
+    assert {row["observation_id"]: row["timestamp"] for row in moved} == original_ts
+
+    # Deleting any point in coordinate A soft-deletes the entire logical point group.
     workbench.edit_observation(key, int(ids[2]))
     detail = workbench.detail(key)
-    assert detail["observation_total"] == 5
-    assert detail["summary"]["effective_point_count"] == 1
-    assert [row["observation_id"] for row in detail["observations"]] == [
-        ids[0],
-        ids[5],
-        ids[1],
-        *ids[3:5],
-    ]
+    assert detail["observation_total"] == 2
+    assert detail["summary"]["effective_point_count"] == 2
+    assert [row["observation_id"] for row in detail["observations"]] == [ids[4], ids[5]]
     workbench.close()
 
 

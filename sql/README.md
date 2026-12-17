@@ -9,6 +9,7 @@
 | `schema/create_core_tables.sql` | 核心业务表显式 DDL（单一事实来源：`flights`、`adsb_observations`、`ingest_batches`、`route_library`、`flight_match_results`、`issues`、`airports_od`）。 |
 | `schema/create_recovery_database.sql` | `adsb backup restore` 创建隔离恢复库时使用的可信 DDL 模板。 |
 | `analysis/analyze_surface_thresholds.sql` | 只读查询地速、高度分布和各阈值的保留率（仅统计未软删观测）。 |
+| `maintenance/add_observation_rk.sql` | 在线迁移：为现有 `adsb_observations` 增加逻辑点排序列 `rk`、按同坐标首次出现次序回填未删除点并替换排序索引。 |
 | `maintenance/prune_surface_observations.sql` | 全库软删除超阈值观测，并对剩余有效点少于 6 个的航班软删除残留观测、清零汇总并失效旧匹配结果，默认提交。 |
 | `export/list_distinct_stands.sql` | 查询去重机位清单，结果可导出为 CSV。 |
 
@@ -21,7 +22,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f sql/schema/create_core_tables.sql
 ## 核心表与约定
 
 - **`public.flights`**：航班主表（主键 `flight_pk`，业务唯一键 `(movement, flight_id)`），保存航班静态元数据（含原始 `org_runway`/`dst_runway`/`org_stand`/`dst_stand`）、本场权威 OD（`runway`、`stand`）、起止时间/点数摘要、OD 冲突记录（`conflict_fields`，仅记录 `stand`/`runway`）及修订审计（`od_review`）。
-- **`public.adsb_observations`**：进/离港合并的场面轨迹窄表，带 `deleted` 软删除标记，配 `(flight_pk, ts) WHERE NOT deleted` 部分索引与 `source_month` 索引。
+- **`public.adsb_observations`**：进/离港合并的场面轨迹窄表，带 `rk` 逻辑点排序列与 `deleted` 软删除标记，配 `(flight_pk, rk, observation_id) WHERE NOT deleted` 部分索引与 `source_month` 索引。
 - **`public.ingest_batches`**：按月入库台账表，记录源文件、导入时间及进/离港行数与航班数。
 - **`public.route_library`**：滑行路径库表，配 OD 复合索引 `idx_route_library_od (graph_id, movement, stand_ref, runway_ref)`。
 - **`public.issues`**：异常航班表（含入库阶段检测到的元数据冲突与工作台人工归档的问题航班）。
