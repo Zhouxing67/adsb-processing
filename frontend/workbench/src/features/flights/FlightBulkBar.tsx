@@ -1,5 +1,4 @@
 import { BulkActionBar, ControlGroup } from '@/components/ui/control-layout';
-import { ODBulk } from './ODBackfill';
 import { Flag, Prohibit as FlagOff, MapPinPlus, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -145,7 +144,6 @@ export function FlightBulkBar({
             runwayOptions={runwayOptions}
             onBatchSaveRunway={onBatchSaveRunway}
           />
-          <ODBulk selectedCount={selectedCount} disabled={tracking || selectionBlocked} getSelected={getSelected} />
           <IconActionButton
             variant="outline"
             disabled={!selectedCount || mutatingIssues || selectionBlocked}

@@ -457,31 +457,16 @@ test('clicking a flight on map highlights sidebar item, switches left rail tabs,
   await expect(page.locator('.observations-view')).toBeVisible();
 });
 
-test('OD bulk backfill confirms field-specific evidence before submitting', async ({ page }) => {
-  let reviewed: unknown = null;
-  await page.route('**/api/od-backfill/preview', route => {
-    const key = route.request().postDataJSON().flight_keys[0];
-    return route.fulfill({ json: [{ flight_key: key, decoded_runway: '09', token: 'snapshot' }] });
-  });
-  await page.route('**/api/od-backfill', route => {
-    reviewed = route.request().postDataJSON();
-    return route.fulfill({ json: { updated: 1, skipped: 0, preserved: 0, invalidated: 1, invalidated_keys: ['arrival:F00'] } });
-  });
+test('flight selection does not expose bulk OD backfill', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
-  await page.getByRole('checkbox', { name: '选择航班 F00', exact: true }).click();
-  await page.getByRole('button', { name: '批量回填', exact: true }).click();
-  await page.getByRole('button', { name: '批量回填跑道', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('所选 1 架次，将回填 1 架次，其中 1 架次原匹配将失效。');
-  expect(reviewed).toBeNull();
-  await page.getByRole('button', { name: '确认回填' }).click();
-  await expect(page.getByText('已回填 1 架次，保留匹配 0 架次，待重新匹配 1 架次')).toBeVisible();
-  expect(reviewed).toEqual({
-    field: 'runway',
-    targets: [{ flight_key: 'arrival:F00', token: 'snapshot' }],
-  });
+  const rows = page.locator('.sheet-table tbody [role="checkbox"]');
+  for (const count of [1, 2]) {
+    await rows.nth(count - 1).click();
+    await expect(page.getByText(`已选 ${count} 架次`)).toBeVisible();
+    await expect(page.getByRole('button', { name: /批量回填/ })).toHaveCount(0);
+  }
 });
-
 
 test('observation editing persists one anchored move and a hard deletion', async ({ page }) => {
   await page.goto('/');
