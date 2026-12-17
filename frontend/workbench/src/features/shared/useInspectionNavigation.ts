@@ -14,6 +14,7 @@ interface NavigationOptions<V, Entry> {
   setPage(page: number): void;
   openLayout(): void;
   focusLocked?(): boolean;
+  scopedKeys?: readonly string[] | null;
 }
 
 export function inspectionMetadata<M extends { slot: number }>(
@@ -24,9 +25,14 @@ export function inspectionMetadata<M extends { slot: number }>(
 }
 
 export function useInspectionNavigation<V, Entry extends object>({
-  useStore, category, metadata, entries, loading: fetching, page, totalPages, setPage, openLayout, focusLocked,
+  useStore, category, metadata, entries, loading: fetching, page, totalPages, setPage, openLayout, focusLocked, scopedKeys,
 }: NavigationOptions<V, Entry>) {
   const keys = useMemo(() => [...metadata.keys()], [metadata]);
+  const navigationKeys = useMemo(() => {
+    if (!scopedKeys) return keys;
+    const allowed = new Set(scopedKeys);
+    return keys.filter(key => allowed.has(key));
+  }, [keys, scopedKeys]);
   const tableSource = useStore(state => state.active);
   const source = tableSource ? 'table' : 'manual';
   const currentKey = useStore(state => state.currentKey);
@@ -81,8 +87,9 @@ export function useInspectionNavigation<V, Entry extends object>({
     if (!latest.current.loading && latest.current.keys.includes(key)) useStore.getState().select(key);
   }, [useStore]);
   const step = (delta: -1 | 1) => {
-    const from = showAllPage ? -1 : currentIndex;
-    const key = keys[from < 0 ? (delta > 0 ? 0 : keys.length - 1) : from + delta];
+    const navIndex = navigationKeys.indexOf(currentKey ?? '');
+    const from = showAllPage ? -1 : navIndex;
+    const key = navigationKeys[from < 0 ? (delta > 0 ? 0 : navigationKeys.length - 1) : from + delta];
     if (key) select(key);
   };
   const changePage = (delta: -1 | 1) => {
@@ -94,12 +101,12 @@ export function useInspectionNavigation<V, Entry extends object>({
       visible && (showAllPage || key === currentKey) && (!('visible' in entry) || entry.visible)));
     return { visibleEntries, entries, visible, focusRequest, fitVersion, source };
   }, [entries, visible, showAllPage, currentKey, focusRequest, fitVersion, source]);
-  return { source, tableSource, active: keys.length > 0, keys, currentKey, isolatedKey, currentIndex,
+  return { source, tableSource, active: keys.length > 0, keys, navigationKeys, currentKey, isolatedKey, currentIndex,
     showAllPage, entries, projection, focus, start, stop, select, step, changePage, loading,
     page: tableSource ? page : 0, totalPages: tableSource ? totalPages : 0,
     showAll: useStore.getState().showAll, updateVisibility: useStore.getState().updateVisibility } as const;
 }
 
 export type InspectionNavigation = Pick<ReturnType<typeof useInspectionNavigation>,
-  'active' | 'tableSource' | 'keys' | 'isolatedKey' | 'loading' | 'page' | 'totalPages' |
+  'active' | 'tableSource' | 'keys' | 'navigationKeys' | 'isolatedKey' | 'loading' | 'page' | 'totalPages' |
   'step' | 'select' | 'showAll' | 'focus' | 'changePage'>;

@@ -59,10 +59,14 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
     prepare: () => result => standAssignActions.pruneRemovedKeys(result.completedKeys),
     successMessage: (result, request) => `已将 ${result.updated} 架次航班机位修改为 ${request.value ?? '空机位'}`,
   });
+  const visibleQueuedKeys = useMemo(
+    () => displayedKeys.filter(key => queuedKeys.has(key)),
+    [displayedKeys, queuedKeys],
+  );
   const submitting = process.isPending;
   const handleCommit = async () => {
-    if (targetStand === null || queuedKeys.size === 0 || submitting) return;
-    try { await process.saveMany(displayedKeys.filter(key => queuedKeys.has(key)), targetStand); }
+    if (targetStand === null || visibleQueuedKeys.length === 0 || submitting) return;
+    try { await process.saveMany(visibleQueuedKeys, targetStand); }
     catch { /* The process reports failure and preserves uncommitted queue entries. */ }
   };
 
@@ -177,20 +181,20 @@ export function RailStandAssignPanel({ state, displayedKeys }: RailStandAssignPa
           <Button
             variant="ghost"
             size="xs"
-            disabled={queuedKeys.size === 0}
+            disabled={visibleQueuedKeys.length === 0}
             onClick={() => standAssignActions.clearQueued()}
           >
             清空
           </Button>
           <span className="text-[11px] text-muted-foreground tabular-nums">
-            已标 {queuedKeys.size}
+            已标 {visibleQueuedKeys.length}
           </span>
         </ControlGroup>
 
         <Button
           variant="default"
           size="xs"
-          disabled={targetStand === null || queuedKeys.size === 0 || submitting}
+          disabled={targetStand === null || visibleQueuedKeys.length === 0 || submitting}
           onClick={() => void handleCommit()}
         >
           <Check className="h-3 w-3" />

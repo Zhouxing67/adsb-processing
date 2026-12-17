@@ -27,9 +27,10 @@ export function useFlightInspection(controller: ReturnType<typeof useFlightPanel
     }])) : null;
     return inspectionMetadata(table, manual, visibility);
   }, [tableSource, rows, manual, visibility]);
+  const scopedKeys = useStandAssignStore(store => (store.active ? store.scopedKeys : null));
   const entries = useResolvedMapFlights(metadata);
   const navigation = useInspectionNavigation({
-    useStore: useFlightInspectionStore, category: 'flights', metadata, entries, openLayout, focusLocked,
+    useStore: useFlightInspectionStore, category: 'flights', metadata, entries, openLayout, focusLocked, scopedKeys,
     loading: controller.loading, page: controller.page,
     totalPages: controller.catalogue?.total_pages ?? 0, setPage: controller.setPage,
   });

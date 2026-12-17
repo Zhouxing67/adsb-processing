@@ -55,14 +55,9 @@ export const useStandAssignStore = create<StandAssignState>(set => ({
   setViewLockedOnStand: locked => set({ viewLockedOnStand: locked }),
 
   setScopedKeys: keys =>
-    set(state => {
+    set(() => {
       if (keys === null) return { scopedKeys: null };
-      const allowed = new Set(keys);
-      const nextQueued = new Set<string>();
-      state.queuedKeys.forEach(key => {
-        if (allowed.has(key)) nextQueued.add(key);
-      });
-      return { scopedKeys: keys, queuedKeys: nextQueued };
+      return { scopedKeys: keys, queuedKeys: new Set(keys) };
     }),
 
   toggleQueued: key =>

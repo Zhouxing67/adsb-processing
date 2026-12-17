@@ -119,3 +119,20 @@ test('surface browsing does not mutate editing state or mark the graph dirty', t
   assert.equal(useSurfaceBrowseStore.getState().detailsOpen, true);
   assert.equal(useSurfaceBrowseStore.getState().focusFeatureRequest.seq, 1);
 });
+
+test('stand assign box selection automatically queues matched flights without retaining stale keys', async t => {
+  const { standAssignActions, useStandAssignStore } = await import('../src/state/flights/useStandAssignStore.ts');
+  t.after(() => standAssignActions.close());
+  standAssignActions.open();
+  standAssignActions.setQueued(['OLD']);
+  standAssignActions.setScopedKeys(['F1', 'F2']);
+  assert.deepEqual(useStandAssignStore.getState().scopedKeys, ['F1', 'F2']);
+  assert.deepEqual([...useStandAssignStore.getState().queuedKeys], ['F1', 'F2']);
+
+  standAssignActions.toggleQueued('F2');
+  assert.deepEqual([...useStandAssignStore.getState().queuedKeys], ['F1']);
+
+  standAssignActions.setScopedKeys(['F3']);
+  assert.deepEqual(useStandAssignStore.getState().scopedKeys, ['F3']);
+  assert.deepEqual([...useStandAssignStore.getState().queuedKeys], ['F3']);
+});

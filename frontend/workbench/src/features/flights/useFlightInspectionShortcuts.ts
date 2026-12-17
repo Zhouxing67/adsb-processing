@@ -30,10 +30,12 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const editingPoint = useObservationStore(state => state.busy || state.targetIndex !== null);
   const editorTrigger = useRef<HTMLElement | null>(null);
   const keys = queue.keys;
+  const navigationKeys = queue.navigationKeys;
   const category = useMapViewStore(store => store.category);
   const editorAvailable = queue.active && editor && keys.includes(editor.key);
   useEffect(() => { if (!editorAvailable) setEditor(null); }, [editorAvailable]);
   const key = queue.isolatedKey;
+  const inNavigationScope = Boolean(key && navigationKeys.includes(key));
   const entry = key ? queue.entries.get(key) : undefined;
   const ready = Boolean(key) && !queue.loading;
   const od = useTrajectoryOD(ready && key && keys.includes(key) ? key : null, entry?.geometry.match.updated_at,
@@ -48,10 +50,10 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
     finally { busyIssue.current = false; }
   };
   const mark = (advance: boolean) => {
-    if (!key) return;
+    if (!key || !inNavigationScope) return;
     if (advance) standAssignActions.setQueued(new Set([...useStandAssignStore.getState().queuedKeys, key]));
     else standAssignActions.toggleQueued(key);
-    if (advance) { const next = keys[keys.indexOf(key) + 1]; if (next) queue.select(next); }
+    if (advance) { const next = navigationKeys[navigationKeys.indexOf(key) + 1]; if (next) queue.select(next); }
   };
   const openEditor = (field: 'stand' | 'runway') => {
     if (!key) return;
@@ -72,7 +74,8 @@ export function useFlightInspectionShortcuts(queue: Queue, controller: Controlle
   const enabled = queue.active && !topologyOpen;
   useKeyboardShortcuts([
     ...navigation, ...actions,
-    shortcut('mark', () => mark(false), ready && standActive), shortcut('markNext', () => mark(true), ready && standActive),
+    shortcut('mark', () => mark(false), ready && standActive && inNavigationScope),
+    shortcut('markNext', () => mark(true), ready && standActive && inNavigationScope),
   ], { scope: 'inspection', contexts: ['flights', ...(category === 'flights' ? ['map'] : [])], enabled });
   useKeyboardShortcuts([
     ...navigation.filter(({ id }) => id === 'focus' || (!editingPoint && (id === 'previousAlt' || id === 'nextAlt'))),
