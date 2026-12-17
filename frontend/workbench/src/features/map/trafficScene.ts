@@ -67,7 +67,7 @@ export function buildTrafficScene(
   trajectories = splitTrajectories(flight.flightTrajData),
 ) {
   const { routeAllData, routeSolidData, routeDashedData, routeArrows, useRouteCorridor } = route;
-  const { flightTrajData, flightPathData, flightDotData, flightOriginData, flightArrows, useFlightCorridor } = flight;
+  const { flightTrajData, flightPathData, flightDotData, flightOriginData, flightArrows, bundle } = flight;
   const { comparisonPaths, comparisonDots, comparisonOrigins } = comparison;
   const { highlightData, highlightPoints, highlightArrows } = highlight;
   const { dashedTraj, solidTraj } = trajectories;
@@ -139,8 +139,8 @@ export function buildTrafficScene(
   );
 
   if (flightPathData.length > 0) {
-    const dimFlightContext = useFlightCorridor && highlightData.length > 0;
-    if (!useFlightCorridor) {
+    const dimFlightContext = bundle && highlightData.length > 0;
+    if (!bundle) {
       result.push(
         pathBatch<DeckPathDatum>({
           id: 'traffic-flight-paths-halo',
@@ -157,13 +157,13 @@ export function buildTrafficScene(
     result.push(
       pathBatch<DeckPathDatum>({
         id: 'traffic-flight-paths',
-        data: flightPathData,
+        data: flight.flightStrokes,
         opacity: dimFlightContext ? 0.28 : 1,
         getPath: d => d.path,
         getColor: d => d.color,
         getWidth: d => d.width,
-        widthMinPixels: useFlightCorridor ? 1.5 : 2,
-        widthMaxPixels: useFlightCorridor ? 4 : 8,
+        widthMinPixels: bundle ? 1 : 1.5,
+        widthMaxPixels: bundle ? 4 : 8,
         pickable: true,
       }),
     );
@@ -229,10 +229,28 @@ export function buildTrafficScene(
     ...buildArrowIconLayers(
       'traffic-flight-arrows',
       flightArrows,
-      useFlightCorridor ? 7.5 : 10,
-      !useFlightCorridor,
+      20,
     ),
   );
+
+  if (!bundle && flightPathData.length) {
+    const start = flightPathData[0];
+    const end = flightPathData[flightPathData.length - 1];
+    result.push(
+      circleBatch<DeckPathDatum & { position: [number, number] }>({
+        id: 'traffic-match-endpoints',
+        data: [{ ...start, position: start.path[0] }, { ...end, position: end.path[end.path.length - 1] }],
+        getPosition: d => d.position,
+        getFillColor: d => d.color, getRadius: 7,
+        getLineColor: [255, 255, 255, 255], getLineWidth: 2.5, pickable: true,
+      }),
+      circleBatch<DeckPathDatum>({
+        id: 'traffic-match-start', data: [start], getPosition: d => d.path[0],
+        getFillColor: [255, 255, 255, 255], getRadius: 4,
+        getLineColor: start.color, getLineWidth: 1, pickable: false,
+      }),
+    );
+  }
 
   if (flightOriginData.length > 0) {
     result.push(

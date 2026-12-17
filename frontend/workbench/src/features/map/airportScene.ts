@@ -22,13 +22,16 @@ export function prepareSnapshot(input: MapSceneInput, style: SceneStyle) {
     state, selected: [], highlightOverlays: input.highlightOverlays ?? [],
     suppressIncidentHighlight: true, drawPoints: [], previewOverlays: [],
   }, style.selectionColor);
+  const flight = flightPresentation(input.flights, input.spreadRoutes);
   const stands = showStands(visibility) ? prepared.stands : [];
   return {
     visitBounds(visit: (lng: number, lat: number) => void) {
       visitGeometry(buildAirportScene(sourceEdgesInteractive, { ...graph, traffic: [], previews }), visit);
       for (const entry of input.flights.values()) {
         if (entry.trajectoryVisible) collectGeoJsonCoords(entry.geometry.flight, visit);
-        if (entry.pathVisible) collectGeoJsonCoords(entry.geometry.path, visit);
+      }
+      for (const item of flight.flightPathData) {
+        for (const point of item.path) visit(...point);
       }
       for (const entry of input.routes.values()) {
         if (entry.visible) collectGeoJsonCoords(entry.geometry.path, visit);
@@ -38,7 +41,6 @@ export function prepareSnapshot(input: MapSceneInput, style: SceneStyle) {
     atZoom(deckZoom: number) {
       const spreadZoom = trafficZoom(deckZoom);
       const route = routePresentation(input.routes, input.spreadRoutes, spreadZoom);
-      const flight = flightPresentation(input.flights, input.spreadRoutes, spreadZoom);
       const comparison = buildComparisonTrafficData(input.comparisonTrajectories, input.selectedComparisonKey);
       const traffic = buildTrafficScene(route, flight, comparison, style);
       return { batches: buildAirportScene(sourceEdgesInteractive, { ...graph, traffic, previews }), stands, route, flight };

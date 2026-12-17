@@ -85,9 +85,6 @@ export function buildExportFilename(
   const visibleFlightCount = [...input.flights.values()].filter(
     entry => entry.trajectoryVisible || (entry.pathVisible && Boolean(entry.geometry.path)),
   ).length;
-  const visibleFlightPathCount = [...input.flights.values()].filter(
-    entry => entry.pathVisible && Boolean(entry.geometry.path),
-  ).length;
 
   let scene = 'graph';
   if (input.comparisonTrajectories.size > 0) {
@@ -98,10 +95,7 @@ export function buildExportFilename(
         ? `routes-corridor-${visibleRouteCount}`
         : `routes-${visibleRouteCount}`;
   } else if (visibleFlightCount > 0) {
-    scene =
-      input.spreadRoutes && visibleFlightPathCount >= 6
-        ? `flights-corridor-${visibleFlightCount}`
-        : `flights-${visibleFlightCount}`;
+    scene = `flights-${visibleFlightCount}`;
   } else if (input.visibility.sourceEdges && input.sourceEdges?.features.length) {
     scene = 'graph-sources';
   }

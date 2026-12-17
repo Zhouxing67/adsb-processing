@@ -410,7 +410,7 @@ test('scale bar ground distance strictly matches SVG Mercator pixel distance acr
   }
 });
 
-test('corridor legend gradient matches shared log1p color mapping for counts 1, 2, mid, max, max=1, and dual corridors', async () => {
+test('corridor legend gradient matches shared log1p color mapping for counts 1, 2, mid, max, max=1, and simultaneous flight bundles', async () => {
   const { buildAirportMapSvg } = await import('../src/features/map/mapExport.ts');
   const { corridorFrequencyRatio, sampleCorridorColor } = await import('../src/features/map/trafficLayerData.ts');
 
@@ -491,7 +491,7 @@ test('corridor legend gradient matches shared log1p color mapping for counts 1, 
   assert.ok(gradOne[1].includes(`offset="0.00%" stop-color="${oneColor}"`));
   assert.ok(gradOne[1].includes(`offset="100.00%" stop-color="${oneColor}"`));
 
-  // Dual corridor (both route corridor and flight corridor) + narrow vertical canvas layout (no overlap, in-bounds)
+  // Route corridor with individual matched flights + narrow vertical canvas layout (no overlap, in-bounds)
   const narrowState = {
     graph_id: 'ZBAA',
     nodes: { type: 'FeatureCollection', features: [] },
@@ -522,10 +522,10 @@ test('corridor legend gradient matches shared log1p color mapping for counts 1, 
     includeAnnotations: true,
   });
   assert.match(resNarrow.svg, /id="annotation-corridor-legend"/);
-  assert.match(resNarrow.svg, /id="annotation-flight-corridor-legend"/);
+  assert.doesNotMatch(resNarrow.svg, /annotation-flight-corridor-legend|航班频次/);
   assert.match(resNarrow.svg, /id="annotation-scale-bar"/);
 
-  const boxes = ['annotation-corridor-legend', 'annotation-flight-corridor-legend', 'annotation-scale-bar'].map(id => {
+  const boxes = ['annotation-corridor-legend', 'annotation-scale-bar'].map(id => {
     const m = resNarrow.svg.match(new RegExp(`<g id="${id}"[^>]*><rect x="([\\d.]+)" y="([\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"`));
     assert.ok(m, `missing box for ${id}`);
     return { id, x: Number(m[1]), y: Number(m[2]), w: Number(m[3]), h: Number(m[4]) };

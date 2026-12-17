@@ -1,3 +1,4 @@
+import { FLOW_CORRIDOR_THRESHOLD } from './pathOverlay';
 import { trafficZoom } from './sceneInput';
 import { useMapLabelStyle } from './useMapLabelStyle';
 import type { Layer } from '@deck.gl/core';
@@ -43,10 +44,18 @@ export function useDeckTrafficLayers({
   selectedComparisonKey,
 }: TrafficDeckLayersOptions): TrafficDeckLayersResult {
   const labelStyle = useMapLabelStyle();
-  const spreadZoom = trafficZoom(deckZoom);
+  const needsRouteZoom = useMemo(() => {
+    if (!spreadRoutes) return false;
+    let count = 0;
+    for (const route of routes.values()) {
+      if (route.visible && ++count >= FLOW_CORRIDOR_THRESHOLD) return false;
+    }
+    return count > 0;
+  }, [routes, spreadRoutes]);
+  const spreadZoom = needsRouteZoom ? trafficZoom(deckZoom) : 0;
 
   const route = useMemo(() => routePresentation(routes, spreadRoutes, spreadZoom), [routes, spreadRoutes, spreadZoom]);
-  const flight = useMemo(() => flightPresentation(flights, spreadRoutes, spreadZoom), [flights, spreadRoutes, spreadZoom]);
+  const flight = useMemo(() => flightPresentation(flights, spreadRoutes), [flights, spreadRoutes]);
   const trajectories = useMemo(() => splitTrajectories(flight.flightTrajData), [flight.flightTrajData]);
   const hoveredFlight = hoveredTarget?.kind === 'flight' ? hoveredTarget.key : undefined;
   const comparison = useMemo(

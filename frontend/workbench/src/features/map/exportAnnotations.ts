@@ -240,7 +240,7 @@ function renderAnnotationsSvg(
 }
 
 export function exportAnnotations(width: number, height: number, meanLat: number, scale: number,
-  { route, flight }: ReturnType<ReturnType<typeof prepareSnapshot>['atZoom']>) {
+  { route }: ReturnType<ReturnType<typeof prepareSnapshot>['atZoom']>) {
   const corridorLegends: CorridorLegendSpec[] = [];
   if (route.useRouteCorridor && route.corridorMaxCount > 0) {
     corridorLegends.push({
@@ -248,14 +248,6 @@ export function exportAnnotations(width: number, height: number, meanLat: number
       gradientId: 'corridor-heatmap',
       label: '路径频次（对数）',
       maxCount: route.corridorMaxCount,
-    });
-  }
-  if (flight.useFlightCorridor && flight.corridorMaxCount > 0) {
-    corridorLegends.push({
-      id: corridorLegends.length ? 'annotation-flight-corridor-legend' : 'annotation-corridor-legend',
-      gradientId: corridorLegends.length ? 'corridor-heatmap-flight' : 'corridor-heatmap',
-      label: '航班频次（对数）',
-      maxCount: flight.corridorMaxCount,
     });
   }
   return renderAnnotationsSvg(width, height, meanLat, scale, corridorLegends);
