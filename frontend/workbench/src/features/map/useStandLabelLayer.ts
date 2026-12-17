@@ -2,13 +2,12 @@ import { type LabelRect } from '@/domain/mapLabelLayout';
 import type { MapLabelOverlay } from './mapLabelCanvas';
 import { getMapLabelStyle } from './mapLabelStyle';
 import type { WebMercatorViewport } from '@deck.gl/core';
-import type { WorkbenchState } from '@/api/types';
-import { useCallback, useMemo, useRef } from 'react';
-import { collectStandLabels, partitionAirportGraph, type StandLabelPoint } from './graphLayers';
+import { useCallback, useRef } from 'react';
+import type { StandLabelPoint } from './graphLayers';
+import { standMetrics, standPlacement } from './sceneStyle';
 
 interface UseStandLabelLayerOptions {
-  state: WorkbenchState;
-  visible: boolean;
+  labels: StandLabelPoint[];
   annotations?: MapLabelOverlay;
 }
 
@@ -18,17 +17,10 @@ interface UseStandLabelLayerOptions {
  * `onAfterRender` pass so text uses native OS/Skia vector rasterization (zero SDF blur)
  * while staying 100% frame-locked to the WebGL viewport during pan, zoom, and resize.
  */
-export function useStandLabelRenderer({ state, visible, annotations }: UseStandLabelLayerOptions) {
-  const labels = useMemo<StandLabelPoint[]>(
-    () => collectStandLabels(partitionAirportGraph(state).parkingEdges, state.nodes.features),
-    [state],
-  );
-
+export function useStandLabelRenderer({ labels, annotations }: UseStandLabelLayerOptions) {
   const annotationsRef = useRef(annotations);
   annotationsRef.current = annotations;
-  const visibleRef = useRef(visible);
   const labelsRef = useRef(labels);
-  visibleRef.current = visible;
   labelsRef.current = labels;
 
   return useCallback(
@@ -56,20 +48,18 @@ export function useStandLabelRenderer({ state, visible, annotations }: UseStandL
 
       const style = getMapLabelStyle();
       const stand = style.stand;
-      const scaled = stand.baseSize + (viewport.zoom + stand.zoomBias - stand.referenceZoom) * stand.zoomStep;
-      const fontSize = Math.round(Math.min(stand.maxSize, Math.max(stand.minSize, scaled)) * 10) / 10;
+      const { fontSize, textHeight } = standMetrics(style, viewport.zoom);
       const margin = 48;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.font = `${stand.weight} ${fontSize}px ${style.numberFont}`;
       ctx.textBaseline = 'middle';
-      const textHeight = fontSize * style.lineHeight / style.size;
-      const placed = (visibleRef.current ? items : []).flatMap(label => {
+      const placed = items.flatMap(label => {
         const [x, y] = viewport.project([label.lng, label.lat]);
         if (x < -margin || x > width + margin || y < -margin || y > height + margin) return [];
         const textWidth = ctx.measureText(label.ref).width;
-        const offset = label.placement === 'tip-right' ? stand.tipGap
-          : label.placement === 'tip-left' ? -stand.tipGap - textWidth : -textWidth / 2;
+        const placement = standPlacement(label, stand.tipGap, textWidth);
+        const offset = placement.left;
         const radians = label.angleDeg * Math.PI / 180;
         const leftX = offset - stand.paddingX;
         const rightX = offset + textWidth + stand.paddingX;
@@ -81,29 +71,19 @@ export function useStandLabelRenderer({ state, visible, annotations }: UseStandL
         const top = Math.min(...corners.map(point => point[1]));
         const box: LabelRect = { x: left, y: top, width: Math.max(...corners.map(point => point[0])) - left,
           height: Math.max(...corners.map(point => point[1])) - top };
-        return [{ label, x, y, box, textWidth }];
+        return [{ label, x, y, box, textWidth, placement }];
       });
       ctx.save();
       const frame = annotationsRef.current?.(ctx, viewport, width, height, placed.map(item => item.box));
       ctx.restore();
-      for (const { label, x, y, textWidth } of placed) {
+      for (const { label, x, y, textWidth, placement } of placed) {
         ctx.save();
         ctx.translate(x, y);
         if (label.angleDeg !== 0) {
           ctx.rotate((label.angleDeg * Math.PI) / 180);
         }
-        let offsetX = 0;
-        if (label.placement === 'tip-right') {
-          ctx.textAlign = 'left';
-          offsetX = stand.tipGap;
-        } else if (label.placement === 'tip-left') {
-          ctx.textAlign = 'right';
-          offsetX = -stand.tipGap;
-        } else {
-          ctx.textAlign = 'center';
-        }
-        const left = label.placement === 'tip-left' ? offsetX - textWidth
-          : label.placement === 'tip-right' ? offsetX : -textWidth / 2;
+        const { x: offsetX, left, align } = placement;
+        ctx.textAlign = align;
         ctx.fillStyle = stand.background;
         ctx.fillRect(left - stand.paddingX, -textHeight / 2 - stand.paddingY,
           textWidth + 2 * stand.paddingX, textHeight + 2 * stand.paddingY);

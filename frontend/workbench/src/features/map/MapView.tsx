@@ -1,9 +1,7 @@
 import { useMapLabelStyle } from './useMapLabelStyle';
 import type { Layer, PickingInfo } from '@deck.gl/core';
 import { Deck, MapView as DeckMapView } from '@deck.gl/core';
-import type { MapRouteEntry } from '@/api/types';
 import { useMapCameraStore } from '@/state/map/useMapCameraStore';
-import type { RouteComparisonTrajectory } from '@/api/types';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   clampDeckZoom,
@@ -18,28 +16,21 @@ import {
   type MapCameraState,
 } from './deckViewport';
 import { findOverlappingSourceEdges } from './sourceEdgeLayer';
-import type { MapPreviewLine, MapViewProps } from './types';
-import { useDeckTrafficLayers } from './useDeckTrafficLayer';
-import { useGraphDeckLayers } from './useGraphDeckLayers';
+import type { MapViewProps } from './types';
+import { useAirportMapLayers } from './useAirportMapLayers';
 import { useMapBoxSelect } from './useMapBoxSelect';
 import { useMapFocus } from './useMapFocus';
-import { useMapPreviewLayers } from './useMapPreviewLayers';
 import { useStandLabelRenderer } from './useStandLabelLayer';
 import { useObservationLabelRenderer } from './useObservationLabelRenderer';
 
-const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
-const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
-const EMPTY_PREVIEWS: MapPreviewLine[] = [];
+import { normalizeMapSceneInput } from './sceneInput';
 
 export const MapView = memo(function MapView(props: MapViewProps) {
+  const input = normalizeMapSceneInput(props);
+  const { state, flights, routes, sourceEdges } = input;
   const {
-    state, flights, routes = EMPTY_ROUTES, comparisonTrajectories = EMPTY_COMPARISONS,
-    baseLayer = 'none', showTaxiways = true, showRunways = true, showRunwayInterfaces = false,
-    showSourceEdges = false, sourceEdges = null, sourceEdgesInteractive = false, selectedSourceEdgeId = null,
-    showParking = true, showStandLabels = false, showIntermediateNodes = false, spreadRoutes = true, colorByCluster = false,
     zoomLocked = false, boxSelectEnabled = false, boxSelectSticky = false, mapId = 'map',
-    selected = [], highlightOverlays = EMPTY_PREVIEWS, suppressIncidentHighlight = false,
-    drawPoints = [], previewOverlays = EMPTY_PREVIEWS, focusFlightRequest, focusRouteRequest,
+    focusFlightRequest, focusRouteRequest,
     routeFocusEnabled, flightFocusEnabled, flightFocusEntries, routeFocusEntries,
     focusFeatureRequest, fitMapVersion = 0, fitRoutesVersion = 0,
     onObservationClick, onFeature, onSourceEdgeClick, onMapClick, onBoxSelect, onFlightClick, onRouteClick, onComparisonFlightClick,
@@ -96,9 +87,11 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     flights, layers: [], points: [], selectedId: null, showNumbers: false, numberCount: 0,
   }, [props.observation, flights]);
   const renderObservationLabels = useObservationLabelRenderer(observation.points, observation.selectedId, hoveredId, observation.showNumbers);
+  const { allLayers, stands, traffic } = useAirportMapLayers(input, props, observation, {
+    hoveredId, deckZoom, hoveredTarget: hoveredTraffic ?? props.railHoveredTarget ?? null, clickedTarget: clickedTraffic,
+  });
   const renderStandLabels = useStandLabelRenderer({
-    state,
-    visible: showParking && showStandLabels,
+    labels: stands,
     annotations: renderObservationLabels,
   });
 
@@ -351,28 +344,9 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     }
   }, [state, getViewportSize, syncDeckCamera]);
 
-  const hasOverlay = flights.size > 0 || routes.size > 0 || comparisonTrajectories.size > 0;
-
-  const graphLayers = useGraphDeckLayers({
-    state,
-    baseLayer,
-    showTaxiways,
-    showRunways,
-    showRunwayInterfaces,
-    showSourceEdges,
-    sourceEdges,
-    sourceEdgesInteractive,
-    selectedSourceEdgeId,
-    showParking,
-    showIntermediateNodes,
-    colorByCluster,
-    hasOverlay,
-    hoveredId,
-  });
-
   useEffect(() => {
     drawStandLabels();
-  }, [mapLabelStyle, drawStandLabels, state, showParking, showStandLabels, observation.points, observation.selectedId, observation.showNumbers, hoveredId]);
+  }, [mapLabelStyle, drawStandLabels, stands, observation.points, observation.selectedId, observation.showNumbers, hoveredId]);
 
   useEffect(() => {
     setClickedTraffic(current => {
@@ -382,40 +356,6 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       return current;
     });
   }, [flights, routes]);
-
-  const railHoveredTarget = props.railHoveredTarget ?? null;
-  const traffic = useDeckTrafficLayers({
-    flights: observation.flights,
-    routes,
-    comparisonTrajectories,
-    spreadRoutes,
-    deckZoom,
-    hoveredTarget: hoveredTraffic ?? railHoveredTarget,
-    clickedTarget: clickedTraffic,
-    selectedComparisonKey: props.selectedComparisonKey ?? null,
-  });
-
-  const previewLayers = useMapPreviewLayers({
-    selected,
-    highlightOverlays,
-    suppressIncidentHighlight,
-    drawPoints,
-    previewOverlays,
-    state,
-  });
-
-  const allLayers = useMemo<Layer[]>(() => {
-    return [
-      ...graphLayers.baseLayers,
-      ...graphLayers.lowerSourceLayers,
-      ...graphLayers.edgeLayers,
-      ...graphLayers.upperSourceLayers,
-      ...graphLayers.nodeLayers,
-      ...traffic.layers,
-      ...previewLayers,
-      ...observation.layers,
-    ];
-  }, [graphLayers, traffic.layers, previewLayers, observation.layers]);
 
   useEffect(() => {
     layersRef.current = allLayers;

@@ -74,7 +74,7 @@ export const GraphMapPane = memo(function GraphMapPane({
     editor.addClusterFeatures(matched);
   };
 
-  return <MapWorkspacePane active={active} layers={layers} view={{
+  return <MapWorkspacePane active={active} view={{
     mapId: 'map', state, flights: EMPTY_FLIGHTS, baseLayer: layers.base,
     showTaxiways: layers.taxiways, showRunways: layers.runways,
     showRunwayInterfaces: layers.runwayInterfaces || topologyOpen || graphEditing,

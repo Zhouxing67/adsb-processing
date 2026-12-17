@@ -30,7 +30,8 @@ function Harness() {
       sequence: index + 1, tooltip: '', position: [116 + Math.max(0, id - 74) * 0.00003, 40] }));
   }, [preview]);
   const annotations = useObservationLabelRenderer(points, '70', null, show);
-  const render = useStandLabelRenderer({ state, visible: true, annotations: (ctx, viewport, width, height, boxes) => {
+  const labels = useMemo(() => collectStandLabels(partitionAirportGraph(state).parkingEdges, state.nodes.features), []);
+  const render = useStandLabelRenderer({ labels, annotations: (ctx, viewport, width, height, boxes) => {
     const frame = annotations(ctx, viewport, width, height, boxes);
     return protect ? { ...frame, protectedRects: [{ x: 0, y: 0, width, height }] } : frame;
   } });

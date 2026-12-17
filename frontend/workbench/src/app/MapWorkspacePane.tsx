@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Spinner } from '@/components/ui/spinner';
-import type { LayerSettings } from '@/features/surface/Inspector';
+import { normalizeMapSceneInput } from '@/features/map/sceneInput';
 import type { MapViewProps } from '@/features/map/types';
 import type { MapExportFormat } from '@/features/map/mapExport';
 import { cn } from '@/lib/utils';
@@ -14,12 +14,11 @@ export interface MapExportOptions {
 interface MapWorkspacePaneProps {
   active: boolean;
   view: MapViewProps;
-  layers: LayerSettings;
   toolbar(exporting: boolean, onExport: (format: MapExportFormat, options?: MapExportOptions) => void): ReactNode;
   children?: ReactNode;
 }
 /** Rendering and export only; workflows supply data and map interactions. */
-export const MapWorkspacePane = memo(function MapWorkspacePane({ active, view, layers, toolbar, children }: MapWorkspacePaneProps) {
+export const MapWorkspacePane = memo(function MapWorkspacePane({ active, view, toolbar, children }: MapWorkspacePaneProps) {
   const [opened, setOpened] = useState(active);
   if (active && !opened) setOpened(true);
   const [exporting, setExporting] = useState(false);
@@ -29,25 +28,7 @@ export const MapWorkspacePane = memo(function MapWorkspacePane({ active, view, l
     try {
       const { exportAirportMap } = await import('@/features/map/mapExport');
       const result = await exportAirportMap({
-        state: view.state,
-        flights: view.flights,
-        routes: view.routes ?? new Map(),
-        selectedComparisonKey: view.selectedComparisonKey,
-        comparisonTrajectories: view.comparisonTrajectories ?? new Map(),
-        sourceEdges: view.sourceEdges ?? null,
-        selectedSourceEdgeId: view.selectedSourceEdgeId ?? null,
-        highlightOverlays: view.highlightOverlays,
-        visibility: {
-          taxiways: view.showTaxiways ?? true,
-          runways: view.showRunways ?? true,
-          runwayInterfaces: view.showRunwayInterfaces ?? false,
-          parking: view.showParking ?? true,
-          standLabels: view.showStandLabels ?? false,
-          intermediateNodes: view.showIntermediateNodes ?? false,
-          sourceEdges: view.showSourceEdges ?? false,
-        },
-        colorByCluster: view.colorByCluster ?? false,
-        spreadRoutes: layers.spreadRoutes,
+        ...normalizeMapSceneInput(view),
         includeAnnotations: options?.includeAnnotations ?? false,
       }, format);
       showStatus(`已导出 ${result.filename}`);

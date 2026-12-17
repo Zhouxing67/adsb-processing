@@ -284,8 +284,10 @@ test('buildAirportMapSvg exports stand labels, source edge parity, highlights, a
   assert.ok(res.svg.includes(`stroke="${SOURCE_EDGE_COLORS.selected}"`));
   // Highlight overlay exported
   assert.match(res.svg, /id="layer-highlights"/);
-  // Hidden route does not dim base graph (edge opacity stays ~0.82 instead of 0.34)
-  assert.match(res.svg, /id="layer-parking-edges"[^>]*>.*stroke-opacity="0\.82"/);
+  // Like MapView, a loaded route dims the base even when its path is hidden.
+  assert.match(res.svg, /id="layer-parking-edges"><polyline [^>]*stroke-opacity="0\.34"/);
+  assert.doesNotMatch(res.svg, /id="layer-routes"/);
+  assert.ok(res.svg.indexOf('layer-stand-labels') > res.svg.indexOf('layer-highlights'));
   // Optional scale bar exported when includeAnnotations=true
   assert.match(res.svg, /id="layer-annotations"/);
   assert.match(res.svg, /id="annotation-scale-bar"/);
