@@ -24,7 +24,6 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "duckdb" },
-    { name = "jupyterlab" },
     { name = "pandas" },
     { name = "pytest" },
     { name = "pytest-timeout" },
@@ -33,6 +32,9 @@ dev = [
 ]
 graph-build = [
     { name = "traffic" },
+]
+notebooks = [
+    { name = "jupyterlab" },
 ]
 scripts = [
     { name = "geopandas" },
@@ -58,7 +60,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "duckdb", specifier = ">=1.2" },
-    { name = "jupyterlab" },
     { name = "pandas", specifier = "<3" },
     { name = "pytest" },
     { name = "pytest-timeout", specifier = ">=2.4.0" },
@@ -66,6 +67,7 @@ dev = [
     { name = "ty" },
 ]
 graph-build = [{ name = "traffic", specifier = ">=2.13" }]
+notebooks = [{ name = "jupyterlab" }]
 scripts = [
     { name = "geopandas", specifier = ">=1.1.4" },
     { name = "pandas", specifier = "<3" },
