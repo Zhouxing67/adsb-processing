@@ -77,7 +77,8 @@ export const GraphMapPane = memo(function GraphMapPane({
   return <MapWorkspacePane active={active} view={{
     mapId: 'map', state, flights: EMPTY_FLIGHTS, baseLayer: layers.base,
     showTaxiways: layers.taxiways, showRunways: layers.runways,
-    showRunwayInterfaces: layers.runwayInterfaces || topologyOpen || graphEditing,
+    showRunwayInterfaces: (layers.runways && layers.runwayInterfaces) || topologyOpen || graphEditing,
+    showRunwayLabels: layers.runways && layers.runwayLabels,
     showSourceEdges, sourceEdges, sourceEdgesInteractive: editorTool === 'derive' || editorTool === 'inspect',
     selectedSourceEdgeId: derive.activeSourceId, showParking: layers.parking || editorTool === 'cluster',
     showStandLabels: (layers.parking || editorTool === 'cluster') && layers.standLabels,

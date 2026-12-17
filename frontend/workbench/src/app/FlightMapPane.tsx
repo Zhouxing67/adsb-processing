@@ -46,7 +46,8 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
   return <MapWorkspacePane active={active} view={{
     ...projection, state, baseLayer: layers.base, mapId: 'map', selected, focusFeatureRequest,
     showTaxiways: layers.taxiways, showRunways: layers.runways,
-    showRunwayInterfaces: layers.runwayInterfaces || topologyOpen,
+    showRunwayInterfaces: (layers.runways && layers.runwayInterfaces) || topologyOpen,
+    showRunwayLabels: layers.runways && layers.runwayLabels,
     showParking: layers.parking,
     showStandLabels: layers.parking && layers.standLabels,
     showIntermediateNodes: layers.intermediateNodes || topologyOpen,

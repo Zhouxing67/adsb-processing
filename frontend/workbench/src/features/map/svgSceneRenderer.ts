@@ -17,7 +17,7 @@ function paint(name: 'fill' | 'stroke', color: RgbaColor, opacity = 1) {
 // Preserve public SVG group IDs while allowing one group to contain multiple GPU batches.
 const groupIds: Record<string, string> = {
   'airport-parking': 'parking-edges', 'airport-parking-nodes': 'parking-endpoints',
-  'airport-runway-interface-labels': 'runway-interfaces',
+  'airport-runway-interface-labels': 'runway-interfaces', 'airport-runway-threshold-labels': 'runway-labels',
 };
 
 function groupId(id: string) {

@@ -16,6 +16,7 @@ export interface LayerSettings {
   taxiways: boolean;
   runways: boolean;
   runwayInterfaces: boolean;
+  runwayLabels: boolean;
   sourceEdges: boolean;
   parking: boolean;
   standLabels: boolean;
@@ -178,7 +179,7 @@ export function Inspector({
                 </span>
               </Label>
 
-              <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">
+              <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 pl-7 font-normal text-muted-foreground hover:bg-background hover:text-foreground">
                 <span className="flex items-center gap-2">
                   <Checkbox
                     checked={layers.runwayInterfaces}
@@ -192,6 +193,14 @@ export function Inspector({
                 <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                   {partition.runwayInterfaceNodes.length}
                 </span>
+              </Label>
+
+              <Label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 pl-7 font-normal text-muted-foreground hover:bg-background hover:text-foreground">
+                <Checkbox
+                  checked={layers.runwayLabels}
+                  onCheckedChange={checked => onLayers({ ...layers, runwayLabels: checked === true })}
+                />
+                <span>跑道头编号</span>
               </Label>
 
               <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">

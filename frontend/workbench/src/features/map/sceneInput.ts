@@ -11,6 +11,7 @@ export interface MapVisibility {
   taxiways: boolean;
   runways: boolean;
   runwayInterfaces: boolean;
+  runwayLabels?: boolean;
   parking: boolean;
   standLabels?: boolean;
   intermediateNodes: boolean;
@@ -51,6 +52,7 @@ export function normalizeMapSceneInput(view: MapViewProps): MapSceneInput {
       taxiways: view.showTaxiways ?? true,
       runways: view.showRunways ?? true,
       runwayInterfaces: view.showRunwayInterfaces ?? false,
+      runwayLabels: view.showRunwayLabels ?? false,
       parking: view.showParking ?? true,
       standLabels: view.showStandLabels ?? false,
       intermediateNodes: view.showIntermediateNodes ?? false,

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const {
+  collectRunwayThresholdLabels,
   partitionAirportGraph,
   resolveEdgeColor,
   resolveParkingColor,
@@ -541,4 +542,81 @@ test('corridor legend gradient matches shared log1p color mapping for counts 1, 
       assert.equal(overlaps, false, `${a.id} overlaps ${b.id} on narrow vertical canvas`);
     }
   }
+});
+
+test('collectRunwayThresholdLabels places bidirectional designators at matching physical thresholds and exports SVG badges', async () => {
+  const { buildAirportMapSvg } = await import('../src/features/map/mapExport.ts');
+  const makeRunwayEdge = (u, v, coords, ref) => {
+    const edge = makeEdge(u, v, 'runway', coords);
+    edge.properties.ref = ref;
+    return edge;
+  };
+  const runwayEdges = [
+    makeRunwayEdge('r1', 'r2', [[116.618, 40.055], [116.615, 40.075]], '01/19'),
+    makeRunwayEdge('r2', 'r3', [[116.615, 40.075], [116.611, 40.095]], '01/19'),
+    makeRunwayEdge('r4', 'r5', [[116.599, 40.055], [116.594, 40.090]], '18L/36R'),
+  ];
+
+  const labels = collectRunwayThresholdLabels(runwayEdges);
+  const byLabel = new Map(labels.map(item => [item.label, item]));
+
+  assert.equal(labels.length, 4);
+  // 01 heads north -> placed at south threshold (lower lat), outward south (+Y in screen coords)
+  assert.equal(byLabel.get('01').lat, 40.055);
+  assert.ok(byLabel.get('01').outwardY > 0.9);
+  // 19 heads south -> placed at north threshold (higher lat), outward north (-Y in screen coords)
+  assert.equal(byLabel.get('19').lat, 40.095);
+  assert.ok(byLabel.get('19').outwardY < -0.9);
+  // 36R at south end, 18L at north end
+  assert.equal(byLabel.get('36R').lat, 40.055);
+  assert.equal(byLabel.get('18L').lat, 40.090);
+
+  const state = {
+    airport_code: 'ZBAA',
+    nodes: { type: 'FeatureCollection', features: [] },
+    edges: { type: 'FeatureCollection', features: runwayEdges },
+  };
+  const withLabels = buildAirportMapSvg({
+    state,
+    flights: new Map(),
+    routes: new Map(),
+    comparisonTrajectories: new Map(),
+    sourceEdges: null,
+    visibility: {
+      taxiways: false,
+      runways: true,
+      runwayInterfaces: false,
+      runwayLabels: true,
+      parking: false,
+      intermediateNodes: false,
+      sourceEdges: false,
+    },
+    colorByCluster: false,
+    spreadRoutes: true,
+  });
+  assert.match(withLabels.svg, /id="layer-runway-labels"/);
+  assert.match(withLabels.svg, />01<\/text>/);
+  assert.match(withLabels.svg, />19<\/text>/);
+  assert.match(withLabels.svg, />18L<\/text>/);
+  assert.match(withLabels.svg, />36R<\/text>/);
+
+  const withoutLabels = buildAirportMapSvg({
+    state,
+    flights: new Map(),
+    routes: new Map(),
+    comparisonTrajectories: new Map(),
+    sourceEdges: null,
+    visibility: {
+      taxiways: false,
+      runways: true,
+      runwayInterfaces: false,
+      runwayLabels: false,
+      parking: false,
+      intermediateNodes: false,
+      sourceEdges: false,
+    },
+    colorByCluster: false,
+    spreadRoutes: true,
+  });
+  assert.doesNotMatch(withoutLabels.svg, /id="layer-runway-labels"/);
 });

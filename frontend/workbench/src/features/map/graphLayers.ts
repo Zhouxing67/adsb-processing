@@ -309,3 +309,150 @@ export function collectStandLabels(
   }
   return results;
 }
+
+export interface RunwayThresholdLabelPoint {
+  label: string;
+  runwayRef: string;
+  lng: number;
+  lat: number;
+  outwardX: number;
+  outwardY: number;
+}
+
+function parseRunwayDesignatorHeading(code: string): number | null {
+  const match = /^(\d{1,2})/.exec(code);
+  if (!match) return null;
+  const num = Number(match[1]);
+  if (!Number.isFinite(num) || num < 1 || num > 36) return null;
+  return (num % 36) * 10;
+}
+
+function angularDiffDeg(a: number, b: number): number {
+  const diff = Math.abs(a - b) % 360;
+  return diff > 180 ? 360 - diff : diff;
+}
+
+function planarDistanceSq(a: [number, number], b: [number, number], cosLat: number): number {
+  const dx = (b[0] - a[0]) * cosLat;
+  const dy = b[1] - a[1];
+  return dx * dx + dy * dy;
+}
+
+export function collectRunwayThresholdLabels(
+  runwayEdges: GraphEdgeFeature[],
+): RunwayThresholdLabelPoint[] {
+  const groups = new Map<string, Array<[number, number]>>();
+  for (const edge of runwayEdges) {
+    const rawRef = edge.properties.ref;
+    if (typeof rawRef !== 'string') continue;
+    const ref = rawRef.trim();
+    if (!ref) continue;
+    const coords = edge.geometry.coordinates;
+    if (!coords.length) continue;
+    let pts = groups.get(ref);
+    if (!pts) {
+      pts = [];
+      groups.set(ref, pts);
+    }
+    for (const coord of coords) {
+      pts.push(coord);
+    }
+  }
+
+  const results: RunwayThresholdLabelPoint[] = [];
+  for (const [runwayRef, pts] of groups.entries()) {
+    if (pts.length < 2) continue;
+    const designators = runwayRef
+      .split('/')
+      .map(part => part.trim().toUpperCase())
+      .filter(Boolean);
+    if (!designators.length) continue;
+
+    let meanLat = 0;
+    for (const pt of pts) meanLat += pt[1];
+    meanLat /= pts.length;
+    const cosLat = Math.cos((meanLat * Math.PI) / 180);
+
+    let endA = pts[0];
+    let maxDistA = -1;
+    for (const pt of pts) {
+      const d = planarDistanceSq(pts[0], pt, cosLat);
+      if (d > maxDistA) {
+        maxDistA = d;
+        endA = pt;
+      }
+    }
+    let endB = endA;
+    let maxDistB = -1;
+    for (const pt of pts) {
+      const d = planarDistanceSq(endA, pt, cosLat);
+      if (d > maxDistB) {
+        maxDistB = d;
+        endB = pt;
+      }
+    }
+    if (maxDistB <= 1e-12) continue;
+
+    const vx = (endB[0] - endA[0]) * cosLat;
+    const vy = endB[1] - endA[1];
+    const norm = Math.hypot(vx, vy);
+    if (norm <= 1e-12) continue;
+
+    // Bearing clockwise from North (0 = N, 90 = E, 180 = S, 270 = W)
+    const bearingAB = ((Math.atan2(vx, vy) * 180) / Math.PI + 360) % 360;
+    const bearingBA = (bearingAB + 180) % 360;
+
+    // Screen-space outward unit vectors (screen X = east, screen Y = south)
+    const outAx = -vx / norm;
+    const outAy = vy / norm;
+    const outBx = vx / norm;
+    const outBy = -vy / norm;
+
+    if (designators.length >= 2) {
+      const [d1, d2] = designators;
+      const h1 = parseRunwayDesignatorHeading(d1);
+      const h2 = parseRunwayDesignatorHeading(d2);
+      let d1AtA = true;
+      if (h1 !== null && h2 !== null) {
+        const costDirect = angularDiffDeg(h1, bearingAB) + angularDiffDeg(h2, bearingBA);
+        const costSwapped = angularDiffDeg(h1, bearingBA) + angularDiffDeg(h2, bearingAB);
+        d1AtA = costDirect <= costSwapped;
+      } else if (h1 !== null) {
+        d1AtA = angularDiffDeg(h1, bearingAB) <= angularDiffDeg(h1, bearingBA);
+      } else if (h2 !== null) {
+        d1AtA = angularDiffDeg(h2, bearingBA) <= angularDiffDeg(h2, bearingAB);
+      }
+      results.push(
+        {
+          label: d1AtA ? d1 : d2,
+          runwayRef,
+          lng: endA[0],
+          lat: endA[1],
+          outwardX: outAx,
+          outwardY: outAy,
+        },
+        {
+          label: d1AtA ? d2 : d1,
+          runwayRef,
+          lng: endB[0],
+          lat: endB[1],
+          outwardX: outBx,
+          outwardY: outBy,
+        },
+      );
+    } else {
+      const [d1] = designators;
+      const h1 = parseRunwayDesignatorHeading(d1);
+      const atA = h1 === null || angularDiffDeg(h1, bearingAB) <= angularDiffDeg(h1, bearingBA);
+      results.push({
+        label: d1,
+        runwayRef,
+        lng: atA ? endA[0] : endB[0],
+        lat: atA ? endA[1] : endB[1],
+        outwardX: atA ? outAx : outBx,
+        outwardY: atA ? outAy : outBy,
+      });
+    }
+  }
+  return results;
+}

@@ -3,9 +3,10 @@ import type { SceneStyle } from './sceneStyle';
 import type { MapSceneInput } from './sceneInput';
 import type { SelectedFeature, SourceEdgeFeature, SourceEdgeFeatureCollection, WorkbenchState } from '@/api/types';
 import { formatEdgeId } from '@/domain/features';
-import { hexToRgba, type RgbaColor } from '@/domain/palette';
+import { AEROWAY_EDGE_COLORS, hexToRgba, type RgbaColor } from '@/domain/palette';
 import type { DeckPickItem } from './deckViewport';
 import {
+  collectRunwayThresholdLabels,
   formatGraphFeatureTooltip,
   collectStandLabels,
   partitionAirportGraph,
@@ -16,6 +17,7 @@ import {
   type GraphEdgeFeature,
   type GraphNodeFeature,
   type ParkingEndpointNode,
+  type RunwayThresholdLabelPoint,
 } from './graphLayers';
 import { sourceEdgeStyle, sourceEdgeTooltip } from './sourceEdgeLayer';
 
@@ -141,6 +143,7 @@ export function prepareAirportScene(state: WorkbenchState) {
     taxiwayData: toEdgeData(partition.taxiwayEdges, 'taxiway'),
     runwayData: toEdgeData(partition.runwayEdges, 'runway'),
     parkingData: toEdgeData(partition.parkingEdges, 'parking'),
+    runwayLabelData: collectRunwayThresholdLabels(partition.runwayEdges),
     intermediateNodeData: toIntermediateNodeData(partition.intermediateNodes),
     stands: collectStandLabels(partition.parkingEdges, state.nodes.features),
   };
@@ -210,8 +213,9 @@ export function buildEdgeScene({ taxiwayData, runwayData, parkingData }: Prepare
   return layers;
 }
 
-export function buildNodeScene({ partition, intermediateNodeData }: Prepared,
-  { parking: showParking, intermediateNodes: showIntermediateNodes, runwayInterfaces: showRunwayInterfaces }: MapSceneInput['visibility'],
+export function buildNodeScene({ partition, intermediateNodeData, runwayLabelData }: Prepared,
+  { parking: showParking, intermediateNodes: showIntermediateNodes, runwayInterfaces: showRunwayInterfaces,
+    runways: showRunways, runwayLabels: showRunwayLabels }: MapSceneInput['visibility'],
   colorByCluster: boolean, hasOverlay: boolean, labelStyle: SceneStyle) {
   const [r, g, b] = labelStyle.warningColor;
   const runwayInterfaceData = showRunwayInterfaces
@@ -267,6 +271,26 @@ export function buildNodeScene({ partition, intermediateNodeData }: Prepared,
         getSize: labelStyle.badgeSize,
         fontWeight: 700,
         fontFamily: labelStyle.uiFont,
+        pickable: false,
+      }),
+    );
+  }
+  if (showRunways && showRunwayLabels && runwayLabelData.length > 0) {
+    layers.push(
+      textBatch<RunwayThresholdLabelPoint>({
+        id: 'airport-runway-threshold-labels',
+        data: runwayLabelData,
+        getPosition: d => [d.lng, d.lat],
+        getText: d => d.label,
+        getPixelOffset: d => [d.outwardX * 14, d.outwardY * 14],
+        getColor: [255, 255, 255, 255],
+        getBackgroundColor: hexToRgba(AEROWAY_EDGE_COLORS.runway, 235),
+        getBorderColor: [255, 255, 255, 255],
+        getBorderWidth: 1.5,
+        backgroundPadding: [5, 2],
+        getSize: labelStyle.badgeSize,
+        fontWeight: 700,
+        fontFamily: labelStyle.numberFont,
         pickable: false,
       }),
     );

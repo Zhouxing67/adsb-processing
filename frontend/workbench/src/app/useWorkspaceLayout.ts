@@ -32,6 +32,7 @@ export function useWorkspaceLayout({ topologyOpen, hasRightContext }: WorkspaceL
     taxiways: true,
     runways: true,
     runwayInterfaces: false,
+    runwayLabels: true,
     sourceEdges: false,
     parking: true,
     standLabels: false,

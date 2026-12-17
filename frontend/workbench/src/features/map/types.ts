@@ -52,6 +52,7 @@ export interface MapViewProps {
   showTaxiways?: boolean;
   showRunways?: boolean;
   showRunwayInterfaces?: boolean;
+  showRunwayLabels?: boolean;
   showSourceEdges?: boolean;
   sourceEdges?: SourceEdgeFeatureCollection | null;
   sourceEdgesInteractive?: boolean;

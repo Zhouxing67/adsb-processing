@@ -37,10 +37,10 @@ export function useGraphDeckLayers(input: MapSceneInput, baseLayer: MapViewProps
   }, [baseLayer]);
 
   const { state, sourceEdges, selectedSourceEdgeId, sourceEdgesInteractive = false, colorByCluster } = input;
-  const { taxiways, runways, runwayInterfaces, parking, intermediateNodes, sourceEdges: enabled } = input.visibility;
+  const { taxiways, runways, runwayInterfaces, runwayLabels, parking, intermediateNodes, sourceEdges: enabled } = input.visibility;
   const visibility = useMemo(() => ({
-    taxiways, runways, runwayInterfaces, parking, intermediateNodes, sourceEdges: enabled,
-  }), [taxiways, runways, runwayInterfaces, parking, intermediateNodes, enabled]);
+    taxiways, runways, runwayInterfaces, runwayLabels, parking, intermediateNodes, sourceEdges: enabled,
+  }), [taxiways, runways, runwayInterfaces, runwayLabels, parking, intermediateNodes, enabled]);
   const dim = hasTraffic(input);
   const prepared = useMemo(() => prepareAirportScene(state), [state]);
   const sourceData = useMemo(() => buildSourceData(enabled, sourceEdges, selectedSourceEdgeId),
