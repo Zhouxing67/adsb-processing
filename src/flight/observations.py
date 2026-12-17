@@ -354,7 +354,11 @@ class FlightObservationRepository:
         with self._database.session() as session:
             stmt = (
                 select(FlightRow.flight_id)
-                .where(FlightRow.movement == movement)
+                .where(
+                    FlightRow.movement == movement,
+                    FlightRow.start_time.is_not(None),
+                    FlightRow.end_time.is_not(None),
+                )
                 .order_by(FlightRow.flight_id)
             )
             if limit is not None and not exclude_flight_ids:

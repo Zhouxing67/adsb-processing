@@ -101,7 +101,7 @@ export function validateFlightDraft(
   const minText = draft.minimum.trim();
   const maxText = draft.maximum.trim();
   const minimum = minText === '' ? 0 : Number(minText);
-  const maximum = maxText === '' ? (catalogue?.dataset_max_points ?? null) : Number(maxText);
+  const maximum = maxText === '' ? null : Number(maxText);
   if (
     !Number.isSafeInteger(minimum) ||
     minimum < 0 ||
@@ -110,9 +110,6 @@ export function validateFlightDraft(
     return { error: '观测点数必须是非负整数' };
   }
   if (maximum !== null && minimum > maximum) return { error: '最小观测点数不得大于最大观测点数' };
-  if (catalogue && maximum !== null && maximum > catalogue.dataset_max_points) {
-    return { error: `最大观测点数不得超过 ${catalogue.dataset_max_points}` };
-  }
   if (draft.start && draft.end && draft.start > draft.end) {
     return { error: '起始日期不得晚于终止日期' };
   }

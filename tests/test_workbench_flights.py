@@ -207,7 +207,6 @@ def test_filtered_key_selection_covers_all_pages_and_is_fixed() -> None:
         ({"min_points": -1}, "min_points"),
         ({"max_points": -1}, "max_points"),
         ({"min_points": 4, "max_points": 3}, "greater"),
-        ({"max_points": 6}, "dataset maximum"),
     ],
 )
 @pytest.mark.parametrize("operation", ["catalogue", "filtered_keys"])
@@ -218,6 +217,9 @@ def test_flight_filters_share_point_range_validation(
 
     with pytest.raises(ValueError, match=message):
         getattr(workbench, operation)(FlightFilter(**kwargs))
+
+    # A stale or larger max_points above current dataset_max_points stays valid.
+    assert workbench.catalogue(FlightFilter(max_points=6))["total"] == 1
 
 
 def test_catalogue_rejects_page_beyond_filtered_last_page() -> None:

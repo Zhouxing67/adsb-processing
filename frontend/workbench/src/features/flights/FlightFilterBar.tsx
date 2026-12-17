@@ -67,15 +67,6 @@ interface FlightFilterBarProps {
   onRefresh?(): void;
 }
 
-function draftWithDatasetBounds(
-  filters: FlightFilters,
-  datasetMaxPoints: number | null,
-): DraftFilters {
-  const next = toFlightDraft(filters);
-  if (next.maximum === '' && datasetMaxPoints !== null) next.maximum = String(datasetMaxPoints);
-  return next;
-}
-
 export const FlightFilterBar = memo(function FlightFilterBar({
   filters,
   catalogue,
@@ -89,17 +80,14 @@ export const FlightFilterBar = memo(function FlightFilterBar({
   onReset,
   onRefresh,
 }: FlightFilterBarProps) {
-  const datasetMaxPoints = catalogue?.dataset_max_points ?? null;
   const datasetMinDate = catalogue?.dataset_min_date ?? '';
   const datasetMaxDate = catalogue?.dataset_max_date ?? '';
-  const [draft, setDraft] = useState<DraftFilters>(() =>
-    draftWithDatasetBounds(filters, datasetMaxPoints),
-  );
+  const [draft, setDraft] = useState<DraftFilters>(() => toFlightDraft(filters));
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   useEffect(() => {
-    setDraft(draftWithDatasetBounds(filters, datasetMaxPoints));
-  }, [filters, datasetMaxPoints]);
+    setDraft(toFlightDraft(filters));
+  }, [filters]);
 
   const handleValidateAndApply = () => {
     const result = validateFlightDraft(draft, catalogue);
@@ -329,7 +317,7 @@ export const FlightFilterBar = memo(function FlightFilterBar({
                   type="number"
                   min={0}
                   aria-label="最大观测点数"
-                  placeholder="最大值"
+                  placeholder="不限"
                   value={draft.maximum}
                   onChange={event => setDraft(current => ({ ...current, maximum: event.target.value }))}
                   onKeyDown={event => {

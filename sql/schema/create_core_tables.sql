@@ -43,35 +43,12 @@ CREATE TABLE IF NOT EXISTS public.flights (
     UNIQUE (movement, flight_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_flights_movement_number
-ON public.flights (movement, number)
-WHERE number IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS idx_flights_a_num
-ON public.flights (a_num)
-WHERE a_num IS NOT NULL;
-
 CREATE INDEX IF NOT EXISTS idx_flights_start_time
-ON public.flights (start_time);
-
-CREATE INDEX IF NOT EXISTS idx_flights_actual_dep
-ON public.flights (actual_dep)
-WHERE actual_dep IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS idx_flights_actual_arr
-ON public.flights (actual_arr)
-WHERE actual_arr IS NOT NULL;
+ON public.flights (start_time)
+WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_flights_point_count
 ON public.flights (point_count)
-WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS idx_flights_movement_start_time
-ON public.flights (movement, start_time)
-WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS idx_flights_effective_point_count
-ON public.flights (effective_point_count)
 WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_flights_stand
@@ -81,10 +58,6 @@ WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_flights_runway
 ON public.flights (runway)
 WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS idx_flights_od_review
-ON public.flights (flight_pk)
-WHERE od_review IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.adsb_observations (
     observation_id BIGSERIAL PRIMARY KEY,

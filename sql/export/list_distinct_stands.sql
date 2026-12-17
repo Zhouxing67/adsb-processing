@@ -2,4 +2,6 @@
 SELECT DISTINCT stand
 FROM flights f
 WHERE stand IS NOT NULL
+  AND start_time IS NOT NULL
+  AND end_time IS NOT NULL
 ORDER BY stand;

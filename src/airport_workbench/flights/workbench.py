@@ -119,8 +119,6 @@ class FlightFilter:
             raise ValueError("max_points must be a non-negative integer")
         if self.min_points > maximum:
             raise ValueError("min_points must not be greater than max_points")
-        if maximum > dataset_max_points:
-            raise ValueError(f"max_points must not exceed dataset maximum {dataset_max_points}")
         if self.start_date and self.end_date and self.start_date > self.end_date:
             raise ValueError("起始日期不得晚于终止日期")
         return replace(
