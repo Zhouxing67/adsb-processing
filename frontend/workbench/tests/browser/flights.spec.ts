@@ -322,14 +322,19 @@ test('selection and map display survive paging and filters survive reload', asyn
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
 });
 
-test('stand and date range filters default to dataset bounds and validate before committing', async ({ page }) => {
+test('date range selection can be cleared and stand and point filters validate before committing', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await page.getByRole('button', { name: /更多筛选/ }).click();
   const dateRangeButton = page.getByRole('button', { name: '日期范围' });
-  await expect(dateRangeButton).toContainText(/\d{4}-\d{2}-\d{2} 至 \d{4}-\d{2}-\d{2}/);
+  await expect(dateRangeButton).toHaveText('选择日期范围');
   await dateRangeButton.click();
-  await expect(page.getByRole('button', { name: '恢复全部日期', exact: true })).toBeVisible();
+  const calendar = page.getByRole('grid');
+  const day = calendar.locator('button:enabled').first();
+  await day.click();
+  await expect(dateRangeButton).toContainText(/\d{4}-\d{2}-\d{2}/);
+  await page.getByRole('button', { name: '清空', exact: true }).click();
+  await expect(dateRangeButton).toHaveText('选择日期范围');
   await page.getByRole('button', { name: '确定', exact: true }).click();
   await page.getByRole('button', { name: '应用', exact: true }).click();
   await page.getByRole('button', { name: '机位', exact: true }).click();

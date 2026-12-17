@@ -13,15 +13,15 @@ export function Calendar({ className, classNames, showOutsideDays = true, locale
       showOutsideDays={showOutsideDays}
       className={cn('p-2.5 text-xs', className)}
       classNames={{
-        months: 'flex flex-col gap-3 sm:flex-row',
+        months: 'relative flex flex-col gap-3 sm:flex-row',
         month: 'space-y-2.5',
-        month_caption: 'relative flex h-7 items-center justify-center',
+        month_caption: 'flex h-7 items-center justify-center px-8',
         caption_label: 'text-xs font-medium text-foreground',
-        nav: 'absolute inset-x-0 top-0 flex h-7 items-center justify-between',
+        nav: 'absolute inset-x-0 top-0 z-10 flex h-7 items-center justify-between',
         button_previous:
-          'inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+          'inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40',
         button_next:
-          'inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
+          'inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40',
         month_grid: 'w-full border-collapse',
         weekdays: 'flex',
         weekday: 'w-8 text-center text-[11px] font-normal text-muted-foreground',
@@ -32,11 +32,11 @@ export function Calendar({ className, classNames, showOutsideDays = true, locale
         selected:
           '[&>button]:bg-primary [&>button]:text-primary-foreground [&>button]:hover:bg-primary [&>button]:hover:text-primary-foreground',
         range_start:
-          'rounded-l-md bg-accent [&>button]:bg-primary [&>button]:text-primary-foreground [&>button]:hover:bg-primary [&>button]:hover:text-primary-foreground',
+          'rounded-l-md bg-accent [&&>button]:bg-primary [&&>button]:text-primary-foreground [&&>button]:hover:bg-primary [&&>button]:hover:text-primary-foreground',
         range_end:
-          'rounded-r-md bg-accent [&>button]:bg-primary [&>button]:text-primary-foreground [&>button]:hover:bg-primary [&>button]:hover:text-primary-foreground',
+          'rounded-r-md bg-accent [&&>button]:bg-primary [&&>button]:text-primary-foreground [&&>button]:hover:bg-primary [&&>button]:hover:text-primary-foreground',
         range_middle:
-          'bg-accent [&>button]:rounded-none [&>button]:bg-transparent [&>button]:text-foreground [&>button]:hover:bg-accent/80',
+          'bg-accent [&&>button]:rounded-none [&&>button]:bg-transparent [&&>button]:text-accent-foreground [&&>button]:hover:bg-accent/80 [&&>button]:hover:text-accent-foreground',
         today: '[&>button]:border [&>button]:border-primary/40 [&>button]:font-medium',
         outside: 'text-muted-foreground/50 [&>button]:text-muted-foreground/50',
         disabled: 'opacity-40 [&>button]:cursor-not-allowed',

@@ -5,7 +5,6 @@ import type { DateRange, Matcher } from 'react-day-picker';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { buildMonthPresets } from './flightFilterHelpers';
 
 function toDate(value: string): Date | undefined {
   if (!value) return undefined;
@@ -36,7 +35,6 @@ export function DateRangeFilterPopover({
   const [calendarMonth, setCalendarMonth] = useState<Date | undefined>(undefined);
   const minDateObj = useMemo(() => toDate(minDate), [minDate]);
   const maxDateObj = useMemo(() => toDate(maxDate), [maxDate]);
-  const monthPresets = useMemo(() => buildMonthPresets(minDate, maxDate), [minDate, maxDate]);
   const disabledDates = useMemo<Matcher[]>(() => {
     const matchers: Matcher[] = [];
     if (minDateObj) matchers.push({ before: minDateObj });
@@ -75,27 +73,6 @@ export function DateRangeFilterPopover({
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" padding="none" className="w-auto">
-          {monthPresets.length > 0 && (
-            <div className="flex max-w-[260px] flex-wrap gap-1 border-b border-border px-2.5 py-2">
-              {monthPresets.map(preset => {
-                const active = start === preset.start && end === preset.end;
-                return (
-                  <Button
-                    key={preset.label}
-                    variant={active ? 'secondary' : 'ghost'}
-                    size="xs"
-                    className="tabular-nums"
-                    onClick={() => {
-                      onChange(preset.start, preset.end);
-                      setCalendarMonth(preset.month);
-                    }}
-                  >
-                    {preset.label}
-                  </Button>
-                );
-              })}
-            </div>
-          )}
           <Calendar
             mode="range"
             month={calendarMonth}
