@@ -308,6 +308,13 @@ def test_resume_and_workbench_reuse_have_distinct_policies():
         movement = keys["ok"].split(":")[0]
         assert repository.existing_flight_ids(graph, movement) == set(keys)
         assert repository.existing_flight_ids("other", movement) == set()
+        config = asdict(wb.match_config)
+        assert repository.existing_flight_ids(graph, movement, config) == {"ok", "bad"}
+        for override in ({"routing_mode": "legacy"}, {"routing_rule_version": -1}):
+            assert not repository.existing_flight_ids(graph, movement, config | override)
+            assert not repository.current_success_keys(
+                graph, list(keys.values()), config | override
+            )
         assert repository.current_success_keys(
             graph, list(keys.values()), asdict(wb.match_config)
         ) == {keys["ok"]}

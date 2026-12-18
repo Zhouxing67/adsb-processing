@@ -2790,6 +2790,11 @@
               }
             ]
           },
+          "longest_skipped_run": {
+            "default": 0,
+            "title": "Longest Skipped Run",
+            "type": "integer"
+          },
           "movement": {
             "anyOf": [
               {
@@ -2825,6 +2830,11 @@
               }
             ],
             "title": "Reported Stand"
+          },
+          "skipped_observations": {
+            "default": 0,
+            "title": "Skipped Observations",
+            "type": "integer"
           },
           "stage": {
             "anyOf": [

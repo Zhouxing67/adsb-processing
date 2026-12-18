@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal, Mapping
 
+from airport_surface.routing_rules import RULE_VERSION
 from flight import MovementType
 
 from .path import EdgeId
@@ -49,6 +50,8 @@ class MatchDiagnostics:
     reported_runway: str | None = None
     conflicts: tuple[ConflictField, ...] = ()
     decoded_od: DecodedOD | None = None
+    skipped_observations: int = 0
+    longest_skipped_run: int = 0
 
 
 class MapMatchingError(ValueError):
@@ -78,8 +81,12 @@ class MatchConfig:
     turn_tangent_sample_m: float = 2.0
     max_pushback_radius_m: float = 250.0
     runway_inference_radius_m: float = 300.0
+    routing_mode: Literal["dual", "legacy"] = "dual"
+    routing_rule_version: int = field(default=RULE_VERSION, init=False)
 
     def __post_init__(self) -> None:
+        if self.routing_mode not in ("dual", "legacy"):
+            raise ValueError("routing_mode must be dual or legacy")
         distances = (
             self.candidate_radius,
             self.gps_sigma,

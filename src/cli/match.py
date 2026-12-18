@@ -61,7 +61,7 @@ def run_batch(
         bool,
         typer.Option(
             "--resume",
-            help="Skip flights that already have a persisted match result for the current graph.",
+            help="Skip results with the same graph and matching configuration.",
         ),
     ] = False,
 ) -> None:

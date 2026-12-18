@@ -10,6 +10,8 @@
 
 ### 1.1 运行命令与主要参数
 
+本分支默认使用进离港双图。CLI 和工作台都读取 TOML 的 `[matching]` 段，设置 `routing_mode = "legacy"` 可对照旧结果。双图目前处于[试运行](airport_dual_routing_stage4.md)，请使用独立测试库或先备份。切换模式后，即使传入 `--resume`，配置不同的记录也会重算并覆盖原结果。
+
 ```powershell
 # 全量匹配进港与离港航班
 .venv\Scripts\adsb.exe match batch
@@ -17,7 +19,7 @@
 # 小规模验证（进、离港各最多 10 条）
 .venv\Scripts\adsb.exe match batch --limit 10
 
-# 中断后续跑（跳过当前 graph_id 下已有匹配结果的航班）
+# 中断后续跑（跳过当前图和匹配配置下已有正式结果的航班）
 .venv\Scripts\adsb.exe match batch --resume
 ```
 
@@ -30,7 +32,7 @@
 | `--limit <N>` | 进、离港各自最多处理的航班数；`0` 生成零航班报告；省略为全量。 |
 | `--workers <N>` | 覆盖 `[batch].workers`。两者均省略时自动选择（最多 12），设 `1` 串行运行便于排查。 |
 | `--progress-interval <N>` | 每处理 N 条打印进度（默认 100，`0` 关闭），不影响数据库提交频率。 |
-| `--resume` | 跳过当前 `graph_id` 下在 `public.flight_match_results` 已有正式匹配记录的航班（含失败记录与旧配置结果，旧版独立解码记录除外）。 |
+| `--resume` | 跳过当前 `graph_id` 下在 `public.flight_match_results` 已有正式匹配记录的航班（要求匹配参数、运行模式和规则版本相同，含失败记录，旧版独立解码记录除外）。 |
 
 算法超参数在 `config.local.toml` 的 `[matching]` 节配置，详见 `config.example.toml` 与 [路径匹配算法 §6](path_map.md#6-参数配置与批量执行)。
 
@@ -130,7 +132,7 @@ CLI 默认替换时，若没有匹配记录会报错。若记录全部失败或�
 
 | 操作 | 修改内容与保存位置 | 是否覆盖已有结果 | 能否撤销 / 恢复 | 建议先备份？ |
 |---|---|---|---|---|
-| 批量匹配（`match batch` / 工作台提交） | 写入 `public.flight_match_results`；CLI 和工作台另写各自的 `summary.json` | 不带 `--resume` 或强制重算会覆盖旧匹配并清除 `route_id` 关联 | 不可直接撤销，但可重跑或从备份恢复 | 全量重算前建议备份 |
+| 批量匹配（`match batch` / 工作台提交） | 写入 `public.flight_match_results`；CLI 和工作台另写各自的 `summary.json` | 配置变化、不带 `--resume` 或强制重算会覆盖旧匹配并清除 `route_id` 关联 | 不可直接撤销，但可重跑或从备份恢复 | 全量重算前建议备份 |
 | 导入路径库（`routes import` / 工作台导入） | 写入 `public.route_library` 并更新匹配结果 `route_id` | CLI 默认替换旧 `candidate`（保留已审校/手动）；`--append` 与工作台仅增量追加 | 新增可清理，已替换的 `candidate` 需重导 | 常规导入无需；重大换图前建议备份 |
 | 清空路径库（`routes clear` / 页面清空） | 删除指定 `graph_id` 在 `public.route_library` 的**全部**路径 | **是（含 `verified`/`rejected`/`manual` 与备注）** | **不可撤销**，只能从备份恢复 | **必须先备份** |
 | 机位、跑道人工编辑 | 更新 `public.flights` 并清除当前图旧匹配 | 覆盖所选字段 | 手工改回并重匹配 | 批量修改前建议备份 |

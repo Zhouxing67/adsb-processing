@@ -153,16 +153,27 @@ class CandidateIndex:
         return self._projected_edge_xy.get(edge)
 
     def candidates(
-        self, observation_index: int, point: PointLike, radius: float, maximum: int
+        self,
+        observation_index: int,
+        point: PointLike,
+        radius: float,
+        maximum: int,
+        *,
+        available: frozenset[EdgeId] | None = None,
     ) -> list[Candidate]:
-        layer = self.candidates_batch([point], radius, maximum)[0]
+        layer = self.candidates_batch([point], radius, maximum, available=available)[0]
         return [
             Candidate(observation_index, candidate.edge_id, candidate.distance)
             for candidate in layer
         ]
 
     def candidates_batch(
-        self, points: Sequence[PointLike], radius: float, maximum: int
+        self,
+        points: Sequence[PointLike],
+        radius: float,
+        maximum: int,
+        *,
+        available: frozenset[EdgeId] | None = None,
     ) -> list[list[Candidate]]:
         """Query nearest edge candidates for all points in one vectorized NumPy pass."""
         num_points = len(points)
@@ -207,6 +218,9 @@ class CandidateIndex:
             self._seg_edge_idx[seg_indices[within]].tolist(),
             distances[within].tolist(),
         ):
+            # Filter before top-k so a closed taxiway never crowds out a usable neighbour.
+            if available is not None and self.edge_ids[edge_idx] not in available:
+                continue
             bucket = grouped[obs_idx]
             prev = bucket.get(edge_idx)
             if prev is None or dist < prev:

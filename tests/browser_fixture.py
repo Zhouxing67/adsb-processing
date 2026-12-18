@@ -23,6 +23,9 @@ args = parser.parse_args()
 graph = nx.MultiGraph()
 graph.add_node("1", pos=(116.59, 40.07))
 graph.add_node("2", pos=(116.595, 40.07))
+if args.flights:
+    # The isolated edge has two degree-one ends. Arrivals terminate at node 2.
+    graph.nodes["2"]["aeroway"] = "parking_position"
 graph.add_edge(
     "1",
     "2",

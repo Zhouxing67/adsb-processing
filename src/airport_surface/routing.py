@@ -14,6 +14,7 @@ from shapely.geometry import LineString
 
 from .geometry import Tangent, edge_end_tangents, turn_angle_between_tangents
 from .identifiers import EdgeId, NodeId
+from .models import canonical_edge_id
 from .routing_rules import RoutingRules
 from .routing_types import (
     DirectedEdge,
@@ -82,6 +83,13 @@ class RoutingGraph:
         self._geoms: dict[DirectedEdgeId, _EdgeGeometry] = {}
 
         self._register_directed_edges(edges, geometry)
+        self.available_edges = frozenset(canonical_edge_id(e) for e in self.lengths)
+
+        self.parking_edges = frozenset(
+            e
+            for e in self.available_edges
+            if rules is not None and rules.edges[e].effective == "parking_position"
+        )
 
         # 2. Build the turn-pruned dual DiGraph and matching CSR adjacency matrix.
         self._edge_list: list[DirectedEdgeId] = list(self.lengths)
@@ -228,6 +236,18 @@ class RoutingGraph:
 
     def has_edge(self, edge: DirectedEdgeId) -> bool:
         return edge in self.lengths
+
+    def can_reverse(self, edge: DirectedEdgeId) -> bool:
+        """A pushback flip cannot bypass a terminal or runway restriction."""
+        u, v, k = edge
+        if edge not in self.lengths or (v, u, k) not in self.lengths:
+            return False
+        if self.rules is None:
+            return True
+        return (
+            self.movement == "departure"
+            and self.rules.edges[canonical_edge_id(edge)].effective == "normal"
+        )
 
     def successors(self, edge: DirectedEdgeId) -> tuple[DirectedEdgeId, ...]:
         return tuple(self.graph.successors(edge))

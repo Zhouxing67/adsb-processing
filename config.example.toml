@@ -19,6 +19,7 @@ dsn = 'postgresql+psycopg://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb'
 # match_workers = 8  # Override batch.workers for background matching. Omit to inherit.
 
 [matching]
+# routing_mode = "dual"  # dual or legacy, selected once per job
 # Omitted values use MatchConfig defaults.
 # candidate_radius = 120.0
 # max_candidates = 16

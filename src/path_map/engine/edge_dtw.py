@@ -45,12 +45,10 @@ def directed_edge_distances(
     candidates: Sequence[Candidate],
     router: RoutingGraph,
 ) -> dict[DirectedEdgeId, float]:
-    """Expand undirected edge candidates to both travel directions keeping min 2D distance."""
-    del router  # CandidateIndex guarantees every indexed edge is valid in both directions.
+    """Expand only permitted directions, keeping minimum lateral distance."""
     distances: dict[DirectedEdgeId, float] = {}
     for candidate in candidates:
-        u, v, key = candidate.edge_id
-        for directed_edge in ((u, v, key), (v, u, key)):
+        for directed_edge in router.directions(candidate.edge_id):
             previous = distances.get(directed_edge)
             if previous is None or candidate.distance < previous:
                 distances[directed_edge] = candidate.distance
@@ -73,11 +71,9 @@ def _build_emission_layers(
     emission_layers: list[dict[DirectedEdgeId, float]] = []
     layer_points: list[PointLike] = []
 
-    def _append_boundary(
-        edges: Iterable[DirectedEdgeId], ref_point: PointLike, label: str
-    ) -> None:
+    def _append_boundary(edges: Iterable[DirectedEdgeId], ref_point: PointLike, label: str) -> None:
         # Viterbi keeps the first maximum. Never let hash order decide a tie.
-        valid = {edge: 0.0 for edge in sorted(edges)}
+        valid = {edge: 0.0 for edge in sorted(edges) if router.has_edge(edge)}
         if not valid:
             raise nx.NetworkXNoPath(f"No usable {label} boundary edges")
         emission_layers.append(valid)
@@ -201,6 +197,20 @@ class ArrivalTransitionStep:
         )
 
 
+def _extend_route(output: list[DirectedEdge], target: DirectedEdgeId, router: RoutingGraph) -> None:
+    """Verify every reconstructed arc before runway trimming. Flips are inserted separately."""
+    source = output[-1].id
+    if source == target:
+        return
+    tail = router.route_tail(source, target)
+    if tail is None or not tail or tail[-1].id != target:
+        raise nx.NetworkXNoPath("Missing transition during path reconstruction")
+    for edge in tail:
+        if not router.graph.has_edge(output[-1].id, edge.id):
+            raise nx.NetworkXNoPath("Invalid route transition")
+        output.append(edge)
+
+
 def decode_arrival_route(
     observation_candidates: Sequence[Sequence[Candidate]],
     observations: Sequence[PointLike],
@@ -226,12 +236,8 @@ def decode_arrival_route(
     edges = viterbi(state_layers, emission_values, [step] * (len(state_layers) - 1))
 
     output: list[DirectedEdge] = [DirectedEdge(*edges[0])]
-    for previous, current in zip(edges, edges[1:]):
-        if previous == current:
-            continue
-        tail = router.route_tail(previous, current)
-        assert tail is not None
-        output.extend(tail)
+    for current in edges[1:]:
+        _extend_route(output, current, router)
     return output
 
 
@@ -279,7 +285,7 @@ class DepartureTransitionStep:
                 after_sources.add(index, score, edge_index(directed_edge))
             else:
                 before_sources.add(index, score, edge_index(directed_edge))
-                if self.allow_reversal:
+                if self.allow_reversal and self.router.can_reverse(directed_edge):
                     u, v, key = directed_edge
                     flipped_sources.add(index, score + reversal_penalty, edge_index((v, u, key)))
 
@@ -375,12 +381,8 @@ def decode_departure_route(
         if (not previous.reversed_used) and current.reversed_used:
             u, v, key = previous.directed_edge
             start_edge: DirectedEdgeId = (v, u, key)
+            if not router.can_reverse(previous.directed_edge):
+                raise nx.NetworkXNoPath("Invalid pushback reversal")
             output.append(DirectedEdge(*start_edge))
-        else:
-            start_edge = previous.directed_edge
-        if start_edge == current.directed_edge:
-            continue
-        tail = router.route_tail(start_edge, current.directed_edge)
-        assert tail is not None
-        output.extend(tail)
+        _extend_route(output, current.directed_edge, router)
     return output

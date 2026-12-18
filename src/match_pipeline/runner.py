@@ -185,6 +185,9 @@ class MatchPipelineSession:
         Progress describes matching; callers settle task completion only after this
         method returns or raises, including the writer and prefetch thread joins.
         """
+        # A broken snapshot is a task configuration error. Never upsert per-flight failures.
+        if self.match_config.routing_mode == "dual":
+            self.airport_graph.routing_rules().validate()
         if stats is None:
             stats = BatchStats()
         stream = prefetch_iter(inputs, performance=performance) if prefetch else inputs

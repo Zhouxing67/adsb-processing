@@ -295,7 +295,8 @@ class AirportGraph:
                 result.append(((u, v, key), line))
         return tuple(result)
 
-    def _routing_snapshot(self) -> RoutingGraphBuilder:
+    def routing_snapshot(self) -> RoutingGraphBuilder:
+        """Share one projection and compiler across both routers and spatial recall."""
         from .routing_builder import RoutingGraphBuilder
 
         if self._routing_builder is None:
@@ -304,7 +305,7 @@ class AirportGraph:
 
     def routing_rules(self) -> RoutingRules:
         """Read both direction sets and diagnostics without allocating shortest-path graphs."""
-        return self._routing_snapshot().rules
+        return self.routing_snapshot().rules
 
     def routing_graph(
         self,
@@ -323,7 +324,7 @@ class AirportGraph:
             return RoutingGraph(self.projected_edges() if projected is None else projected, config)
         if projected is not None:
             raise ValueError("Operational routing owns its projected snapshot")
-        return self._routing_snapshot().build(movement, config, preview=preview)
+        return self.routing_snapshot().build(movement, config, preview=preview)
 
     def __getstate__(self) -> dict[str, Any]:
         # Do not transport per-process shortest-path caches to workers.

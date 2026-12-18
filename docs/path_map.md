@@ -41,7 +41,7 @@ flowchart TD
 | `__init__.py` | 公共门面（`__all__`），统一导出对外接口，隔离内部实现演进。 |
 | `models.py` | 不可变配置 `MatchConfig`、业务 OD `FlightOD`、失败枚举 `MapMatchingFailure` 与 `MapMatchingError`。 |
 | `candidates.py` | `Candidate`（点到无向边 2D 距离）与 `CandidateIndex`（共享米制几何、网格批量召回、`iter_edges()`）。 |
-| `airport_surface/routing.py` | `RoutingGraph`：无向边双向展开、局部切线转角剪枝、有向对偶线图、`scipy.sparse.csr_matrix` 懒加载单源 Dijkstra 缓存与无内存泄漏闭包 LRU 路径还原。 |
+| `airport_surface/routing.py` | `RoutingGraph`：按运行方向展开、局部切线转角剪枝、有向对偶线图、`scipy.sparse.csr_matrix` 懒加载单源 Dijkstra 缓存与无内存泄漏闭包 LRU 路径还原。 |
 | `viterbi.py` | 泛型分层动态规划引擎 `StepScorer[S](Protocol)` 与 `viterbi[S]()`，不耦合任何地图或航空业务概念。 |
 | `edge_dtw.py` | 边锚定对偶图 DTW 解码器：高斯发射打分、NumPy 广播矩阵转移打分、进港解码 `decode_arrival_route` 与离港单次推出折返解码 `decode_departure_route`。 |
 | `matcher.py` | `Matcher` 与 `get_od()`：串联“Phase 1 纯轨迹优先 → Phase 2 OD 边界兜底”两阶段流水线与 OD 边界构造。 |
@@ -125,15 +125,15 @@ class Candidate:
 
 ### 4.2 有向对偶线图与稀疏矩阵最短路（`airport_surface/routing.py`）
 
-可直接调用 `airport_graph.routing_graph(RoutingConfig())`，无需创建 Matcher 或 CandidateIndex。当前进离港共享同一张双向展开的图。旧入口 `path_map.engine.router.DirectedNetworkRouter` 仅负责适配旧参数。
+直接调用 `airport_graph.routing_graph("arrival")` 或 `airport_graph.routing_graph("departure")` 即可取得对应运行图。Matcher 默认使用 dual 模式，两图共享投影和规则，各自缓存最短路。显式配置 `routing_mode="legacy"` 可复现旧双向图。旧入口 `path_map.engine.router.DirectedNetworkRouter` 仅负责适配旧参数。
 
 普通路口图只记录“在哪个节点”，不记忆“从哪条边驶入”，无法在最短路搜索中约束转角。`RoutingGraph` 用**有向对偶线图（Directed Dual / Line Graph）**解决该问题：
 
-1. **有向边顶点化**：将每条有效无向边 `(u, v, key)` 拆为正向 `(u, v, key)` 和反向 `(v, u, key)` 两条有向边，作为对偶图顶点。
+1. **有向边顶点化**：将每条物理边在本次进港或离港任务中允许的方向作为对偶图顶点，每条边可提供 0、1 或 2 个状态。
 2. **局部切线采样**：沿每条边起止端各采样 `min(turn_tangent_sample_m, length)`（默认 2 m）计算起终点切向量（存入 `_EdgeGeometry`），反向边由正向边互换取负派生。
 3. **转角硬剪枝与双结构存储**：对任意首尾相接的有向边 $e_1 = (a \to b)$ 与 $e_2 = (b \to c)$，计算局部转角：
    $$\theta = \arccos\left(\frac{\vec{v}_{\text{end}}(e_1) \cdot \vec{v}_{\text{start}}(e_2)}{\|\vec{v}_{\text{end}}(e_1)\|\,\|\vec{v}_{\text{start}}(e_2)\|}\right)$$
-   仅当 $\theta \le \text{max\_transition\_turn\_angle\_deg}$（默认 130°）时连边，权重为目标边长度 $L(e_2)$。构图同时生成两份只读结构：
+   仅当运行规则允许该转移且 $\theta \le \text{max\_transition\_turn\_angle\_deg}$（默认 130°）时连边，权重为目标边长度 $L(e_2)$。构图同时生成两份只读结构：
    - **`scipy.sparse.csr_matrix` + 懒加载 `csgraph.dijkstra`**：高频打分阶段按源边编号懒计算并缓存整行单源最短距离数组（`distance_array_from_index`），供 NumPy 向量化切片；
    - **冻结的 `nx.DiGraph` + 闭包 `@lru_cache(maxsize=50_000)`**：低频路径还原阶段仅对胜出边对惰性调用 `route_tail(source, target)` 还原完整中间边序列（闭包不捕获 `self`，避免实例销毁时内存泄漏）。
 
@@ -154,7 +154,7 @@ flowchart LR
 
 与早期基于边内投影里程 `offset` 的版本不同，当前解码器直接以**有向边**作为离散状态（Edge-anchored Dual-Graph DTW）：
 
-- **有向展开**：`directed_edge_distances` 将每层无向候选边展开为正反两条有向边，共享该观测点到边的 2D 距离 $d$。
+- **有向展开**：`directed_edge_distances` 通过 `router.directions()` 展开本次运行允许的方向，共享该观测点到边的 2D 距离 $d$。
 - **发射得分（高斯对数密度）**：设误差标准差为 $\sigma$（`gps_sigma`，默认 10 m），Phase 2 虚拟首尾边界层发射得分为 `0.0`：
   $$E(d) = -\frac{d^2}{2\sigma^2} - \log(\sigma\sqrt{2\pi})$$
 - **转移得分（沿网最短距离长度正则）**：设从上一层有向边 $e_{k}$ 到当前层有向边 $e_{j}$ 在有向对偶图上的最短距离为 $D(e_k, e_j)$（同边为 $0$，不可达为 $+\infty$），尺度参数为 $L_{\text{scale}}$（`length_scale_m`，默认 50 m）：

@@ -13,7 +13,7 @@ from .identifiers import EdgeId, NodeId
 from .models import AirportGraph, canonical_edge_id
 from .routing_types import Movement, ProjectedEdges, TaxiwayRole
 
-RULE_VERSION = 1
+RULE_VERSION = 2
 
 
 @dataclass(frozen=True, slots=True)

@@ -9,6 +9,11 @@ TOML settings, and report files.
 
 ## Python entry points
 
+`Matcher` selects the arrival or departure router per flight. Use
+`matcher.router_for(movement)` to inspect the same graph. Set
+`MatchConfig(routing_mode="legacy")` for explicit baseline runs. Dual mode
+never retries failed flights on the legacy network.
+
 `match_batch()` (single-process streaming) and `ParallelBatchMatcher` (multiprocess worker pool with bounded in-flight chunks)
 are the shared matching interfaces used by the batch runner and the flight
 workbench. Both yield one `MatchOutcome` at a time so callers can write reports

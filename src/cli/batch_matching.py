@@ -86,7 +86,9 @@ class BatchMatchingRunner:
             workers=self.workers,
         )
         graph_identity = pipeline.graph_id
-        with report.record(self.output_dir, graph_identity, batches=summaries) as details, pipeline:
+        with report.record(
+            self.output_dir, graph_identity, batches=summaries, matching=asdict(self.match_config)
+        ) as details, pipeline:
             for dataset in self.datasets:
                 ds_started = time.perf_counter()
 
@@ -104,7 +106,7 @@ class BatchMatchingRunner:
                     skip_ids = None
                     if self.resume:
                         skip_ids = repository.existing_flight_ids(
-                            graph_identity, dataset.movement_type.value
+                            graph_identity, dataset.movement_type.value, pipeline.writer.config
                         )
                         if skip_ids:
                             print(

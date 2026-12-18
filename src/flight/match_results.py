@@ -311,17 +311,18 @@ class FlightMatchResultRepository:
         with self._database.session() as session:
             return {database_flight_key(m, fid) for m, fid in session.execute(keys)}
 
-    def existing_flight_ids(self, graph_id: str, movement: str) -> set[str]:
-        """Return flight_ids that already have a persisted result for ``(graph_id, movement)``."""
+    def existing_flight_ids(
+        self, graph_id: str, movement: str, config: Mapping[str, Any] | None = None
+    ) -> set[str]:
+        """Return persisted IDs, optionally requiring exact matching configuration."""
+        row = FlightMatchResultRow
+        query = select(row.flight_id).where(
+            row.graph_id == graph_id, row.movement == movement, row.is_standard()
+        )
+        if config is not None:
+            query = query.where(row.config_json == dict(config))
         with self._database.session() as session:
-            rows = session.scalars(
-                select(FlightMatchResultRow.flight_id).where(
-                    FlightMatchResultRow.graph_id == graph_id,
-                    FlightMatchResultRow.movement == movement,
-                    FlightMatchResultRow.is_standard(),
-                )
-            ).all()
-        return set(rows)
+            return set(session.scalars(query))
 
     def delete_many(self, graph_id: str, pairs: Sequence[tuple[str, str]]) -> int:
         deduped = list(dict.fromkeys(pairs))

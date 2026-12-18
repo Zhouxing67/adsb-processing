@@ -159,6 +159,7 @@ class FlightMatchTasks:
                 self._tracker.started = True
             with report.record(
                 self.output_dir, self.graph_id, task_id=task_id,
+                matching=self._pipeline.writer.config,
                 requested_flights=requested, queued_flights=len(keys),
                 skipped_flights=requested - len(keys),
             ):

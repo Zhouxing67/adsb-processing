@@ -109,7 +109,7 @@ def test_reusing_matcher_does_not_mutate_graph_or_change_result():
     assert all(result == results[0] for result in results)
     assert tuple(airport_graph.graph.nodes) == original_nodes
     assert tuple(airport_graph.graph.edges(keys=True)) == original_edges
-    assert nx.is_frozen(matcher._directed_router.graph)
+    assert nx.is_frozen(matcher.router_for("departure").graph)
 
 
 def make_flight(
@@ -755,6 +755,15 @@ def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stan
     assert diagnostics.stage == "od_bounded"
     assert diagnostics.conflicts == ("stand",)
     assert diagnostics.decoded_od.stand == "010"
+    assert diagnostics.skipped_observations == diagnostics.longest_skipped_run == 1
+    only_wrong_stand = make_flight(to_wgs84, [(x + 10, y - 5)], movement="departure")
+    with pytest.raises(MapMatchingError) as exc:
+        matcher.map_flight(only_wrong_stand)
+    assert exc.value.code == "no_candidates"
+    assert exc.value.phase2_attempted
+    # With more radius a valid neighbour is available behind the top-1 stand.
+    wider = Matcher(airport_graph, MatchConfig(candidate_radius=6, max_candidates=1))
+    assert wider.match_with_diagnostics(flight)[1].skipped_observations == 0
     assert path.od.stand_ref == "009"
     assert diagnostics.reported_stand == "009"
 

@@ -410,7 +410,6 @@ def _init_match_worker(graph_payload: tuple[Any, str], config: MatchConfig) -> N
     raw_graph, projection_srs = graph_payload
     airport_graph = AirportGraph(raw_graph, Proj(projection_srs))
     matcher = Matcher(airport_graph, config)
-    _ = matcher._directed_router  # Warm up dual-graph CSR once per worker process.
     _WORKER_MATCHER = matcher
 
 

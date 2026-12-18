@@ -39,17 +39,17 @@ def test_projection_preserves_parallel_keys_skips_degenerate_edges_and_orders_ti
     expected = [("1", "2", 0), ("1", "2", 3), ("2", "3", 1)]
     matcher = Matcher(airport)
     assert matcher.index.edge_ids == expected
-    assert list(matcher._directed_router.lengths)[::2] == expected
+    assert list(matcher.router_for("departure").lengths)[::2] == expected
 
 
 def test_matcher_projects_once_and_reuses_router(monkeypatch):
     airport, _ = straight_airport_graph()
     config = MatchConfig(max_transition_turn_angle_deg=125, turn_tangent_sample_m=3)
     matcher = Matcher(airport, config)
-    assert "_directed_router" not in vars(matcher)
+    assert not matcher._routers
     monkeypatch.setattr(airport, "projected_edges", lambda: pytest.fail("duplicate projection"))
-    router = matcher._directed_router
+    router = matcher.router_for("departure")
     assert type(router) is RoutingGraph
-    assert matcher._directed_router is router
+    assert matcher.router_for("departure") is router
     assert router.max_turn_angle_deg == 125
     assert router.tangent_sample_m == 3

@@ -1779,6 +1779,11 @@ export interface components {
              */
             conflicts: components["schemas"]["ConflictField"][];
             decoded_od?: components["schemas"]["DecodedOD"] | null;
+            /**
+             * Longest Skipped Run
+             * @default 0
+             */
+            longest_skipped_run: number;
             /** Movement */
             movement?: string | null;
             phase1_result: components["schemas"]["EndpointAssessment"];
@@ -1786,6 +1791,11 @@ export interface components {
             reported_runway?: string | null;
             /** Reported Stand */
             reported_stand?: string | null;
+            /**
+             * Skipped Observations
+             * @default 0
+             */
+            skipped_observations: number;
             /** Stage */
             stage?: ("trajectory" | "od_bounded") | null;
         };
