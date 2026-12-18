@@ -19,6 +19,7 @@ from airport_surface import (
     SourceEdge,
     SourceSegment,
     StandCluster,
+    TaxiwayRole,
     canonical_edge_id,
     cumulative_distances,
     edge_source_segments,
@@ -40,6 +41,7 @@ from .derive import (
     build_derive_source_preview,
     build_source_edges_feature_collection,
     materialize_derive_endpoint,
+    merge_intervals,
 )
 from .diagnostics import (
     DEFAULT_MAX_TURN_ANGLE_DEG,
@@ -481,13 +483,39 @@ class EditorSession:
         """Return all immutable SourceEdges as a read-only GeoJSON FeatureCollection."""
         return build_source_edges_feature_collection(self.airport_graph)
 
+    def _previous_role(self, source_id: str, lo: float, hi: float) -> tuple[str | None, bool]:
+        """Resolve a deleted interval only from the latest overlapping undo snapshot."""
+        for old in reversed(self._history):
+            roles: set[str | None] = set()
+            intervals: list[tuple[float, float]] = []
+            for _, _, data in old.graph.edges(data=True):
+                for segment in edge_source_segments(data):
+                    if segment.source_id != source_id:
+                        continue
+                    start = max(segment.source_start_m, lo)
+                    end = min(segment.source_end_m, hi)
+                    if end - start > 1e-3:
+                        intervals.append((start, end))
+                        roles.add(data.get("role"))
+            if intervals:
+                merged = merge_intervals(intervals)
+                if (
+                    len(roles) == 1
+                    and len(merged) == 1
+                    and merged[0][0] <= lo + 1e-3
+                    and merged[0][1] >= hi - 1e-3
+                ):
+                    return roles.pop(), False
+                return None, True
+        return None, True
+
     def _derive_source_preview(
         self,
         source_id: str,
         start: Mapping[str, Any] | None = None,
         end: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        return build_derive_source_preview(
+        preview = build_derive_source_preview(
             self.airport_graph,
             source_id,
             start,
@@ -496,6 +524,14 @@ class EditorSession:
             require_edge=self.require_edge,
             not_found_cls=GraphObjectNotFound,
         )
+
+        if preview["can_submit"] and preview["source"]["aeroway"] == "taxiway":
+            role, review = self._previous_role(
+                source_id, preview["source_start_m"], preview["source_end_m"]
+            )
+            preview["inherited_role"] = role
+            preview["review_role"] = review
+        return preview
 
     def derive_source_preview(
         self,
@@ -506,9 +542,7 @@ class EditorSession:
         expected_revision: int,
     ) -> CommandResult[dict[str, Any]]:
         with self._checked(expected_revision):
-            return CommandResult(
-                self._derive_source_preview(source_id, start, end), self.revision
-            )
+            return CommandResult(self._derive_source_preview(source_id, start, end), self.revision)
 
     def derive_source_edge(
         self,
@@ -549,6 +583,8 @@ class EditorSession:
                     raise ValueError("新派生边的起点和终点不能为同一节点")
 
                 data = mutable_source_attributes(source.attributes)
+                if preview.get("inherited_role"):
+                    data["role"] = preview["inherited_role"]
                 finalize_derived_edge_data(
                     self.airport_graph, data, start_node, end_node, (segment,)
                 )
@@ -635,9 +671,7 @@ class EditorSession:
     ) -> CommandResult[dict[str, Any]]:
         with self._checked(expected_revision):
             self.require_node(node)
-            return CommandResult(
-                build_node_deletion_plan(self.airport_graph, node), self.revision
-            )
+            return CommandResult(build_node_deletion_plan(self.airport_graph, node), self.revision)
 
     def remove_node_with_pairs(
         self,
@@ -669,23 +703,61 @@ class EditorSession:
                 self.graph.nodes[node].update(pos=position, **attributes)
             return CommandResult(None, self.revision)
 
+    def _role_edges(self, edges: Sequence[EdgeId]) -> list[EdgeId]:
+        selected = list(dict.fromkeys(canonical_edge_id(self.require_edge(*e)) for e in edges))
+        for e in selected:
+            if self.graph.edges[e].get("aeroway") != "taxiway":
+                raise ValueError(f"仅能标注滑行道 {e}")
+        return selected
+
+    @staticmethod
+    def _apply_roles(
+        airport: AirportGraph, edges: Sequence[EdgeId], role: TaxiwayRole | None
+    ) -> None:
+        for e in edges:
+            data = airport.graph.edges[e]
+            if role is None:
+                data.pop("role", None)
+            else:
+                data["role"] = role.value
+
+    def set_edge_roles(
+        self, edges: Sequence[EdgeId], role: TaxiwayRole | None, *, expected_revision: int
+    ) -> CommandResult[int]:
+        with self._checked(expected_revision):
+            selected = self._role_edges(edges)
+            if not selected:
+                raise ValueError("请选择滑行道")
+            with self._edit():
+                self._apply_roles(self.airport_graph, selected, role)
+            return CommandResult(len(selected), self.revision)
+
+    def routing_snapshot(
+        self, edges: Sequence[EdgeId], role: TaxiwayRole | None, *, expected_revision: int
+    ) -> AirportGraph:
+        with self._checked(expected_revision):
+            selected = self._role_edges(edges)
+            snapshot = self.airport_graph.copy()
+            self._apply_roles(snapshot, selected, role)
+            return snapshot
+
     def update_edge_attributes(
         self, u: Any, v: Any, key: Any, attributes: dict[str, Any], *, expected_revision: int
     ) -> CommandResult[None]:
         with self._checked(expected_revision):
             u, v, key = self.require_edge(u, v, key)
+            clear_role = "role" in attributes and attributes["role"] is None
             attributes = normalize_surface_attributes(deepcopy(attributes), edge=True)
             existing = self.graph.edges[u, v, key]
             if existing.get("aeroway") and not attributes.get("aeroway"):
                 raise ValueError("更新已分类的边时必须保留 aeroway")
             with self._edit():
                 data = self.graph.edges[u, v, key]
-                protected = {
-                    name: data[name] for name in PROTECTED_EDGE_ATTRIBUTES if name in data
-                }
+                protected = {name: data[name] for name in PROTECTED_EDGE_ATTRIBUTES if name in data}
                 for name in PROTECTED_EDGE_ATTRIBUTES:
                     attributes.pop(name, None)
-                data.clear()
+                if clear_role or attributes.get("aeroway") != "taxiway":
+                    data.pop("role", None)
                 data.update(**protected, **attributes)
             return CommandResult(None, self.revision)
 

@@ -224,6 +224,8 @@ def prepare_node_deletion_additions(
     additions: list[NodeDeletionAddition] = []
     for candidate in selected:
         left, right = records[candidate["left"]], records[candidate["right"]]
+        if left["data"].get("role") != right["data"].get("role"):
+            raise ValueError("两段运行用途不同，请先统一标注")
         first, last = left["outer"], right["outer"]
         segments = _pair_segments(node, left, right)
         data = {

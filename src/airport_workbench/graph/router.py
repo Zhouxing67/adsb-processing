@@ -8,6 +8,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, StrictInt, field_validator
 
+from airport_surface import EdgeId, TaxiwayRole
 from airport_surface.models import normalize_surface_attributes
 from utils.json_value import to_json_value
 
@@ -108,7 +109,47 @@ class UpdatedEdgeAttributes(VersionedRequest):
     @field_validator("attributes")
     @classmethod
     def _clean_attributes(cls, value: dict[str, Any]) -> dict[str, Any]:
-        return normalize_surface_attributes(value, edge=True)
+        result = normalize_surface_attributes(value, edge=True)
+        if "role" in value and value["role"] is None:
+            result["role"] = None
+        return result
+
+
+class EdgeRolesRequest(VersionedRequest):
+    edges: list[EdgeIdentity] = Field(min_length=1)
+    role: TaxiwayRole | None
+
+
+class RoutingPreviewRequest(VersionedRequest):
+    edges: list[EdgeIdentity]
+    role: TaxiwayRole | None
+
+
+class PreviewEdge(BaseModel):
+    edge: EdgeIdentity
+    role: TaxiwayRole | None
+    effective: str
+    source: str
+    root: str | None
+    arrival: list[str]
+    departure: list[str]
+    conflict: str | None
+
+
+class PreviewIssue(BaseModel):
+    code: str
+    edges: list[EdgeIdentity]
+    blocking: bool
+
+
+class RoutingPreview(BaseModel):
+    revision: int
+    edges: list[PreviewEdge]
+    issues: list[PreviewIssue]
+
+
+def _identity(edge: EdgeId) -> EdgeIdentity:
+    return EdgeIdentity(u=edge[0], v=edge[1], key=edge[2])
 
 
 class EdgeRequest(VersionedRequest):
@@ -254,6 +295,8 @@ def build_graph_router(
             "preview_geometry": to_json_value(raw["preview_geometry"]),
             "can_submit": raw["can_submit"],
             "block_reason": raw["block_reason"],
+            "review_role": raw.get("review_role",False),
+            "inherited_role": raw.get("inherited_role"),
         }
         return DeriveSourcePreviewResponse.model_validate(payload)
 
@@ -406,6 +449,54 @@ def build_graph_router(
         return GraphCommandResponse(
             message=f"已更新节点 {item.node!r} 的属性",
             revision=result.revision,
+        )
+
+    @router.post("/api/graph/edge-roles")
+    def edge_roles(item: EdgeRolesRequest) -> GraphCommandResponse:
+        try:
+            result = session.set_edge_roles(
+                [e.as_tuple() for e in item.edges],
+                item.role,
+                expected_revision=item.expected_revision,
+            )
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        return GraphCommandResponse(
+            message=f"已更新 {result.value} 条滑行道用途", revision=result.revision
+        )
+
+    @router.post("/api/graph/routing-preview")
+    def routing_preview(item: RoutingPreviewRequest) -> RoutingPreview:
+        try:
+            snapshot = session.routing_snapshot(
+                [e.as_tuple() for e in item.edges],
+                item.role,
+                expected_revision=item.expected_revision,
+            )
+            rules = snapshot.routing_rules()
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        return RoutingPreview(
+            revision=item.expected_revision,
+            edges=[
+                PreviewEdge(
+                    edge=_identity(e),
+                    role=r.role,
+                    effective=r.effective,
+                    source=r.source,
+                    root=r.root,
+                    conflict=r.conflict,
+                    arrival=[d[0] for d in r.arrival],
+                    departure=[d[0] for d in r.departure],
+                )
+                for e, r in rules.edges.items()
+            ],
+            issues=[
+                PreviewIssue(
+                    code=i.code, blocking=i.blocking, edges=[_identity(e) for e in i.edges]
+                )
+                for i in rules.issues
+            ],
         )
 
     @router.post("/api/update-edge")

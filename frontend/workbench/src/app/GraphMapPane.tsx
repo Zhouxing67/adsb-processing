@@ -19,7 +19,10 @@ import { memo, useMemo } from 'react';
 const EMPTY_FLIGHTS = new Map<string, MapFlightEntry>();
 
 
+import type { RoutingEditor } from '@/features/graph-editor/RoutingPanel';
+
 interface GraphMapPaneProps {
+  routing: RoutingEditor;
   active: boolean;
   state: WorkbenchState;
   layers: LayerSettings;
@@ -38,7 +41,7 @@ interface GraphMapPaneProps {
 }
 
 export const GraphMapPane = memo(function GraphMapPane({
-  active, state, layers, showSourceEdges, sourceEdges, graphEditing, zoomLocked,
+  routing, active, state, layers, showSourceEdges, sourceEdges, graphEditing, zoomLocked,
   angleEdges, highlightOverlays, suppressIncidentHighlight, editor, derive,
   onToggleEditing, onToggleZoomLocked, onPickAngleEdge,
 }: GraphMapPaneProps) {
@@ -52,6 +55,7 @@ export const GraphMapPane = memo(function GraphMapPane({
   }, [editor.selection, selectedFeature, angleEdges]);
 
   const handleMapFeature = (feature: SelectedFeature, clickPoint?: [number, number]) => {
+    if (editorTool === 'routing') { routing.pick(feature); return; }
     derive.clearInspectedSource();
     if (onPickAngleEdge(feature)) return;
     void editor.handleFeature(feature, clickPoint);
@@ -75,18 +79,18 @@ export const GraphMapPane = memo(function GraphMapPane({
   };
 
   return <MapWorkspacePane active={active} view={{
-    mapId: 'map', state, flights: EMPTY_FLIGHTS, baseLayer: layers.base,
-    showTaxiways: layers.taxiways, showRunways: layers.runways,
+    routing: routing.overlay, mapId: 'map', state, flights: EMPTY_FLIGHTS, baseLayer: layers.base,
+    showTaxiways: layers.taxiways || editorTool === 'routing', showRunways: layers.runways,
     showRunwayInterfaces: (layers.runways && layers.runwayInterfaces) || topologyOpen || graphEditing,
     showRunwayLabels: layers.runways && layers.runwayLabels,
     showSourceEdges, sourceEdges, sourceEdgesInteractive: editorTool === 'derive' || editorTool === 'inspect',
-    selectedSourceEdgeId: derive.activeSourceId, showParking: layers.parking || editorTool === 'cluster',
+    selectedSourceEdgeId: derive.activeSourceId, showParking: layers.parking || editorTool === 'routing' || editorTool === 'cluster',
     showStandLabels: (layers.parking || editorTool === 'cluster') && layers.standLabels,
     showIntermediateNodes: layers.intermediateNodes || topologyOpen || graphEditing,
     spreadRoutes: layers.spreadRoutes, colorByCluster: layers.colorByCluster || editorTool === 'cluster',
     zoomLocked, boxSelectEnabled: editorTool === 'cluster' || editorTool === 'collapse',
     boxSelectSticky: editorTool === 'cluster' ? editor.clusterBoxSelect : editor.collapseBoxSelect,
-    selected: selectedFeatures, highlightOverlays,
+    selected: routing.overlay ? [] : selectedFeatures, highlightOverlays,
     suppressIncidentHighlight: editor.dialog?.kind === 'collapse' || suppressIncidentHighlight,
     drawPoints: editor.drawPoints, previewOverlays: derive.preview ? derive.previewOverlays : editor.previewOverlays,
     focusFeatureRequest, onFeature: handleMapFeature, onSourceEdgeClick: derive.handleSourceEdgeClick,

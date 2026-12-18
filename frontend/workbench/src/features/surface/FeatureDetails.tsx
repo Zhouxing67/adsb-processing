@@ -1,6 +1,8 @@
 import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
+import { RoleSelect } from './RoleSelect';
+import type { Choice } from './routing';
 import { useSurfaceEditing } from './SurfaceEditing';
 import { ArrowLeft, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
@@ -48,6 +50,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
   const graphBusy = editing?.busy ?? false;
   const attributes = feature?.properties.editable_attributes ?? {};
   const [aeroway, setAeroway] = useState('');
+  const [role, setRole] = useState<Choice>('auto');
   const [name, setName] = useState('');
   const [ref, setRef] = useState('');
   const [clusterIdValue, setClusterIdValue] = useState('__none__');
@@ -55,6 +58,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
 
   useEffect(() => {
     setAeroway(String(attributes.aeroway ?? ''));
+    setRole((attributes.role as Choice | undefined) ?? 'auto');
     setName(String(attributes.name ?? ''));
     setRef(String(attributes.ref ?? ''));
     const currentCluster =
@@ -63,7 +67,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
         : '__none__';
     setClusterIdValue(currentCluster);
     setValidationError('');
-  }, [feature, attributes.aeroway, attributes.name, attributes.ref]);
+  }, [feature, attributes.role, attributes.aeroway, attributes.name, attributes.ref]);
 
   if (!feature || !detailsOpen) return null;
 
@@ -124,6 +128,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
       setValidationError(error instanceof Error ? error.message : '属性校验失败');
       return;
     }
+    if (!node && aeroway === 'taxiway') patch.role = role === 'auto' ? null : role;
     const body = node
       ? { node: feature.properties.id, attributes: patch }
       : { edge: feature.properties.id, attributes: patch };
@@ -250,6 +255,8 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
               </span>
               <Input value={ref} onChange={event => setRef(event.target.value)} />
             </Label>
+            {!node && aeroway === 'taxiway' && <RoleSelect value={role} onChange={setRole} />}
+            {!node && aeroway !== 'taxiway' && attributes.role != null && <p>更改类型会清除运行用途。</p>}
             {validationError && (
               <Alert variant="destructive">
                 <AlertDescription>{validationError}</AlertDescription>

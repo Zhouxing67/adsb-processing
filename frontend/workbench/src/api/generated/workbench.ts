@@ -395,6 +395,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/graph/edge-roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Edge Roles */
+        post: operations["edge_roles_api_graph_edge_roles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/graph/routing-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Routing Preview */
+        post: operations["routing_preview_api_graph_routing_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/match-issues": {
         parameters: {
             query?: never;
@@ -1327,11 +1361,18 @@ export interface components {
             can_submit: boolean;
             coverage: components["schemas"]["DeriveCoverageResponse"];
             end: components["schemas"]["DeriveEndpointPreviewResponse"];
+            /** Inherited Role */
+            inherited_role?: string | null;
             /** Length M */
             length_m: number;
             preview_geometry?: components["schemas"]["LineStringGeometry"] | null;
             /** Reversed */
             reversed: boolean;
+            /**
+             * Review Role
+             * @default false
+             */
+            review_role: boolean;
             /** Revision */
             revision: number;
             source: components["schemas"]["DeriveSourceSummaryResponse"];
@@ -1468,6 +1509,14 @@ export interface components {
             edge: components["schemas"]["EdgeIdentity"];
             /** Expected Revision */
             expected_revision: number;
+        };
+        /** EdgeRolesRequest */
+        EdgeRolesRequest: {
+            /** Edges */
+            edges: components["schemas"]["EdgeIdentity"][];
+            /** Expected Revision */
+            expected_revision: number;
+            role: components["schemas"]["TaxiwayRole"] | null;
         };
         /** @enum {string} */
         EndpointAssessment: "accepted" | "no_path" | "incomplete_od" | "direction_mismatch" | "label_conflict";
@@ -2054,6 +2103,32 @@ export interface components {
              */
             type: "Point";
         };
+        /** PreviewEdge */
+        PreviewEdge: {
+            /** Arrival */
+            arrival: string[];
+            /** Conflict */
+            conflict: string | null;
+            /** Departure */
+            departure: string[];
+            edge: components["schemas"]["EdgeIdentity"];
+            /** Effective */
+            effective: string;
+            role: components["schemas"]["TaxiwayRole"] | null;
+            /** Root */
+            root: string | null;
+            /** Source */
+            source: string;
+        };
+        /** PreviewIssue */
+        PreviewIssue: {
+            /** Blocking */
+            blocking: boolean;
+            /** Code */
+            code: string;
+            /** Edges */
+            edges: components["schemas"]["EdgeIdentity"][];
+        };
         /** RenameStandClusterRequest */
         RenameStandClusterRequest: {
             /** C Id */
@@ -2202,6 +2277,23 @@ export interface components {
             count: number;
             /** Route Ids */
             route_ids: string[];
+        };
+        /** RoutingPreview */
+        RoutingPreview: {
+            /** Edges */
+            edges: components["schemas"]["PreviewEdge"][];
+            /** Issues */
+            issues: components["schemas"]["PreviewIssue"][];
+            /** Revision */
+            revision: number;
+        };
+        /** RoutingPreviewRequest */
+        RoutingPreviewRequest: {
+            /** Edges */
+            edges: components["schemas"]["EdgeIdentity"][];
+            /** Expected Revision */
+            expected_revision: number;
+            role: components["schemas"]["TaxiwayRole"] | null;
         };
         /** SharpTurnIssueResponse */
         SharpTurnIssueResponse: {
@@ -2361,6 +2453,11 @@ export interface components {
             /** High */
             high: components["schemas"]["SpatialStandCandidate"][];
         };
+        /**
+         * TaxiwayRole
+         * @enum {string}
+         */
+        TaxiwayRole: "normal" | "runway_connector" | "rapid_exit" | "runway_entry";
         /** TopologyComponent */
         TopologyComponent: {
             /** Index */
@@ -3515,6 +3612,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StandRecommendations"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    edge_roles_api_graph_edge_roles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EdgeRolesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphCommandResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    routing_preview_api_graph_routing_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingPreview"];
                 };
             };
             /** @description Request validation error */

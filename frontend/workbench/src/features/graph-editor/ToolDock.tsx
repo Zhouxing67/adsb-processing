@@ -110,6 +110,10 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
             </Button>
           );
         })}
+        <Button variant="ghost" size="sm" active={editorTool === 'routing'} aria-pressed={editorTool === 'routing'}
+          onClick={() => { editorActions.setTool('routing'); showStatus('点选滑行道，预览进离港方向'); }}>
+          <Route />运行图
+        </Button>
       </nav>
     </Card>
   );

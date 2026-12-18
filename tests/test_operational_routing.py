@@ -139,7 +139,6 @@ def test_explicit_tree_extension_and_normal_override():
             "connector_cycle",
         ),
         ({"10-11": "runway_connector"}, ["10-11"], "multiple_roots"),
-        ({}, ["12-8"], "ambiguous_stand"),
     ],
 )
 def test_conflicts_are_visible_and_cannot_be_bypassed_by_cached_preview(roles, extra, code):
@@ -222,6 +221,20 @@ def test_submicron_rounding_at_shared_endpoint_does_not_hide_real_crossings():
     assert not _crossings(((runway, r), (taxi, near)), {runway})
     twice = LineString([(0, -1e-9), (0, 1), (-5, -1)])
     assert _crossings(((runway, r), (taxi, twice)), {runway})
+
+
+def test_two_ended_stand_is_bidirectional_but_never_a_shortcut():
+    g = airport(edges=BASE + ["12-8"])
+    for movement in ("arrival", "departure"):
+        r = g.routing_graph(movement)
+        assert len(r.directions(edge("7-12"))) == 2
+        for d in r.directions(edge("7-12")):
+            if movement == "departure":
+                assert r.graph.in_degree(d) == 0
+            else:
+                assert r.graph.out_degree(d) == 0
+    isolated = airport(edges=[*BASE[:3], "7-12"])
+    assert "ambiguous_stand" in codes(isolated)
 
 
 def test_explicit_stand_node_resolves_two_connected_ends():

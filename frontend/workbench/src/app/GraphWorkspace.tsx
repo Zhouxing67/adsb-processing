@@ -13,6 +13,7 @@ import { GraphStatusBar, LoadingFallback } from '@/features/layout/WorkspaceFoot
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
 import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import { GraphMapPane } from './GraphMapPane';
+import { RoutingPanel, useRoutingEditor } from '@/features/graph-editor/RoutingPanel';
 import { GraphRightRail } from './GraphRightRail';
 import { WorkspaceShell } from './WorkspaceShell';
 import { useSurfaceWorkspace, useSurfaceFocus } from './useSurfaceWorkspace';
@@ -24,11 +25,12 @@ export function GraphWorkspace() {
   const busy = useGraphBusy();
   const commands = useGraphCommands();
   const unsaved = useGraphLifecycle();
-  const surface = useSurfaceWorkspace(Boolean(editor.dialog || derive.preview || derive.inspectedSourceId));
+  const tool = useEditorStore(store => store.tool);
+  const surface = useSurfaceWorkspace(Boolean(tool === 'routing' || editor.dialog || derive.preview || derive.inspectedSourceId));
   const { state, topology } = surface;
+  const routing = useRoutingEditor(state, tool === 'routing');
   const layout = useGraphWorkspaceLayout({ topologyOpen: surface.topologyOpen, hasRightContext: surface.hasRightContext });
   const { focus, highlightOverlays } = useSurfaceFocus(surface, undefined, layout.setRightOpen);
-  const tool = useEditorStore(store => store.tool);
   const showSourceEdges = layout.layers.sourceEdges || tool === 'derive';
   const { sourceEdges, inspectedSourceEdge } = useSourceEdgesLayer(state?.revision, showSourceEdges,
     derive.inspectedSourceId, derive.clearInspectedSource, derive.clearOverlaps);
@@ -46,7 +48,7 @@ export function GraphWorkspace() {
         angleEdges={topology.angleEdges} onToggleAngleMeasure={topology.toggleAngleMeasure}
         onClearAngleEdges={topology.clearAngleEdges} onSetMapHighlight={topology.setMapHighlight}
         onReviewCluster={focus.handleReviewCluster} onLoadCollapse={loadCollapse} />}
-      right={<GraphRightRail state={state} editor={editor} derive={derive} inspectedSourceEdge={inspectedSourceEdge}
+      right={tool === 'routing' ? <RoutingPanel state={state} editor={routing} /> : <GraphRightRail state={state} editor={editor} derive={derive} inspectedSourceEdge={inspectedSourceEdge}
         reviewedCluster={focus.reviewedCluster} reviewedClusterEdges={focus.reviewedClusterEdges}
         graphEditing={layout.graphEditing}
         onSelectClusterEdge={edge => surfaceBrowseActions.selectFeature({ value: edge, focus: true })}
@@ -54,7 +56,7 @@ export function GraphWorkspace() {
         />}
       footer={<GraphStatusBar />}
       overlay={busy && <LoadingOverlay className="z-[1500] cursor-wait bg-background/35" />}>
-      <GraphMapPane active state={state} layers={layout.layers} showSourceEdges={showSourceEdges} sourceEdges={sourceEdges}
+      <GraphMapPane routing={routing} active state={state} layers={layout.layers} showSourceEdges={showSourceEdges} sourceEdges={sourceEdges}
         graphEditing={layout.graphEditing} zoomLocked={layout.zoomLocked} angleEdges={topology.angleEdges}
         highlightOverlays={highlightOverlays} suppressIncidentHighlight={Boolean(topology.mapHighlight.suppressIncident)}
         editor={editor} derive={derive} onToggleEditing={() => {

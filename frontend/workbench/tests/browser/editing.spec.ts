@@ -110,3 +110,44 @@ test('actual graph root never initializes flight split layout while browsing or 
     (window as unknown as { layoutStorageAccesses: string[] }).layoutStorageAccesses);
   expect(accesses).not.toContain('airport-workbench.map-split-width');
 });
+test('routing preview highlights a chain, applies both roles and undoes once', async ({ page }) => {
+  const state = async () => (await page.request.get('/api/state')).json();
+  const send = async (path: string, body: object) => {
+    const res = await page.request.post('/api/'+path, {data:{expected_revision:(await state()).revision, ...body}});
+    expect(res.ok(), await res.text()).toBeTruthy();
+  };
+  try {
+    await send('update-edge',{edge:{u:'1',v:'2',key:0},attributes:{aeroway:'taxiway'}});
+    await send('draw-connection',{start:'1',end_position:[116.585,40.07],aeroway:'runway',ref:'09/27'});
+    await send('draw-connection',{start:'2',end_position:[116.600,40.07],aeroway:'taxiway'});
+    const revision=(await state()).revision;
+    await page.goto('/');
+    await page.getByRole('button',{name:'编辑图',exact:true}).click();
+    await page.getByRole('button',{name:'运行图',exact:true}).click();
+    await expect(page.getByText('4 个有向状态')).toBeVisible();
+    const map = page.locator('#map');
+    const box = (await map.boundingBox())!;
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await expect(map).toContainText("1—2[0]");
+    await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+    await expect(page.getByText('已选 1 条滑行道')).toBeVisible();
+    await page.getByRole('button',{name:'选择连续段'}).click();
+    await expect(page.getByText('已选 2 条滑行道')).toBeVisible();
+    await page.getByRole('combobox',{name:'运行用途'}).click();
+    await page.getByRole('option',{name:'快速脱离道'}).click();
+    await page.getByRole('button',{name:'离港图',exact:true}).click();
+    await expect(page.getByText('2 个有向状态')).toBeVisible();
+    expect((await state()).revision).toBe(revision);
+    await page.getByRole('button',{name:'进港图',exact:true}).click();
+    await expect(page.getByText('4 个有向状态')).toBeVisible();
+    await page.getByRole('button',{name:'应用标注'}).click();
+    await expect.poll(async () => (await state()).revision).toBe(revision+1);
+    await expect(page.getByText('已选 0 条滑行道')).toBeVisible();
+    await page.getByRole('button',{name:/撤销/}).click();
+    await expect.poll(async () => (await state()).revision).toBe(revision+2);
+    await page.getByRole('button',{name:'离港图',exact:true}).click();
+    await expect(page.getByText('4 个有向状态')).toBeVisible();
+  } finally {
+    while ((await state()).can_undo) await send('undo',{});
+  }
+});

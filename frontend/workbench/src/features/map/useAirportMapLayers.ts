@@ -1,3 +1,5 @@
+import { routingScene } from './routingScene';
+import { renderDeckBatch } from './deckSceneRenderer';
 import { useMemo } from 'react';
 import { buildAirportScene, type MapSceneInput } from './sceneInput';
 import type { MapObservationData, MapPreviewLine, MapViewProps } from './types';
@@ -37,10 +39,11 @@ export function useAirportMapLayers(input: MapSceneInput, props: MapViewProps, o
     previewOverlays: props.previewOverlays ?? EMPTY_PREVIEWS,
     state: input.state,
   });
+  const routing = useMemo(() => routingScene(input.state, input.routing).map(renderDeckBatch), [input.state, input.routing]);
   const allLayers = useMemo(() => [
     ...baseLayers,
-    ...buildAirportScene(sourceEdgesInteractive, { sources, edges, nodes, traffic: traffic.layers, previews }),
+    ...buildAirportScene(sourceEdgesInteractive, { sources, edges, nodes, traffic: traffic.layers, previews: [...routing, ...previews] }),
     ...observation.layers,
-  ], [baseLayers, sourceEdgesInteractive, sources, edges, nodes, traffic.layers, previews, observation.layers]);
+  ], [baseLayers, sourceEdgesInteractive, sources, edges, nodes, traffic.layers, routing, previews, observation.layers]);
   return { allLayers, stands, traffic };
 }

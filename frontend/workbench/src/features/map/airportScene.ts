@@ -1,3 +1,4 @@
+import { routingScene } from './routingScene';
 import { buildEdgeScene, buildNodeScene, buildSourceData, buildSourceScene, prepareAirportScene } from './graphScene';
 import { buildPreviewScene } from './previewScene';
 import { buildAirportScene, hasTraffic, showStands, trafficZoom, type MapSceneInput } from './sceneInput';
@@ -18,10 +19,10 @@ export function prepareSnapshot(input: MapSceneInput, style: SceneStyle) {
     edges: buildEdgeScene(prepared, visibility, colorByCluster, dim, null),
     nodes: buildNodeScene(prepared, visibility, colorByCluster, dim, style),
   };
-  const previews = buildPreviewScene({
+  const previews = [...routingScene(state,input.routing), ...buildPreviewScene({
     state, selected: [], highlightOverlays: input.highlightOverlays ?? [],
     suppressIncidentHighlight: true, drawPoints: [], previewOverlays: [],
-  }, style.selectionColor);
+  }, style.selectionColor)];
   const flight = flightPresentation(input.flights, input.spreadRoutes);
   const stands = showStands(visibility) ? prepared.stands : [];
   return {

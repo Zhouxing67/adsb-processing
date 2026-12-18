@@ -63,6 +63,10 @@ class RoutingRules:
             raise RoutingConflict(conflicts)
 
     def allows(self, incoming: EdgeId, outgoing: EdgeId, movement: Movement) -> bool:
+        # A two-ended stand admits both orientations, never through traffic.
+        terminal = outgoing if movement == "departure" else incoming
+        if self.edges[canonical_edge_id(terminal)].effective == "parking_position":
+            return False
         if incoming[1] not in self.runway_nodes:
             return True
         # Only runway roll or a single movement-appropriate boundary crossing.
@@ -145,6 +149,11 @@ class _Compiler:
             marked = [
                 n for n in e[:2] if self.airport.graph.nodes[n].get("aeroway") == "parking_position"
             ]
+            if not marked and all(
+                any(self.kinds[other] == "taxiway" for other in self.incident[node])
+                for node in e[:2]
+            ):
+                continue
             ends = marked or [n for n in e[:2] if len(self.incident[n]) == 1]
             if len(ends) != 1:
                 self.fail("ambiguous_stand", e)

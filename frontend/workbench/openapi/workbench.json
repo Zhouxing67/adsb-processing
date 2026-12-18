@@ -1508,6 +1508,17 @@
           "end": {
             "$ref": "#/components/schemas/DeriveEndpointPreviewResponse"
           },
+          "inherited_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inherited Role"
+          },
           "length_m": {
             "title": "Length M",
             "type": "number"
@@ -1524,6 +1535,11 @@
           },
           "reversed": {
             "title": "Reversed",
+            "type": "boolean"
+          },
+          "review_role": {
+            "default": false,
+            "title": "Review Role",
             "type": "boolean"
           },
           "revision": {
@@ -1979,6 +1995,39 @@
           "edge"
         ],
         "title": "EdgeRequest",
+        "type": "object"
+      },
+      "EdgeRolesRequest": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/EdgeIdentity"
+            },
+            "minItems": 1,
+            "title": "Edges",
+            "type": "array"
+          },
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxiwayRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_revision",
+          "edges",
+          "role"
+        ],
+        "title": "EdgeRolesRequest",
         "type": "object"
       },
       "EndpointAssessment": {
@@ -3671,6 +3720,105 @@
         "title": "PointGeometry",
         "type": "object"
       },
+      "PreviewEdge": {
+        "properties": {
+          "arrival": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Arrival",
+            "type": "array"
+          },
+          "conflict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict"
+          },
+          "departure": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Departure",
+            "type": "array"
+          },
+          "edge": {
+            "$ref": "#/components/schemas/EdgeIdentity"
+          },
+          "effective": {
+            "title": "Effective",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxiwayRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edge",
+          "role",
+          "effective",
+          "source",
+          "root",
+          "arrival",
+          "departure",
+          "conflict"
+        ],
+        "title": "PreviewEdge",
+        "type": "object"
+      },
+      "PreviewIssue": {
+        "properties": {
+          "blocking": {
+            "title": "Blocking",
+            "type": "boolean"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/EdgeIdentity"
+            },
+            "title": "Edges",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "edges",
+          "blocking"
+        ],
+        "title": "PreviewIssue",
+        "type": "object"
+      },
       "RenameStandClusterRequest": {
         "properties": {
           "c_id": {
@@ -4107,6 +4255,67 @@
           "count"
         ],
         "title": "RouteSelectionResponse",
+        "type": "object"
+      },
+      "RoutingPreview": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "edges",
+          "issues"
+        ],
+        "title": "RoutingPreview",
+        "type": "object"
+      },
+      "RoutingPreviewRequest": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/EdgeIdentity"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxiwayRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_revision",
+          "edges",
+          "role"
+        ],
+        "title": "RoutingPreviewRequest",
         "type": "object"
       },
       "SharpTurnIssueResponse": {
@@ -4589,6 +4798,16 @@
         ],
         "title": "StandRecommendations",
         "type": "object"
+      },
+      "TaxiwayRole": {
+        "enum": [
+          "normal",
+          "runway_connector",
+          "rapid_exit",
+          "runway_entry"
+        ],
+        "title": "TaxiwayRole",
+        "type": "string"
       },
       "TopologyComponent": {
         "additionalProperties": false,
@@ -6707,6 +6926,102 @@
           }
         },
         "summary": "Stand Recommendations"
+      }
+    },
+    "/api/graph/edge-roles": {
+      "post": {
+        "operationId": "edge_roles_api_graph_edge_roles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EdgeRolesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphCommandResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Edge Roles"
+      }
+    },
+    "/api/graph/routing-preview": {
+      "post": {
+        "operationId": "routing_preview_api_graph_routing_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Routing Preview"
       }
     },
     "/api/match-issues": {

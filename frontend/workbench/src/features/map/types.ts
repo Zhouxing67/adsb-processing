@@ -40,6 +40,7 @@ export interface MapObservationData {
 }
 
 export interface MapViewProps {
+  routing?: import('./routingScene').RoutingOverlay;
   observation?: MapObservationData;
   railHoveredTarget?: TrafficTargetRef | null;
   selectedComparisonKey?: string | null;

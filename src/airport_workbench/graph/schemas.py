@@ -114,6 +114,8 @@ class DeriveCoverageResponse(ApiModel):
 
 
 class DeriveSourcePreviewResponse(ApiModel):
+    review_role: bool = False
+    inherited_role: str | None = None
     revision: int
     source: DeriveSourceSummaryResponse
     start: DeriveEndpointPreviewResponse

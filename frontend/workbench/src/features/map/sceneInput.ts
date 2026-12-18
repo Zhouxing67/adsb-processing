@@ -19,6 +19,7 @@ export interface MapVisibility {
 }
 
 export interface MapSceneInput {
+  routing?: MapViewProps['routing'];
   state: WorkbenchState;
   flights: Map<string, MapFlightEntry>;
   routes: Map<string, MapRouteEntry>;
@@ -39,7 +40,7 @@ const EMPTY_PREVIEWS: MapPreviewLine[] = [];
 
 export function normalizeMapSceneInput(view: MapViewProps): MapSceneInput {
   return {
-    state: view.state,
+    state: view.state, routing: view.routing,
     flights: view.flights,
     routes: view.routes ?? EMPTY_ROUTES,
     selectedComparisonKey: view.selectedComparisonKey,

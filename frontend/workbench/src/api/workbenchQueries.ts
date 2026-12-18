@@ -4,6 +4,7 @@ import { api } from './client';
 export const workbenchQueryKeys = {
   state: () => ['workbench', 'state'] as const,
   issues: () => ['workbench', 'match-issues'] as const,
+  routing: (body: unknown) => ['workbench', 'routing-preview', body] as const,
   graphCommands: () => ['workbench', 'graph-command'] as const,
 };
 

@@ -84,6 +84,11 @@ export const ROUTE_LIBRARY_FILTER_LABELS = {
   rejected: '已拒绝',
 } as const;
 
+export const ROUTING_COLORS = {
+  runway_connector: '#1d5fa7', rapid_exit: '#147a6e', runway_entry: '#c86428',
+  parking_position: '#9a684d', disabled: '#8995a5', conflict: '#c84040', selected: '#65b6f4',
+} as const;
+
 export const AEROWAY_EDGE_COLORS = {
   taxiway: '#9a684d',
   runway: '#1d5fa7',

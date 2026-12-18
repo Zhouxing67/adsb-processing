@@ -1,3 +1,4 @@
+import { roleNames, type Choice } from '../surface/routing';
 import { Crosshair, ArrowsOutSimple as Maximize2, X } from '@phosphor-icons/react';
 import type {
   DeriveEndpointPreview,
@@ -296,6 +297,8 @@ export function DeriveSourcePanel({
             )}
           </div>
 
+          {preview.review_role && <Alert><AlertDescription>无法确认原运行用途，构造后请复核。</AlertDescription></Alert>}
+          {preview.inherited_role && <p>继承用途 {roleNames[preview.inherited_role as Choice]}</p>}
           {preview.block_reason && (
             <Alert variant="destructive">
               <AlertDescription className="text-xs">{preview.block_reason}</AlertDescription>
