@@ -47,8 +47,8 @@ const ObservationProbe = lazy(async () => {
       match: { status: 'unmatched' }, path: null } as FlightGeometry }]]);
   return { default: function Probe() {
     const view = useObservationLayers(flights);
-    return <div data-testid="map-points">{view.points.map(point =>
-      <button key={point.observationId} aria-pressed={point.observationId === view.selectedId}
+    return <div data-testid="map-points" data-base-trajectory={view.flights === flights}>{view.points.map(point =>
+      <button key={point.observationId} data-point-id={point.observationId} aria-pressed={point.observationId === view.selectedId}
         onClick={() => selectObservation(point.observationId, true)}>{point.sequence}</button>)}</div>;
   } };
 });

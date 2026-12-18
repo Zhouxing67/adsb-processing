@@ -55,7 +55,7 @@ test('late detail responses cannot replace the most recently opened flight; fiel
   await aResponse;
   await expect(page.getByTestId('detail-key')).toHaveText('B');
   await expect(page.getByRole('button', { name: '下一页', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: '原始观测记录' }).click();
+  await page.getByRole('button', { name: '全部观测点' }).click();
   await expect(page.getByRole('cell', { name: 'B-true', exact: true })).toBeVisible();
 });
 
@@ -107,7 +107,7 @@ test('failed field expansion can retry without enabling observation actions', as
   });
   await page.goto('/tests/state-browser/harness.html');
   await page.getByRole('button', { name: 'open B' }).click();
-  await page.getByRole('button', { name: '原始观测记录' }).click();
+  await page.getByRole('button', { name: '全部观测点' }).click();
   await expect(page.getByText('请求失败', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'B-true', exact: true })).toBeVisible();

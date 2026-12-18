@@ -15,7 +15,7 @@ async function observations(page: Page, withConflicts = false, withMap = false) 
       const original = ['1', '2', '3', '4', '5', '6'];
       return route.fulfill({ json: {
         summary: { flight_key: 'B', flight_id: 'B' }, all_fields: true, observation_total: original.length,
-        observations: original.map(id => ({ observation_id: id, longitude: id === '5' ? 1 : Number(id),
+        observations: original.map((id, index) => ({ observation_id: id, record_index: index + 1, longitude: id === '5' ? 1 : Number(id),
           latitude: 40, deleted: id === '6', source_month: '2024-06' })),
         observation_columns: ['record_index', 'deleted', 'longitude', 'latitude', 'source_month'],
         match: { status: 'unmatched' },
@@ -172,33 +172,122 @@ test('raw history is read-only and returns to the effective coordinate represent
   const ui = await observations(page, false, true);
   const points = page.getByTestId('map-points').getByRole('button');
   await expect(points).toHaveCount(4);
-  const toggle = page.getByRole('button', { name: '原始观测记录' });
+  const target = page.getByRole('spinbutton', { name: '目标位置' });
+  await points.nth(2).click();
+  await expect(target).toBeFocused();
+  await page.keyboard.press('2');
+  await expect(target).toHaveValue('2');
+  await page.keyboard.press('Escape');
+  await expect(ui.table).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(ui.table).toBeFocused();
+  await expect(target).toHaveValue('4');
+  const toggle = page.getByRole('button', { name: '全部观测点' });
   await expect(ui.table.getByText('记录数')).toBeVisible();
   await expect(ui.table.locator('tbody tr').first().locator('td').nth(1)).toHaveText('2');
   await ui.table.locator('[data-observation-id="1"]').click();
-  await preview(page, 2);
+  await expect(target).toBeFocused();
+  await page.keyboard.press('2');
+  await expect(target).toHaveValue('2');
   await expect(toggle).toBeDisabled();
   await page.keyboard.press('Escape');
   await toggle.click();
   await expect(ui.table.locator('tbody tr')).toHaveCount(6);
-  await expect(ui.table.getByText('已删除')).toBeVisible();
+  await expect(ui.table.getByRole('columnheader', { name: /deleted|状态/ })).toHaveCount(0);
+  const deleted = ui.table.locator('tr[data-deleted=true]');
+  await expect(deleted).toHaveCount(1);
+  await expect(deleted.locator('td')).toHaveCount(4);
+  await expect(deleted.getByText('已删除')).toHaveClass('sr-only');
+  await page.setViewportSize({ width: 500, height: 800 });
+  await page.locator('.observations-content').evaluate(el => { el.scrollLeft = el.scrollWidth; });
+  const stroke = await deleted.evaluate(row => {
+    const style = getComputedStyle(row, '::after');
+    return { color: style.backgroundColor, height: style.height, pointer: style.pointerEvents,
+      gap: Math.abs(parseFloat(style.width) - row.getBoundingClientRect().width) };
+  });
+  expect(stroke.gap).toBeLessThan(1);
+  expect(stroke).toMatchObject({ color: 'rgb(0, 0, 0)', height: '1px', pointer: 'none' });
+  await page.screenshot({ path: test.info().outputPath('deleted-row.png') });
   await expect(ui.table.getByText('来源月份')).toBeVisible();
   await expect(ui.table.getByText('操作')).toHaveCount(0);
   await expect(ui.table.getByRole('button')).toHaveCount(0);
-  await expect(points).toHaveCount(6);
-  await points.nth(4).click();
+  await expect(points).toHaveCount(4);
+  const map = page.getByTestId('map-points');
+  await expect(map).toHaveAttribute('data-base-trajectory', 'true');
+  await ui.table.locator('[data-observation-id="5"]').click();
+  await expect(points).toHaveCount(4);
+  await expect(points.first()).toHaveAttribute('aria-pressed', 'true');
   await expect(ui.table.locator('[data-current=true]')).toHaveAttribute('data-observation-id', '5');
   await expect(page.getByRole('spinbutton')).toHaveCount(0);
   await page.keyboard.press('Delete');
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
   await expect(ui.table.locator('[data-current=true]')).toHaveAttribute('data-observation-id', '6');
+  await expect(points).toHaveCount(5);
   await expect(points.last()).toHaveAttribute('aria-pressed', 'true');
+  await expect(points.last()).toHaveText('6');
+  await expect(map).toHaveAttribute('data-base-trajectory', 'true');
   await page.keyboard.press('ArrowUp');
-  await page.getByRole('button', { name: '有效观测记录' }).click();
+  await expect(points).toHaveCount(4);
+  await page.getByRole('button', { name: '有效观测点' }).click();
   await expect(points).toHaveCount(4);
   await expect(points.first()).toHaveAttribute('aria-pressed', 'true');
   await expect(ui.table.locator('[data-current=true]')).toHaveAttribute('data-observation-id', '1');
   await expect(page.getByRole('spinbutton')).toHaveValue('1');
   expect(ui.writes).toHaveLength(0);
+});
+
+test('deleted point is temporary and clears on repeat pick, replacement or Escape', async ({ page }) => {
+  const ui = await observations(page, false, true);
+  await page.getByRole('button', { name: '全部观测点' }).click();
+  const deleted = ui.table.locator('tr[data-deleted=true]');
+  const map = page.getByTestId('map-points');
+  const marker = map.locator('[data-point-id="6"]');
+  await expect(deleted).toBeVisible();
+  await expect(marker).toHaveCount(0);
+  await deleted.click();
+  await expect(marker).toHaveCount(1);
+  await expect(map).toHaveAttribute('data-base-trajectory', 'true');
+  await deleted.click();
+  await expect(marker).toHaveCount(0);
+  await deleted.click();
+  await marker.click();
+  await expect(marker).toHaveCount(0);
+  await deleted.click();
+  await ui.table.locator('tbody tr').first().click();
+  await expect(marker).toHaveCount(0);
+  await deleted.click();
+  await page.keyboard.press('Escape');
+  await expect(marker).toHaveCount(0);
+  await expect(ui.table).toBeFocused();
+  await expect(ui.table.locator('[data-current=true]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(ui.table).toHaveCount(0);
+  expect(ui.writes).toHaveLength(0);
+});
+
+test('an empty or invalid target discards the previous move at every save entry', async ({ page }) => {
+  const ui = await observations(page, false, true);
+  await ui.table.locator('[data-observation-id="4"]').click();
+  const target = page.getByRole('spinbutton', { name: '目标位置' });
+  const save = page.getByRole('button', { name: '保存 (Enter)' });
+  const map = page.getByTestId('map-points');
+  for (const value of ['', '20', '0', '1.5', '-1']) {
+    await target.fill('2');
+    await expect(save).toBeVisible();
+    await expect(map).toHaveAttribute('data-base-trajectory', 'false');
+    await target.fill(value);
+    await expect(target).toHaveValue(value);
+    await expect(target).toHaveAttribute('aria-invalid', 'true');
+    await expect(save).toHaveCount(0);
+    await expect(map).toHaveAttribute('data-base-trajectory', 'true');
+    expect(await ui.order()).toEqual(['1', '2', '3', '4']);
+    await target.press('Enter');
+    await ui.table.press('Enter');
+    expect(ui.writes).toHaveLength(0);
+  }
+  await target.fill('3');
+  await save.click();
+  await expect.poll(() => ui.writes.length).toBe(1);
+  expect(ui.writes[0].body).toEqual({ anchor_id: '3', placement: 'before' });
 });

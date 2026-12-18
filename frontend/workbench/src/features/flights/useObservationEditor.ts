@@ -55,9 +55,10 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
   });
   return {
     rows, selected, dirty, originalIndex, targetIndex, pending: mutation.isPending || refresh.isPending,
-    moveTo: (index: number) => {
-      if (!editable || !selected || mutation.isPending || !Number.isInteger(index) || index < 0 || index >= observations.length) return;
-      useObservationStore.setState({ targetIndex: index === originalIndex ? null : index });
+    moveTo: (index: number | null) => {
+      if (!editable || !selected || mutation.isPending) return;
+      const valid = index !== null && Number.isInteger(index) && index >= 0 && index < observations.length;
+      useObservationStore.setState({ targetIndex: valid && index !== originalIndex ? index : null });
       mutation.reset();
     },
     refreshFailed: refresh.isError,

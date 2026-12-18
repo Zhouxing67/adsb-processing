@@ -468,7 +468,7 @@ test('flight selection does not expose bulk OD backfill', async ({ page }) => {
   }
 });
 
-test('observation editing persists one anchored move and a hard deletion', async ({ page }) => {
+test('observation editing persists a move and retains the deleted point in read-only history', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
@@ -508,9 +508,18 @@ test('observation editing persists one anchored move and a hard deletion', async
   await page.getByRole('button', { name: '查看观测记录', exact: true }).click();
   await expect(rows.first()).toHaveAttribute('data-observation-id', ids[2]!);
   await rows.first().click();
+  await expect(page.getByRole('spinbutton', { name: '目标位置' })).toBeFocused();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Delete');
   await expect(rows).toHaveCount(2);
   await expect(page.getByText('共 2 条', { exact: true })).toBeVisible();
+  await rows.first().click();
+  await page.getByRole('button', { name: '全部观测点', exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.last()).toHaveAttribute('data-deleted', 'true');
+  await expect(table.locator('.table-actions')).toHaveCount(0);
+  await expect(page.getByRole('spinbutton', { name: '目标位置' })).toHaveCount(0);
+  await expect(table.getByRole('columnheader', { name: /deleted|状态/ })).toHaveCount(0);
 });
 
 
@@ -593,19 +602,45 @@ test('map observation picks select table rows and hand off shortcuts without mov
   await expect(map.locator('.map-tooltip')).toHaveText(/^2/);
   await page.mouse.click(point.x, point.y);
   await expect(rows.nth(1)).toHaveAttribute('data-current', 'true');
-  await expect(table).toBeFocused();
+  await expect(page.getByRole('spinbutton', { name: '目标位置' })).toBeFocused();
   await expect(map).toHaveAttribute('data-zoom', zoom!);
   await page.getByRole('spinbutton', { name: '目标位置', exact: true }).fill('1');
   await table.focus();
   await expect(rows.first()).toHaveAttribute('data-observation-id', ids[1]!);
   await page.keyboard.press('Escape');
   await expect(rows.nth(1)).toHaveAttribute('data-observation-id', ids[1]!);
-  // Picking the same point again must also return focus from the map to the table.
+  // Picking the same point again must also focus the position input.
   await page.mouse.click(point.x, point.y);
-  await expect(table).toBeFocused();
+  await expect(page.getByRole('spinbutton', { name: '目标位置' })).toBeFocused();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Delete');
   await expect(rows).toHaveCount(2);
   await expect(map).not.toHaveAttribute('data-selected-observation');
+  await page.getByRole('button', { name: '全部观测点', exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await table.focus();
+  await page.keyboard.press('n');
+  await expect(map).toHaveAttribute('data-observation-number-count', '2');
+  await rows.nth(1).click();
+  await expect(map).toHaveAttribute('data-selected-observation', ids[1]!);
+  await expect(map).toHaveAttribute('data-observation-number-count', '3');
+  await page.getByRole('button', { name: '航班列表', exact: true }).click();
+  await expect(table).toHaveCount(0);
+  await expect(map).not.toHaveAttribute('data-selected-observation');
+  await expect(map).toHaveAttribute('data-observation-number-count', '2');
+  await page.getByRole('button', { name: '观测记录', exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(table.locator('[data-current=true]')).toHaveCount(0);
+  await rows.nth(1).click();
+  await expect(map).toHaveAttribute('data-observation-number-count', '3');
+  await map.focus();
+  await expect(map).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(map).not.toHaveAttribute('data-selected-observation');
+  await expect(map).toHaveAttribute('data-observation-number-count', '2');
+  await expect(table).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(table).toHaveCount(0);
 });
 
 
@@ -634,7 +669,7 @@ test('overlapping map observations select by identity and scroll the table to th
   const picked = table.locator('[data-observation-id="9119"]');
   await expect(picked).toHaveAttribute('data-current', 'true');
   await expect(picked).toBeInViewport();
-  await expect(table).toBeFocused();
+  await expect(page.getByRole('spinbutton', { name: '目标位置' })).toBeFocused();
   await expect(map).toHaveAttribute('data-selected-observation', '9119');
   await expect(table.locator('[data-observation-id="9000"]')).not.toHaveAttribute('data-current', 'true');
   await expect.poll(() => page.locator('.observations-content').evaluate(element => element.scrollTop)).toBeGreaterThan(0);
@@ -673,13 +708,15 @@ test('N toggles observation numbers and a map point opens its table without chan
   await page.mouse.click(point!.x, point!.y);
   const table = page.getByRole('region', { name: '观测记录', exact: true });
   await expect(table).toBeVisible();
+  await expect(page.getByRole('spinbutton', { name: '目标位置' })).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(table).toBeFocused();
   const selected = table.locator('tr[data-current="true"]');
   const selectedId = await selected.getAttribute('data-observation-id');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowDown');
   await expect(selected).toHaveAttribute('data-observation-id', selectedId!);
-  await expect(page.locator('.observations-view h2')).toHaveText('F18');
+  await expect(page.locator('.observations-view h2')).toHaveText('有效观测点 F18');
   await expect(page.getByRole('button', { name: '快捷键', exact: true })).toHaveCount(0);
   await expect(table.getByRole('button', { name: '定位', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '清除定位点', exact: true })).toHaveCount(0);

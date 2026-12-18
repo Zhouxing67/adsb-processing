@@ -22,7 +22,7 @@ export interface ObservationPick {
   tooltip: string;
 }
 
-export interface NumberedObservationPick extends ObservationPick { sequence: number }
+export interface NumberedObservationPick extends ObservationPick { sequence: number; deleted?: boolean }
 
 export type DeckPickItem =
   | ObservationPick

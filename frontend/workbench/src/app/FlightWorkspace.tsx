@@ -1,5 +1,5 @@
 import { useFlightWorkspaceLayout } from './useWorkspaceLayout';
-import { selectObservation } from '@/state/map/useObservationStore';
+import { selectObservation, useObservationStore } from '@/state/map/useObservationStore';
 import { useEffect, useMemo } from 'react';
 import { globalShortcutRegistry } from '@/components/ui/keyboard-shortcuts-core';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
@@ -41,6 +41,15 @@ export function FlightWorkspace() {
     routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false });
   });
   useEffect(() => { globalShortcutRegistry.setContext(currentView); }, [currentView]);
+  // Switching focus between split panes keeps the observation table visible.
+  const observationsVisible = layout.splitViews
+    ? layout.splitViews.includes('observations')
+    : currentView === 'observations';
+  useEffect(() => {
+    if (!observationsVisible && useObservationStore.getState().raw) {
+      useObservationStore.setState({ selectedId: null, focusSequence: 0 });
+    }
+  }, [observationsVisible]);
   const inspectingFlights = useFlightInspectionStore(store => store.active);
   const inspectingRoutes = useRouteTableInspectionStore(store => store.active);
   const previewStand = useStandAssignStore(store => store.previewStand);

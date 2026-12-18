@@ -11,6 +11,7 @@ export const shortcutActions = {
   toolDelete: { key: '7', label: '删除', category: '图编辑' },
   toggleHeader: { key: 'F8', label: '显示或隐藏顶部栏', category: '通用' },
   help: { key: '?', label: '快捷键', category: '通用' },
+  clearObservation: { key: 'Escape', label: '取消选中观测点', category: '观测记录' },
   closeObservations: { key: 'Escape', label: '关闭观测记录', category: '观测记录' },
   previousPoint: { key: 'ArrowUp', label: '上一观测点', category: '观测记录', repeat: true },
   nextPoint: { key: 'ArrowDown', label: '下一观测点', category: '观测记录', repeat: true },

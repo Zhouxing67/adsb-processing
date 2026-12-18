@@ -30,7 +30,6 @@ interface ObservationViewProps {
 const COLUMN_LABELS: Record<string, string> = {
   record_index: '序号',
   record_count: '记录数',
-  deleted: '状态',
   timestamp: '时间',
   longitude: '经度',
   latitude: '纬度',
@@ -73,6 +72,8 @@ function formatObservationCell(column: string, value: unknown): string {
 export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
   const focusSequence = useObservationStore(store => store.focusSequence);
   const raw = useObservationStore(store => store.raw);
+  const targetRef = useRef<HTMLInputElement>(null);
+  const handledFocus = useRef(0);
   const tableRef = useRef<HTMLDivElement>(null);
   const detailQuery = useQuery({
     ...flightDetailOptions(flightKey ?? '', raw),
@@ -89,8 +90,16 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
     }
   }, [editor.selected, editor.rows]);
   useEffect(() => {
-    if (focusSequence) tableRef.current?.focus({ preventScroll: true });
-  }, [focusSequence]);
+    // Only explicit table/map picks request focus. Keyboard stepping stays on the table.
+    if (!focusSequence || handledFocus.current === focusSequence || disabled) return;
+    handledFocus.current = focusSequence;
+    if (raw || !targetRef.current) {
+      tableRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    targetRef.current.focus({ preventScroll: true });
+    targetRef.current.select();
+  }, [focusSequence, disabled, raw]);
   const focusTable = () => tableRef.current?.focus({ preventScroll: true });
 
   const stepPoint = (delta: -1 | 1) => {
@@ -105,7 +114,11 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
   useKeyboardShortcuts([
     shortcut('previousPoint', () => stepPoint(-1), canStep),
     shortcut('nextPoint', () => stepPoint(1), canStep),
-    shortcut('closeObservations', editor.dirty ? editor.cancel : onClose, !editor.pending),
+    shortcut(raw && editor.selected ? 'clearObservation' : 'closeObservations', () => {
+      if (editor.dirty) editor.cancel();
+      else if (raw && editor.selected) editor.select(null, true);
+      else onClose();
+    }, !editor.pending),
   ], { contexts: ['observations'], scope: 'editor' });
 
   if (!flightKey) {
@@ -122,7 +135,7 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
       <Empty><EmptyDescription>{error || '加载观测记录…'}</EmptyDescription>
         {error && <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>重试</Button>}
         {raw && error && <Button variant="outline" size="sm"
-          onClick={() => useObservationStore.setState({ raw: false, selectedId: null })}>有效观测记录</Button>}
+          onClick={() => useObservationStore.setState({ raw: false, selectedId: null })}>有效观测点</Button>}
       </Empty>
     </section>
   );
@@ -139,7 +152,8 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
     });
   };
   const diagnostics = current.match.diagnostics;
-  const columnKinds = current.observation_columns.map(column => observationColumnKind(column, editor.rows));
+  const columns = current.observation_columns.filter(column => column !== 'deleted');
+  const columnKinds = columns.map(column => observationColumnKind(column, editor.rows));
 
   return (
     <section data-shortcut-context="observations" className="main-view observations-view absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
@@ -150,7 +164,7 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
         </Button>
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <h2 className="m-0 truncate text-[15px] font-semibold text-foreground">
-            {raw ? '原始观测记录' : '有效观测记录'} {formatFlightLabel(current.summary)}
+            {raw ? '全部观测点' : '有效观测点'} {formatFlightLabel(current.summary)}
           </h2>
           <span className="text-xs text-muted-foreground tabular-nums">{current.observation_total} 条</span>
           {raw && <StatusBadge dot={false}>只读</StatusBadge>}
@@ -177,10 +191,10 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
       <FilterBar className="py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Button variant="outline" size="sm" disabled={disabled || editor.dirty} onClick={switchView}>
-            {raw ? '有效观测记录' : '原始观测记录'}
+            {raw ? '有效观测点' : '全部观测点'}
           </Button>
-          {!raw && editor.selected && editor.originalIndex >= 0 && <ObservationMoveTarget
-            selected={editor.selected} originalIndex={editor.originalIndex} targetIndex={editor.targetIndex}
+          {!raw && editor.selected && editor.originalIndex >= 0 && <ObservationMoveTarget key={editor.selected} inputRef={targetRef}
+            originalIndex={editor.originalIndex} targetIndex={editor.targetIndex}
             count={editor.rows.length} disabled={disabled} onPreview={editor.moveTo}
             onCommit={() => { editor.commit(); focusTable(); }} onCancel={() => { editor.cancel(); focusTable(); }} />}
         </div>
@@ -207,7 +221,7 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
         <Table actionSlots={raw ? 0 : 1} className="min-w-[680px]">
           <TableHeader>
             <TableRow>
-              {current.observation_columns.map((column, columnIndex) => (
+              {columns.map((column, columnIndex) => (
                 <TableHead
                   key={column}
                   kind={columnKinds[columnIndex]}
@@ -221,21 +235,21 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
           </TableHeader>
           <TableBody>
             {editor.rows.map((row, index) => (
-              <TableRow key={String(row.observation_id)} className={row.deleted ? 'group workbench-state-item text-muted-foreground' : 'group workbench-state-item'}
+              <TableRow key={String(row.observation_id)} className="group workbench-state-item"
+                data-deleted={row.deleted === true || undefined}
                 data-observation-id={String(row.observation_id)}
                 data-current={editor.selected === row.observation_id}
-                onClick={() => { editor.select(String(row.observation_id)); focusTable(); }}>
+                onClick={() => editor.select(String(row.observation_id), true)}>
 
-                {current.observation_columns.map((column, columnIndex) => (
+                {columns.map((column, columnIndex) => (
                   <TableCell
                     key={column}
                     kind={columnKinds[columnIndex]}
                     sticky={columnIndex === 0 ? 'start' : undefined}
                     className={columnIndex === 0 ? 'workbench-state-leading' : undefined}
                   >
-                    {column === 'deleted'
-                      ? (row.deleted ? <StatusBadge dot={false}>已删除</StatusBadge> : '—')
-                      : formatObservationCell(column, column === 'record_index' ? index + 1 : row[column])}
+                    {columnIndex === 0 && row.deleted === true && <span className="sr-only">已删除</span>}
+                    {formatObservationCell(column, column === 'record_index' ? index + 1 : row[column])}
                     {columnIndex === 0 && editor.dirty && editor.selected === row.observation_id && <StatusBadge dot={false} tone="warning" className="ml-2">待保存</StatusBadge>}
                   </TableCell>
                 ))}

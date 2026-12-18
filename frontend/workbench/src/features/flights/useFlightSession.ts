@@ -1,7 +1,7 @@
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { mapActions } from '@/state/map/mapActions';
-import { selectMapCategory } from '@/state/flights/useMapViewStore';
-import { useObservationStore } from '@/state/map/useObservationStore';
+import { selectMapCategory, useMapViewStore } from '@/state/flights/useMapViewStore';
+import { selectObservation, useObservationStore } from '@/state/map/useObservationStore';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { api } from '@/api/client';
@@ -22,6 +22,10 @@ export function useFlightSession() {
   const currentKey = useFlightInspectionStore(store => store.currentKey);
   const [detailOpen, setDetailOpen] = useState(false);
   const detailKey = detailOpen ? currentKey : null;
+  const flightMap = useMapViewStore(store => store.category === 'flights');
+  const historySelection = useObservationStore(store => store.raw && store.selectedId !== null);
+  useKeyboardShortcuts([shortcut('clearObservation', () => selectObservation(null, true))],
+    { scope: 'editor', contexts: ['map'], enabled: flightMap && historySelection });
   useKeyboardShortcuts([shortcut('observationNumbers', () => useObservationStore.setState(state => ({ showNumbers: !state.showNumbers })))],
     { enabled: Boolean(currentKey), contexts: ['map', 'observations'] });
   useEffect(() => {

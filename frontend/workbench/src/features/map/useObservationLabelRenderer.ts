@@ -33,6 +33,7 @@ export function useObservationLabelRenderer(points: NumberedObservationPick[], s
     const segments: LabelSegment[] = [];
     for (let index = 1; index < projected.length; index++) {
       const from = projected[index - 1], to = projected[index];
+      if (from.deleted || to.deleted) continue;
       if (Number.isFinite(from.x + from.y + to.x + to.y)) segments.push({ from: [from.x, from.y], to: [to.x, to.y] });
     }
     if (measured.current.style !== style) measured.current = { style, widths: new Map() };
@@ -42,7 +43,7 @@ export function useObservationLabelRenderer(points: NumberedObservationPick[], s
       const hovered = point.hoverId === state.hoveredId;
       if (!state.showNumbers && !selected) continue;
       ctx.font = `${selected ? style.currentWeight : style.weight} ${style.size}px ${style.numberFont}`;
-      const text = String(point.sequence);
+      const text = point.deleted ? `已删除 ${point.sequence}` : String(point.sequence);
       const measurementKey = `${selected}:${text}`;
       let textWidth = measured.current.widths.get(measurementKey);
       if (textWidth === undefined) {

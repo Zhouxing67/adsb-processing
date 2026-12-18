@@ -5,6 +5,18 @@
 .sheet-table thead tr { height: var(--table-header-height); border-bottom: 1px solid var(--border); }
 .sheet-table th { position: sticky; top: 0; z-index: var(--table-header-layer); padding-block: 0; background: var(--muted); font-family: var(--font-family-ui); font-size: var(--table-header-font-size); font-weight: 500; color: var(--muted-foreground); }
 .sheet-table tbody tr { height: var(--table-row-height); }
+/* One stroke above the sticky sequence cell and below the sticky header. */
+.observations-view .sheet-table tr[data-deleted="true"] { position: relative; }
+.observations-view .sheet-table tr[data-deleted="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--color-black);
+  z-index: var(--table-sticky-layer);
+  pointer-events: none;
+}
 .sheet-table tbody tr + tr { border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .sheet-table [data-align="left"] { text-align: left; }
 .sheet-table [data-align="right"] { text-align: right; }
