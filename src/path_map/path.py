@@ -12,17 +12,20 @@ from shapely.geometry import LineString
 from airport_surface import (
     AirportGraph,
     EdgeId,
-    EdgeKey,
     NodeId,
     RunwayInterface,
     canonical_edge_id,
     graph_id,
 )
 from airport_surface import (
+    DirectedEdge as DirectedEdge,
+)
+from airport_surface import (
+    DirectedEdgeId as DirectedEdgeId,
+)
+from airport_surface import (
     parse_runway_refs as parse_runway_refs,
 )
-
-type DirectedEdgeId = EdgeId
 
 
 def _is_reverse_edge(left: DirectedEdge, right: DirectedEdge) -> bool:
@@ -101,22 +104,6 @@ class PathOD:
     def destination(self) -> str | None:
         return self.runway_ref if self.movement == "departure" else self.stand_ref
 
-
-@dataclass(frozen=True, slots=True)
-class DirectedEdge:
-    """
-    路径中的一条由u到v的边。
-    ``from_`` 和 ``to_`` 是边两端的节点 ID；``key_`` 用于区分 MultiGraph 中
-    连接同一对节点的多条平行边。三者共同确定一条具体的边。
-    """
-
-    from_: NodeId
-    to_: NodeId
-    key_: EdgeKey
-
-    @property
-    def id(self) -> EdgeId:
-        return self.from_, self.to_, self.key_
 
 class Path(Sequence[DirectedEdge]):
     """AirportGraph 上有顺序、有方向且拓扑连续的路径。

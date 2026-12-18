@@ -17,17 +17,18 @@ flowchart TD
     Input["输入数据: Flight + AirportGraph"]
     Batch["batch.py (match_batch / ParallelBatchMatcher / BatchStats)"]
     Matcher["matcher.py (Matcher / get_od): 两阶段编排与 OD 边界解析"]
-    Cand["candidates.py (CandidateIndex): 无向边米制投影与 STRtree 批量召回"]
-    Router["router.py (DirectedNetworkRouter): 有向对偶图、转角剪枝、CSR 最短路"]
+    Cand["candidates.py (CandidateIndex): 共享米制几何与网格批量召回"]
+    Router["airport_surface/routing.py (RoutingGraph): 有向对偶图、转角剪枝、CSR 最短路"]
     DTW["edge_dtw.py (decode_arrival_route / decode_departure_route): 打分与状态机"]
     Viterbi["viterbi.py (viterbi / StepScorer): 零业务依赖的通用分层 DP 引擎"]
     Recovery["recovery.py: 观测点投影与平面点契约"]
-    PathMod["path.py (DirectedEdge / Path / PathRecord): 连续性校验与图版本持久化"]
+    PathMod["path.py (Path / PathRecord): 连续性校验与图版本持久化"]
 
     Input --> Matcher
     Batch -->|"逐航班或进程池驱动"| Matcher
     Matcher --> Cand
-    Matcher --> Router
+    Matcher --> Airport["AirportGraph.routing_graph()"]
+    Airport --> Router
     Matcher --> DTW
     Matcher --> Recovery
     Matcher --> PathMod
@@ -39,8 +40,8 @@ flowchart TD
 |---|---|
 | `__init__.py` | 公共门面（`__all__`），统一导出对外接口，隔离内部实现演进。 |
 | `models.py` | 不可变配置 `MatchConfig`、业务 OD `FlightOD`、失败枚举 `MapMatchingFailure` 与 `MapMatchingError`。 |
-| `candidates.py` | `Candidate`（点到无向边 2D 距离）与 `CandidateIndex`（一次性米制投影、`STRtree` `dwithin` 批量召回、`iter_edges()`）。 |
-| `router.py` | `DirectedNetworkRouter`：无向边双向展开、局部切线转角剪枝、有向对偶线图、`scipy.sparse.csr_matrix` 懒加载单源 Dijkstra 缓存与无内存泄漏闭包 LRU 路径还原。 |
+| `candidates.py` | `Candidate`（点到无向边 2D 距离）与 `CandidateIndex`（共享米制几何、网格批量召回、`iter_edges()`）。 |
+| `airport_surface/routing.py` | `RoutingGraph`：无向边双向展开、局部切线转角剪枝、有向对偶线图、`scipy.sparse.csr_matrix` 懒加载单源 Dijkstra 缓存与无内存泄漏闭包 LRU 路径还原。 |
 | `viterbi.py` | 泛型分层动态规划引擎 `StepScorer[S](Protocol)` 与 `viterbi[S]()`，不耦合任何地图或航空业务概念。 |
 | `edge_dtw.py` | 边锚定对偶图 DTW 解码器：高斯发射打分、NumPy 广播矩阵转移打分、进港解码 `decode_arrival_route` 与离港单次推出折返解码 `decode_departure_route`。 |
 | `matcher.py` | `Matcher` 与 `get_od()`：串联“Phase 1 纯轨迹优先 → Phase 2 OD 边界兜底”两阶段流水线与 OD 边界构造。 |
@@ -86,7 +87,7 @@ flowchart TD
 
 航空器在地面滑行受最小转弯半径限制，不会在滑行道上原地 180° 掉头或以锐角逆向拐入快速脱离道；唯一的物理例外是**离港推出（Pushback）**——飞机由牵引车倒推出机位后停稳改为正向滑行，此时在机位附近会出现**至多一次原地 180° 换向**。
 
-- **构图期硬剪枝（有向对偶线图）**：`DirectedNetworkRouter` 将无向路网转为以有向边为顶点的有向对偶线图，按端头局部切线夹角过滤所有超过 `max_transition_turn_angle_deg`（默认 130°）的连接，从图拓扑层面杜绝非法急转与掉头。
+- **构图期硬剪枝（有向对偶线图）**：`RoutingGraph` 将无向路网转为以有向边为顶点的有向对偶线图，按端头局部切线夹角过滤所有超过 `max_transition_turn_angle_deg`（默认 130°）的连接，从图拓扑层面杜绝非法急转与掉头。
 - **解码期乘积状态（离港单次折返）**：`decode_departure_route` 不修改通用 `viterbi`，而是将状态扩展为 `DepartureState(directed_edge, reversed_used: bool)`，仅允许在离机位圆心 `max_pushback_radius_m`（默认 250 m）以内发生至多一次 `False -> True` 的原地翻边跃迁，并附加 `40 m` 等效距离惩罚（`REVERSAL_PENALTY_M`）。进港航班使用 `decode_arrival_route`，全程禁止折返。
 
 ---
@@ -109,8 +110,8 @@ flowchart TD
 ### 4.1 坐标投影与批量空间索引召回（`recovery.py` + `candidates.py`）
 
 1. `project_observations()` 通过 `AirportGraph.project.transform` 将整条轨迹的 WGS84 经纬度一次性投影为米制平面 `Point`。
-2. `CandidateIndex` 初始化时遍历 `AirportGraph` 所有非自环、非零长无向边，投影为米制 `LineString` 并构建静态 `shapely.STRtree`。
-3. `candidates_batch()` 将全部观测点打包为 NumPy 对象数组，通过一次 `STRtree.query(..., predicate="dwithin", distance=candidate_radius)` 召回半径（默认 120 m）内的 `(点, 边)` 命中对，再用向量化 `shapely.distance` 算出精确 2D 距离，按点分桶并排序保留前 `max_candidates`（默认 16）条：
+2. `AirportGraph.projected_edges()` 按稳定顺序投影非自环、非零长物理边。每个 Matcher 将同一份几何快照传给 CandidateIndex 和按需构建的 RoutingGraph。编辑路网后需创建新 Matcher。
+3. `candidates_batch()` 使用网格召回候选线段，用 NumPy 计算点到线段的最小距离，按距离和稳定边序排序，保留半径内前 `max_candidates` 条边。
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -122,9 +123,11 @@ class Candidate:
 
 没有任何候选的观测点直接跳过；其余所有观测点（含跑道滑跑段）均保留进入解码。
 
-### 4.2 有向对偶线图与稀疏矩阵最短路（`router.py`）
+### 4.2 有向对偶线图与稀疏矩阵最短路（`airport_surface/routing.py`）
 
-普通路口图只记录“在哪个节点”，不记忆“从哪条边驶入”，无法在最短路搜索中约束转角。`DirectedNetworkRouter` 用**有向对偶线图（Directed Dual / Line Graph）**解决该问题：
+可直接调用 `airport_graph.routing_graph(RoutingConfig())`，无需创建 Matcher 或 CandidateIndex。当前进离港共享同一张双向展开的图。旧入口 `path_map.engine.router.DirectedNetworkRouter` 仅负责适配旧参数。
+
+普通路口图只记录“在哪个节点”，不记忆“从哪条边驶入”，无法在最短路搜索中约束转角。`RoutingGraph` 用**有向对偶线图（Directed Dual / Line Graph）**解决该问题：
 
 1. **有向边顶点化**：将每条有效无向边 `(u, v, key)` 拆为正向 `(u, v, key)` 和反向 `(v, u, key)` 两条有向边，作为对偶图顶点。
 2. **局部切线采样**：沿每条边起止端各采样 `min(turn_tangent_sample_m, length)`（默认 2 m）计算起终点切向量（存入 `_EdgeGeometry`），反向边由正向边互换取负派生。
@@ -206,7 +209,7 @@ flowchart LR
 | `turn_tangent_sample_m` | 边端局部切线采样长度 | 2.0 m |
 | `max_pushback_radius_m` | 允许推出折返时上一层观测点到参考原点的最大距离 | 250.0 m |
 
-- **索引与缓存复用**：同一图快照上的所有航班共享同一个 `Matcher`（含 `CandidateIndex`、惰性构建的 `DirectedNetworkRouter` 与跑道边界 `lru_cache`）。匹配期间应保持图快照只读。
+- **索引与缓存复用**：同一图快照上的所有航班共享同一个 `Matcher`（含 `CandidateIndex`、惰性构建的 `RoutingGraph` 与跑道边界 `lru_cache`）。匹配期间应保持图快照只读。
 - **流式与多进程批处理（`batch.py`）**：
   - 单进程流式执行调用 `match_batch()`，按需逐条产出 `MatchOutcome`，支持懒加载航班；
   - 多进程批量执行调用 `ParallelBatchMatcher`：每个子进程通过 `_init_match_worker` 仅初始化一次图与对偶图 CSR 矩阵，任务按 `chunk_size`（默认 32）分片并限制最大在途任务数为 `workers * 2`（背压控制），跨进程仅回传轻量的 `_RawMatchOutcome`（边 ID 元组）再于主进程还原为 `Path`；

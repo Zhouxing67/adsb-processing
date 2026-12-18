@@ -9,12 +9,11 @@ from math import floor
 import numpy as np
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph, canonical_edge_id
+from airport_surface import AirportGraph, ProjectedEdges
 
 from ..path import EdgeId
 from .recovery import PointLike
 
-ZERO_DISTANCE_TOLERANCE_M = 1e-9
 _GRID_CELL_M = 100.0
 _MAX_GRID_CELLS_PER_POINT = 64
 
@@ -52,7 +51,9 @@ def _point_to_segments_distance(
 class CandidateIndex:
     """Projected edge geometries and pure-NumPy segment index; built once per matcher."""
 
-    def __init__(self, airport_graph: AirportGraph) -> None:
+    def __init__(
+        self, airport_graph: AirportGraph, *, projected: ProjectedEdges | None = None
+    ) -> None:
         self.airport_graph = airport_graph
         self.edge_ids: list[EdgeId] = []
         self.lines: list[LineString] = []
@@ -63,14 +64,8 @@ class CandidateIndex:
         seg_y1: list[float] = []
         seg_edge_idx: list[int] = []
 
-        # Index order breaks equal-distance ties and orders equal-cost router neighbors.
-        edges = airport_graph.graph.edges(keys=True)
-        for u, v, key in sorted(map(canonical_edge_id, edges)):
-            if u == v:
-                continue
-            line = airport_graph.project_shape(airport_graph.oriented_edge_geometry(u, v, key))
-            if line.is_empty or line.length <= ZERO_DISTANCE_TOLERANCE_M:
-                continue
+        edges = airport_graph.projected_edges() if projected is None else projected
+        for (u, v, key), line in edges:
             edge_idx = len(self.edge_ids)
             self.edge_ids.append((u, v, key))
             self.lines.append(line)

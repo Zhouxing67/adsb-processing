@@ -72,8 +72,8 @@ designator.
 | Module | Responsibility |
 |---|---|
 | `models.py` | `MatchConfig` defaults, `FlightOD`, `MapMatchingFailure`, and `MapMatchingError`. |
-| `engine/candidates.py` | Projected edge geometries, `STRtree` spatial index, and vectorized batch candidate recall. |
-| `engine/router.py` | Directed dual line-graph, local tangent turn pruning, CSR Dijkstra distance cache, and lazy `route_tail` reconstruction. |
+| `engine/candidates.py` | Shared projected geometries, grid index, and vectorized batch candidate recall. |
+| `airport_surface/routing.py` | Directed dual line-graph, local tangent turn pruning, CSR Dijkstra distance cache, and lazy `route_tail` reconstruction. |
 | `engine/viterbi.py` | Generic PEP 695 layered Viterbi DP engine (`StepScorer[S]` protocol and `viterbi[S]`). |
 | `engine/edge_dtw.py` | Edge-anchored Dual-Graph DTW scoring, vectorized predecessor evaluation, and arrival/departure decoders. |
 | `matcher.py` | `Matcher` two-phase orchestration, OD boundary resolution, and `get_od()`. |
@@ -103,3 +103,11 @@ the taxiway tangent and the position along the physical runway. A flight can
 report only a single designator. If it is missing, the match result may retain
 a physical pair such as `01/19` for the route library. Only a uniquely decoded
 first-pass direction is eligible for flight runway backfill.
+
+### Airport routing
+
+Use `airport_graph.routing_graph()` for standalone routing. The matcher shares one
+ordered projection from `AirportGraph.projected_edges()` with its candidate index
+and lazy router. Create a new matcher after editing the physical graph. Both
+movements still use the same bidirectional topology. The old `engine/router.py`
+constructor delegates to the airport router for compatibility.

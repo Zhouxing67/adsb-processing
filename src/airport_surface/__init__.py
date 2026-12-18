@@ -24,6 +24,14 @@ from .models import (
 )
 from .od_export import AirportOdRecord, OdType, extract_airport_od
 from .persistence import DEFAULT_GRAPH_PATH, graph_id, load_graph, save_graph
+from .routing_types import (
+    DirectedEdge,
+    DirectedEdgeId,
+    PointLike,
+    ProjectedEdges,
+    ProjectedPoint,
+    RoutingConfig,
+)
 from .source_chain import cumulative_distances, geometry_from_source_segments
 from .validation import (
     validate_edge_endpoints,
@@ -32,6 +40,12 @@ from .validation import (
 )
 
 __all__ = [
+    "DirectedEdge",
+    "DirectedEdgeId",
+    "PointLike",
+    "ProjectedEdges",
+    "ProjectedPoint",
+    "RoutingConfig",
     "AirportGraph",
     "AirportOdRecord",
     "DEFAULT_GRAPH_PATH",

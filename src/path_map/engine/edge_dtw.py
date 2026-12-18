@@ -15,10 +15,11 @@ from math import hypot, inf, log, pi
 import networkx as nx
 import numpy as np
 
-from ..path import DirectedEdge, DirectedEdgeId
+from airport_surface import DirectedEdge, DirectedEdgeId
+from airport_surface.routing import RoutingGraph
+
 from .candidates import Candidate
 from .recovery import PointLike
-from .router import DirectedNetworkRouter
 from .viterbi import viterbi
 
 DEFAULT_LENGTH_SCALE_M = 50.0
@@ -42,7 +43,7 @@ def observation_log_score(distance: float, sigma: float) -> float:
 
 def directed_edge_distances(
     candidates: Sequence[Candidate],
-    router: DirectedNetworkRouter,
+    router: RoutingGraph,
 ) -> dict[DirectedEdgeId, float]:
     """Expand undirected edge candidates to both travel directions keeping min 2D distance."""
     del router  # CandidateIndex guarantees every indexed edge is valid in both directions.
@@ -59,7 +60,7 @@ def directed_edge_distances(
 def _build_emission_layers(
     observation_candidates: Sequence[Sequence[Candidate]],
     observations: Sequence[PointLike],
-    router: DirectedNetworkRouter,
+    router: RoutingGraph,
     sigma: float,
     *,
     start_edges: Iterable[DirectedEdgeId] | None = None,
@@ -134,7 +135,7 @@ class _TargetBucket:
 
 
 def _best_predecessors_matrix(
-    router: DirectedNetworkRouter,
+    router: RoutingGraph,
     sources: _SourceBucket,
     target_edge_indices: Sequence[int],
     inv_scale: float,
@@ -177,7 +178,7 @@ def _best_predecessors_matrix(
 class ArrivalTransitionStep:
     """Length-regularized transition scorer for arrival trajectories (no reversal)."""
 
-    router: DirectedNetworkRouter
+    router: RoutingGraph
     length_scale_m: float = DEFAULT_LENGTH_SCALE_M
 
     def best_predecessors(
@@ -203,7 +204,7 @@ class ArrivalTransitionStep:
 def decode_arrival_route(
     observation_candidates: Sequence[Sequence[Candidate]],
     observations: Sequence[PointLike],
-    router: DirectedNetworkRouter,
+    router: RoutingGraph,
     sigma: float,
     *,
     length_scale_m: float = DEFAULT_LENGTH_SCALE_M,
@@ -251,7 +252,7 @@ class DepartureState:
 class DepartureTransitionStep:
     """Transition scorer allowing at most one in-place reversal (False -> True)."""
 
-    router: DirectedNetworkRouter
+    router: RoutingGraph
     length_scale_m: float = DEFAULT_LENGTH_SCALE_M
     allow_reversal: bool = False
     reversal_penalty_m: float = REVERSAL_PENALTY_M
@@ -316,7 +317,7 @@ class DepartureTransitionStep:
 def decode_departure_route(
     observation_candidates: Sequence[Sequence[Candidate]],
     observations: Sequence[PointLike],
-    router: DirectedNetworkRouter,
+    router: RoutingGraph,
     sigma: float,
     *,
     length_scale_m: float = DEFAULT_LENGTH_SCALE_M,

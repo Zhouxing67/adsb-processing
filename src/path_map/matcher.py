@@ -9,13 +9,13 @@ from functools import cached_property
 import networkx as nx
 from shapely.geometry import LineString, Point
 
-from airport_surface import AirportGraph
+from airport_surface import AirportGraph, RoutingConfig
+from airport_surface.routing import RoutingGraph
 from flight import Flight, MovementType
 
 from .engine.candidates import Candidate, CandidateIndex
 from .engine.edge_dtw import decode_arrival_route, decode_departure_route
 from .engine.recovery import PointLike, ProjectedPoint, project_observations
-from .engine.router import DirectedNetworkRouter
 from .models import (
     ConflictField,
     DecodedOD,
@@ -59,16 +59,17 @@ class Matcher:
     ) -> None:
         self.airport_graph = airport_graph
         self.config = config
-        self.index = CandidateIndex(airport_graph)
+        self._projected = airport_graph.projected_edges()
+        self.index = CandidateIndex(airport_graph, projected=self._projected)
         self._boundaries: dict[tuple[str | None, bool], _RunwayBoundary] = {}
 
     @cached_property
-    def _directed_router(self) -> DirectedNetworkRouter:
-        return DirectedNetworkRouter(
-            self.index,
+    def _directed_router(self) -> RoutingGraph:
+        config = RoutingConfig(
             max_turn_angle_deg=self.config.max_transition_turn_angle_deg,
             tangent_sample_m=self.config.turn_tangent_sample_m,
         )
+        return self.airport_graph.routing_graph(config, projected=self._projected)
 
     @cached_property
     def _projected_runway_edges(self) -> tuple[tuple[EdgeId, tuple[str, ...], LineString], ...]:

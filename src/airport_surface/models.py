@@ -6,7 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 import networkx as nx
 from pyproj import Proj, Transformer
@@ -30,7 +30,11 @@ from .identifiers import (
     validate_edge_key,
     validate_node_id,
 )
+from .routing_types import ProjectedEdges, RoutingConfig
 from .runway_direction import Directions, build_runway_axes, interface_directions
+
+if TYPE_CHECKING:
+    from .routing import RoutingGraph
 
 
 def _freeze_source_value(value: Any) -> Any:
@@ -269,6 +273,25 @@ class AirportGraph:
         self.rebuild_stand_index()
         self.rebuild_cluster_index()
         self.rebuild_runway_interfaces()
+
+    def projected_edges(self) -> ProjectedEdges:
+        """Stable order breaks ties in both candidate recall and shortest paths."""
+        result: list[tuple[EdgeId, LineString]] = []
+        for u, v, key in sorted(map(canonical_edge_id, self.graph.edges(keys=True))):
+            if u == v:
+                continue
+            line = self.project_shape(self.oriented_edge_geometry(u, v, key))
+            if not line.is_empty and line.length > 1e-9:
+                result.append(((u, v, key), line))
+        return tuple(result)
+
+    def routing_graph(
+        self, config: RoutingConfig = RoutingConfig(), *, projected: ProjectedEdges | None = None
+    ) -> RoutingGraph:
+        """Build a router, optionally sharing this snapshot's projection with a spatial index."""
+        from .routing import RoutingGraph
+
+        return RoutingGraph(self.projected_edges() if projected is None else projected, config)
 
     def copy(self) -> AirportGraph:
         return AirportGraph(
