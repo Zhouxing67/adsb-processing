@@ -509,7 +509,8 @@ test('category display preserves canvas metadata, isolation, comparison and came
   const routes = await page.getByTestId('category-routes').textContent();
   await expect(page.getByTestId('category-flights')).toBeEmpty();
   const order = (await page.getByTestId('traffic-layer-order').textContent())!.split(',');
-  expect(order.indexOf('traffic-comparison-trajectories')).toBeGreaterThan(order.indexOf('traffic-routes-solid'));
+  expect(order).toContain('traffic-match-paths');
+  expect(order.indexOf('traffic-comparison-trajectories')).toBeGreaterThan(order.indexOf('traffic-match-paths'));
   await rail.getByRole('tab', { name: '航班' }).click();
   await expect(page.getByTestId('category-routes')).toBeEmpty();
   await expect(page.getByTestId('category-comparisons')).toBeEmpty();

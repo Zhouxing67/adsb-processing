@@ -78,8 +78,8 @@ export function MapToolbar({
             active={spreadRoutes}
             size="icon"
             aria-pressed={spreadRoutes}
-            label="共边分束与聚合"
-            tooltip={spreadRoutes ? '关闭共边分束与聚合' : '开启共边分束与聚合'}
+            label="共边分束"
+            tooltip={spreadRoutes ? '关闭共边分束' : '开启共边分束'}
             onClick={onToggleSpreadRoutes}
           >
             <GitFork className="h-4 w-4" />
@@ -128,7 +128,7 @@ export function MapToolbar({
                     checked={includeAnnotations}
                     onCheckedChange={checked => setIncludeAnnotations(checked === true)}
                   />
-                  <span>{onToggleSpreadRoutes ? '附带比例尺与走廊图例' : '附带比例尺'}</span>
+                  <span>附带比例尺</span>
                 </Label>
               </div>
             </PopoverContent>

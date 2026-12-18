@@ -18,8 +18,7 @@ import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-ste
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton } from '@/components/ui/workbench-shell';
-import { ROUTE_COLORS as routeColors } from '@/domain/palette';
-import { FLOW_CORRIDOR_THRESHOLD } from '@/features/map/pathOverlay';
+import { pathColor } from '@/features/map/matchedPath';
 import { useRailInspection } from '@/features/map/useRailInspection';
 import { cn } from '@/lib/utils';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
@@ -74,11 +73,10 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
             const current = tableInspection.currentKey === routeId;
             const retainedRow = tableInspection.source === 'table' ? tableInspection.rows.find(row => row.item.route_id === routeId && row.retained) : undefined;
             const highlighted = inspection.flashingKey === routeId;
-            const slotColor = routeColors[entry.slot % routeColors.length];
+            const color = pathColor(entry.geometry.route.movement);
             const route = entry.geometry.route;
             const activeComparisonCount = comparisonRouteId === routeId ? comparisonCount : 0;
-            const denseMode = sortedRoutes.length >= FLOW_CORRIDOR_THRESHOLD;
-            const useNeutralBadge = denseMode && !current;
+            const useNeutralBadge = !current;
             return (
               <div
                 key={routeId}
@@ -107,7 +105,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                     style={
                       useNeutralBadge
                         ? undefined
-                        : { borderColor: slotColor, color: slotColor }
+                        : { borderColor: color, color }
                     }
                   >
                     {entry.slot + 1}

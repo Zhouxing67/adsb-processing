@@ -11,17 +11,6 @@ export const FLIGHT_COLORS = [
   '#806538',
 ] as const;
 
-export const ROUTE_COLORS = [
-  '#1d5fa7',
-  '#147a6e',
-  '#4c5f8f',
-  '#b86429',
-  '#2d7a53',
-  '#2c7896',
-  '#a64949',
-  '#63568a',
-] as const;
-
 export const MOVEMENT_LABELS: Record<string, string> = {
   arrival: '进港',
   departure: '离港',

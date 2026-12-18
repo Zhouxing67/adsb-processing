@@ -38,15 +38,15 @@ test('source order, traffic hit targets, overlay halos and dashes follow the int
   for (const sourceEdgesInteractive of [true, false]) {
     const scene = normalizeMapSceneInput({ ...view, sourceEdgesInteractive });
     const snapshot = prepareSnapshot(scene, headlessStyle);
-    const batches = snapshot.atZoom(15).batches;
+    const batches = snapshot.batches;
     const ids = batches.map(b => b.id);
     assert.equal(ids.indexOf('airport-source-edges') > ids.indexOf('airport-taxiways'), sourceEdgesInteractive);
-    const hit = batches.find(b => b.id === 'traffic-routes-dashed-hit').render(inspect);
-    assert.ok(hit.pickable && hit.hitOnly);
-    assert.equal(snapshot.atZoom(16).batches[0], batches[0]);
+    const hit = batches.find(b => b.id === 'traffic-match-paths').render(inspect);
+    assert.ok(hit.pickable && hit.data.every(d => d.kind === 'route'));
+    assert.ok(ids.includes('traffic-match-endpoints'));
     const { svg } = buildAirportMapSvg(scene);
     assert.equal(svg.indexOf('layer-source-edges') > svg.indexOf('layer-taxiways'), sourceEdgesInteractive);
-    assert.ok(svg.indexOf('layer-highlights') > svg.indexOf('layer-routes'));
+    assert.ok(svg.indexOf('layer-highlights') > svg.indexOf('layer-matched-paths'));
     assert.doesNotMatch(svg, /stroke="#000000"/);
     const highlights = svg.split('id="layer-highlights"')[1];
     assert.match(highlights, /stroke="#ffffff"[^>]*stroke-width="10\.50"/);

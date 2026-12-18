@@ -41,14 +41,11 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
   }
 
   const { width, height, meanLat, scale, zoom, toSvg } = viewport;
-  const scene = snapshot.atZoom(zoom);
-  const layers = renderSvgBatches(scene.batches, toSvg);
-  if (scene.stands.length) layers.push(renderSvgStands(scene.stands, style, zoom, toSvg));
-  let defs = '';
+  const layers = renderSvgBatches(snapshot.batches, toSvg);
+  if (snapshot.stands.length) layers.push(renderSvgStands(snapshot.stands, style, zoom, toSvg));
   let finalHeight = height;
   if (input.includeAnnotations) {
-    const annotations = exportAnnotations(width, height, meanLat, scale, scene);
-    defs = annotations.defs;
+    const annotations = exportAnnotations(width, height, meanLat, scale);
     finalHeight = annotations.totalHeight;
     if (annotations.layer) layers.push(annotations.layer);
   }
@@ -56,7 +53,6 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
   const svg = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${finalHeight}" viewBox="0 0 ${width} ${finalHeight}">`,
-    defs,
     `<rect width="${width}" height="${finalHeight}" fill="#ffffff"/>`,
     ...layers,
     `</svg>`,
@@ -90,10 +86,7 @@ export function buildExportFilename(
   if (input.comparisonTrajectories.size > 0) {
     scene = `compare-${input.comparisonTrajectories.size}`;
   } else if (visibleRouteCount > 0) {
-    scene =
-      input.spreadRoutes && visibleRouteCount >= 6
-        ? `routes-corridor-${visibleRouteCount}`
-        : `routes-${visibleRouteCount}`;
+    scene = `routes-${visibleRouteCount}`;
   } else if (visibleFlightCount > 0) {
     scene = `flights-${visibleFlightCount}`;
   } else if (input.visibility.sourceEdges && input.sourceEdges?.features.length) {

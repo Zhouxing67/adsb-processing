@@ -5,8 +5,6 @@ import { propertyPatch } from '../src/domain/properties.ts';
 import { resolveEffectiveStands } from '../src/domain/features.ts';
 import {
   canonicalSegmentKey,
-  computeOffsetMiterJoin,
-  offsetPolylineSegment,
   segmentScreenAngleDegrees,
 } from '../src/domain/geometry.ts';
 
@@ -27,24 +25,6 @@ test('canonicalSegmentKey normalizes forward and reverse segment orientation', (
  assert.equal(canonicalSegmentKey(fwd).key, canonicalSegmentKey(rev).key);
  assert.equal(canonicalSegmentKey(fwd).reversed, false);
  assert.equal(canonicalSegmentKey(rev).reversed, true);
-});
-
-test('continuous miter join flows smoothly across turns and pins U-turn reversals to the turnaround node', () => {
-  const p0 = [116.5, 40.0];
-  const p1 = [116.501, 40.0];
-  const p2 = [116.501, 40.001];
-
-  const corner = computeOffsetMiterJoin(p0, p1, p2, 5, 5);
-  assert.ok(corner !== null);
-  assert.ok(corner[0] < p1[0]);
-  assert.ok(corner[1] > p1[1]);
-
-  const joinedSeg = offsetPolylineSegment([p0, p1], { offsetMeters: 5, startPoint: [116.5, 40.000045], endPoint: corner });
-  assert.equal(joinedSeg.length, 2);
-  assert.deepEqual(joinedSeg[1], corner);
-
-  const reversal = computeOffsetMiterJoin(p0, p1, p0, -5, 5);
-  assert.equal(reversal, null);
 });
 
 test('resolveEffectiveStands unions selected stands and clusters and guards empty clusters', () => {

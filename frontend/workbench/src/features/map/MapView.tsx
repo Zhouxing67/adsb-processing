@@ -50,7 +50,6 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const layersRef = useRef<Layer[]>([]);
   const boxSelectDraggingRef = useRef(false);
 
-  const [deckZoom, setDeckZoom] = useState(cameraRef.current.zoom);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoveredTraffic, setHoveredTraffic] = useState<{ kind: 'route' | 'flight'; key: string } | null>(null);
   const [clickedTraffic, setClickedTraffic] = useState<{ kind: 'route' | 'flight'; key: string } | null>(null);
@@ -88,7 +87,7 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   }, [props.observation, flights]);
   const renderObservationLabels = useObservationLabelRenderer(observation.points, observation.selectedId, hoveredId, observation.showNumbers);
   const { allLayers, stands, traffic } = useAirportMapLayers(input, props, observation, {
-    hoveredId, deckZoom, hoveredTarget: hoveredTraffic ?? props.railHoveredTarget ?? null, clickedTarget: clickedTraffic,
+    hoveredId, hoveredTarget: hoveredTraffic ?? props.railHoveredTarget ?? null, clickedTarget: clickedTraffic,
   });
   const renderStandLabels = useStandLabelRenderer({
     labels: stands,
@@ -110,8 +109,6 @@ export const MapView = memo(function MapView(props: MapViewProps) {
       container.dataset.zoom = next.zoom.toFixed(2);
       container.dataset.camera = JSON.stringify(next);
     }
-    const quantized = Math.round(next.zoom * 2) / 2;
-    setDeckZoom(current => (current === quantized ? current : quantized));
     const deck = deckRef.current;
     if (deck) {
       deck.setProps({ viewState: next });

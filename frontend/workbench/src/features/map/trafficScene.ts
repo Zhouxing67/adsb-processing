@@ -3,8 +3,8 @@ import type { SceneStyle } from './sceneStyle';
 import type { RgbaColor } from '@/domain/palette';
 import type {
   buildComparisonTrafficData,
-  flightPresentation,
-  routePresentation,
+  trajectoryPresentation,
+  pathPresentation,
   buildTrafficHighlightData,
   ComparisonPathDatum,
   ComparisonPointDatum,
@@ -59,92 +59,26 @@ export function splitTrajectories(data: DeckPathDatum[]) {
 }
 
 export function buildTrafficScene(
-  route: ReturnType<typeof routePresentation>,
-  flight: ReturnType<typeof flightPresentation>,
+  paths: ReturnType<typeof pathPresentation>,
+  flight: ReturnType<typeof trajectoryPresentation>,
   comparison: ReturnType<typeof buildComparisonTrafficData>,
   labelStyle: SceneStyle,
   highlight: ReturnType<typeof buildTrafficHighlightData> = { highlightData: [], highlightArrows: [], highlightPoints: [] },
   trajectories = splitTrajectories(flight.flightTrajData),
 ) {
-  const { routeAllData, routeSolidData, routeDashedData, routeArrows, useRouteCorridor } = route;
-  const { flightTrajData, flightPathData, flightDotData, flightOriginData, flightArrows, bundle } = flight;
+  const { data, arrows, bundle } = paths;
+  const { flightTrajData, flightDotData, flightOriginData } = flight;
   const { comparisonPaths, comparisonDots, comparisonOrigins } = comparison;
   const { highlightData, highlightPoints, highlightArrows } = highlight;
   const { dashedTraj, solidTraj } = trajectories;
   const result: SceneBatch[] = [];
-  if (routeAllData.length > 0) {
-    const dimRouteContext = useRouteCorridor && highlightData.length > 0;
-    if (!useRouteCorridor) {
-      result.push(
-        pathBatch<DeckPathDatum>({
-          id: 'traffic-routes-halo',
-          data: routeAllData,
-          getPath: d => d.path,
-          getColor: d => [255, 255, 255, d.haloAlpha],
-          getWidth: d => d.haloWidth,
-          widthMinPixels: 3.5,
-          widthMaxPixels: 10.5,
-          pickable: false,
-        }),
-      );
-    }
-    if (routeSolidData.length > 0) {
-      result.push(
-        pathBatch<DeckPathDatum>({
-          id: 'traffic-routes-solid',
-          data: routeSolidData,
-          opacity: dimRouteContext ? 0.28 : 1,
-          getPath: d => d.path,
-          getColor: d => d.color,
-          getWidth: d => d.width,
-          widthMinPixels: 1.5,
-          widthMaxPixels: useRouteCorridor ? 4 : 8,
-          pickable: true,
-        }),
-      );
-    }
-    if (routeDashedData.length > 0) {
-      result.push(
-        pathBatch<DeckPathDatum>({
-          id: 'traffic-routes-dashed-hit',
-          hitOnly: true,
-          data: routeDashedData,
-          getPath: d => d.path,
-          getColor: [0, 0, 0, 1],
-          getWidth: d => Math.max(d.width + 4, 8),
-          pickable: true,
-        }),
-        pathBatch<DeckPathDatum>({
-          id: 'traffic-routes-dashed',
-          data: routeDashedData,
-          getPath: d => d.path,
-          getColor: d => d.color,
-          getWidth: d => d.width,
-          getDashUnits: dashUnits,
-          widthMinPixels: 1.5,
-          widthMaxPixels: 8,
-          pickable: true,
-        }),
-      );
-    }
-  }
-
-  result.push(
-    ...buildArrowIconLayers(
-      'traffic-route-arrows',
-      routeArrows,
-      useRouteCorridor ? 7.5 : 10,
-      !useRouteCorridor,
-    ),
-  );
-
-  if (flightPathData.length > 0) {
-    const dimFlightContext = bundle && highlightData.length > 0;
+  if (data.length > 0) {
+    const dimPaths = bundle && highlightData.length > 0;
     if (!bundle) {
       result.push(
         pathBatch<DeckPathDatum>({
-          id: 'traffic-flight-paths-halo',
-          data: flightPathData,
+          id: 'traffic-match-paths-halo',
+          data,
           getPath: d => d.path,
           getColor: d => [255, 255, 255, d.haloAlpha],
           getWidth: d => d.haloWidth,
@@ -156,9 +90,9 @@ export function buildTrafficScene(
     }
     result.push(
       pathBatch<DeckPathDatum>({
-        id: 'traffic-flight-paths',
-        data: flight.flightStrokes,
-        opacity: dimFlightContext ? 0.28 : 1,
+        id: 'traffic-match-paths',
+        data: paths.strokes,
+        opacity: dimPaths ? 0.28 : 1,
         getPath: d => d.path,
         getColor: d => d.color,
         getWidth: d => d.width,
@@ -225,17 +159,11 @@ export function buildTrafficScene(
     );
   }
 
-  result.push(
-    ...buildArrowIconLayers(
-      'traffic-flight-arrows',
-      flightArrows,
-      20,
-    ),
-  );
+  result.push(...buildArrowIconLayers('traffic-match-arrows', arrows, 20));
 
-  if (!bundle && flightPathData.length) {
-    const start = flightPathData[0];
-    const end = flightPathData[flightPathData.length - 1];
+  if (!bundle && data.length) {
+    const start = data[0];
+    const end = data[data.length - 1];
     result.push(
       circleBatch<DeckPathDatum & { position: [number, number] }>({
         id: 'traffic-match-endpoints',

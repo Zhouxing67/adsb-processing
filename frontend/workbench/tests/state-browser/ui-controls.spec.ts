@@ -57,7 +57,7 @@ test('map floating surface uses shared elevation and keeps toggle and export act
   await toolbar.getByRole('button', { name: '锁定定位缩放', exact: true }).click();
   const locked = toolbar.getByRole('button', { name: '解除定位缩放锁', exact: true });
   await expect(locked).toHaveAttribute('aria-pressed', 'true');
-  const spread = toolbar.getByRole('button', { name: '共边分束与聚合', exact: true });
+  const spread = toolbar.getByRole('button', { name: '共边分束', exact: true });
   await spread.click();
   await expect(spread).toHaveAttribute('aria-pressed', 'false');
   await toolbar.getByRole('button', { name: '导出图片', exact: true }).click();

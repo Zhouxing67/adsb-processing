@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Toggle } from '@/components/ui/toggle';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton } from '@/components/ui/workbench-shell';
+import { pathColor } from '@/features/map/matchedPath';
 import { FLIGHT_COLORS as colors } from '@/domain/palette';
 import { cn } from '@/lib/utils';
 import { standAssignActions } from '@/state/flights/useStandAssignStore';
@@ -32,7 +33,6 @@ interface MapFlightRailItemProps {
   isIssue: boolean;
   togglingIssue: boolean;
   loadingDetail: boolean;
-  denseMode: boolean;
   standAssignActive: boolean;
   queuedForStand: boolean;
   standOptions: string[];
@@ -55,7 +55,6 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
   isIssue,
   togglingIssue,
   loadingDetail,
-  denseMode,
   standAssignActive,
   queuedForStand,
   standOptions,
@@ -67,7 +66,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
   onToggleIssue,
   onOpenDetail,
 }: MapFlightRailItemProps) {
-  const slotColor = colors[entry.slot % colors.length];
+  const slotColor = entry.trajectoryVisible ? colors[entry.slot % colors.length] : pathColor(flightKey.split(':', 1)[0]);
   const hasPath = Boolean(entry.geometry.path);
   const match = entry.geometry.match;
   const matchLabel = matchActionLabel(match.status);
@@ -80,7 +79,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
       ? rawSuffix.slice(-6)
       : rawSuffix;
 
-  const useNeutralBadge = denseMode && !current;
+  const useNeutralBadge = !entry.trajectoryVisible && !current;
 
   return (
     <div

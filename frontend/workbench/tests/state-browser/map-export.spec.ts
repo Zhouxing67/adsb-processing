@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
-test('SVG and double-resolution PNG download the same aggregated scene', async ({ page }) => {
+test('SVG and double-resolution PNG download the same fiber scene', async ({ page }) => {
   await page.goto('/tests/state-browser/harness.html');
   const download = async (format: string) => {
     const pending = page.waitForEvent('download');
@@ -20,7 +20,7 @@ test('SVG and double-resolution PNG download the same aggregated scene', async (
     return readFile(await file.path());
   };
   const svg = (await download('svg')).toString();
-  expect(svg.match(/<polyline /g)).toHaveLength(1);
+  expect(svg.match(/<polyline /g)).toHaveLength(6);
   const dimensions = svg.match(/width="(\d+)" height="(\d+)"/)!;
   const png = await download('png');
   expect(png.toString('ascii', 1, 4)).toBe('PNG');
@@ -28,7 +28,7 @@ test('SVG and double-resolution PNG download the same aggregated scene', async (
   expect(png.readUInt32BE(20)).toBe(Number(dimensions[2]) * 2);
 });
 
-test('corridor export includes optional scale bar, colorbar legend, and semantic filename', async ({ page }) => {
+test('route export includes the optional scale and keeps all fibers', async ({ page }) => {
   await page.goto('/tests/state-browser/harness.html');
   const pending = page.waitForEvent('download');
   await page.evaluate(async () => {
@@ -49,9 +49,9 @@ test('corridor export includes optional scale bar, colorbar legend, and semantic
     }, 'svg');
   });
   const file = await pending;
-  expect(file.suggestedFilename()).toMatch(/^ZBAA-routes-corridor-8-\d{8}-\d{6}\.svg$/);
+  expect(file.suggestedFilename()).toMatch(/^ZBAA-routes-8-\d{8}-\d{6}\.svg$/);
   const svg = (await readFile(await file.path())).toString();
   expect(svg).toContain('id="annotation-scale-bar"');
-  expect(svg).toContain('id="annotation-corridor-legend"');
-  expect(svg).toContain('linearGradient id="corridor-heatmap"');
+  expect(svg).not.toContain('corridor');
+  expect(svg.match(/<polyline /g)).toHaveLength(8);
 });

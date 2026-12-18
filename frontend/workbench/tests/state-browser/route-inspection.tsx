@@ -53,7 +53,7 @@ function Content({ layout }: { layout: string }) {
   const workspaceProjection = useWorkspaceMapProjection();
   const categoryProjection = { ...workspaceProjection, comparisons: workspaceProjection.comparisonTrajectories };
   const deck = useDeckTrafficLayers({ flights: categoryProjection.flights, routes: categoryProjection.routes,
-    comparisonTrajectories: categoryProjection.comparisons, spreadRoutes: false, deckZoom: 16,
+    comparisonTrajectories: categoryProjection.comparisons, spreadRoutes: false,
     hoveredTarget: null, clickedTarget: null });
   const selectedComparisonKey = useRouteInspectionStore(store => store.selectedComparisonKey);
   const current = useRouteTableInspectionStore(store => store.currentKey);

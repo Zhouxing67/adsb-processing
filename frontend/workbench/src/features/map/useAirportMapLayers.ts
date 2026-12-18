@@ -16,7 +16,6 @@ interface Interaction {
   hoveredId: string | null;
   hoveredTarget: TrafficTargetRef | null;
   clickedTarget: TrafficTargetRef | null;
-  deckZoom: number;
 }
 
 export function useAirportMapLayers(input: MapSceneInput, props: MapViewProps, observation: MapObservationData,

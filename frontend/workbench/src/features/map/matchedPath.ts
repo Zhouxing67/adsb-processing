@@ -1,39 +1,94 @@
-import type { MapFlightEntry } from '@/api/types';
+import { hexToRgba, type RgbaColor } from '@/domain/palette';
 import { flattenPathCoordinates } from '@/domain/edgeGeometryIndex';
 import { canonicalSegmentKey, segmentScreenAngleDegrees } from '@/domain/geometry';
-import type { RgbaColor } from '@/domain/palette';
 
 type Point = [number, number];
 const LAT = 111320;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-// Count flights, not traversals. Work on connected runs so no synthetic link spans a gap.
-export function collectMatches(flights: Map<string, MapFlightEntry>, spread: boolean) {
-  const paths = new Map<string, Point[][]>();
-  const counts = new Map<string, number>();
-  for (const [key, entry] of flights) {
-    if (!entry.pathVisible) continue;
-    const lines = flattenPathCoordinates(entry.geometry.path).filter(line =>
-      line.some(p => p[0] !== line[0][0] || p[1] !== line[0][1]));
-    if (lines.length) paths.set(key, lines);
-  }
-  if (spread && paths.size > 1) {
-    for (const lines of paths.values()) {
-      const seen = new Set<string>();
-      for (const line of lines) {
-        for (let i = 1; i < line.length; i++) seen.add(canonicalSegmentKey([line[i - 1], line[i]]).key);
-      }
-      for (const id of seen) counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
-  }
-  return { paths, counts };
+export interface PathInput<T> {
+  id: string;
+  movement: string;
+  geometry: Parameters<typeof flattenPathCoordinates>[0];
+  pick: T;
 }
 
-// Use the flight key, independent of table sorting or the current selection.
-export function fiberLane(key: string) {
+export function pathColor(movement: string) {
+  return movement === 'arrival' ? '#cd5c29' : '#007975';
+}
+
+// The ID is stable across table sorting and unique across both sources.
+function fiberLane(key: string) {
   let hash = 0;
   for (let i = 0; i < key.length; i++) hash = Math.imul(hash, 31) + key.charCodeAt(i);
   return Math.imul(hash, 0x9e3779b9) / 2147483648;
+}
+
+// Count each path once per undirected segment, even when it traverses it twice.
+function segmentCounts(paths: { lines: Point[][] }[]) {
+  const counts = new Map<string, number>();
+  for (const { lines } of paths) {
+    const seen = new Set<string>();
+    for (const line of lines) {
+      for (let i = 1; i < line.length; i++) seen.add(canonicalSegmentKey([line[i - 1], line[i]]).key);
+    }
+    for (const id of seen) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+interface PathStyle {
+  path: Point[];
+  matched: true;
+  color: RgbaColor;
+  width: number;
+  haloWidth: number;
+  haloAlpha: number;
+  dash: null;
+}
+
+export function buildPathPresentation<T extends object>(inputs: PathInput<T>[], spread: boolean) {
+  const paths = [];
+  for (const input of inputs) {
+    const lines = flattenPathCoordinates(input.geometry).filter(line =>
+      line.some(p => p[0] !== line[0][0] || p[1] !== line[0][1]));
+    if (lines.length) paths.push({ input, lines });
+  }
+  const bundle = paths.length > 1;
+  const counts = spread && bundle ? segmentCounts(paths) : new Map<string, number>();
+  const data: (T & PathStyle)[] = [];
+  const byId = new Map<string, (T & PathStyle)[]>();
+  for (const { input, lines } of paths) {
+    const color = hexToRgba(pathColor(input.movement), bundle ? 130 : 255);
+    const lane = fiberLane(input.id);
+    const bucket: (T & PathStyle)[] = [];
+    for (const line of lines) {
+      const item: T & PathStyle = {
+        ...input.pick, matched: true, color, dash: null,
+        path: matchedLine(line, counts, lane, !bundle),
+        haloAlpha: bundle ? 0 : 245, width: bundle ? 1.46 : 3.72, haloWidth: bundle ? 0 : 7.5,
+      };
+      data.push(item);
+      bucket.push(item);
+    }
+    byId.set(input.id, bucket);
+  }
+  return { bundle, data, byId, strokes: bundle ? data : data.flatMap(taperEnds),
+    arrows: bundle ? [] : data.flatMap(directionMarks) };
+}
+
+// The single shared halo stays continuous under the short tapered strokes.
+function taperEnds<T extends PathStyle>(item: T) {
+  const { path, width } = item;
+  const steps = Math.floor((path.length - 1) / 24);
+  if (!steps) return [item];
+  const strokes = [{ ...item, path: path.slice(steps, path.length - steps) }];
+  for (let i = 0; i < steps; i++) {
+    const w = width * (0.45 + 0.55 * (i + 0.5) / steps);
+    strokes.push({ ...item, width: w, path: path.slice(i, i + 2) },
+      { ...item, width: w, path: path.slice(path.length - i - 2, path.length - i) });
+  }
+  return strokes;
 }
 
 function distances(line: Point[]) {
@@ -47,7 +102,7 @@ function distances(line: Point[]) {
 
 // Fixed metre units keep both renderers on the same curve without retessellating on zoom.
 // Sample by distance so a dense cluster of graph vertices cannot pull the curve sideways.
-export function matchedLine(line: Point[], counts: Map<string, number>, lane: number, single: boolean) {
+function matchedLine(line: Point[], counts: Map<string, number>, lane: number, single: boolean) {
   const { d, lng, length } = distances(line);
   if (!Number.isFinite(length) || !length) return line;
   const n = Math.max(4, Math.min(8192, Math.ceil(length / (single ? 6 : 24))));
@@ -92,7 +147,7 @@ export function matchedLine(line: Point[], counts: Map<string, number>, lane: nu
       px += (x[i - k] + x[i + k] - 2 * x[i]) * weight;
       py += (y[i - k] + y[i + k] - 2 * y[i]) * weight;
     }
-    path.push([(px - dy / norm * offset)/lng, (py + dx / norm * offset)/LAT]);
+    path.push([(px - dy / norm * offset) / lng, (py + dx / norm * offset) / LAT]);
   }
   path.push(line[line.length - 1]);
   // Smooth the displaced curve as well as the centerline at splits and merges.
@@ -104,6 +159,35 @@ export function matchedLine(line: Point[], counts: Map<string, number>, lane: nu
       previous = current;
     }
   }
+  return single ? path : compactFiber(path, lng);
+}
+
+// A straight run needs only its endpoints. For each axis intersect the slopes
+// allowed by previous samples. Every omitted point stays within 0.35 m per axis
+// of its interpolated position. Keep the full sampling for single-line tapering.
+function compactFiber(path: Point[], lng: number) {
+  const toleranceX = 0.35 / lng, toleranceY = 0.35 / LAT;
+  let anchor = 0, write = 1;
+  let minX = -Infinity, maxX = Infinity, minY = -Infinity, maxY = Infinity;
+  for (let i = 1; i < path.length; i++) {
+    const steps = i - anchor;
+    const dx = (path[i][0] - path[anchor][0]) / steps;
+    const dy = (path[i][1] - path[anchor][1]) / steps;
+    if (dx < minX || dx > maxX || dy < minY || dy > maxY) {
+      anchor = i - 1;
+      path[write++] = path[anchor];
+      minX = minY = -Infinity;
+      maxX = maxY = Infinity;
+      i--;
+      continue;
+    }
+    minX = Math.max(minX, dx - toleranceX / steps);
+    maxX = Math.min(maxX, dx + toleranceX / steps);
+    minY = Math.max(minY, dy - toleranceY / steps);
+    maxY = Math.min(maxY, dy + toleranceY / steps);
+  }
+  path[write++] = path[path.length - 1];
+  path.length = write;
   return path;
 }
 

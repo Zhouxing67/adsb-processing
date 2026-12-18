@@ -23,8 +23,10 @@ const groupIds: Record<string, string> = {
 function groupId(id: string) {
   if (id.startsWith('preview-')) return 'highlights';
   if (id.startsWith('traffic-comparison')) return 'comparisons';
+  if (id.startsWith('traffic-flight-origin')) return 'flight-origins';
   if (id.startsWith('traffic-flight')) return 'flights';
-  if (id.startsWith('traffic-route')) return 'routes';
+  if (id.startsWith('traffic-match-paths')) return 'matched-paths';
+  if (id.startsWith('traffic-match')) return 'matched-markers';
   return groupIds[id] ?? id.replace(/^airport-/, '');
 }
 

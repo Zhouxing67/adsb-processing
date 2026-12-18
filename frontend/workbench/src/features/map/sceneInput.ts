@@ -72,11 +72,6 @@ export function showStands(visibility: MapVisibility) {
   return visibility.parking && visibility.standLabels;
 }
 
-export function trafficZoom(deckZoom: number) {
-  // Deck uses a 512 px world at zoom 0. Traffic offsets use 256 px tiles.
-  return deckZoom + 1;
-}
-
 interface SceneGroups<T> {
   sources: T[];
   edges: T[];
