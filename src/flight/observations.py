@@ -231,6 +231,8 @@ class FlightObservationRepository:
         self,
         movement: str,
         identifier: str,
+        *,
+        raw: bool = False,
     ) -> tuple[list[str], dict[str, Any], dict[str, list[Any]], list[dict[str, Any]], int]:
         with self._database.session() as session:
             flight_row = session.scalar(
@@ -245,14 +247,18 @@ class FlightObservationRepository:
             fields = _flight_base_fields(flight_row)
             fields["source_month"] = flight_row.source_month
 
-            obs_rows = session.execute(
-                select(*_FULL_OBS_COLUMNS)
-                .where(_OBS.flight_pk == flight_row.flight_pk, ~_OBS.deleted)
-                .order_by(_OBS.rk, _OBS.ts, _OBS.observation_id)
-            ).mappings()
-            observations = [
+            query = select(*_FULL_OBS_COLUMNS, _OBS.deleted).where(
+                _OBS.flight_pk == flight_row.flight_pk
+            )
+            if raw:
+                query = query.order_by(_OBS.ts, _OBS.observation_id)
+            else:
+                query = query.where(~_OBS.deleted).order_by(_OBS.rk, _OBS.ts, _OBS.observation_id)
+            obs_rows = session.execute(query).mappings()
+            observations: list[dict[str, Any]] = [
                 {
                     "observation_id": str(row["observation_id"]),
+                    "deleted": row["deleted"],
                     "timestamp": (
                         row["ts"].astimezone(timezone.utc) if row["ts"] is not None else None
                     ),
@@ -266,12 +272,21 @@ class FlightObservationRepository:
                 }
                 for row in obs_rows
             ]
+            if not raw:
+                # Equal coordinates share rk. Within a group the earliest ts/id represents it.
+                groups: dict[LonLat, dict[str, Any]] = {}
+                for record in observations:
+                    coord: LonLat = (record["longitude"], record["latitude"])
+                    representative = groups.setdefault(coord, record)
+                    representative["record_count"] = representative.get("record_count", 0) + 1
+                observations = list(groups.values())
             return (
-                list(OBSERVATION_COLUMNS),
+                ["deleted", *OBSERVATION_COLUMNS]
+                if raw else [*OBSERVATION_COLUMNS, "record_count"],
                 fields,
                 _active_conflicts(flight_row),
                 observations,
-                flight_row.point_count,
+                len(observations),
             )
 
     def edit(

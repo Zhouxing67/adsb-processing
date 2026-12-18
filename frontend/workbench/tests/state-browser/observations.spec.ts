@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-async function observations(page: Page, withConflicts = false) {
+async function observations(page: Page, withConflicts = false, withMap = false) {
   let ids = ['1', '2', '3', '4'];
   const writes: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
   await page.route('**/api/state', route => route.fulfill({ json: { flight_mode: true, graph_id: 'graph', revision: 1 } }));
@@ -11,11 +11,21 @@ async function observations(page: Page, withConflicts = false) {
     match: { status: 'unmatched' },
   } }));
   await page.route('**/api/flights/B?**', route => {
+    if (new URL(route.request().url()).searchParams.get('all_fields') === 'true') {
+      const original = ['1', '2', '3', '4', '5', '6'];
+      return route.fulfill({ json: {
+        summary: { flight_key: 'B', flight_id: 'B' }, all_fields: true, observation_total: original.length,
+        observations: original.map(id => ({ observation_id: id, longitude: id === '5' ? 1 : Number(id),
+          latitude: 40, deleted: id === '6', source_month: '2024-06' })),
+        observation_columns: ['record_index', 'deleted', 'longitude', 'latitude', 'source_month'],
+        match: { status: 'unmatched' },
+      } });
+    }
     return route.fulfill({ json: {
       summary: { flight_key: 'B', flight_id: 'B', flight_number: 'B' }, all_fields: false,
       observation_total: ids.length,
-      observations: ids.map((id, i) => ({ observation_id: id, record_index: i + 1, longitude: Number(id), latitude: 40 })),
-      observation_columns: ['record_index', 'longitude', 'latitude'], match: { status: 'unmatched', diagnostics: withConflicts ? { phase1_result: 'label_conflict', conflicts: ['stand', 'runway'], decoded_od: { stand: '001', runways: ['01'] }, reported_stand: '002', reported_runway: '02' } : null },
+      observations: ids.map((id, i) => ({ observation_id: id, record_index: i + 1, record_count: id === '1' ? 2 : 1, longitude: Number(id), latitude: 40 })),
+      observation_columns: ['record_index', 'record_count', 'longitude', 'latitude'], match: { status: 'unmatched', diagnostics: withConflicts ? { phase1_result: 'label_conflict', conflicts: ['stand', 'runway'], decoded_od: { stand: '001', runways: ['01'] }, reported_stand: '002', reported_runway: '02' } : null },
     } });
   });
   await page.route('**/api/flights/B/observations/**', async route => {
@@ -28,7 +38,7 @@ async function observations(page: Page, withConflicts = false) {
     if (body) ids.splice(ids.indexOf(body.anchor_id) + Number(body.placement === 'after'), 0, id);
     return route.fulfill({ status: 204 });
   });
-  await page.goto('/tests/state-browser/harness.html');
+  await page.goto('/tests/state-browser/harness.html' + (withMap ? '?observation-map' : ''));
   await page.getByRole('button', { name: 'open B' }).click();
   const table = page.getByRole('region', { name: '观测记录', exact: true });
   await expect(table.locator('tbody tr')).toHaveCount(4);
@@ -155,5 +165,40 @@ test('observation diagnostics use the shared supplementary status labels without
     await expect(badge).toHaveCSS('color', 'rgb(200, 100, 40)');
     await expect(badge.locator('[aria-hidden="true"]')).toHaveCount(0);
   }
+  expect(ui.writes).toHaveLength(0);
+});
+
+test('raw history is read-only and returns to the effective coordinate representative', async ({ page }) => {
+  const ui = await observations(page, false, true);
+  const points = page.getByTestId('map-points').getByRole('button');
+  await expect(points).toHaveCount(4);
+  const toggle = page.getByRole('button', { name: '原始观测记录' });
+  await expect(ui.table.getByText('记录数')).toBeVisible();
+  await expect(ui.table.locator('tbody tr').first().locator('td').nth(1)).toHaveText('2');
+  await ui.table.locator('[data-observation-id="1"]').click();
+  await preview(page, 2);
+  await expect(toggle).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await toggle.click();
+  await expect(ui.table.locator('tbody tr')).toHaveCount(6);
+  await expect(ui.table.getByText('已删除')).toBeVisible();
+  await expect(ui.table.getByText('来源月份')).toBeVisible();
+  await expect(ui.table.getByText('操作')).toHaveCount(0);
+  await expect(ui.table.getByRole('button')).toHaveCount(0);
+  await expect(points).toHaveCount(6);
+  await points.nth(4).click();
+  await expect(ui.table.locator('[data-current=true]')).toHaveAttribute('data-observation-id', '5');
+  await expect(page.getByRole('spinbutton')).toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await expect(ui.table.locator('[data-current=true]')).toHaveAttribute('data-observation-id', '6');
+  await expect(points.last()).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ArrowUp');
+  await page.getByRole('button', { name: '有效观测记录' }).click();
+  await expect(points).toHaveCount(4);
+  await expect(points.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(ui.table.locator('[data-current=true]')).toHaveAttribute('data-observation-id', '1');
+  await expect(page.getByRole('spinbutton')).toHaveValue('1');
   expect(ui.writes).toHaveLength(0);
 });

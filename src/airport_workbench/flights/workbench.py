@@ -143,6 +143,7 @@ class FlightWorkbench:
     """Expose SQL-backed flight catalogue and matching actions to the workbench API."""
 
     _DEFAULT_OBSERVATION_COLUMNS: tuple[str, ...] = (
+        "record_count",
         "timestamp",
         "longitude",
         "latitude",
@@ -513,6 +514,7 @@ class FlightWorkbench:
             self.flight_database.observations.detail(
                 item.movement,
                 item.flight_id,
+                raw=all_fields,
             )
         )
         fields = {name: to_json_value(value) for name, value in fields.items()}

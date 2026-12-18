@@ -3215,6 +3215,7 @@ export interface operations {
     flight_detail_api_flights__flight_key__get: {
         parameters: {
             query?: {
+                /** @description Return all original rows including soft deletions in timestamp order. By default return one active row per coordinate in rk order with record_count. */
                 all_fields?: boolean;
             };
             header?: never;

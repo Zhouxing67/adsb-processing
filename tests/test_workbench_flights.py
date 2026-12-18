@@ -1179,24 +1179,33 @@ def test_observation_logical_point_groups_move_and_delete_together() -> None:
         item.observations[idx].latitude = coord_a[1]
     workbench = FlightWorkbench(SmallGraph(), [item])
     key = _all_keys(workbench)[0]
-    initial = workbench.detail(key)["observations"]
-    # Point 4 (originally after point 3 in timestamp) is grouped with coordinate A by shared rk.
-    assert [(row["longitude"], row["latitude"]) for row in initial[:4]] == [coord_a] * 4
-    ids = [row["observation_id"] for row in initial]
-    original_ts = {row["observation_id"]: row["timestamp"] for row in initial}
+    raw = workbench.detail(key, all_fields=True)
+    ids = [row["observation_id"] for row in raw["observations"]]
+    assert raw["observation_total"] == 6
+    initial = workbench.detail(key)
+    assert initial["observation_total"] == 3
+    assert [row["record_count"] for row in initial["observations"]] == [4, 1, 1]
+    assert [row["observation_id"] for row in initial["observations"]] == [ids[0], ids[3], ids[5]]
+    assert initial["observations"][0]["timestamp"] == raw["observations"][0]["timestamp"]
 
-    # Moving any point in coordinate A moves all 4 rows together without editing ts.
+    # Moving a non-representative member moves its entire group, preserving the raw timeline.
     workbench.edit_observation(key, int(ids[1]), anchor_id=int(ids[5]), placement="after")
     moved = workbench.detail(key)["observations"]
-    assert [row["observation_id"] for row in moved] == [ids[4], ids[5], *ids[:4]]
-    assert {row["observation_id"]: row["timestamp"] for row in moved} == original_ts
+    assert [row["observation_id"] for row in moved] == [ids[3], ids[5], ids[0]]
+    assert moved[2]["record_count"] == 4
+    assert workbench.detail(key, all_fields=True)["observations"] == raw["observations"]
 
-    # Deleting any point in coordinate A soft-deletes the entire logical point group.
     workbench.edit_observation(key, int(ids[2]))
     detail = workbench.detail(key)
     assert detail["observation_total"] == 2
     assert detail["summary"]["effective_point_count"] == 2
-    assert [row["observation_id"] for row in detail["observations"]] == [ids[4], ids[5]]
+    assert [row["observation_id"] for row in detail["observations"]] == [ids[3], ids[5]]
+    history = workbench.detail(key, all_fields=True)
+    assert history["observation_total"] == 6
+    assert [row["deleted"] for row in history["observations"]] == [
+        True, True, True, False, True, False,
+    ]
+    assert [row["observation_id"] for row in history["observations"]] == ids
     workbench.close()
 
 

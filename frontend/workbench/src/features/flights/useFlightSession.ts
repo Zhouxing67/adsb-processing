@@ -25,7 +25,7 @@ export function useFlightSession() {
   useKeyboardShortcuts([shortcut('observationNumbers', () => useObservationStore.setState(state => ({ showNumbers: !state.showNumbers })))],
     { enabled: Boolean(currentKey), contexts: ['map', 'observations'] });
   useEffect(() => {
-    useObservationStore.setState({ selectedId: null, targetIndex: null, busy: false, focusSequence: 0 });
+    useObservationStore.setState({ raw: false, selectedId: null, targetIndex: null, busy: false, focusSequence: 0 });
   }, [currentKey]);
   const detailRequestRef = useRef(0);
   useEffect(() => () => { detailRequestRef.current += 1; }, []);
@@ -92,7 +92,7 @@ export function useFlightSession() {
     closeFlightDetail: () => {
       detailRequestRef.current += 1;
       setDetailOpen(false);
-      useObservationStore.setState({ selectedId: null, targetIndex: null, focusSequence: 0 });
+      useObservationStore.setState({ raw: false, selectedId: null, targetIndex: null, focusSequence: 0 });
     },
     progress: matchRun ? progress : null,
     openFlightDetail,

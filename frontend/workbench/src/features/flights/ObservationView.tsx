@@ -5,9 +5,10 @@ import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Trash } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { observationGroupKey } from '@/domain/observations';
 import { formatFlightLabel } from '@/domain/features';
 import { MATCH_CONFLICT_LABELS, MATCH_FALLBACK_LABELS, MATCH_STAGE_LABELS } from '@/domain/palette';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -28,6 +29,8 @@ interface ObservationViewProps {
 
 const COLUMN_LABELS: Record<string, string> = {
   record_index: '序号',
+  record_count: '记录数',
+  deleted: '状态',
   timestamp: '时间',
   longitude: '经度',
   latitude: '纬度',
@@ -69,10 +72,10 @@ function formatObservationCell(column: string, value: unknown): string {
 
 export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
   const focusSequence = useObservationStore(store => store.focusSequence);
-  const [allFields, setAllFields] = useState(false);
+  const raw = useObservationStore(store => store.raw);
   const tableRef = useRef<HTMLDivElement>(null);
   const detailQuery = useQuery({
-    ...flightDetailOptions(flightKey ?? '', allFields),
+    ...flightDetailOptions(flightKey ?? '', raw),
     enabled: Boolean(flightKey),
   });
   const current = detailQuery.data;
@@ -118,10 +121,23 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
     <section data-shortcut-context="observations" className="grid h-full place-items-center">
       <Empty><EmptyDescription>{error || '加载观测记录…'}</EmptyDescription>
         {error && <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>重试</Button>}
+        {raw && error && <Button variant="outline" size="sm"
+          onClick={() => useObservationStore.setState({ raw: false, selectedId: null })}>有效观测记录</Button>}
       </Empty>
     </section>
   );
 
+  const switchView = () => {
+    const selected = editor.rows[editor.originalIndex];
+    // Raw rows are in ts/id order, so the first active member is the effective row.
+    const representative = raw && selected
+      ? editor.rows.find(row => !row.deleted && observationGroupKey(row) === observationGroupKey(selected))
+      : selected;
+    useObservationStore.setState({
+      raw: !raw, targetIndex: null,
+      selectedId: representative ? String(representative.observation_id) : null,
+    });
+  };
   const diagnostics = current.match.diagnostics;
   const columnKinds = current.observation_columns.map(column => observationColumnKind(column, editor.rows));
 
@@ -134,9 +150,10 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
         </Button>
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <h2 className="m-0 truncate text-[15px] font-semibold text-foreground">
-            {formatFlightLabel(current.summary)}
+            {raw ? '原始观测记录' : '有效观测记录'} {formatFlightLabel(current.summary)}
           </h2>
-          <span className="text-xs text-muted-foreground tabular-nums">{current.observation_total} 个观测点</span>
+          <span className="text-xs text-muted-foreground tabular-nums">{current.observation_total} 条</span>
+          {raw && <StatusBadge dot={false}>只读</StatusBadge>}
         </div>
       </ViewHeader>
 
@@ -159,10 +176,10 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
 
       <FilterBar className="py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button variant="outline" size="sm" disabled={disabled || editor.dirty} onClick={() => setAllFields(!allFields)}>
-            {current.all_fields ? '显示默认字段' : '显示全部字段'}
+          <Button variant="outline" size="sm" disabled={disabled || editor.dirty} onClick={switchView}>
+            {raw ? '有效观测记录' : '原始观测记录'}
           </Button>
-          {editor.selected && editor.originalIndex >= 0 && <ObservationMoveTarget
+          {!raw && editor.selected && editor.originalIndex >= 0 && <ObservationMoveTarget
             selected={editor.selected} originalIndex={editor.originalIndex} targetIndex={editor.targetIndex}
             count={editor.rows.length} disabled={disabled} onPreview={editor.moveTo}
             onCommit={() => { editor.commit(); focusTable(); }} onCancel={() => { editor.cancel(); focusTable(); }} />}
@@ -178,7 +195,7 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
       <DataTableContainer loading={loading || editor.pending} className="observations-content">
         <div ref={tableRef} tabIndex={0} role="region" data-shortcut-context="observations" aria-label="观测记录" className="min-h-full outline-none"
           onKeyDown={event => {
-            if (isEditableTarget(event.target) || disabled || !editor.selected || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (raw || isEditableTarget(event.target) || disabled || !editor.selected || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
             if (!['Delete', 'Enter'].includes(event.key)) return;
             event.preventDefault();
             event.stopPropagation();
@@ -187,7 +204,7 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
             focusTable();
           }}>
 
-        <Table actionSlots={1} className="min-w-[680px]">
+        <Table actionSlots={raw ? 0 : 1} className="min-w-[680px]">
           <TableHeader>
             <TableRow>
               {current.observation_columns.map((column, columnIndex) => (
@@ -199,12 +216,12 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
                   {COLUMN_LABELS[column.toLowerCase()] ?? column}
                 </TableHead>
               ))}
-              <TableActionHead>操作</TableActionHead>
+              {!raw && <TableActionHead>操作</TableActionHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {editor.rows.map((row, index) => (
-              <TableRow key={String(row.observation_id)} className="group workbench-state-item"
+              <TableRow key={String(row.observation_id)} className={row.deleted ? 'group workbench-state-item text-muted-foreground' : 'group workbench-state-item'}
                 data-observation-id={String(row.observation_id)}
                 data-current={editor.selected === row.observation_id}
                 onClick={() => { editor.select(String(row.observation_id)); focusTable(); }}>
@@ -216,18 +233,20 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
                     sticky={columnIndex === 0 ? 'start' : undefined}
                     className={columnIndex === 0 ? 'workbench-state-leading' : undefined}
                   >
-                    {formatObservationCell(column, column === 'record_index' ? index + 1 : row[column])}
+                    {column === 'deleted'
+                      ? (row.deleted ? <StatusBadge dot={false}>已删除</StatusBadge> : '—')
+                      : formatObservationCell(column, column === 'record_index' ? index + 1 : row[column])}
                     {columnIndex === 0 && editor.dirty && editor.selected === row.observation_id && <StatusBadge dot={false} tone="warning" className="ml-2">待保存</StatusBadge>}
                   </TableCell>
                 ))}
-                <TableActionCell>
+                {!raw && <TableActionCell>
                   <TableActions onClick={event => event.stopPropagation()}>
                     <IconActionButton inline tone="danger" label="删除 (Delete)" disabled={disabled}
                       onClick={() => { editor.remove(String(row.observation_id)); focusTable(); }}>
                       <Trash className="h-3.5 w-3.5" />
                     </IconActionButton>
                   </TableActions>
-                </TableActionCell>
+                </TableActionCell>}
               </TableRow>
             ))}
           </TableBody>

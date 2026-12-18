@@ -17,7 +17,8 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
   const selectedId = useObservationStore(store => store.selectedId);
   const storedTargetIndex = useObservationStore(store => store.targetIndex);
   const selected = isCurrentFlight ? selectedId : null;
-  const targetIndex = isCurrentFlight ? storedTargetIndex : null;
+  const editable = isCurrentFlight && current?.all_fields === false;
+  const targetIndex = editable ? storedTargetIndex : null;
   useEffect(() => () => { useObservationStore.setState({ targetIndex: null }); }, [flightKey]);
   const observations = current?.observations ?? [];
   const originalIndex = observations.findIndex(row => row.observation_id === selected);
@@ -55,7 +56,7 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
   return {
     rows, selected, dirty, originalIndex, targetIndex, pending: mutation.isPending || refresh.isPending,
     moveTo: (index: number) => {
-      if (!selected || mutation.isPending || !Number.isInteger(index) || index < 0 || index >= observations.length) return;
+      if (!editable || !selected || mutation.isPending || !Number.isInteger(index) || index < 0 || index >= observations.length) return;
       useObservationStore.setState({ targetIndex: index === originalIndex ? null : index });
       mutation.reset();
     },
@@ -66,13 +67,13 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
     select: selectObservation,
     cancel: () => useObservationStore.setState({ targetIndex: null }),
     remove: (id: string) => {
-      if (mutation.isPending) return;
+      if (!editable || mutation.isPending) return;
       useObservationStore.setState({ targetIndex: null });
       selectObservation(id);
       mutation.mutate({ kind: 'delete', id });
     },
     commit: () => {
-      if (!selected || !dirty || mutation.isPending) return;
+      if (!editable || !selected || !dirty || mutation.isPending) return;
       const anchor = resolveObservationMoveAnchor(rows, selected);
       if (!anchor) return;
       mutation.mutate({ kind: 'move', id: selected, anchor_id: anchor.anchor_id,

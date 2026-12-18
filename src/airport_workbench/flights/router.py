@@ -242,7 +242,10 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
     @router.get("/api/flights/{flight_key}")
     def flight_detail(
         flight_key: str,
-        all_fields: bool = False,
+        all_fields: Annotated[bool, Query(
+            description="Return all original rows including soft deletions in timestamp order. "
+            "By default return one active row per coordinate in rk order with record_count."
+        )] = False,
     ) -> FlightDetailResponse:
         try:
             value = flight_workbench.detail(

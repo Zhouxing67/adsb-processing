@@ -7,7 +7,7 @@ import { FilteringHarness } from './filtering';
 import { SelectionMemoryHarness } from './selection';
 import { InspectionHarness } from './inspection';
 import { useNavigationStore } from '@/state/workbench/useNavigationStore';
-import { memo, StrictMode, useRef } from 'react';
+import { lazy, memo, StrictMode, Suspense, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WorkbenchLifecycle } from '@/state/workbench/WorkbenchLifecycle';
@@ -39,6 +39,19 @@ const RouteProbe = memo(function RouteProbe() {
   const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
   return <output data-testid="coverage-open">{String(coverageOpen)}</output>;
 });
+const ObservationProbe = lazy(async () => {
+  const { useObservationLayers } = await import('@/features/map/useObservationLayers');
+  const { selectObservation } = await import('@/state/map/useObservationStore');
+  const flights = new Map([['B', { label: 'B', slot: 0, trajectoryVisible: true, pathVisible: false,
+    geometry: { flight_key: 'B', flight_id: 'B', flight: { type: 'FeatureCollection', features: [] },
+      match: { status: 'unmatched' }, path: null } as FlightGeometry }]]);
+  return { default: function Probe() {
+    const view = useObservationLayers(flights);
+    return <div data-testid="map-points">{view.points.map(point =>
+      <button key={point.observationId} aria-pressed={point.observationId === view.selectedId}
+        onClick={() => selectObservation(point.observationId, true)}>{point.sequence}</button>)}</div>;
+  } };
+});
 function Harness() {
   const session = useFlightSession();
   const progress = session.progress;
@@ -55,6 +68,7 @@ function Harness() {
     <output data-testid="compared">{[...comparison.trajectories.keys()].join(',')}</output>
     <button onClick={() => useStatusStore.getState().setError(client.getQueryData(flightQueryKeys.geometry('A')) ? 'cached' : 'released')}>probe cache</button>
     <EditorProbe /><RouteProbe />
+    {location.search === '?observation-map' && <Suspense><ObservationProbe /></Suspense>}
     <button onClick={() => navigateTo('routes')}>navigate routes</button>
     <button onClick={() => routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true })}>open coverage</button>
     <button onClick={() => surfaceBrowseActions.setPanel({ panel: 'searchOpen', value: true })}>open search</button>

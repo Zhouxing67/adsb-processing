@@ -6308,11 +6308,13 @@
             }
           },
           {
+            "description": "Return all original rows including soft deletions in timestamp order. By default return one active row per coordinate in rk order with record_count.",
             "in": "query",
             "name": "all_fields",
             "required": false,
             "schema": {
               "default": false,
+              "description": "Return all original rows including soft deletions in timestamp order. By default return one active row per coordinate in rk order with record_count.",
               "title": "All Fields",
               "type": "boolean"
             }
