@@ -2467,7 +2467,7 @@ export interface components {
          * TaxiwayRole
          * @enum {string}
          */
-        TaxiwayRole: "normal" | "runway_connector" | "rapid_exit" | "runway_entry";
+        TaxiwayRole: "normal" | "runway_connector" | "rapid_exit" | "runway_entry" | "runway_crossing";
         /** TopologyComponent */
         TopologyComponent: {
             /** Index */

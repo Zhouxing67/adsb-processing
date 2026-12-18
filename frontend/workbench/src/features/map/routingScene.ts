@@ -43,7 +43,7 @@ export function routingScene(state: WorkbenchState, overlay?: RoutingOverlay): S
     if (starts.length===1) {
       const marker = directionMarker(path,starts[0]===id.u);
       if (marker) markers.push({...marker,color});
-    } else if (starts.length===2 && tone==='parking_position') {
+    } else if (starts.length===2 && (tone==='parking_position' || tone==='runway_crossing')) {
       for (const forward of [false,true]) {
         const marker = directionMarker(path,forward,forward ? 0.74 : 0.26);
         if (marker) markers.push({...marker,color});

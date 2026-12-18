@@ -4814,7 +4814,8 @@
           "normal",
           "runway_connector",
           "rapid_exit",
-          "runway_entry"
+          "runway_entry",
+          "runway_crossing"
         ],
         "title": "TaxiwayRole",
         "type": "string"

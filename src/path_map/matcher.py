@@ -300,9 +300,12 @@ class Matcher:
             phase1_edges = self._decode(layers, matched_observations, is_departure=is_departure)
         except nx.NetworkXNoPath:
             return None
-        return Path(self.airport_graph, phase1_edges, validate=False).trim_runway_edges(
-            is_departure=is_departure
-        )
+        return Path(
+            self.airport_graph,
+            phase1_edges,
+            validate=False,
+            legacy_interfaces=self._snapshot is None,
+        ).trim_runway_edges(is_departure=is_departure)
 
     def _match_phase2_od_bounded(
         self,
@@ -344,7 +347,9 @@ class Matcher:
                 "No turn-constrained path matches the observations and flight OD",
             ) from exc
 
-        trimmed = Path(self.airport_graph, edges, validate=False).trim_runway_edges(
+        trimmed = Path(
+            self.airport_graph, edges, validate=False, legacy_interfaces=self._snapshot is None
+        ).trim_runway_edges(
             is_departure=is_departure,
             runway_edges=runway.roll_edges,
         )

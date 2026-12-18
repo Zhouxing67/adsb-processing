@@ -496,6 +496,9 @@ class AirportGraph:
             if ref is None or ref in item.runway_refs
         )
 
+    def is_runway_crossing(self, edge: EdgeId) -> bool:
+        return self.graph.edges[edge].get("role") == TaxiwayRole.CROSSING
+
     def runway_interface_at(self, node: NodeId) -> RunwayInterface | None:
         """Look up one junction without enumerating the airport's interfaces."""
         return self._interfaces_by_node.get(node)

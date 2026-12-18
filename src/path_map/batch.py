@@ -326,9 +326,11 @@ class _RawMatchOutcome:
             phase2_succeeded=outcome.phase2_succeeded,
         )
 
-    def materialize(self, airport_graph: AirportGraph) -> MatchOutcome:
+    def materialize(
+        self, airport_graph: AirportGraph, *, legacy_interfaces: bool = False
+    ) -> MatchOutcome:
         path = (
-            Path(airport_graph, self.edge_ids, validate=False)
+            Path(airport_graph, self.edge_ids, validate=False, legacy_interfaces=legacy_interfaces)
             if self.edge_ids is not None
             else None
         )
@@ -587,7 +589,9 @@ class ParallelBatchMatcher:
                     _reset_pool([chunk_items, *rest])
                     return
                 for raw in raw_outcomes:
-                    yield raw.materialize(self.airport_graph)
+                    yield raw.materialize(
+                        self.airport_graph, legacy_interfaces=self.config.routing_mode == "legacy"
+                    )
 
         def _flush_retries_serially() -> Iterator[MatchOutcome]:
             while retry_queue and not (should_stop is not None and should_stop()):

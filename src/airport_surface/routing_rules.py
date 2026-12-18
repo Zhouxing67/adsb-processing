@@ -9,11 +9,12 @@ from types import MappingProxyType
 
 from shapely import LineString, Point, STRtree
 
+from .geometry import edge_end_tangents
 from .identifiers import EdgeId, NodeId
 from .models import AirportGraph, canonical_edge_id
 from .routing_types import Movement, ProjectedEdges, TaxiwayRole
 
-RULE_VERSION = 2
+RULE_VERSION = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +56,7 @@ class RoutingRules:
     issues: tuple[RoutingIssue, ...]
     runway_nodes: frozenset[NodeId]
     runway_edges: frozenset[EdgeId]
+    crossing_pairs: Mapping[EdgeId, EdgeId]
     version: int = RULE_VERSION
 
     def validate(self) -> None:
@@ -69,9 +71,12 @@ class RoutingRules:
             return False
         if incoming[1] not in self.runway_nodes:
             return True
+        first, second = canonical_edge_id(incoming), canonical_edge_id(outgoing)
+        if first in self.crossing_pairs or second in self.crossing_pairs:
+            return self.crossing_pairs.get(first) == second
         # Only runway roll or a single movement-appropriate boundary crossing.
-        before = canonical_edge_id(incoming) in self.runway_edges
-        after = canonical_edge_id(outgoing) in self.runway_edges
+        before = first in self.runway_edges
+        after = second in self.runway_edges
         return after if movement == "departure" else before
 
 
@@ -110,6 +115,8 @@ def _only_shared_endpoints(
 class _Compiler:
     def __init__(self, airport: AirportGraph, projected: ProjectedEdges):
         self.airport = airport
+        self.lines = dict(projected)
+        self.pairs: dict[EdgeId, EdgeId] = {}
         self.incident: dict[NodeId, list[EdgeId]] = defaultdict(list)
         self.kinds: dict[EdgeId, str] = {}
         self.roles: dict[EdgeId, TaxiwayRole] = {}
@@ -161,6 +168,66 @@ class _Compiler:
             out = e if ends[0] == e[0] else reverse(e)
             self.rules[e] = EdgeRule(None, kind, ends[0], (reverse(out),), (out,))
 
+    def _opposite_sides(self, root: NodeId, a: EdgeId, b: EdgeId) -> bool:
+        def outward(edge: EdgeId) -> tuple[float, float]:
+            start, end = edge_end_tangents(self.lines[edge])
+            return start if edge[0] == root else (-end[0], -end[1])
+
+        ax, ay = outward(a)
+        bx, by = outward(b)
+        for runway in self.incident[root]:
+            if runway in self.runways:
+                dx, dy = outward(runway)
+                if (dx * ay - dy * ax) * (dx * by - dy * bx) >= 0:
+                    return False
+        return True
+
+    def crossings(self) -> None:
+        """Accept a simple marked chain through exactly one runway junction."""
+        pending = {e for e, role in self.roles.items() if role == TaxiwayRole.CROSSING}
+        marked: dict[NodeId, list[EdgeId]] = defaultdict(list)
+        for edge in sorted(pending):
+            for node in edge[:2]:
+                marked[node].append(edge)
+        while pending:
+            stack = [min(pending)]
+            chain: set[EdgeId] = set()
+            nodes: set[NodeId] = set()
+            while stack:
+                edge = stack.pop()
+                if edge not in pending:
+                    continue
+                pending.remove(edge)
+                chain.add(edge)
+                for node in edge[:2]:
+                    if node not in nodes:
+                        nodes.add(node)
+                        stack.extend(marked[node])
+            roots = nodes & self.roots
+            if not roots:
+                self.fail("orphan_crossing", *chain)
+                continue
+            if (
+                len(roots) != 1
+                or len(nodes) != len(chain) + 1
+                or any(len(marked[n]) > 2 for n in nodes)
+            ):
+                self.fail("ambiguous_crossing", *chain)
+                continue
+            root = roots.pop()
+            if len(marked[root]) != 2:
+                self.fail("incomplete_crossing", *chain)
+                continue
+            a, b = marked[root]
+            if not self._opposite_sides(root, a, b):
+                self.fail("same_side_crossing", *chain)
+                continue
+            self.pairs[a], self.pairs[b] = b, a
+            for edge in chain:
+                both = (edge, reverse(edge))
+                role = TaxiwayRole.CROSSING
+                self.rules[edge] = EdgeRule(role, role.value, root, both, both)
+
     def _interface_arms(self) -> set[EdgeId]:
         """Find incoming arms before expanding any manually labelled junction branches."""
         arms: set[EdgeId] = set()
@@ -169,7 +236,10 @@ class _Compiler:
                 if self.kinds[edge] != "taxiway":
                     continue
                 node = root
-                while edge not in arms and self.roles.get(edge) != TaxiwayRole.NORMAL:
+                while edge not in arms and self.roles.get(edge) not in (
+                    TaxiwayRole.NORMAL,
+                    TaxiwayRole.CROSSING,
+                ):
                     arms.add(edge)
                     node = edge[1] if node == edge[0] else edge[0]
                     incident = self.incident[node]
@@ -187,7 +257,11 @@ class _Compiler:
         for interface in sorted(self.airport.iter_runway_interfaces(), key=lambda i: i.node):
             root = interface.node
             for e in sorted(interface.taxiway_edges):
-                if e in self.kinds and root in self.roots:
+                if (
+                    e in self.kinds
+                    and root in self.roots
+                    and self.roles.get(e) != TaxiwayRole.CROSSING
+                ):
                     queue.append((root, e if e[0] == root else reverse(e), None))
         arms = self._interface_arms()
         claimed: dict[EdgeId, tuple[NodeId, EdgeId]] = {}
@@ -230,18 +304,21 @@ class _Compiler:
                 next_role = self.roles.get(other)
                 if role in (TaxiwayRole.EXIT, TaxiwayRole.ENTRY) and next_role is None:
                     continue
-                if next_role == TaxiwayRole.NORMAL or (len(incident) != 2 and next_role is None):
+                if next_role in (TaxiwayRole.NORMAL, TaxiwayRole.CROSSING) or (
+                    len(incident) != 2 and next_role is None
+                ):
                     continue
                 # An independent interface branch can finish at the same public junction.
                 if len(incident) > 2 and other in arms:
                     continue
                 queue.append((root, other if other[0] == end else reverse(other), e))
         for e, role in self.roles.items():
-            if role != TaxiwayRole.NORMAL and e not in claimed:
+            if role not in (TaxiwayRole.NORMAL, TaxiwayRole.CROSSING) and e not in claimed:
                 self.fail("orphan_connector", e)
 
     def compile(self) -> RoutingRules:
         self.stands()
+        self.crossings()
         self.connectors()
         for e, code in self.invalid.items():
             r = self.rules[e]
@@ -251,6 +328,7 @@ class _Compiler:
             tuple(self.issues),
             frozenset(self.roots),
             frozenset(self.runways),
+            MappingProxyType(self.pairs),
         )
 
 

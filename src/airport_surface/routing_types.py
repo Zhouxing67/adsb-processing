@@ -20,6 +20,7 @@ class TaxiwayRole(StrEnum):
     CONNECTOR = "runway_connector"
     EXIT = "rapid_exit"
     ENTRY = "runway_entry"
+    CROSSING = "runway_crossing"
 
 
 type DirectedEdgeId = EdgeId

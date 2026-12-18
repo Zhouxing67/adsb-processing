@@ -222,8 +222,11 @@ class RoutingGraph:
         for u, v, key in taxiway_edges:
             other = v if u == node else u
             edge: DirectedEdgeId = (other, node, key) if departure else (node, other, key)
-            if edge in self.lengths:
-                result.append(edge)
+            if edge not in self.lengths:
+                continue
+            if self.rules is not None and canonical_edge_id(edge) in self.rules.crossing_pairs:
+                continue
+            result.append(edge)
         return result
 
     # ------------------------------------------------------------------

@@ -134,6 +134,10 @@ test('routing preview highlights a chain, applies both roles and undoes once', a
     await page.getByRole('button',{name:'选择连续段'}).click();
     await expect(page.getByText('已选 2 条滑行道')).toBeVisible();
     await page.getByRole('combobox',{name:'运行用途'}).click();
+    await page.getByRole('option',{name:'跑道穿越道'}).click();
+    await expect(page.getByText(/缺少跑道另一侧穿越边/)).toBeVisible();
+    await expect(page.getByText('跑道穿越道',{exact:true}).first()).toBeVisible();
+    await page.getByRole('combobox',{name:'运行用途'}).click();
     await page.getByRole('option',{name:'快速脱离道'}).click();
     await page.getByRole('button',{name:'离港图',exact:true}).click();
     await expect(page.getByText('2 个有向状态')).toBeVisible();

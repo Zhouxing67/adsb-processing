@@ -118,8 +118,10 @@ class Path(Sequence[DirectedEdge]):
         edges: Sequence[DirectedEdge | EdgeId],
         *,
         validate: bool = True,
+        legacy_interfaces: bool = False,
     ) -> None:
         self.airport_graph = airport_graph
+        self._legacy_interfaces = legacy_interfaces
         self._edges = tuple(e if isinstance(e, DirectedEdge) else DirectedEdge(*e) for e in edges)
         if validate:
             self.base_validate()
@@ -201,6 +203,8 @@ class Path(Sequence[DirectedEdge]):
         key = canonical_edge_id(edge.id)
         if interface is None or key not in interface.taxiway_edges:
             return None
+        if not self._legacy_interfaces and self.airport_graph.is_runway_crossing(key):
+            return None
         return interface, key
 
     def endpoints(
@@ -280,7 +284,9 @@ class Path(Sequence[DirectedEdge]):
             while start < len(self._edges) and _is_runway(self._edges[start]):
                 start += 1
             trimmed = self._edges[start:]
-        return Path(self.airport_graph, trimmed, validate=False)
+        return Path(
+            self.airport_graph, trimmed, validate=False, legacy_interfaces=self._legacy_interfaces
+        )
 
     def to_record(self) -> PathRecord:
         """将路径转换为绑定当前图版本的最小持久化记录。"""
@@ -297,6 +303,7 @@ class PathRecord:
 
     graph_id: str
     edges: tuple[DirectedEdge, ...]
+    legacy_interfaces: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -310,7 +317,7 @@ class PathRecord:
 
     @classmethod
     def from_path(cls, path: Path) -> PathRecord:
-        return cls(graph_id(path.airport_graph), path.edges)
+        return cls(graph_id(path.airport_graph), path.edges, path._legacy_interfaces)
 
     def resolve(self, airport_graph: AirportGraph, *, actual_graph_id: str | None = None) -> Path:
         resolved_graph_id = (
@@ -320,11 +327,12 @@ class PathRecord:
             raise PathGraphMismatch(
                 f"Path requires graph {self.graph_id!r}, got {resolved_graph_id!r}"
             )
-        return Path(airport_graph, self.edges)
+        return Path(airport_graph, self.edges, legacy_interfaces=self.legacy_interfaces)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "graph_id": self.graph_id,
+            **({"legacy_interfaces": True} if self.legacy_interfaces else {}),
             "edges": [[edge.from_, edge.to_, edge.key_] for edge in self.edges],
         }
 
@@ -332,6 +340,7 @@ class PathRecord:
     def from_dict(cls, value: dict[str, Any]) -> PathRecord:
         return cls(
             graph_id=str(value["graph_id"]),
+            legacy_interfaces=value.get("legacy_interfaces") is True,
             edges=tuple(DirectedEdge(*edge) for edge in value["edges"]),
         )
 

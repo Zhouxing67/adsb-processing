@@ -85,6 +85,7 @@ export function RoutingPanel({ editor, state }: { editor: RoutingEditor; state: 
         {!edges.length && <p className="text-xs text-muted-foreground">点选滑行道，再次点选可移除。</p>}
         <Button size="sm" variant="outline" disabled={!edges.length} onClick={() => set({...draft,edges:continuous(state.edges.features,edges)})}>选择连续段</Button>
         <RoleSelect value={role ?? current} disabled={!edges.length} onChange={value => set({...draft,role:value})}/>
+        {(role ?? current) === 'runway_crossing' && <p className="text-xs text-muted-foreground">选中同一跑道交点两侧的滑行道。仅供双向穿越，不作起降出入口。</p>}
         {role && role !== current && <p className="text-xs text-muted-foreground">标注预览，尚未应用。</p>}
         <Button disabled={busy || !preview || !role || role===current || !edges.length} onClick={() => void apply()}>应用标注</Button>
         {!!preview?.issues.length && <div className="grid gap-1">

@@ -9,9 +9,11 @@ export type Mode = 'physical' | 'arrival' | 'departure';
 export type Choice = Role | 'auto';
 export const roleNames = {
   auto: '自动判断', normal: '普通滑行道', runway_connector: '跑道连接道',
-  rapid_exit: '快速脱离道', runway_entry: '专用跑道入口',
+  rapid_exit: '快速脱离道', runway_entry: '专用跑道入口', runway_crossing: '跑道穿越道',
 } satisfies Record<Choice, string>;
 export const issueNames: Record<string, string> = {
+  incomplete_crossing: '缺少跑道另一侧穿越边', ambiguous_crossing: '穿越道配对不唯一',
+  orphan_crossing: '穿越道未连接跑道', same_side_crossing: '穿越边未分处跑道两侧',
   normal_at_runway: '接口标为普通滑行道', ambiguous_stand: '机位端不明确',
   orphan_connector: '未连接跑道', connector_cycle: '连接道成环', multiple_roots: '多个接口争用',
   disconnected_role: '上下游用途不通', runway_to_runway: '直接连接两条跑道',

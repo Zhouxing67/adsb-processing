@@ -30,6 +30,12 @@ test('map follows returned start nodes even when canonical ID reverses geometry'
   const incoming=arrows('arrival','rapid_exit',['1']);
   assert.equal(Math.abs(incoming[0].angle),180);
   assert.equal(arrows('departure','rapid_exit',[]).length,0);
+  for (const mode of ['arrival','departure']) {
+    const pair=arrows(mode,'runway_crossing',['1','2']);
+    assert.equal(pair.length,2);
+    assert.equal(Math.abs(pair[0].angle-pair[1].angle),180);
+    assert.equal(arrows(mode,'runway_crossing',[]).length,0);
+  }
   const stand=arrows('departure','parking_position',['1','2']);
   assert.equal(stand.length,2);
   assert.equal(Math.abs(stand[0].angle-stand[1].angle),180);
