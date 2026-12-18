@@ -2,7 +2,7 @@
 
 方案 v1 · 适用于 adsb-processing 的机场路网、轨迹匹配与工作台
 
-阶段 0、1 已完成，参见[迁移验收记录](airport_dual_routing_validation.md)。后续工作在 `feature/airport-dual-routing` 分支进行，全部阶段验收后再合并。
+阶段 0 至 2 已完成，参见[迁移验收记录](airport_dual_routing_validation.md)与[双图构建验收记录](airport_dual_routing_stage2.md)。后续工作在 `feature/airport-dual-routing` 分支进行，全部阶段验收后再合并。
 
 ## 1. 目标与边界
 

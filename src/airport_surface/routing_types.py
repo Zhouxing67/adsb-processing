@@ -3,13 +3,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from math import hypot
-from typing import Protocol
+from typing import Literal, Protocol
 
 from shapely.geometry import LineString
 
 from .geometry import DEFAULT_TANGENT_SAMPLE_M
 from .identifiers import EdgeId, EdgeKey, NodeId
+
+type Movement = Literal["arrival", "departure"]
+
+
+class TaxiwayRole(StrEnum):
+    NORMAL = "normal"
+    CONNECTOR = "runway_connector"
+    EXIT = "rapid_exit"
+    ENTRY = "runway_entry"
+
 
 type DirectedEdgeId = EdgeId
 type ProjectedEdges = tuple[tuple[EdgeId, LineString], ...]

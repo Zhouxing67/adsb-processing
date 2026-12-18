@@ -30,11 +30,13 @@ from .identifiers import (
     validate_edge_key,
     validate_node_id,
 )
-from .routing_types import ProjectedEdges, RoutingConfig
+from .routing_types import Movement, ProjectedEdges, RoutingConfig, TaxiwayRole
 from .runway_direction import Directions, build_runway_axes, interface_directions
 
 if TYPE_CHECKING:
     from .routing import RoutingGraph
+    from .routing_builder import RoutingGraphBuilder
+    from .routing_rules import RoutingRules
 
 
 def _freeze_source_value(value: Any) -> Any:
@@ -213,6 +215,12 @@ def normalize_surface_attributes(attrs: Mapping[str, Any], *, edge: bool = False
             if edge and value and value not in SURFACE_EDGE_AEROWAYS:
                 raise ValueError(f"不支持的 aeroway 类型：{value}")
         result[key] = value or None
+    if edge and "role" in result:
+        role = result.pop("role")
+        if role is not None:
+            if result.get("aeroway") != "taxiway":
+                raise ValueError("role 仅适用于滑行道")
+            result["role"] = TaxiwayRole(role).value
     return result
 
 
@@ -267,6 +275,8 @@ class AirportGraph:
             data.update(normalize_surface_attributes(data))
         for _, _, data in self.graph.edges(data=True):
             data.update(normalize_surface_attributes(data, edge=True))
+            if data.get("role") is None:
+                data.pop("role", None)
             segments = edge_source_segments(data)
             if segments:
                 data["source_segments"] = segments
@@ -285,13 +295,39 @@ class AirportGraph:
                 result.append(((u, v, key), line))
         return tuple(result)
 
+    def _routing_snapshot(self) -> RoutingGraphBuilder:
+        from .routing_builder import RoutingGraphBuilder
+
+        if self._routing_builder is None:
+            self._routing_builder = RoutingGraphBuilder(self)
+        return self._routing_builder
+
+    def routing_rules(self) -> RoutingRules:
+        """Read both direction sets and diagnostics without allocating shortest-path graphs."""
+        return self._routing_snapshot().rules
+
     def routing_graph(
-        self, config: RoutingConfig = RoutingConfig(), *, projected: ProjectedEdges | None = None
+        self,
+        movement: Movement | RoutingConfig | None = None,
+        config: RoutingConfig = RoutingConfig(),
+        *,
+        projected: ProjectedEdges | None = None,
+        preview: bool = False,
     ) -> RoutingGraph:
-        """Build a router, optionally sharing this snapshot's projection with a spatial index."""
+        """Omitting movement retains the legacy bidirectional matching contract."""
         from .routing import RoutingGraph
 
-        return RoutingGraph(self.projected_edges() if projected is None else projected, config)
+        if isinstance(movement, RoutingConfig):
+            config, movement = movement, None
+        if movement is None:
+            return RoutingGraph(self.projected_edges() if projected is None else projected, config)
+        if projected is not None:
+            raise ValueError("Operational routing owns its projected snapshot")
+        return self._routing_snapshot().build(movement, config, preview=preview)
+
+    def __getstate__(self) -> dict[str, Any]:
+        # Do not transport per-process shortest-path caches to workers.
+        return {**vars(self), "_routing_builder": None}
 
     def copy(self) -> AirportGraph:
         return AirportGraph(
@@ -314,6 +350,7 @@ class AirportGraph:
         The forward index groups every labelled edge by ref.
         Direct graph mutations require an explicit rebuild.
         """
+        self._routing_builder: RoutingGraphBuilder | None = None
         forward: dict[str, list[EdgeId]] = {}
         reverse: dict[EdgeId, str] = {}
         for u, v, key, data in self.graph.edges(keys=True, data=True):
@@ -401,6 +438,7 @@ class AirportGraph:
         - ``runway_to_edges`` maps each uppercase runway designator (e.g. ``"01"``)
           to the incident taxiway boundary edges (symmetric with ``stand_to_edges``).
         """
+        self._routing_builder = None
         self._runway_refs: dict[EdgeId, tuple[str, ...]] = {}
         incident: dict[NodeId, dict[str, list[EdgeId]]] = {}
         for u, v, key, data in self.graph.edges(keys=True, data=True):

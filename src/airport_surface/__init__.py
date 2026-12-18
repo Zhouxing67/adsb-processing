@@ -31,6 +31,7 @@ from .routing_types import (
     ProjectedEdges,
     ProjectedPoint,
     RoutingConfig,
+    TaxiwayRole,
 )
 from .source_chain import cumulative_distances, geometry_from_source_segments
 from .validation import (
@@ -46,6 +47,7 @@ __all__ = [
     "ProjectedEdges",
     "ProjectedPoint",
     "RoutingConfig",
+    "TaxiwayRole",
     "AirportGraph",
     "AirportOdRecord",
     "DEFAULT_GRAPH_PATH",

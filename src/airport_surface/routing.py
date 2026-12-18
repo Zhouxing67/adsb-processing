@@ -14,9 +14,11 @@ from shapely.geometry import LineString
 
 from .geometry import Tangent, edge_end_tangents, turn_angle_between_tangents
 from .identifiers import EdgeId, NodeId
+from .routing_rules import RoutingRules
 from .routing_types import (
     DirectedEdge,
     DirectedEdgeId,
+    Movement,
     ProjectedEdges,
     ProjectedPoint,
     RoutingConfig,
@@ -62,7 +64,15 @@ class RoutingGraph:
         self,
         edges: ProjectedEdges,
         config: RoutingConfig = RoutingConfig(),
+        *,
+        movement: Movement | None = None,
+        rules: RoutingRules | None = None,
+        geometry: dict[EdgeId, _EdgeGeometry] | None = None,
     ) -> None:
+        if (rules is None) != (movement is None):
+            raise ValueError("Movement and rules must be supplied together")
+        self.movement = movement
+        self.rules = rules
         self.max_turn_angle_deg = config.max_turn_angle_deg
         self.tangent_sample_m = config.tangent_sample_m
 
@@ -71,8 +81,7 @@ class RoutingGraph:
         self._directed_edges: dict[DirectedEdgeId, DirectedEdge] = {}
         self._geoms: dict[DirectedEdgeId, _EdgeGeometry] = {}
 
-        # 1. Expand each undirected edge into both travel directions and precompute tangents.
-        self._register_directed_edges(edges)
+        self._register_directed_edges(edges, geometry)
 
         # 2. Build the turn-pruned dual DiGraph and matching CSR adjacency matrix.
         self._edge_list: list[DirectedEdgeId] = list(self.lengths)
@@ -89,17 +98,24 @@ class RoutingGraph:
     # Construction helpers
     # ------------------------------------------------------------------
 
-    def _register_directed_edges(self, edges: ProjectedEdges) -> None:
+    def _register_directed_edges(
+        self, edges: ProjectedEdges, geometry: dict[EdgeId, _EdgeGeometry] | None
+    ) -> None:
         for edge, line in edges:
             u, v, key = edge
             length = line.length
             reverse: DirectedEdgeId = (v, u, key)
-            geom = _EdgeGeometry.from_line(line, self.tangent_sample_m)
-
-            self.lengths[edge] = length
-            self.lengths[reverse] = length
-            self._geoms[edge] = geom
-            self._geoms[reverse] = geom.reversed()
+            geom = (
+                geometry[edge]
+                if geometry is not None
+                else _EdgeGeometry.from_line(line, self.tangent_sample_m)
+            )
+            allowed = (edge, reverse)
+            if self.rules is not None and self.movement is not None:
+                allowed = self.rules.edges[edge].directions(self.movement)
+            for directed in allowed:
+                self.lengths[directed] = length
+                self._geoms[directed] = geom if directed == edge else geom.reversed()
 
         for edge in self.lengths:
             self._directed_edges[edge] = DirectedEdge(*edge)
@@ -118,6 +134,9 @@ class RoutingGraph:
         for src_idx, edge in enumerate(self._edge_list):
             end = edge[1]
             for following in self.outgoing.get(end, ()):
+                if self.rules is not None and self.movement is not None:
+                    if not self.rules.allows(edge, following, self.movement):
+                        continue
                 angle = self.turn_angle(edge, following)
                 if angle <= max_angle:
                     weight = self.lengths[following]
@@ -202,6 +221,16 @@ class RoutingGraph:
     # ------------------------------------------------------------------
     # Shortest-path distance & lazy path reconstruction
     # ------------------------------------------------------------------
+
+    def directions(self, edge: EdgeId) -> tuple[DirectedEdgeId, ...]:
+        u, v, key = edge
+        return tuple(e for e in (edge, (v, u, key)) if e in self.lengths)
+
+    def has_edge(self, edge: DirectedEdgeId) -> bool:
+        return edge in self.lengths
+
+    def successors(self, edge: DirectedEdgeId) -> tuple[DirectedEdgeId, ...]:
+        return tuple(self.graph.successors(edge))
 
     def edge_index(self, edge: DirectedEdgeId) -> int:
         """Return the compact integer index of ``edge`` in the dual graph."""
