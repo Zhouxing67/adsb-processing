@@ -27,7 +27,7 @@ export function ToolbarSeparator({ className, ...props }: Omit<ComponentProps<ty
 export function PanelSection({ className, tone = 'muted', ...props }: HTMLAttributes<HTMLDivElement> & { tone?: 'muted' | 'plain' }) {
   return <div data-tone={tone} className={cn('workbench-panel-section', className)} {...props} />;
 }
-export function MetricGrid({ className, columns = 3, ...props }: HTMLAttributes<HTMLDivElement> & { columns?: 2 | 3 }) {
+export function MetricGrid({ className, columns = 3, ...props }: HTMLAttributes<HTMLDivElement> & { columns?: 2 | 3 | 4 }) {
   return <div data-columns={columns} className={cn('workbench-metric-grid', className)} {...props} />;
 }
 

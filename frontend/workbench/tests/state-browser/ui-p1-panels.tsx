@@ -6,7 +6,9 @@ import { routeQueryKeys } from '@/api/routeQueries';
 import { flightQueryKeys } from '@/api/flightQueries';
 import type { WorkbenchState, RouteAnomalyResult } from '@/api/types';
 import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
-import { RouteCoveragePanel } from '@/features/routes/RouteCoveragePanel';
+import { Button } from '@/components/ui/button';
+import { routeInspectionActions } from '@/state/routes/useRouteInspectionStore';
+import { RouteCoverageDialog } from '@/features/routes/RouteCoveragePanel';
 import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
 import { RailStandAssignPanel } from '@/features/flights/RailStandAssignPanel';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -26,13 +28,14 @@ client.setQueryData(flightQueryKeys.catalogue({ route_id: 'R1', page: 1, page_si
 client.setQueryData(routeQueryKeys.coverage(), { fine_od_rate: 0.5, effective_od_rate: 0.5, fine_covered_ods: 1,
   effective_covered_ods: 1, total_ods: 2, effective_covered_stands: 1, total_stands: 2, clustered_stands: 0,
   cluster_count: 0, covered_runways: 0, total_runways: 1, by_movement: [], uncovered_clusters: [],
-  uncovered_unclustered_stands: ['001'], uncovered_runways: ['01'] });
+  uncovered_unclustered_stands: Array.from({ length: 50 }, (_, index) => String(index + 1).padStart(3, '0')), uncovered_runways: ['01'] });
 function Harness() {
   const [focused, setFocused] = useState('');
   const [closed, setClosed] = useState('');
   return <><div className="flex gap-4">
     <div className="h-[600px] w-[320px]" data-testid="support"><RouteFlightsPanel routeId="R1" splitView onOpenDetail={async () => {}} onClose={() => setClosed('support')} /></div>
-    <div className="h-[600px] w-[320px]" data-testid="coverage"><RouteCoveragePanel onFocusStand={setFocused} onFocusCluster={value => setFocused(String(value))} onClose={() => setClosed('coverage')} /></div>
+    <Button onClick={() => routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true })}>覆盖率</Button>
+    <RouteCoverageDialog onFocusStand={setFocused} onFocusCluster={value => setFocused(String(value))} />
     <div className="h-[600px] w-[320px]" data-testid="anomalies"><RouteAnomaliesPanel result={anomalies} splitView onClose={() => setClosed('anomalies')} /></div>
   </div><div className="w-[320px]" data-testid="stand"><RailStandAssignPanel state={state} displayedKeys={['F1']} /></div>
     <output data-testid="focused">{focused}</output><output data-testid="closed">{closed}</output>

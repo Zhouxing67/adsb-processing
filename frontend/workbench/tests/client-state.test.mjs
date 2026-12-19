@@ -37,16 +37,35 @@ test('navigation and route inspection do not update editor state; selection keep
   assert.equal(useNavigationStore.getState().view, 'routes');
 });
 
-test('coverage, anomalies and route-flight inspection remain mutually exclusive', t => {
+test('coverage focus preserves inspected features and clears its overlay on the next selection', t => {
+  reset(t);
+  const selected = { properties: { id: 'node' } };
+  const edge = { properties: { ref: 'A01' } };
+  surfaceBrowseActions.selectFeature({ value: selected });
+  surfaceBrowseActions.focusFeature(edge, [edge]);
+  const focused = useSurfaceBrowseStore.getState();
+  assert.equal(focused.selected, selected);
+  assert.equal(focused.detailsOpen, true);
+  assert.equal(focused.focusFeatureRequest.feature, edge);
+  assert.deepEqual(focused.focusedEdges, [edge]);
+  surfaceBrowseActions.selectFeature({ value: null });
+  assert.deepEqual(useSurfaceBrowseStore.getState().focusedEdges, []);
+});
+
+test('coverage is independent of mutually exclusive anomaly and route-flight panels', t => {
   reset(t);
   routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true });
   routeInspectionActions.selectAnomalies(["R"]);
   routeInspectionActions.setPanel({ panel: "anomaliesOpen", value: true });
-  assert.equal(useRouteInspectionStore.getState().coverageOpen, false);
+  assert.equal(useRouteInspectionStore.getState().coverageOpen, true);
   assert.equal(useRouteInspectionStore.getState().anomaliesOpen, true);
   routeInspectionActions.inspectFlights('route-1');
   assert.equal(useRouteInspectionStore.getState().anomaliesOpen, false);
-  routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true });
+  for (const value of [false, true, false]) {
+    routeInspectionActions.setPanel({ panel: 'coverageOpen', value });
+    assert.equal(useRouteInspectionStore.getState().inspectedRouteId, 'route-1');
+  }
+  routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: true });
   assert.equal(useRouteInspectionStore.getState().inspectedRouteId, null);
   routeInspectionActions.setPanel({ panel: "anomaliesOpen", value: false });
   assert.equal(useRouteInspectionStore.getState().anomaliesOpen, false);

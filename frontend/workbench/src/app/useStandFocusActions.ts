@@ -1,4 +1,4 @@
-import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
+import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import type { EdgeProperties, GeoFeature, LineGeometry, SelectedFeature, StandCluster, WorkbenchState } from '@/api/types';
 import { formatClusterLabel, isNodeFeature, isParkingEdgeFeature, isSameEdge, matchClusterEdges } from '@/domain/features';
 import { MAP_OVERLAY_COLORS } from '@/domain/palette';
@@ -65,10 +65,12 @@ export function useStandFocusActions({
     return overlays;
   }, [reviewedCluster, reviewedClusterEdges, selectedFeature]);
 
+  const focusedEdges = useSurfaceBrowseStore(store => store.focusedEdges);
+  const focusOverlays = useMemo(() => clusterContextOverlays(focusedEdges), [focusedEdges]);
+
   const focusEdgesOnMap = (matchedEdges: EdgeFeature[], statusText: string) => {
-    setMapHighlight({ overlays: clusterContextOverlays(matchedEdges) });
     if (matchedEdges.length > 0) {
-      surfaceBrowseActions.selectFeature({ value: matchedEdges[0], focus: true });
+      surfaceBrowseActions.focusFeature(matchedEdges[0], matchedEdges);
       onShowMap?.();
     }
     showStatus(statusText);
@@ -90,12 +92,8 @@ export function useStandFocusActions({
     const cluster = (state.stand_clusters ?? []).find(item => item.c_id === clusterId);
     if (!cluster) return;
     const matched = matchClusterEdges(state.edges.features, cluster);
-    setMapHighlight({ overlays: clusterContextOverlays(matched) });
-    if (matched.length > 0) {
-      surfaceBrowseActions.focusFeature(matched[0]);
-      onShowMap?.();
-    }
-    showStatus(
+    focusEdgesOnMap(
+      matched,
       matched.length
         ? `已在地图高亮机位组 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`
         : `机位组 ${formatClusterLabel(cluster)} 在当前图上没有匹配的机位边`,
@@ -149,6 +147,7 @@ export function useStandFocusActions({
     reviewedCluster,
     reviewedClusterEdges,
     clusterHighlightOverlays,
+    focusOverlays,
     handleFocusStand,
     handleFocusCluster,
     handleInspectCluster,

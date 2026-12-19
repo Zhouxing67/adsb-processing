@@ -1,4 +1,6 @@
 import { ControlGroup, MetricGrid } from '@/components/ui/control-layout';
+import { Dialog } from '@/components/ui/dialog';
+import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { Card } from '@/components/ui/card';
 import { useState } from 'react';
 import { CaretDown as ChevronDown, Crosshair, ArrowsClockwise as RefreshCw, X } from '@phosphor-icons/react';
@@ -20,6 +22,7 @@ interface RouteCoveragePanelProps {
   onFocusStand(standRef: string): void;
   onFocusCluster(clusterId: number): void;
   onClose(): void;
+  active: boolean;
 }
 
 function formatPercent(rate: number): string {
@@ -30,14 +33,28 @@ function clampPercent(rate: number): number {
   return Math.max(0, Math.min(100, rate * 100));
 }
 
-export function RouteCoveragePanel({
+export function RouteCoverageDialog({ onFocusStand, onFocusCluster }: Pick<RouteCoveragePanelProps, 'onFocusStand' | 'onFocusCluster'>) {
+  const open = useRouteInspectionStore(store => store.coverageOpen);
+  const close = () => routeInspectionActions.setPanel({ panel: 'coverageOpen', value: false });
+  return (
+    <Dialog open={open} label="覆盖率概览" onDismiss={close} className="h-[min(80dvh,680px)] w-[min(800px,94vw)]">
+      <RouteCoveragePanel active={open} onClose={close}
+        onFocusStand={ref => { close(); onFocusStand(ref); }}
+        onFocusCluster={id => { close(); onFocusCluster(id); }} />
+    </Dialog>
+  );
+}
+
+function RouteCoveragePanel({
   onFocusStand,
   onFocusCluster,
   onClose,
+  active,
 }: RouteCoveragePanelProps) {
   const queryClient = useQueryClient();
   const [openGroup, setOpenGroup] = useState<GapGroupKey | null>('clusters');
   const coverageQuery = useQuery({
+    enabled: active,
     queryKey: routeQueryKeys.coverage(),
     queryFn: ({ signal }) => api.routeCoverage(signal),
   });
@@ -113,7 +130,7 @@ export function RouteCoveragePanel({
           <div className="p-4 text-xs text-destructive">{error}</div>
         ) : coverage ? (
           <div className="divide-y divide-border px-4">
-            <MetricGrid columns={2} className="py-4">
+            <MetricGrid columns={4} className="py-4">
               {metrics.map(metric => (
                 <Card key={metric.label} className="bg-muted/40 p-2">
                   <span className="block text-[11px] text-muted-foreground">{metric.label}</span>

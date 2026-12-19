@@ -22,22 +22,21 @@ import type { MapPreviewLine } from '@/features/map/types';
 import { useSurfaceWorkspace, useSurfaceFocus } from './useSurfaceWorkspace';
 import { WorkspaceShell } from './WorkspaceShell';
 import { FlightMapPane } from './FlightMapPane';
+import { RouteCoverageDialog } from '@/features/routes/RouteCoveragePanel';
 import { FlightRightRail } from './FlightRightRail';
 
 export function FlightWorkspace() {
   const session = useFlightSession();
-  const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
   const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const anomaly = useRouteAnomalies().data;
-  const surface = useSurfaceWorkspace(Boolean(coverageOpen || (anomaliesOpen && anomaly) || inspectedRouteId));
+  const surface = useSurfaceWorkspace(Boolean((anomaliesOpen && anomaly) || inspectedRouteId));
   const { state, topology } = surface;
   const currentView = useNavigationStore(store => store.view);
   const layout = useFlightWorkspaceLayout({ topologyOpen: surface.topologyOpen, hasRightContext: surface.hasRightContext,
     currentView, onSelectView: navigateTo });
   const { focus, highlightOverlays: baseHighlightOverlays } = useSurfaceFocus(surface, () => { if (!layout.splitViews?.includes('map')) navigateTo('map'); }, layout.setRightOpen, () => {
     routeInspectionActions.inspectFlights(null);
-    routeInspectionActions.setPanel({ panel: 'coverageOpen', value: false });
     routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false });
   });
   useEffect(() => { globalShortcutRegistry.setContext(currentView); }, [currentView]);
@@ -93,8 +92,7 @@ export function FlightWorkspace() {
           onClearAngleEdges={topology.clearAngleEdges} onSetMapHighlight={topology.setMapHighlight} onReviewCluster={focus.handleReviewCluster} />
           : layout.flightLeft && <MapSelectionRail state={state} layers={layout.layers} onLayers={layout.setLayers} splitView={splitView}
             activeClusterId={topology.reviewedClusterId} onOpenDetail={session.openFlightDetail} onFocusCluster={focus.handleInspectCluster} />}
-        right={<FlightRightRail splitView={splitView} onOpenFlightDetail={session.openFlightDetail} focus={focus}
-          onClearInspectedClusterEdges={topology.clearHighlight} />}
+        right={<FlightRightRail splitView={splitView} onOpenFlightDetail={session.openFlightDetail} focus={focus} />}
         footer={<WorkspaceFooter shellLeft={layout.shellLeft} splitView={splitView} draggedView={layout.draggedView}
           splitViews={splitViews} currentView={currentView} hasDetail={Boolean(session.detailKey)}
           tabTitle={splitView ? '拖回标签栏退出分屏' : '拖至内容区分屏'}
@@ -118,6 +116,7 @@ export function FlightWorkspace() {
         </>}
         <FlightStatusBanner />
       </WorkspaceShell>
+      <RouteCoverageDialog onFocusStand={focus.handleFocusStand} onFocusCluster={focus.handleFocusCluster} />
     </FlightWorkspaceProvider>
   </RouteWorkspaceProvider>;
 }

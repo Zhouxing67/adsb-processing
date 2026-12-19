@@ -4,6 +4,10 @@
   .workbench-panel-section { display: flex; flex-shrink: 0; flex-direction: column; gap: var(--layout-gap); border-bottom: 1px solid var(--border); padding: var(--surface-padding) var(--layout-inset); background: color-mix(in srgb, var(--muted) 40%, var(--background)); }
   .workbench-panel-section[data-tone="plain"] { background: var(--background); }
   .workbench-metric-grid { display: grid; gap: var(--layout-gap); font-variant-numeric: tabular-nums; }
+  .workbench-metric-grid[data-columns="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (min-width: 640px) {
+    .workbench-metric-grid[data-columns="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
   .workbench-metric-grid[data-columns="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .workbench-metric-grid[data-columns="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .workbench-control { border-radius: var(--radius-control); gap: var(--control-content-gap); outline: none; }

@@ -19,6 +19,7 @@ export function useSurfaceFocus(surface: ReturnType<typeof useSurfaceWorkspace>,
   const focus = useStandFocusActions({ state, onShowMap, selectedFeature,
     reviewedClusterId: topology.reviewedClusterId, setReviewedClusterId: topology.setReviewedClusterId,
     setMapHighlight: topology.setMapHighlight, setRightOpen, onInspectCluster });
-  const highlightOverlays = focus.reviewedCluster ? focus.clusterHighlightOverlays : topology.mapHighlight.overlays;
+  const highlightOverlays = focus.focusOverlays.length ? focus.focusOverlays
+    : focus.reviewedCluster ? focus.clusterHighlightOverlays : topology.mapHighlight.overlays;
   return { focus, highlightOverlays };
 }

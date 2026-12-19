@@ -54,10 +54,6 @@ export function useTopologySession(topologyOpen: boolean) {
     return true;
   }, [topologyOpen, angleMeasureActive]);
 
-  const clearHighlight = useCallback(() => {
-    setMapHighlight(EMPTY_MAP_HIGHLIGHT);
-  }, []);
-
   const resetForCollapse = useCallback(() => {
     setReviewedClusterId(null);
     setMapHighlight(EMPTY_MAP_HIGHLIGHT);
@@ -68,7 +64,6 @@ export function useTopologySession(topologyOpen: boolean) {
     angleEdges,
     mapHighlight,
     setMapHighlight,
-    clearHighlight,
     reviewedClusterId,
     setReviewedClusterId,
     toggleAngleMeasure,

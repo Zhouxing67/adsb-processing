@@ -69,7 +69,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 
 function isInsideModalDialog(target: EventTarget | null): boolean {
   if (!isElementLike(target) || typeof target.closest !== 'function') return false;
-  return Boolean(target.closest('[role="dialog"], [role="alertdialog"]'));
+  return Boolean(target.closest('dialog[open], [role="dialog"], [role="alertdialog"]'));
 }
 
 function isButtonTarget(target: EventTarget | null): boolean {

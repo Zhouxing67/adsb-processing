@@ -37,7 +37,6 @@ export const routeInspectionActions = {
   inspectFlights(routeId: string | null) {
     useRouteInspectionStore.setState(state => ({
       inspectedRouteId: routeId,
-      coverageOpen: routeId ? false : state.coverageOpen,
       anomaliesOpen: routeId ? false : state.anomaliesOpen,
       ...(routeId && state.comparisonRouteId !== routeId
         ? { comparisonRouteId: null, comparisonFlightKeys: [], selectedComparisonKey: null } : {}),
@@ -47,12 +46,11 @@ export const routeInspectionActions = {
     useRouteInspectionStore.setState({ anomalyRouteIds: [...new Set(routeIds)].sort() });
   },
   setPanel({ panel, value }: { panel: 'coverageOpen' | 'anomaliesOpen'; value: boolean }) {
-    useRouteInspectionStore.setState(state => ({
-      [panel]: value,
-      coverageOpen: panel === 'anomaliesOpen' && value ? false : panel === 'coverageOpen' ? value : state.coverageOpen,
-      anomaliesOpen: panel === 'coverageOpen' && value ? false : panel === 'anomaliesOpen' ? value : state.anomaliesOpen,
-      inspectedRouteId: value ? null : state.inspectedRouteId,
-    }));
+    if (panel === 'coverageOpen') {
+      useRouteInspectionStore.setState({ coverageOpen: value });
+      return;
+    }
+    useRouteInspectionStore.setState({ anomaliesOpen: value, ...(value ? { inspectedRouteId: null } : {}) });
   },
   toggleTopComparison(routeId: string) {
     useRouteInspectionStore.setState(state => state.comparisonRouteId === routeId

@@ -816,7 +816,15 @@ test('stand locate reveals the map from a flight-route split and consumes the ne
   await expect(map).toHaveCount(0);
   await page.getByRole('button', { name: '覆盖率', exact: true }).click();
   await page.getByRole('button', { name: /未覆盖独立机位/ }).click();
-  await page.locator('.right-rail').getByRole('button', { name: 'A01', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '覆盖率概览' });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('.right-rail')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: '覆盖率', exact: true }).click();
+  await dialog.getByRole('button', { name: 'A01', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.right-rail')).toHaveCount(0);
   await expect(map).toBeVisible();
   await expect(map).not.toHaveAttribute('data-camera', cameraBefore!);
   await expect.poll(async () => JSON.parse((await map.getAttribute('data-camera'))!).longitude).toBeCloseTo(116.5925, 3);

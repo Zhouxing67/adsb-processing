@@ -135,7 +135,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
               </Button>
             )}
             <Button
-              variant="outline" active={coverageOpen}
+              variant="outline" active={coverageOpen} aria-haspopup="dialog"
               size="sm"
               onClick={() =>
                 routeInspectionActions.setPanel({ panel: 'coverageOpen', value: !coverageOpen })

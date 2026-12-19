@@ -3,20 +3,18 @@ import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/
 import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
 import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
-import { RouteCoveragePanel } from '@/features/routes/RouteCoveragePanel';
 import { FeatureDetails } from '@/features/surface/FeatureDetails';
 import { StandClusterReviewPanel } from '@/features/surface/StandClusterReviewPanel';
 import { formatClusterLabel } from '@/domain/features';
 import type { useStandFocusActions } from './useStandFocusActions';
 
-export function FlightRightRail({ splitView, onOpenFlightDetail, focus, onClearInspectedClusterEdges }: {
+export function FlightRightRail({ splitView, onOpenFlightDetail, focus }: {
   splitView: boolean; onOpenFlightDetail(key: string): Promise<void>;
-  focus: ReturnType<typeof useStandFocusActions>; onClearInspectedClusterEdges(): void;
+  focus: ReturnType<typeof useStandFocusActions>;
 }) {
-  const { reviewedCluster, reviewedClusterEdges, handleFocusStand: onFocusStand, handleFocusCluster: onFocusCluster } = focus;
+  const { reviewedCluster, reviewedClusterEdges } = focus;
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
-  const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
   const routeAnomalyResult = useRouteAnomalies().data;
   const selectedFeature = useSurfaceBrowseStore(store => store.selected);
   const detailsOpen = useSurfaceBrowseStore(store => store.detailsOpen);
@@ -36,18 +34,6 @@ export function FlightRightRail({ splitView, onOpenFlightDetail, focus, onClearI
         result={routeAnomalyResult}
         splitView={splitView}
         onClose={() => routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false })}
-      />
-    );
-  }
-  if (coverageOpen) {
-    return (
-      <RouteCoveragePanel
-        onFocusStand={onFocusStand}
-        onFocusCluster={onFocusCluster}
-        onClose={() => {
-          onClearInspectedClusterEdges();
-          routeInspectionActions.setPanel({ panel: 'coverageOpen', value: false });
-        }}
       />
     );
   }
