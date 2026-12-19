@@ -13,9 +13,7 @@ function readAutoOverlayPreference(): boolean {
 interface RouteInspectionState {
   selectedComparisonKey: string | null;
   coverageOpen: boolean;
-  anomaliesOpen: boolean;
   inspectedRouteId: string | null;
-  anomalyRouteIds: string[] | null;
   comparisonRouteId: string | null;
   // null selects the latest five from an independent catalogue query.
   comparisonFlightKeys: string[] | null;
@@ -25,9 +23,7 @@ interface RouteInspectionState {
 export const useRouteInspectionStore = create<RouteInspectionState>(() => ({
   selectedComparisonKey: null,
   coverageOpen: false,
-  anomaliesOpen: false,
   inspectedRouteId: null,
-  anomalyRouteIds: null,
   comparisonRouteId: null,
   comparisonFlightKeys: [],
   autoOverlayOnStep: readAutoOverlayPreference(),
@@ -37,20 +33,12 @@ export const routeInspectionActions = {
   inspectFlights(routeId: string | null) {
     useRouteInspectionStore.setState(state => ({
       inspectedRouteId: routeId,
-      anomaliesOpen: routeId ? false : state.anomaliesOpen,
       ...(routeId && state.comparisonRouteId !== routeId
         ? { comparisonRouteId: null, comparisonFlightKeys: [], selectedComparisonKey: null } : {}),
     }));
   },
-  selectAnomalies(routeIds: string[]) {
-    useRouteInspectionStore.setState({ anomalyRouteIds: [...new Set(routeIds)].sort() });
-  },
-  setPanel({ panel, value }: { panel: 'coverageOpen' | 'anomaliesOpen'; value: boolean }) {
-    if (panel === 'coverageOpen') {
-      useRouteInspectionStore.setState({ coverageOpen: value });
-      return;
-    }
-    useRouteInspectionStore.setState({ anomaliesOpen: value, ...(value ? { inspectedRouteId: null } : {}) });
+  setCoverageOpen(coverageOpen: boolean) {
+    useRouteInspectionStore.setState({ coverageOpen });
   },
   toggleTopComparison(routeId: string) {
     useRouteInspectionStore.setState(state => state.comparisonRouteId === routeId

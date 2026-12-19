@@ -121,6 +121,13 @@ CREATE TABLE IF NOT EXISTS public.route_library (
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Upgrade existing libraries as well as new installations. Existing rows are unchecked.
+ALTER TABLE public.route_library
+    ADD COLUMN IF NOT EXISTS anomaly_status TEXT NOT NULL DEFAULT 'unchecked'
+        CHECK (anomaly_status IN ('unchecked', 'passed', 'anomalous')),
+    ADD COLUMN IF NOT EXISTS anomaly_reasons JSONB NOT NULL DEFAULT '[]'::jsonb
+        CHECK (jsonb_typeof(anomaly_reasons) = 'array');
+
 CREATE INDEX IF NOT EXISTS idx_route_library_od
 ON public.route_library (graph_id, movement, stand_ref, runway_ref);
 

@@ -38,26 +38,22 @@ test('comparison geometry shares Query updates and late responses cannot restore
   await expect(page.getByTestId('comparison-keys')).toBeEmpty();
 });
 
-test('review invalidates anomaly Query and renders the reloaded database status', async ({ page }) => {
-  let status = 'candidate';
+test('review never re-runs anomaly detection', async ({ page }) => {
   let detections = 0;
   await page.route('**/api/routes/detect-anomalies', route => {
     detections += 1;
-    return route.fulfill({ json: { checked_count: 1, anomalous_count: 1, items: [{ route_id: 'R1', status }] } });
+    return route.fulfill({ json: { checked_count: 1, anomalous_count: 1, items: [] } });
   });
-  await page.route('**/api/routes/R1', route => {
-    status = 'verified';
-    return route.fulfill({ json: { route_id: 'R1', status } });
-  });
+  await page.route('**/api/routes/R1', route => route.fulfill({ json: { route_id: 'R1', status: 'verified' } }));
   await page.goto('/tests/state-browser/harness.html?inspection');
-  await page.getByRole('button', { name: 'detect anomalies' }).click();
-  await expect(page.getByTestId('anomaly-status')).toHaveText('candidate');
+  await page.getByRole('button', { name: 'select anomaly route' }).click();
+  await page.getByRole('button', { name: 'run anomaly detection' }).click();
+  await expect(page.getByTestId('inspection-status')).toContainText('已检查 1 条');
+  const response = page.waitForResponse('**/api/routes/R1');
   await page.getByRole('button', { name: 'verify route' }).click();
-  await expect(page.getByTestId('anomaly-status')).toHaveText('verified');
-  await expect(page.getByTestId('anomaly-fetching')).toHaveText('false');
-  expect(detections).toBe(2);
+  await response;
+  expect(detections).toBe(1);
 });
-
 
 test('comparison references stay stable across unrelated renders and respond to query changes', async ({ page }) => {
   let release!: () => void;
@@ -96,7 +92,7 @@ test('comparison references stay stable across unrelated renders and respond to 
 });
 
 
-test('detection activates anomaly observers only after the request has populated Query cache', async ({ page }) => {
+test('detection is a single explicit mutation', async ({ page }) => {
   let requests = 0;
   let release!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });
@@ -112,10 +108,8 @@ test('detection activates anomaly observers only after the request has populated
   await expect(page.getByTestId('anomaly-selection-blocked')).toHaveText('false');
   await page.getByRole('button', { name: 'run anomaly detection' }).click();
   await expect.poll(() => requests).toBe(1);
-  await expect(page.getByTestId('selected-anomaly-ids')).toBeEmpty();
+  await expect(page.getByTestId('anomaly-fetching')).toHaveText('true');
   release();
-  await expect(page.getByTestId('selected-anomaly-ids')).toHaveText('R1');
-  await expect(page.getByTestId('anomaly-status')).toHaveText('candidate');
   await expect(page.getByTestId('anomaly-fetching')).toHaveText('false');
   expect(requests).toBe(1);
 });

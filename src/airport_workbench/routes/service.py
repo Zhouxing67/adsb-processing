@@ -64,6 +64,8 @@ class RouteLibraryService:
             "total_length_m": entry.total_length_m,
             "flight_count": entry.flight_count,
             "status": entry.status.value,
+            "anomaly_status": entry.anomaly_status.value,
+            "anomaly_reasons": entry.anomaly_reasons,
             "source": entry.source.value,
             "note": entry.note,
             "created_at": entry.created_at.isoformat() if entry.created_at else None,
@@ -85,6 +87,8 @@ class RouteLibraryService:
             "total_length_m": entry["total_length_m"],
             "flight_count": entry["flight_count"],
             "status": entry["status"],
+            "anomaly_status": entry["anomaly_status"],
+            "anomaly_reasons": entry["anomaly_reasons"],
             "source": entry["source"],
             "note": entry["note"],
             "created_at": created_at.isoformat() if created_at else None,
@@ -99,6 +103,7 @@ class RouteLibraryService:
         stand_refs: Sequence[str] | None = None,
         runway_refs: Sequence[str] | None = None,
         runway_interface_nodes: Sequence[str] = (),
+        anomaly_status: str | None = None,
         status: str | None = None,
         sort_by: str | None = None,
         sort_dir: str | None = None,
@@ -122,6 +127,7 @@ class RouteLibraryService:
             runway_refs=normalized_runways,
             runway_interface_nodes=[node for node in runway_interface_nodes if node],
             status=normalized_status,
+            anomaly_status=anomaly_status,
             query=query,
             sort_by=sort_by,
             sort_dir=sort_dir,
@@ -156,6 +162,7 @@ class RouteLibraryService:
         stand_refs: Sequence[str] | None = None,
         runway_refs: Sequence[str] | None = None,
         runway_interface_nodes: Sequence[str] = (),
+        anomaly_status: str | None = None,
         status: str | None = None,
     ) -> dict[str, Any]:
         """Return selectable (current-graph) route_ids matching active filters."""
@@ -172,6 +179,7 @@ class RouteLibraryService:
             runway_refs=normalized_runways,
             runway_interface_nodes=[node for node in runway_interface_nodes if node],
             status=normalized_status,
+            anomaly_status=anomaly_status,
             query=query,
         )
         return {"route_ids": route_ids, "count": len(route_ids)}
@@ -375,7 +383,10 @@ class RouteLibraryService:
         entries = self.repository.get_many(route_ids, graph_id=self.graph_id)
         if not entries:
             return {"checked_count": 0, "anomalous_count": 0, "items": []}
-        reports = detect_route_anomalies(entries, airport_graph=self.airport_graph)
+        reports = detect_route_anomalies(
+            entries, airport_graph=self.airport_graph, graph_identity=self.graph_id
+        )
+        self.repository.save_anomalies(self.graph_id, reports)
         by_id = {entry.route_id: entry for entry in entries}
         anomalous_items = []
         for report in reports:
@@ -391,10 +402,7 @@ class RouteLibraryService:
                     "total_length_m": entry.total_length_m,
                     "flight_count": entry.flight_count,
                     "status": entry.status.value,
-                    "reasons": [
-                        {"code": reason.code, "message": reason.message}
-                        for reason in report.reasons
-                    ],
+                    "reasons": report.reason_records(),
                 }
             )
         return {

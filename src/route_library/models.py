@@ -13,6 +13,15 @@ from airport_surface import AirportGraph, graph_id
 from path_map import DirectedEdge, Path, PathRecord
 
 
+class AnomalyStatus(StrEnum):
+    UNCHECKED = "unchecked"
+    PASSED = "passed"
+    ANOMALOUS = "anomalous"
+
+
+type AnomalyReasons = list[dict[str, str]]
+
+
 class RouteStatus(StrEnum):
     """Lifecycle and review status of a stored taxi route."""
 
@@ -116,6 +125,8 @@ class RouteEntry:
     note: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    anomaly_status: AnomalyStatus = AnomalyStatus.UNCHECKED
+    anomaly_reasons: tuple[dict[str, str], ...] = ()
 
     @property
     def edges_json(self) -> str:

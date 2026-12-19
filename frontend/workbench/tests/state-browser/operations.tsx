@@ -3,21 +3,13 @@ import { RouteBulkBar } from '@/features/routes/RouteBulkBar';
 import { BatchStandPopover } from '@/features/flights/BatchStandPopover';
 import { useState } from 'react';
 import { api } from '@/api/client';
-import type { RouteAnomalyResult } from '@/api/types';
 import { flightQueryKeys } from '@/api/flightQueries';
 import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
-import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
+import { useRouteBatchSelection } from '@/features/routes/useRouteBatchSelection';
+import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
 import { mapActions } from '@/state/map/mapActions';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { showError, useStatusStore } from '@/state/notifications/useStatusStore';
-
-const anomalies = {
-  checked_count: 53, anomalous_count: 53,
-  items: Array.from({ length: 53 }, (_, index) => ({
-    route_id: `R${index}`, movement: 'arrival', stand_ref: `A${index}`, runway_ref: '01',
-    status: 'candidate', total_length_m: 100, flight_count: 1, reasons: [],
-  })),
-} as RouteAnomalyResult;
 
 export function OperationsHarness() {
   const [review, setReview] = useState('');
@@ -36,6 +28,7 @@ export function OperationsHarness() {
     remove: keys => setSelected(current => new Set([...current].filter(key => !keys.includes(key)))),
     onError: showError,
   });
+  const batch = useRouteBatchSelection({ items: [], splitView: true, labelFor: item => item.route_id });
   const routes = useMapLayerStore(store => store.routesLayer.entries.size);
   const status = useStatusStore(store => store.status);
   const error = useStatusStore(store => store.error);
@@ -45,7 +38,7 @@ export function OperationsHarness() {
     <RouteBulkBar selectedCount={2} selectedOnMapCount={0} selectablePageCount={2} totalFilteredCount={2}
       allPageSelected allResultsChecked resultsDisabled={false} addingProgress={null} onTogglePage={() => {}} onToggleAllResults={() => {}}
       onClearSelection={() => {}} onAddSelectedToMap={() => {}} onReplacePageToMap={() => {}}
-      onRemoveSelectedFromMap={() => {}} onCancelAddToMap={() => {}} onDetectSelectedAnomalies={() => {}}
+      onRemoveSelectedFromMap={() => {}} onCancelAddToMap={() => {}} onDetect={() => {}}
       onBatchReview={async (status, note) => { setReview(JSON.stringify({ status, note })); return true; }} />
     <output data-testid="review-patch">{review}</output>
     <BatchStandPopover selectedCount={2} disabled={false} standOptions={['A01']} onBatchSaveStand={async () => {
@@ -64,6 +57,8 @@ export function OperationsHarness() {
     <output data-testid="route-count">{routes}</output>
     <output data-testid="operation-status">{status}</output>
     <output data-testid="operation-error">{error}</output>
-    <div style={{ height: 600 }}><RouteAnomaliesPanel result={anomalies} splitView onClose={() => {}} /></div>
+    <button onClick={() => batch.addSelectedToMap(Array.from({ length: 53 }, (_, i) => 'R' + i))}>异常加入地图</button>
+    {batch.addingProgress && <button onClick={batch.cancelAddToMap}>取消加载</button>}
+    <MapBatchConfirmDialog dialog={batch.confirmDialog} onClose={batch.dismissConfirm} />
   </>;
 }

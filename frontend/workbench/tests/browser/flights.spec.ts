@@ -114,6 +114,52 @@ test('dense map traffic switches to bulk mode and hides origin badges', async ({
   await expect(mapEl).toHaveAttribute('data-origin-badges', '0');
 });
 
+test('route checks combine filters and use distinct detection scopes without opening a rail', async ({ page }) => {
+  const listing = await (await page.request.get('/api/routes')).json();
+  const selected: string[][] = [];
+  const scopes: URLSearchParams[] = [];
+  await page.route('**/api/routes?**', route => route.fulfill({ json: {
+    ...listing, total: 1, total_pages: 1, page: 1, status_counts: { candidate: 1 },
+    items: [{ route_id: 'R1', graph_id: listing.current_graph_id, movement: 'departure',
+      stand_ref: 'A01', runway_ref: '01', runway_interface_node: '2', edge_count: 1,
+      total_length_m: 100, flight_count: 1, status: 'candidate', matches_current_graph: true,
+      anomaly_status: 'anomalous', anomaly_reasons: [{ code: 'closed_loop', message: '节点 A' }] }],
+  } }));
+  await page.route('**/api/route-selection?**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    scopes.push(params);
+    const ids = params.get('anomaly_status') === 'unchecked' ? ['R3'] : ['R1', 'R2'];
+    return route.fulfill({ json: { route_ids: ids, count: ids.length } });
+  });
+  await page.route('**/api/routes/detect-anomalies', route => {
+    const ids = route.request().postDataJSON().route_ids;
+    selected.push(ids);
+    return route.fulfill({ json: { checked_count: ids.length, anomalous_count: 0, items: [] } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '路径库', exact: true }).click();
+  const panel = page.locator('.route-library-panel');
+  await panel.getByRole('button', { name: /待审校/ }).first().click();
+  await panel.getByRole('combobox', { name: '异常检测' }).click();
+  const filtered = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/routes' && url.searchParams.get('status') === 'candidate'
+      && url.searchParams.get('anomaly_status') === 'anomalous';
+  });
+  await page.getByRole('option', { name: '异常', exact: true }).click();
+  await filtered;
+  await panel.locator('tr[data-route-id="R1"]').getByRole('checkbox').click();
+  for (const label of [/检测已选/, /检测筛选结果/, /检测全部未检测路径/]) {
+    await panel.getByRole('button', { name: '异常检测', exact: true }).click();
+    const done = page.waitForResponse('**/api/routes/detect-anomalies');
+    await page.getByRole('button', { name: label }).click();
+    await done;
+  }
+  expect(selected).toEqual([['R1'], ['R1', 'R2'], ['R3']]);
+  expect(scopes.some(p => p.get('anomaly_status') === 'unchecked' && !p.has('status'))).toBe(true);
+  await expect(page.locator('.right-rail')).toHaveCount(0);
+});
+
 test('route interface filter searches and selects multiple IDs', async ({ page }) => {
   const listing = await (await page.request.get('/api/routes')).json();
   await page.route('**/api/routes?**', route => route.fulfill({
@@ -537,9 +583,15 @@ test('route action column stays pinned at a stable width while scrolling', async
   const action = page.locator('.route-library-panel tbody .table-actions').first();
   await expect(action).toBeVisible();
   const original = (await action.boundingBox())!.width;
-  await page.setViewportSize({ width: 900, height: 800 });
+  // The 304px rail leaves a wide table at 1024px and a narrow one at 900px.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(action).toHaveCSS('position', 'sticky');
   await expect(action).toBeInViewport();
   expect((await action.boundingBox())!.width).toBeCloseTo(original, 0);
+  await action.evaluate(cell => { cell.closest('.overflow-auto')!.scrollLeft = 10000; });
+  await expect(action).toBeInViewport();
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(action).toHaveCSS('position', 'static');
   await action.evaluate(cell => { cell.closest('.overflow-auto')!.scrollLeft = 10000; });
   await expect(action).toBeInViewport();
 });

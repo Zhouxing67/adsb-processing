@@ -3,19 +3,17 @@ import { expect, test } from '@playwright/test';
 test('real supporting panels share header, section and control geometry without changing focus or selection', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 });
   await page.goto('/tests/state-browser/ui-p1-panels.html');
-  for (const id of ['support', 'anomalies']) {
-    await expect(page.getByTestId(id).locator('aside > header')).toHaveCSS('height', '56px');
-  }
-  for (const id of ['support', 'anomalies', 'stand']) {
+  await expect(page.getByTestId('support').locator('aside > header')).toHaveCSS('height', '56px');
+  for (const id of ['support', 'stand']) {
     await expect(page.getByTestId(id).locator('.workbench-panel-section').first()).toHaveCSS('padding', '12px 16px');
   }
   await expect(page.getByTestId('support').locator('.workbench-metric-grid')).toHaveCSS('gap', '8px');
   const anomaly = page.getByTestId('anomalies');
-  const reject = anomaly.getByRole('button', { name: '全部拒绝（1）', exact: true });
-  await expect(reject).toHaveCSS('height', '28px');
-  await expect(reject).toBeEnabled();
-  await expect(reject).toHaveCSS('box-shadow', 'none');
-  await expect(anomaly.locator('h2').locator('..').locator('svg')).toHaveCSS('color', 'rgb(200, 100, 40)');
+  const badge = anomaly.getByText('异常', { exact: true });
+  await expect(badge).toBeVisible();
+  await badge.focus();
+  await expect(page.getByRole('tooltip')).toContainText('闭合环路');
+  await expect(page.getByRole('tooltip')).toContainText('节点 A');
   const trigger = page.getByRole('button', { name: '覆盖率', exact: true });
   await trigger.click();
   const coverage = page.getByRole('dialog', { name: '覆盖率概览' });

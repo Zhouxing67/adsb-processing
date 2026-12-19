@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
@@ -27,7 +28,9 @@ from sqlalchemy.orm import Session, aliased
 
 from db import ConnectionProvider
 
+from .anomalies import RouteAnomalyReport
 from .models import (
+    AnomalyStatus,
     RouteEntry,
     RouteFlightMatch,
     RouteSource,
@@ -52,6 +55,8 @@ _SUMMARY_COLUMNS = (
     RouteLibraryRow.edge_count,
     RouteLibraryRow.total_length_m,
     RouteLibraryRow.status,
+    RouteLibraryRow.anomaly_status,
+    RouteLibraryRow.anomaly_reasons,
     RouteLibraryRow.source,
     RouteLibraryRow.note,
     RouteLibraryRow.created_at,
@@ -120,6 +125,8 @@ def _row_to_entry(row: RouteLibraryRow, flight_count: int) -> RouteEntry:
         total_length_m=row.total_length_m,
         flight_count=flight_count,
         status=RouteStatus(row.status),
+        anomaly_status=AnomalyStatus(row.anomaly_status),
+        anomaly_reasons=tuple(row.anomaly_reasons),
         source=RouteSource(row.source),
         note=row.note,
         created_at=row.created_at,
@@ -139,6 +146,8 @@ def _summary_mapping_to_dict(row: RowMapping) -> dict[str, Any]:
         "total_length_m": float(row["total_length_m"]),
         "flight_count": int(row["flight_count"]),
         "status": RouteStatus(str(row["status"])).value,
+        "anomaly_status": row["anomaly_status"],
+        "anomaly_reasons": row["anomaly_reasons"],
         "source": RouteSource(str(row["source"])).value,
         "note": str(row["note"]) if row["note"] is not None else None,
         "created_at": row["created_at"],
@@ -154,6 +163,7 @@ def _build_route_clauses(
     runway_refs: Sequence[str] | None = None,
     runway_interface_nodes: Sequence[str] = (),
     status: RouteStatus | str | None = None,
+    anomaly_status: str | None = None,
     query: str = "",
 ) -> list[ColumnElement[bool]] | None:
     """Build SQLAlchemy WHERE predicates. Returns None when a list filter is explicitly empty."""
@@ -179,6 +189,8 @@ def _build_route_clauses(
             RouteLibraryRow.runway_interface_node
             == any_(cast(list(runway_interface_nodes), ARRAY(Text)))
         )
+    if anomaly_status is not None:
+        clauses.append(RouteLibraryRow.anomaly_status == AnomalyStatus(anomaly_status).value)
     if status is not None:
         clauses.append(RouteLibraryRow.status == RouteStatus(status).value)
     search = query.strip().casefold()
@@ -245,6 +257,8 @@ class RouteLibraryRepository:
                     "edge_count": entry.edge_count,
                     "total_length_m": entry.total_length_m,
                     "status": entry.status.value,
+                    "anomaly_status": entry.anomaly_status.value,
+                    "anomaly_reasons": entry.anomaly_reasons,
                     "source": entry.source.value,
                     "note": entry.note,
                     "created_at": entry.created_at or now,
@@ -254,11 +268,11 @@ class RouteLibraryRepository:
             ]
             stmt = (
                 pg_insert(RouteLibraryRow)
-                .values(payload)
                 .on_conflict_do_nothing(index_elements=["route_id"])
                 .returning(RouteLibraryRow.route_id)
             )
-            chunk_inserted = len(session.scalars(stmt).all())
+            # Bind rows separately so SQLAlchemy can reuse the compiled insertmanyvalues plan.
+            chunk_inserted = len(session.connection().execute(stmt, payload).all())
             inserted += chunk_inserted
             existing += len(chunk) - chunk_inserted
         return inserted, existing
@@ -397,6 +411,7 @@ class RouteLibraryRepository:
         runway_ref: str | None = None,
         runway_refs: Sequence[str] | None = None,
         status: RouteStatus | str | None = None,
+        anomaly_status: str | None = None,
         query: str = "",
     ) -> list[RouteEntry]:
         """Query routes by OD. Singular filters intersect with any supplied lists."""
@@ -406,6 +421,7 @@ class RouteLibraryRepository:
             stand_refs=stand_refs,
             runway_refs=runway_refs,
             status=status,
+            anomaly_status=anomaly_status,
             query=query,
         )
         if clauses is None:
@@ -441,6 +457,7 @@ class RouteLibraryRepository:
         runway_refs: Sequence[str] | None = None,
         runway_interface_nodes: Sequence[str] = (),
         status: RouteStatus | str | None = None,
+        anomaly_status: str | None = None,
         query: str = "",
         sort_by: str | None = None,
         sort_dir: str | None = None,
@@ -462,6 +479,7 @@ class RouteLibraryRepository:
             runway_refs=runway_refs,
             runway_interface_nodes=runway_interface_nodes,
             status=status,
+            anomaly_status=anomaly_status,
             query=query,
         )
 
@@ -575,6 +593,8 @@ class RouteLibraryRepository:
                             r.total_length_m,
                             func.coalesce(fc_cte.c.flight_count, 0).label("flight_count"),
                             r.status,
+                            r.anomaly_status,
+                            r.anomaly_reasons,
                             r.source,
                             r.note,
                             r.created_at,
@@ -607,6 +627,7 @@ class RouteLibraryRepository:
         runway_refs: Sequence[str] | None = None,
         runway_interface_nodes: Sequence[str] = (),
         status: RouteStatus | str | None = None,
+        anomaly_status: str | None = None,
         query: str = "",
     ) -> list[str]:
         """Return ordered route_ids matching filters directly from PostgreSQL."""
@@ -617,6 +638,7 @@ class RouteLibraryRepository:
             runway_refs=runway_refs,
             runway_interface_nodes=runway_interface_nodes,
             status=status,
+            anomaly_status=anomaly_status,
             query=query,
         )
         if clauses is None:
@@ -629,6 +651,30 @@ class RouteLibraryRepository:
                     .order_by(*_route_order_by(None, None))
                 ).all()
             )
+
+    def save_anomalies(self, graph_id: str, reports: Sequence[RouteAnomalyReport]) -> None:
+        """Persist a complete run atomically without touching manual review or its timestamp."""
+        if not reports:
+            return
+        statement = text("""
+            UPDATE public.route_library AS r
+            SET anomaly_status = v.status, anomaly_reasons = v.reasons
+            FROM jsonb_to_recordset(CAST(:results AS jsonb))
+                AS v(route_id text, status text, reasons jsonb)
+            WHERE r.graph_id = :graph_id AND r.route_id = v.route_id
+              AND (r.anomaly_status, r.anomaly_reasons) IS DISTINCT FROM (v.status, v.reasons)
+        """)
+        with self._database.session(write=True) as session:
+            for start in range(0, len(reports), BATCH_INSERT_SIZE):
+                records = [
+                    {
+                        "route_id": r.route_id,
+                        "status": r.status.value,
+                        "reasons": r.reason_records(),
+                    }
+                    for r in reports[start : start + BATCH_INSERT_SIZE]
+                ]
+                session.execute(statement, {"graph_id": graph_id, "results": json.dumps(records)})
 
     def update_status(
         self,

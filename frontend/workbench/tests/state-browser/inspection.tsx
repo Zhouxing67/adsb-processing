@@ -8,8 +8,7 @@ import type { MapRouteEntry, RouteGeometry } from '@/api/types';
 import { routeQueryKeys } from '@/api/routeQueries';
 import { useState } from 'react';
 import { useRouteComparison } from '@/state/routes/useRouteComparison';
-import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
-import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+import { routeInspectionActions } from '@/state/routes/useRouteInspectionStore';
 import { useRouteLibraryController } from '@/features/routes/useRouteLibraryController';
 import { useUpdateRouteReview } from '@/features/routes/useRouteReviewMutations';
 import { useQueryClient } from '@tanstack/react-query';
@@ -22,11 +21,9 @@ export function InspectionHarness() {
   const isolated = useRouteTableInspectionStore(store => store.currentKey);
   const library = useRouteLibraryController(false, true);
   const inspection = useRouteTableInspection(library, useCallback(() => {}, []));
-  const anomalyIds = useRouteInspectionStore(store => store.anomalyRouteIds);
   const comparison = useRouteComparison();
   const [referenceSnapshot, setReferenceSnapshot] = useState<typeof comparison | null>(null);
   const [renderCount, setRenderCount] = useState(0);
-  const anomalies = useRouteAnomalies();
   const review = useUpdateRouteReview();
   const client = useQueryClient();
   const railEntries: Array<[string, MapRouteEntry]> = ['R1', 'R2'].map((key, index) => [key, {
@@ -51,9 +48,10 @@ export function InspectionHarness() {
     {railOpen && <MapRouteList tableInspection={inspection} splitView />}
 
     <button onClick={() => library.batch.mergeSelectedIds(['R1'])}>select anomaly route</button>
-    <button onClick={() => library.detectSelectedAnomalies()}>run anomaly detection</button>
+    <button onClick={() => library.detectAnomalies('selected')}>run anomaly detection</button>
     <output data-testid="anomaly-selection-blocked">{String(library.selectionBlocked)}</output>
-    <output data-testid="selected-anomaly-ids">{anomalyIds?.join(',') ?? ''}</output>
+    <button onClick={() => library.detectAnomalies('filtered')}>detect filtered</button>
+    <button onClick={() => library.detectAnomalies('unchecked')}>detect unchecked</button>
     <button onClick={() => setReferenceSnapshot(comparison)}>capture references</button>
     <button onClick={() => setRenderCount(count => count + 1)}>rerender</button>
     <output data-testid="render-count">{renderCount}</output>
@@ -68,12 +66,10 @@ export function InspectionHarness() {
     <button onClick={() => routeInspectionActions.inspectFlights('A')}>inspect A</button>
     <button onClick={() => mapActions.clearRoutes()}>clear routes</button>
     <button onClick={() => void client.invalidateQueries({ queryKey: flightQueryKeys.geometries() })}>refresh geometry</button>
-    <button onClick={() => routeInspectionActions.selectAnomalies(['R1'])}>detect anomalies</button>
     <button onClick={() => review.mutate({ routeId: 'R1', status: 'verified' })}>verify route</button>
     <output data-testid="comparison-route">{comparison.routeId ?? ''}</output>
     <output data-testid="comparison-keys">{[...comparison.trajectories.keys()].join(',')}</output>
     <output data-testid="comparison-status">{[...comparison.trajectories.values()].map(entry => entry.geometry.match.status).join(',')}</output>
-    <output data-testid="anomaly-status">{anomalies.data?.items[0]?.status ?? ''}</output>
-    <output data-testid="anomaly-fetching">{String(anomalies.isFetching)}</output>
+    <output data-testid="anomaly-fetching">{String(library.detectingAnomalies)}</output>
   </div>;
 }

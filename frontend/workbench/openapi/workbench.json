@@ -4069,6 +4069,22 @@
       "RouteItemResponse": {
         "additionalProperties": false,
         "properties": {
+          "anomaly_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/RouteAnomalyReasonResponse"
+            },
+            "title": "Anomaly Reasons",
+            "type": "array"
+          },
+          "anomaly_status": {
+            "enum": [
+              "unchecked",
+              "passed",
+              "anomalous"
+            ],
+            "title": "Anomaly Status",
+            "type": "string"
+          },
           "created_at": {
             "anyOf": [
               {
@@ -4163,6 +4179,8 @@
           "edge_count",
           "total_length_m",
           "status",
+          "anomaly_status",
+          "anomaly_reasons",
           "source",
           "note",
           "created_at",
@@ -7432,6 +7450,27 @@
               ],
               "title": "Status"
             }
+          },
+          {
+            "in": "query",
+            "name": "anomaly_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unchecked",
+                    "passed",
+                    "anomalous"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Anomaly Status"
+            }
           }
         ],
         "responses": {
@@ -7549,6 +7588,27 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "anomaly_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unchecked",
+                    "passed",
+                    "anomalous"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Anomaly Status"
             }
           },
           {

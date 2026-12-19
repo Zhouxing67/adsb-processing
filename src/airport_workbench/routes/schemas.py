@@ -26,6 +26,10 @@ class ClearGraphRoutesResponse(ApiModel):
     graph_id: str
     deleted_count: int
 
+
+AnomalyStatus = Literal["unchecked", "passed", "anomalous"]
+
+
 class RouteSelectionRequest(ApiModel):
     q: str = ""
     movement: str | None = None
@@ -33,6 +37,7 @@ class RouteSelectionRequest(ApiModel):
     runway_refs: list[str] = Field(default_factory=list)
     runway_interface_nodes: list[str] = Field(default_factory=list)
     status: str | None = None
+    anomaly_status: AnomalyStatus | None = None
 
     @field_validator("q")
     @classmethod
@@ -79,6 +84,8 @@ class RouteItemResponse(ApiModel):
     total_length_m: float
     flight_count: int = 0
     status: str
+    anomaly_status: AnomalyStatus
+    anomaly_reasons: list[RouteAnomalyReasonResponse]
     source: str
     note: str | None
     created_at: str | None

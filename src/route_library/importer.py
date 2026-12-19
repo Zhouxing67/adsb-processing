@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from airport_surface import AirportGraph, EdgeId
 from path_map import DirectedEdge, path_total_length
 from path_map import Path as MatchedPath
 
+from .anomalies import detect_route_anomalies
 from .models import (
     RouteEntry,
     RouteFlightMatch,
@@ -115,7 +116,18 @@ def import_matched_paths(
                 )
             )
 
-    entries = list(unique_entries.values())
+    # Compute once per distinct path before opening the write transaction.
+    reports = detect_route_anomalies(
+        list(unique_entries.values()), airport_graph=airport_graph, graph_identity=graph_identity
+    )
+    entries = [
+        replace(
+            unique_entries[report.route_id],
+            anomaly_status=report.status,
+            anomaly_reasons=tuple(report.reason_records()),
+        )
+        for report in reports
+    ]
     if not entries:
         # Failed matches and incomplete OD pairs cannot safely replace a library.
         deleted = inserted = existing = 0

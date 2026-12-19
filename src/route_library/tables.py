@@ -8,9 +8,12 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import BigInteger, Column, DateTime, Double, Integer, MetaData, Table, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db import Base
+
+from .models import AnomalyReasons
 
 
 class RouteLibraryRow(Base):
@@ -27,6 +30,8 @@ class RouteLibraryRow(Base):
     edge_count: Mapped[int] = mapped_column(Integer, nullable=False)
     total_length_m: Mapped[float] = mapped_column(Double, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
+    anomaly_status: Mapped[str] = mapped_column(Text, nullable=False)
+    anomaly_reasons: Mapped[AnomalyReasons] = mapped_column(JSONB, nullable=False)
     source: Mapped[str] = mapped_column(Text, nullable=False)
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

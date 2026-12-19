@@ -12,8 +12,13 @@ export function routeStatusPresentation(status: string): StatusPresentation {
   return { label: ROUTE_STATUS_LABELS[status] ?? status,
     tone: status === 'verified' || status === 'manual' ? 'success' : status === 'rejected' ? 'danger' : 'neutral' };
 }
+export const ROUTE_CHECK_STATUS = {
+  unchecked: { label: '未检测', tone: 'neutral' },
+  passed: { label: '正常', tone: 'success' },
+  anomalous: { label: '异常', tone: 'danger' },
+} as const satisfies Record<string, StatusPresentation>;
+
 export const SUPPLEMENTARY_STATUS = {
   issue: { label: '异常归档', tone: 'danger' },
-  anomaly: { label: '结构异常', tone: 'warning' },
   oldGraph: { label: '旧图', tone: 'warning' },
 } as const satisfies Record<string, StatusPresentation>;

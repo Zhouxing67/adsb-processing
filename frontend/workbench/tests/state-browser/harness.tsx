@@ -70,7 +70,7 @@ function Harness() {
     <EditorProbe /><RouteProbe />
     {location.search === '?observation-map' && <Suspense><ObservationProbe /></Suspense>}
     <button onClick={() => navigateTo('routes')}>navigate routes</button>
-    <button onClick={() => routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true })}>open coverage</button>
+    <button onClick={() => routeInspectionActions.setCoverageOpen(true)}>open coverage</button>
     <button onClick={() => surfaceBrowseActions.setPanel({ panel: 'searchOpen', value: true })}>open search</button>
     <button onClick={() => editorActions.setTool('draw')}>draw tool</button>
     <output data-testid="current-view">{currentView}</output>

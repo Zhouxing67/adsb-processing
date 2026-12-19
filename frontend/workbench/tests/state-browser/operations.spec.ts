@@ -61,11 +61,11 @@ test('all 53 anomaly routes are considered after confirmation and partial failur
   });
   await page.goto('/tests/state-browser/harness.html?operations');
   await page.getByRole('button', { name: '异常加入地图', exact: true }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('53 条异常路径');
+  await expect(page.getByRole('alertdialog')).toContainText('53 条路径');
   expect(requestedIds).toHaveLength(0);
   await page.getByRole('button', { name: '继续加入' }).click();
   await expect(page.getByTestId('route-count')).toHaveText('52');
-  await expect(page.getByTestId('operation-status')).toContainText('52 条异常路径');
+  await expect(page.getByTestId('operation-status')).toContainText('52 条路径');
   await expect(page.getByTestId('operation-status')).toContainText('1 条加载失败');
   expect(requestedIds).toHaveLength(53);
 });
@@ -98,7 +98,7 @@ for (const action of ['取消加载', 'clear routes']) test(`${action} prevents 
   await expect.poll(() => fulfilled).toBe(1);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(page.getByTestId('route-count')).toHaveText('0');
-  await expect(page.getByTestId('operation-status')).toHaveText('已取消加载异常路径');
+  await expect(page.getByTestId('operation-status')).toHaveText('已取消加载路径');
   expect(requested).toBe(1);
 });
 

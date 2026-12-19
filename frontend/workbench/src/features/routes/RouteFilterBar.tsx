@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { MultiSelectFilter } from '@/components/ui/multi-select-filter';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { IconActionButton, FilterBar } from '@/components/ui/workbench-shell';
-import { routeStatusPresentation } from '@/domain/statusPresentation';
+import { ROUTE_CHECK_STATUS, routeStatusPresentation } from '@/domain/statusPresentation';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/utils';
 
@@ -25,6 +25,7 @@ export interface RouteFilters {
   runways: string[];
   runwayInterfaceNodes: string[];
   status: string;
+  anomalyStatus: keyof typeof ROUTE_CHECK_STATUS | '';
 }
 
 export const defaultRouteFilters: RouteFilters = {
@@ -35,6 +36,7 @@ export const defaultRouteFilters: RouteFilters = {
   runways: [],
   runwayInterfaceNodes: [],
   status: '',
+  anomalyStatus: '',
 };
 
 interface RouteFilterBarProps {
@@ -212,7 +214,16 @@ export function RouteFilterBar({
             );
           })}
         </SegmentedFilter>
-
+        <Select value={filters.anomalyStatus || ALL_VALUE}
+          onValueChange={value => onImmediatePatch({ anomalyStatus: value === ALL_VALUE ? '' : value as RouteFilters['anomalyStatus'] })}>
+          <SelectTrigger aria-label="异常检测" className="w-32"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_VALUE}>全部检测状态</SelectItem>
+            {Object.entries(ROUTE_CHECK_STATUS).map(([key, { label }]) => (
+              <SelectItem key={key} value={key}>{label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
       </FilterRow>
 

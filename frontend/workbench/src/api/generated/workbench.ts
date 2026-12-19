@@ -2222,6 +2222,13 @@ export interface components {
         };
         /** RouteItemResponse */
         RouteItemResponse: {
+            /** Anomaly Reasons */
+            anomaly_reasons: components["schemas"]["RouteAnomalyReasonResponse"][];
+            /**
+             * Anomaly Status
+             * @enum {string}
+             */
+            anomaly_status: "unchecked" | "passed" | "anomalous";
             /** Created At */
             created_at: string | null;
             /** Edge Count */
@@ -4023,6 +4030,7 @@ export interface operations {
                 runway_refs?: string[];
                 runway_interface_nodes?: string[];
                 status?: string | null;
+                anomaly_status?: ("unchecked" | "passed" | "anomalous") | null;
             };
             header?: never;
             path?: never;
@@ -4068,6 +4076,7 @@ export interface operations {
                 runway_refs?: string[];
                 runway_interface_nodes?: string[];
                 status?: string | null;
+                anomaly_status?: ("unchecked" | "passed" | "anomalous") | null;
                 sort_by?: ("flight_count" | "total_length_m" | "edge_count") | null;
                 sort_dir?: ("asc" | "desc") | null;
                 page?: number;

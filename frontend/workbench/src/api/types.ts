@@ -33,7 +33,6 @@ export type RouteList = Api['schemas']['RouteListResponse'];
 export type RouteCoverage = Api['schemas']['RouteCoverageResponse'];
 export type DetectRouteAnomaliesRequest = Partial<Api['schemas']['DetectRouteAnomaliesRequest']>;
 export type RouteAnomalyResult = Api['schemas']['DetectRouteAnomaliesResponse'];
-export type RouteAnomalyItem = Api['schemas']['RouteAnomalyItemResponse'];
 export type BatchRouteReviewResponse = Api['schemas']['BatchUpdateRouteReviewResponse'];
 export type RouteGeometry = Api['schemas']['RouteGeometryResponse'];
 export type CompactRouteBatchResponse = Api['schemas']['CompactRouteBatchResponse'];

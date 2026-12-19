@@ -1,8 +1,6 @@
-import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
-import { RouteAnomaliesPanel } from '@/features/routes/RouteAnomaliesPanel';
 import { FeatureDetails } from '@/features/surface/FeatureDetails';
 import { StandClusterReviewPanel } from '@/features/surface/StandClusterReviewPanel';
 import { formatClusterLabel } from '@/domain/features';
@@ -14,8 +12,6 @@ export function FlightRightRail({ splitView, onOpenFlightDetail, focus }: {
 }) {
   const { reviewedCluster, reviewedClusterEdges } = focus;
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
-  const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
-  const routeAnomalyResult = useRouteAnomalies().data;
   const selectedFeature = useSurfaceBrowseStore(store => store.selected);
   const detailsOpen = useSurfaceBrowseStore(store => store.detailsOpen);
   if (inspectedRouteId) {
@@ -25,15 +21,6 @@ export function FlightRightRail({ splitView, onOpenFlightDetail, focus }: {
         splitView={splitView}
         onOpenDetail={onOpenFlightDetail}
         onClose={() => routeInspectionActions.inspectFlights(null)}
-      />
-    );
-  }
-  if (anomaliesOpen && routeAnomalyResult) {
-    return (
-      <RouteAnomaliesPanel
-        result={routeAnomalyResult}
-        splitView={splitView}
-        onClose={() => routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false })}
       />
     );
   }

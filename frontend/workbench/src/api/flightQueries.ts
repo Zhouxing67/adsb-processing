@@ -122,7 +122,6 @@ export async function invalidateAfterFlightFieldUpdate(
     ...flightFieldQueries(flightKeys),
     routeQueryKeys.libraries(),
     routeQueryKeys.coverage(),
-    routeQueryKeys.anomalies(),
     routeQueryKeys.geometries(),
     flightKeys.length === 1 ? flightQueryKeys.geometry(flightKeys[0]) : flightQueryKeys.geometries(),
   ]);

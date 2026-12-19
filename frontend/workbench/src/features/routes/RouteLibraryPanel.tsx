@@ -1,7 +1,6 @@
 import { StatusBadge } from '@/components/ui/status-badge';
 import { SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
 import type { RouteTableInspection } from './useRouteTableInspection';
-import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import type { RouteItem } from '@/api/types';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 
@@ -21,8 +20,9 @@ import {
 } from '@/components/ui/workbench-shell';
 import { formatRouteOd } from '@/domain/features';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
-import { ChartBar as BarChart3, Crosshair, Scan, Funnel as Filter, GitMerge, PushPinSlash as MapPinOff, PushPin as MapPinPlus, ShieldWarning as ShieldAlert } from '@phosphor-icons/react';
+import { ChartBar as BarChart3, Crosshair, Scan, Funnel as Filter, GitMerge, PushPinSlash as MapPinOff, PushPin as MapPinPlus } from '@phosphor-icons/react';
 import { memo, useEffect, useRef, useState } from 'react';
+import { RouteAnomalyBadge } from './RouteAnomalyBadge';
 import { RouteBulkBar } from './RouteBulkBar';
 import { ClearGraphRoutesButton } from './ClearGraphRoutesButton';
 import { RouteFilterBar } from './RouteFilterBar';
@@ -97,8 +97,6 @@ function FilterSameOdPopover({
 }
 
 export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: ctrl, inspection }: RouteLibraryPanelProps) {
-  const routeAnomalyResult = useRouteAnomalies().data;
-  const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
   const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const { mapRoutes, data, loading, batch, sort } = ctrl;
@@ -108,7 +106,6 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
     Array.from(tableRef.current?.querySelectorAll<HTMLElement>('tr[data-route-id]') ?? [])
       .find(row => row.dataset.routeId === inspection.currentKey)?.scrollIntoView({ block: 'nearest' });
   }, [inspection?.currentKey]);
-  const anomalyCount = routeAnomalyResult?.anomalous_count ?? 0;
 
   return (
     <section ref={tableRef} data-shortcut-context="routes"
@@ -122,23 +119,11 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
               disabled={loading || Boolean(batch.addingProgress) || Boolean(batch.confirmDialog) || Boolean(ctrl.busyRouteId) || ctrl.savingReview || ctrl.batchSavingReview || ctrl.detectingAnomalies}
               onCleared={() => { batch.clearSelection(); ctrl.setPage(1); }} />
             {ctrl.displayRows.some(row => row.retained) && <Button size="xs" variant="ghost" onClick={ctrl.clearRetained}>清除暂留</Button>}
-            {anomalyCount > 0 && (
-              <Button
-                variant="outline" active={anomaliesOpen}
-                size="sm"
-                onClick={() =>
-                  routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: !anomaliesOpen })
-                }
-              >
-                <ShieldAlert className="h-3.5 w-3.5 text-accent-amber" />
-                <span className="tabular-nums">异常（{anomalyCount}）</span>
-              </Button>
-            )}
             <Button
               variant="outline" active={coverageOpen} aria-haspopup="dialog"
               size="sm"
               onClick={() =>
-                routeInspectionActions.setPanel({ panel: 'coverageOpen', value: !coverageOpen })
+                routeInspectionActions.setCoverageOpen(!coverageOpen)
               }
             >
               <BarChart3 className="h-3.5 w-3.5" />
@@ -184,7 +169,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
           onAddSelectedToMap={ctrl.addSelectedToMap}
           onRemoveSelectedFromMap={ctrl.removeSelectedFromMap}
           onCancelAddToMap={batch.cancelAddToMap}
-          onDetectSelectedAnomalies={ctrl.detectSelectedAnomalies}
+          onDetect={ctrl.detectAnomalies}
           onBatchReview={ctrl.applyBatchReview}
         />
       )}
@@ -232,6 +217,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                   onToggle={() => ctrl.toggleSort('flight_count')}
                 />
                 <TableHead>状态</TableHead>
+                <TableHead>异常检测</TableHead>
                 <TableHead kind="note">备注</TableHead>
                 <TableActionHead>操作</TableActionHead>
               </TableRow>
@@ -286,9 +272,6 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                           <span>{item.runway_interface_node}</span>
                         </TableSecondaryLink>
                         {retained && <StatusBadge dot={false}>{retentionLabel}</StatusBadge>}
-                        {ctrl.anomalousIdSet.has(item.route_id) && (
-                          <StatusBadge dot={false} tone={SUPPLEMENTARY_STATUS.anomaly.tone}>{SUPPLEMENTARY_STATUS.anomaly.label}</StatusBadge>
-                        )}
                         {!item.matches_current_graph && (
                           <StatusBadge dot={false} tone={SUPPLEMENTARY_STATUS.oldGraph.tone}>{SUPPLEMENTARY_STATUS.oldGraph.label}</StatusBadge>
                         )}
@@ -320,6 +303,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         onSave={ctrl.applyReview}
                       />
                     </TableCell>
+                    <TableCell><RouteAnomalyBadge item={item} /></TableCell>
                     <TableCell kind="note">
                       <RouteNoteCell
                         item={item}

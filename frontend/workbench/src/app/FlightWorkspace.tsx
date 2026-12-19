@@ -13,7 +13,6 @@ import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionSto
 import { useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
-import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
 import { navigateTo, useNavigationStore } from '@/state/workbench/useNavigationStore';
 import type { MainView } from '@/state/workbench/types';
 import { extractGraphRunwayOptions, isParkingEdgeFeature } from '@/domain/features';
@@ -27,17 +26,14 @@ import { FlightRightRail } from './FlightRightRail';
 
 export function FlightWorkspace() {
   const session = useFlightSession();
-  const anomaliesOpen = useRouteInspectionStore(store => store.anomaliesOpen);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
-  const anomaly = useRouteAnomalies().data;
-  const surface = useSurfaceWorkspace(Boolean((anomaliesOpen && anomaly) || inspectedRouteId));
+  const surface = useSurfaceWorkspace(Boolean(inspectedRouteId));
   const { state, topology } = surface;
   const currentView = useNavigationStore(store => store.view);
   const layout = useFlightWorkspaceLayout({ topologyOpen: surface.topologyOpen, hasRightContext: surface.hasRightContext,
     currentView, onSelectView: navigateTo });
   const { focus, highlightOverlays: baseHighlightOverlays } = useSurfaceFocus(surface, () => { if (!layout.splitViews?.includes('map')) navigateTo('map'); }, layout.setRightOpen, () => {
     routeInspectionActions.inspectFlights(null);
-    routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: false });
   });
   useEffect(() => { globalShortcutRegistry.setContext(currentView); }, [currentView]);
   // Switching focus between split panes keeps the observation table visible.

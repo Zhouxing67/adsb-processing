@@ -24,7 +24,7 @@ test('navigation and route inspection do not update editor state; selection keep
   reset(t);
   const initialEditor = useEditorStore.getState();
   navigateTo('routes');
-  routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true });
+  routeInspectionActions.setCoverageOpen(true);
   assert.equal(useEditorStore.getState(), initialEditor);
   const feature = { geometry: { type: 'Point', coordinates: [116, 40] }, properties: { id: '1' } };
   surfaceBrowseActions.selectFeature({ value: feature, focus: true });
@@ -52,23 +52,14 @@ test('coverage focus preserves inspected features and clears its overlay on the 
   assert.deepEqual(useSurfaceBrowseStore.getState().focusedEdges, []);
 });
 
-test('coverage is independent of mutually exclusive anomaly and route-flight panels', t => {
+test('coverage is independent of route-flight inspection', t => {
   reset(t);
-  routeInspectionActions.setPanel({ panel: 'coverageOpen', value: true });
-  routeInspectionActions.selectAnomalies(["R"]);
-  routeInspectionActions.setPanel({ panel: "anomaliesOpen", value: true });
-  assert.equal(useRouteInspectionStore.getState().coverageOpen, true);
-  assert.equal(useRouteInspectionStore.getState().anomaliesOpen, true);
   routeInspectionActions.inspectFlights('route-1');
-  assert.equal(useRouteInspectionStore.getState().anomaliesOpen, false);
-  for (const value of [false, true, false]) {
-    routeInspectionActions.setPanel({ panel: 'coverageOpen', value });
+  for (const value of [true, false]) {
+    routeInspectionActions.setCoverageOpen(value);
+    assert.equal(useRouteInspectionStore.getState().coverageOpen, value);
     assert.equal(useRouteInspectionStore.getState().inspectedRouteId, 'route-1');
   }
-  routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: true });
-  assert.equal(useRouteInspectionStore.getState().inspectedRouteId, null);
-  routeInspectionActions.setPanel({ panel: "anomaliesOpen", value: false });
-  assert.equal(useRouteInspectionStore.getState().anomaliesOpen, false);
 });
 
 test('map focus preserves split-view navigation and uses the shared inspection focus', t => {

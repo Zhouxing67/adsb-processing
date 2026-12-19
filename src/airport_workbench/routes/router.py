@@ -57,6 +57,7 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
                 runway_refs=filters.runway_refs or None,
                 runway_interface_nodes=filters.runway_interface_nodes,
                 status=filters.status,
+                anomaly_status=filters.anomaly_status,
                 sort_by=filters.sort_by,
                 sort_dir=filters.sort_dir,
                 page=filters.page,
@@ -80,6 +81,7 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
                 runway_refs=filters.runway_refs or None,
                 runway_interface_nodes=filters.runway_interface_nodes,
                 status=filters.status,
+                anomaly_status=filters.anomaly_status,
             )
             return RouteSelectionResponse.model_validate(value)
         except ValueError as error:

@@ -30,7 +30,7 @@ interface RouteBulkBarProps {
   onAddSelectedToMap(): void;
   onRemoveSelectedFromMap(): void;
   onCancelAddToMap(): void;
-  onDetectSelectedAnomalies(): void;
+  onDetect(scope: 'selected' | 'filtered' | 'unchecked'): void;
   onBatchReview(status: string | null, note?: string | null): Promise<boolean>;
 }
 
@@ -52,9 +52,10 @@ export function RouteBulkBar({
   onAddSelectedToMap,
   onRemoveSelectedFromMap,
   onCancelAddToMap,
-  onDetectSelectedAnomalies,
+  onDetect,
   onBatchReview,
 }: RouteBulkBarProps) {
+  const [detectOpen, setDetectOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [draftStatus, setDraftStatus] = useState<string>('__keep__');
   const [draftNote, setDraftNote] = useState('');
@@ -199,16 +200,24 @@ export function RouteBulkBar({
             </PopoverContent>
           )}
         </Popover>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={selectionBlocked || !selectedCount || Boolean(addingProgress) || detectingAnomalies}
-          title="检测环路与异常折返"
-          onClick={onDetectSelectedAnomalies}
-        >
-          <ShieldAlert className="h-3.5 w-3.5" />
-          <span>{detectingAnomalies ? '检测中…' : '检测已选'}</span>
-        </Button>
+        <Popover open={detectOpen} onOpenChange={setDetectOpen}>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" disabled={Boolean(addingProgress) || detectingAnomalies}>
+              <ShieldAlert className="h-3.5 w-3.5" />
+              {detectingAnomalies ? '检测中…' : '异常检测'}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent padding="menu" className="w-44" align="end">
+            <div className="flex flex-col">
+              <Button variant="ghost" size="sm" className="justify-start" disabled={selectionBlocked || !selectedCount}
+                onClick={() => { setDetectOpen(false); onDetect('selected'); }}>检测已选（{selectedCount}）</Button>
+              <Button variant="ghost" size="sm" className="justify-start" disabled={resultsDisabled || !totalFilteredCount}
+                onClick={() => { setDetectOpen(false); onDetect('filtered'); }}>检测筛选结果（{totalFilteredCount}）</Button>
+              <Button variant="ghost" size="sm" className="justify-start"
+                onClick={() => { setDetectOpen(false); onDetect('unchecked'); }}>检测全部未检测路径</Button>
+            </div>
+          </PopoverContent>
+        </Popover>
         <Button
           variant="outline"
           size="sm"

@@ -18,6 +18,7 @@ from .importer import (
     import_matched_paths,
 )
 from .models import (
+    AnomalyStatus,
     RouteEntry,
     RouteFlightMatch,
     RouteSource,
@@ -33,6 +34,7 @@ __all__ = [
     "AirportOdRepository",
     "AirportOdRow",
     "AnomalyCode",
+    "AnomalyStatus",
     "DEFAULT_MAX_PUSHBACK_REVERSAL_DISTANCE_M",
     "MatchedImportResult",
     "MatchedRouteItem",

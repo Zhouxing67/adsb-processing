@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -12,7 +11,7 @@ from shapely.geometry import LineString
 from airport_surface import AirportGraph, EdgeId, graph_id
 from path_map import DirectedEdge, find_closed_loop, find_reversal_indices
 
-from .models import RouteEntry
+from .models import AnomalyReasons, AnomalyStatus, RouteEntry
 
 AnomalyCode = Literal["closed_loop", "invalid_reversal"]
 DEFAULT_MAX_PUSHBACK_REVERSAL_DISTANCE_M = 300.0
@@ -32,6 +31,13 @@ class RouteAnomalyReport:
 
     route_id: str
     reasons: tuple[RouteAnomalyReason, ...]
+
+    @property
+    def status(self) -> AnomalyStatus:
+        return AnomalyStatus.ANOMALOUS if self.reasons else AnomalyStatus.PASSED
+
+    def reason_records(self) -> AnomalyReasons:
+        return [{"code": reason.code, "message": reason.message} for reason in self.reasons]
 
     @property
     def is_anomalous(self) -> bool:
@@ -118,17 +124,20 @@ def detect_route_anomalies(
     entries: Sequence[RouteEntry],
     *,
     airport_graph: AirportGraph | None = None,
+    graph_identity: str | None = None,
     max_pushback_distance_m: float = DEFAULT_MAX_PUSHBACK_REVERSAL_DISTANCE_M,
 ) -> list[RouteAnomalyReport]:
     """Flag unambiguous closed loops and invalid reversals without false positives on pushbacks."""
     reports: list[RouteAnomalyReport] = []
-    seen_ids: Counter[str] = Counter()
-    expected_graph_id = graph_id(airport_graph) if airport_graph is not None else None
+    seen_ids: set[str] = set()
+    expected_graph_id = graph_identity
+    if expected_graph_id is None and airport_graph is not None:
+        expected_graph_id = graph_id(airport_graph)
     projected_cache: dict[EdgeId, LineString | None] = {}
     for entry in entries:
-        if seen_ids[entry.route_id]:
+        if entry.route_id in seen_ids:
             continue
-        seen_ids[entry.route_id] += 1
+        seen_ids.add(entry.route_id)
         graph_for_entry = (
             airport_graph
             if airport_graph is not None and entry.graph_id == expected_graph_id

@@ -22,6 +22,7 @@ export function routeSelectionParams(
     runway_refs: filters.runways.length > 0 ? filters.runways : undefined,
     runway_interface_nodes: filters.runwayInterfaceNodes,
     status: filters.status || undefined,
+    anomaly_status: filters.anomalyStatus || undefined,
   };
 }
 

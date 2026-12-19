@@ -29,7 +29,6 @@ export function ClearGraphRoutesButton({ graphId, disabled, onCleared }: {
       await queryClient.cancelQueries({ queryKey: routeQueryKeys.all });
       mapActions.clearRoutes();
       useRouteTableInspectionStore.getState().stop();
-      routeInspectionActions.selectAnomalies([]);
       queryClient.removeQueries({ queryKey: routeQueryKeys.geometries() });
       onCleared();
       setOpen(false);

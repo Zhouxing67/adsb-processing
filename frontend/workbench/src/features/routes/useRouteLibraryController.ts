@@ -21,8 +21,7 @@ import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import type { RouteFilters } from './RouteFilterBar';
 import { defaultRouteFilters } from './RouteFilterBar';
 import type { RouteSortColumn } from './routeQueries';
-import { routeAnomalyOptions, routeQueryKeys } from '@/api/routeQueries';
-import { useRouteAnomalies } from '@/state/routes/useRouteAnomalies';
+import { routeQueryKeys } from '@/api/routeQueries';
 import { routeListParams, routeSelectionParams } from './routeQueries';
 import { useRouteBatchSelection } from './useRouteBatchSelection';
 import { invalidateRouteCaches, useBatchUpdateRouteReview, useUpdateRouteReview } from './useRouteReviewMutations';
@@ -31,8 +30,6 @@ const ROUTE_SORT_COLUMNS: readonly RouteSortColumn[] = ['flight_count', 'total_l
 
 export function useRouteLibraryController(active: boolean, splitView: boolean) {
   const clusters = useStandClusters();
-  const anomaliesQuery = useRouteAnomalies();
-  const routeAnomalyResult = anomaliesQuery.data;
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const queryClient = useQueryClient();
   const { loadRoute } = useMapEntries();
@@ -101,20 +98,27 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
 
 
   const detection = useMutation({
-    mutationFn: async (routeIds: string[]) => {
-      const options = routeAnomalyOptions(routeIds);
-      await queryClient.invalidateQueries({ queryKey: options.queryKey, refetchType: 'none' });
-      return queryClient.fetchQuery(options);
+    mutationFn: async (scope: string[] | 'filtered' | 'unchecked') => {
+      const routeIds = Array.isArray(scope) ? scope : (await api.filteredRoutes(
+        scope === 'filtered' ? selectionParams : { anomaly_status: 'unchecked' },
+      )).route_ids;
+      if (!routeIds.length) return null;
+      return api.detectRouteAnomalies({ route_ids: routeIds });
     },
-    onSuccess: (result, routeIds) => {
-      routeInspectionActions.selectAnomalies(routeIds);
-      routeInspectionActions.setPanel({ panel: 'anomaliesOpen', value: result.anomalous_count > 0 });
+    onSuccess: async result => {
+      if (!result) { showStatus('无待检测路径'); return; }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
+        queryClient.invalidateQueries({ queryKey: routeQueryKeys.geometries(), refetchType: 'none' }),
+      ]);
       showStatus(`已检查 ${result.checked_count} 条，异常 ${result.anomalous_count} 条`);
     },
     onError: failure => showError(failure instanceof Error ? failure.message : '异常检测失败'),
   });
-  const detectSelectedAnomalies = () => {
-    const ids = getSelected()?.sort();
+  const detectAnomalies = (scope: 'selected' | 'filtered' | 'unchecked') => {
+    if (detection.isPending) return;
+    if (scope !== 'selected') { detection.mutate(scope); return; }
+    const ids = getSelected();
     if (ids?.length) detection.mutate(ids);
   };
 
@@ -203,11 +207,6 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     [data],
   );
 
-  const anomalousIdSet = useMemo(
-    () => new Set((routeAnomalyResult?.items ?? []).map(item => item.route_id)),
-    [routeAnomalyResult],
-  );
-
   const toggleSort = useCallback((column: RouteSortColumn) => {
     setSort(current => cycleTableSort(current, column));
     setPage(1);
@@ -232,8 +231,8 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     appendPageToMap, canAppendPage, clearRetained, displayRows: retained.rows, mapRoutes, standClusters, draft, setDraft, filters, page, setPage, pageSize, setPageSize,
     sort, toggleSort, busyRouteId: mapMutation.isPending ? mapMutation.variables?.route_id : null, data, loading, error, batch,
     allResultsChecked: filteredSelection.checked, resultsDisabled: filteredSelection.resultsDisabled, toggleAllResults: filteredSelection.toggle,
-    detectingAnomalies: detection.isPending || anomaliesQuery.isFetching,
-    detectSelectedAnomalies, anomalousIdSet,
+    detectingAnomalies: detection.isPending,
+    detectAnomalies,
     savingReview: reviewMutation.isPending, batchSavingReview: batchReviewMutation.isPending,
     selectionBlocked: filteredSelection.blocked,
     addSelectedToMap: () => {

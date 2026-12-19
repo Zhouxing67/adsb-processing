@@ -445,6 +445,7 @@ def test_route_anomaly_detection_flags_obvious_anomalies_without_false_positives
         flight_count=1,
     )
     routes.upsert_routes([normal_clean, normal_pushback, loop_anomaly])
+    assert len(routes.query_route_ids(anomaly_status="unchecked")) == 3
 
     app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
@@ -466,6 +467,19 @@ def test_route_anomaly_detection_flags_obvious_anomalies_without_false_positives
         codes = {reason["code"] for reason in payload["items"][0]["reasons"]}
         assert codes == {"closed_loop"}
 
+        filters = {"anomaly_status": "anomalous", "status": "candidate"}
+        assert client.get("/api/route-selection", params=filters).json()["route_ids"] == [
+            loop_anomaly.route_id
+        ]
+        for sorting in [{}, {"sort_by": "flight_count", "sort_dir": "desc"}]:
+            page = client.get("/api/routes", params={**filters, **sorting}).json()
+            assert page["total"] == 1
+            assert page["items"][0]["anomaly_reasons"] == payload["items"][0]["reasons"]
+        assert client.get("/api/routes", params={"anomaly_status": "passed"}).json()["total"] == 2
+        unchecked = client.get("/api/routes", params={"anomaly_status": "unchecked"})
+        assert unchecked.json()["total"] == 0
+        assert client.get("/api/routes", params={"anomaly_status": "bad"}).status_code == 422
+
         # Batch reject the detected anomaly
         rejected = client.post(
             "/api/routes/batch-review",
@@ -477,7 +491,10 @@ def test_route_anomaly_detection_flags_obvious_anomalies_without_false_positives
         )
         assert rejected.status_code == 200
         assert rejected.json()["updated_count"] == 1
-        assert routes.get(loop_anomaly.route_id).status == RouteStatus.REJECTED
+        saved = routes.get(loop_anomaly.route_id)
+        assert saved.status == RouteStatus.REJECTED
+        assert saved.anomaly_status == "anomalous"
+        assert client.get("/api/routes", params=filters).json()["total"] == 0
 
 
 def test_match_issues_archive_filter_remove_and_aggregate_polling():

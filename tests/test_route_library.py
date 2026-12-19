@@ -233,6 +233,8 @@ def test_batch_matching_persists_od_and_imports_into_route_library(tmp_path):
         runway_ref="01",
     )
     assert len(dep_01) == 1
+    assert dep_01[0].anomaly_status == "passed"
+    assert not dep_01[0].anomaly_reasons
     assert dep_01[0].runway_interface_node == "3"
     assert dep_01[0].edge_count == 2
     assert dep_01[0].total_length_m == pytest.approx(20.0, abs=0.1)
@@ -673,6 +675,7 @@ def test_import_matched_paths_deduplicates_before_entry_and_caches_edge_lengths(
     ] + [
         MatchedRouteItem(f"ARR_{i}", "arrival", "009", "01", arr_path) for i in range(50)
     ]
+    monkeypatch.setattr("route_library.anomalies.graph_id", lambda _: pytest.fail("graph rehash"))
     result = import_matched_paths(airport_graph, gid, items, FakeRepo())  # type: ignore[arg-type]
 
     # Only 2 unique undirected edges exist across all 100 flights -> at most 2 projections.
@@ -681,8 +684,37 @@ def test_import_matched_paths_deduplicates_before_entry_and_caches_edge_lengths(
     assert result.unique_routes == 2
     entries = recorded["entries"]
     assert len(entries) == 2
+    assert all(entry.anomaly_status == "passed" for entry in entries)
     assert len(recorded["flight_matches"]) == 100
     assert all(entry.total_length_m == pytest.approx(20.0, abs=0.1) for entry in entries)
+
+
+def test_automatic_detection_preserves_review_and_rolls_back_before_replacement(monkeypatch):
+    from route_library.importer import MatchedRouteItem, import_matched_paths
+
+    graph, _ = _persisted_od_graph()
+    gid = graph_id(graph)
+    store = create_flight_database([])
+    repo = RouteLibraryRepository(store.postgres)
+    path = Path(graph, [("1", "2", 0), ("2", "3", 1), ("3", "2", 1)], validate=False)
+    items = [MatchedRouteItem(None, "arrival", stand, "01", path) for stand in ("A", "B")]
+    try:
+        import_matched_paths(graph, gid, items, repo)
+        first, second = repo.query_route_ids(graph_id=gid, anomaly_status="anomalous")
+        assert repo.get(first).anomaly_reasons[0]["code"] == "invalid_reversal"
+        repo.update_status(first, RouteStatus.VERIFIED, note="reviewed")
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("detection failed")
+
+        monkeypatch.setattr("route_library.importer.detect_route_anomalies", fail)
+        with pytest.raises(RuntimeError, match="detection failed"):
+            import_matched_paths(graph, gid, items, repo)
+        assert repo.get(second).anomaly_status == "anomalous"
+        assert repo.get(first).status == RouteStatus.VERIFIED
+        assert repo.get(first).note == "reviewed"
+    finally:
+        store.close()
 
 
 def test_import_routes_from_match_results_does_not_recompute_graph_id_per_path(monkeypatch):

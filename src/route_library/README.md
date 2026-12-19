@@ -99,6 +99,16 @@ connection.close()
 - **增量追加（`--append`）**：不删除已有 `candidate`，仅插入新 `route_id`。
 - 若匹配结果缺少 `stand_ref`，该航班会被跳过并计入 `skipped_missing_od`。
 
+## 异常检测
+
+已有库在升级前执行 [核心表脚本](../../sql/schema/create_core_tables.sql)。
+历史路径默认未检测（`unchecked`），原因列表为空。批量匹配及工作台导入按唯一
+路径检测闭合环路和异常折返，随新记录写入 `anomaly_status` 与 `anomaly_reasons`。
+正常为 `passed`，异常为 `anomalous`。重新生成的候选路径重新检测，冲突跳过的记录保留原结果。
+
+路径库可组合筛选检测状态与审校状态。手动检测支持已选路径、全部筛选结果及当前图全部未检测路径。
+检测只更新检测字段，人工审校不触发重检。规则变更后可清除筛选再检测全部筛选结果。
+
 ## 测试入口
 
 ```powershell

@@ -35,7 +35,7 @@ function clampPercent(rate: number): number {
 
 export function RouteCoverageDialog({ onFocusStand, onFocusCluster }: Pick<RouteCoveragePanelProps, 'onFocusStand' | 'onFocusCluster'>) {
   const open = useRouteInspectionStore(store => store.coverageOpen);
-  const close = () => routeInspectionActions.setPanel({ panel: 'coverageOpen', value: false });
+  const close = () => routeInspectionActions.setCoverageOpen(false);
   return (
     <Dialog open={open} label="覆盖率概览" onDismiss={close} className="h-[min(80dvh,680px)] w-[min(800px,94vw)]">
       <RouteCoveragePanel active={open} onClose={close}
