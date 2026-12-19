@@ -2,9 +2,9 @@
 
 The package matches validated ADS-B observations to directed edge sequences on an
 airport graph using edge-anchored Dual-Graph DTW. The
-[algorithm guide](../../docs/path_map.md) explains the dual-graph turn constraints,
+[algorithm guide](../../docs/algorithm/path_map.md) explains the dual-graph turn constraints,
 scoring model, and two-phase workflow. The
-[matching quickstart guide](../../docs/quickstart_matching.md) covers commands,
+[matching quickstart guide](../../docs/guides/quickstart_matching.md) covers commands,
 TOML settings, and report files.
 
 ## Python entry points

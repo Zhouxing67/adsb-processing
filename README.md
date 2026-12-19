@@ -16,11 +16,11 @@
   1. 运行 `.venv\Scripts\adsb.exe doctor` 定位具体失败项。
   2. 确认 PostgreSQL 服务已启动、本机 `config.local.toml` 中的 `[database].dsn` 与 `graph_path` 正确。
   3. 确认端口 `8765` 未被已打开的工作台或其他进程占用。
-  4. 详细排查与恢复步骤见 [环境部署、备份恢复与故障排查](docs/operations.md)。
+  4. 详细排查与恢复步骤见 [环境部署、备份恢复与故障排查](docs/guides/operations.md)。
 
 ## 首次部署
 
-全新 Windows 电脑的最短可行部署路径（完整步骤与环境分级见 [部署与运维指南](docs/operations.md#1-全新电脑部署)）：
+全新 Windows 电脑的最短可行部署路径（完整步骤与环境分级见 [部署与运维指南](docs/guides/operations.md#1-全新电脑部署)）：
 
 ```powershell
 # 1. 安装 Python 3.13 运行依赖（需先安装 uv）
@@ -52,9 +52,9 @@ flowchart LR
     R --> A["轨迹比对、研究分析<br/>与 SVG/PNG/OD 导出"]
 ```
 
-- **机场图构建与编辑**：从 OSM 自动建图（可选 `graph-build` 依赖）或在浏览器编辑器中修订，产出 `zbaa_final.json`（不依赖 PostgreSQL）。详见 [机场图指南](docs/quickstart_airport_surface.md)。
-- **ADS-B 数据导入**：初始化 PostgreSQL 核心表，使用单文件脚本导入月度原始 CSV。详见 [数据源指南](docs/quickstart_data_source.md)。
-- **路径匹配**：离线批量匹配（`adsb match batch`）或在工作台按筛选提交任务，结果持久化至 `public.flight_match_results`。详见 [路径匹配与审校指南](docs/quickstart_matching.md)。
+- **机场图构建与编辑**：从 OSM 自动建图（可选 `graph-build` 依赖）或在浏览器编辑器中修订，产出 `zbaa_final.json`（不依赖 PostgreSQL）。详见 [机场图指南](docs/guides/quickstart_airport_surface.md)。
+- **ADS-B 数据导入**：初始化 PostgreSQL 核心表，使用单文件脚本导入月度原始 CSV。详见 [数据源指南](docs/guides/quickstart_data_source.md)。
+- **路径匹配**：离线批量匹配（`adsb match batch`）或在工作台按筛选提交任务，结果持久化至 `public.flight_match_results`。详见 [路径匹配与审校指南](docs/guides/quickstart_matching.md)。
 - **人工审校与路径库**：在工作台完成航班筛选、机位和跑道编辑、第一阶段 OD 核对与回填、异常归档、路径库入库与状态审核。
 - **比对分析与科研导出**：在工作台叠加支撑航班比对轨迹，导出带精确比例尺与图例的 SVG / 高分辨率 PNG，或通过 CLI / SQL 导出 OD 数据。
 
@@ -76,7 +76,7 @@ flowchart LR
 .venv\Scripts\adsb.exe backup restore outputs/backups/<文件名>.zip --new-db adsb --force-cover
 ```
 
-备份包含当前 `graph_path` 指向的机场图及 PostgreSQL 全部 7 张核心业务表（含机位、跑道、路径库状态与备注），**不含** `config.local.toml`、原始 CSV 与导出文件，且文件未加密。完整恢复、配置切换、回退与换机迁移步骤见 [部署与运维指南](docs/operations.md#3-日常备份与恢复)。
+备份包含当前 `graph_path` 指向的机场图及 PostgreSQL 全部 7 张核心业务表（含机位、跑道、路径库状态与备注），**不含** `config.local.toml`、原始 CSV 与导出文件，且文件未加密。完整恢复、配置切换、回退与换机迁移步骤见 [部署与运维指南](docs/guides/operations.md#3-日常备份与恢复)。
 
 ## 常用命令
 
@@ -97,15 +97,16 @@ flowchart LR
 
 ## 文档索引
 
-- **部署、备份与故障排查**：[环境重建、数据迁移与故障恢复](docs/operations.md)
-- **业务操作指南**：[快速上手总览](docs/quickstart.md)（分册：[机场图](docs/quickstart_airport_surface.md) · [数据源](docs/quickstart_data_source.md) · [路径匹配与科研导出](docs/quickstart_matching.md)）
-- **交互与快捷键**：[航班与路径表格巡检](docs/flight_inspection.md) · [工作台快捷键](docs/keyboard_shortcuts.md) · [航班字段修改流程](docs/flight_field_updates.md)
-- **算法与数据设计**：[机场图数据设计](docs/airport_surface.md) · [路径匹配算法](docs/path_map.md) · [Edge-DTW 原理](docs/edge_dtw.md) · [Max-Plus 形式化](docs/edge_dtw_math.md) · [性能优化说明](docs/path_map_performance.md) · [SQL 规范](sql/README.md)
-- **维护与历史排查**：[长期维护与 AI 接手指南](docs/maintenance.md) · [Windows Access Violation 排查记录](docs/windows_access_violation.md)
+- **部署、备份与故障排查**：[环境重建、数据迁移与故障恢复](docs/guides/operations.md)
+- **业务操作指南**：[快速上手总览](docs/guides/quickstart.md)（分册：[机场图](docs/guides/quickstart_airport_surface.md) · [数据源](docs/guides/quickstart_data_source.md) · [路径匹配与科研导出](docs/guides/quickstart_matching.md)）
+- **交互与快捷键**：[航班与路径表格巡检](docs/workbench/flight_inspection.md) · [工作台快捷键](docs/workbench/keyboard_shortcuts.md) · [航班字段修改流程](docs/workbench/flight_field_updates.md)
+- **算法与数据设计**：[机场图数据设计](docs/algorithm/airport_surface.md) · [路径匹配算法](docs/algorithm/path_map.md) · [Edge-DTW 原理](docs/algorithm/edge_dtw.md) · [Max-Plus 形式化](docs/algorithm/edge_dtw_math.md) · [性能优化说明](docs/algorithm/path_map_performance.md) · [SQL 规范](sql/README.md)
+- **维护与历史排查**：[长期维护与 AI 接手指南](docs/maintenance/maintenance.md) · [Windows Access Violation 排查记录](docs/maintenance/windows_access_violation.md)
+- **文档总索引**：[docs/README.md](docs/README.md)
 
 ## 开发与维护
 
 项目采用四层单向架构并由自动化架构测试守护。后续修改代码、运行测试或交由 AI 编程助手维护前，请先阅读：
 
-- [长期维护与 AI 接手指南](docs/maintenance.md)（架构总览、模块定位、按改动范围的测试验收命令与测试库隔离要求）
-- [项目开发规范](AGENTS.md) · [前端规范](frontend/workbench/AGENTS.md) · [工作台设计规范](docs/workbench-design-system.md)
+- [长期维护与 AI 接手指南](docs/maintenance/maintenance.md)（架构总览、模块定位、按改动范围的测试验收命令与测试库隔离要求）
+- [项目开发规范](AGENTS.md) · [前端规范](frontend/workbench/AGENTS.md) · [工作台设计规范](docs/workbench/workbench-design-system.md)

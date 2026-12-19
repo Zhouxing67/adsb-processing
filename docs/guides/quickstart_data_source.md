@@ -2,9 +2,9 @@
 
 本主线负责初始化 PostgreSQL 数据仓库（`sql/schema/`）并将原始按月 ADS-B CSV 清洗入库。
 
-针对**原始数据体量庞大、存放在远程服务器，而日常分析在本地进行**的场景，数据导入脚本设计为**零项目依赖的单文件工具**，可直接拷贝到存放原始 CSV 和 PostgreSQL 的服务器上运行。
+针对原始数据体量庞大、存放在远程服务器，而日常分析在本地进行的场景，数据导入脚本设计为零项目依赖的单文件工具，可直接拷贝到存放原始 CSV 和 PostgreSQL 的服务器上运行。
 
-> 核心表 DDL、分析与回滚 SQL 模板见 [数据库 SQL 规范](../sql/README.md)；总览入口见 [快速上手总览](quickstart.md)。
+核心表 DDL、分析与回滚 SQL 模板见 [数据库 SQL 规范](../../sql/README.md)；总览入口见 [快速上手总览](quickstart.md)。
 
 ```mermaid
 flowchart LR
@@ -28,11 +28,9 @@ flowchart LR
     PG --> Tunnel --> Clients
 ```
 
----
-
 ## 1. 初始化 PostgreSQL 数据库与核心表
 
-在目标 PostgreSQL 16+（无需安装 PostGIS）中创建业务库（如 `adsb`），并执行核心建表脚本（**建表 DDL 的唯一事实来源**）：
+在目标 PostgreSQL 16+（无需安装 PostGIS）中创建业务库（如 `adsb`），并执行核心建表脚本（建表 DDL 的唯一事实来源）：
 
 ```bash
 psql "postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb" -v ON_ERROR_STOP=1 -1 -f sql/schema/create_core_tables.sql
@@ -40,11 +38,9 @@ psql "postgresql://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb" -v ON_ERROR_STOP=
 
 执行后会创建 7 张核心业务表与索引：`public.flights`、`public.adsb_observations`、`public.ingest_batches`、`public.route_library`、`public.flight_match_results`、`public.match_issues` 与 `public.airports_od`。
 
----
-
 ## 2. 准备并导入原始按月 CSV
 
-[scripts/ingest_csv_to_postgres.py](../scripts/ingest_csv_to_postgres.py) 是带 PEP 723 内联依赖（仅 `duckdb` + `psycopg[binary]`）的独立单文件脚本，**不依赖项目代码，也不执行建表 DDL**。
+[scripts/ingest_csv_to_postgres.py](../../scripts/ingest_csv_to_postgres.py) 是带 PEP 723 内联依赖（仅 `duckdb` + `psycopg[binary]`）的独立单文件脚本，不依赖项目代码，也不执行建表 DDL。
 
 ### 2.1 部署与执行
 
@@ -61,7 +57,7 @@ uv run scripts/ingest_csv_to_postgres.py --config ingest.toml
 | 参数 / 环境变量 | 默认值 | 说明 |
 |---|---|---|
 | `--config` | `ingest.toml` | TOML 配置文件路径（数据库连接、机场边界、速度阈值、`skip_existing` 与批次列表）。 |
-| `--dry-run` | 关闭 | 仅用 DuckDB 扫描校验 CSV 并输出进/离港航班数与观测点数统计，**不写入 PostgreSQL**。 |
+| `--dry-run` | 关闭 | 仅用 DuckDB 扫描校验 CSV 并输出进/离港航班数与观测点数统计，不写入 PostgreSQL。 |
 | `ADSB_PG_DSN` / `DATABASE_URL` | 可选 | 环境变量形式的 PostgreSQL 连接串；`ingest.toml` 留空时自动回退读取，避免明文密码。 |
 
 ### 2.2 检查导入结果
@@ -69,19 +65,15 @@ uv run scripts/ingest_csv_to_postgres.py --config ingest.toml
 1. 先用 `--dry-run` 核对进/离港航班数、轨迹点数和主月份校验是否正常。
 2. 正式导入完成后，可在 DataGrip / `psql` 中查询 `public.ingest_batches` 核对每月的 `arr_flights`、`dep_flights`、`arr_rows`、`dep_rows`；也可运行 `sql/analysis/analyze_surface_thresholds.sql` 检查地速与高度分布。
 
----
-
 ## 3. 重复导入、增量导入与持久化影响
 
 | 场景 | 配置条件 | 实际写入与覆盖行为 | 是否可撤销 / 建议 |
 |---|---|---|---|
-| **增量导入新月份** | 新 `month` 不在 `public.ingest_batches` | 单事务写入当月 `adsb_observations`，按 `(movement, flight_id)` upsert `public.flights`，重算跨月航班起止时间与点数摘要，并在 `ingest_batches` 登记该月份。 | 可按 [sql/README.md](../sql/README.md#2-回滚删除某个月份) 按 `source_month` 回滚。 |
-| **重复运行同一月份（默认）** | `ingest.toml` 中 `skip_existing = true`（默认） | 检测到该 `month` 已存在于 `public.ingest_batches` 时直接跳过，**不修改任何表**。 | 无写入风险。 |
-| **强制重新导入已有月份** | 手动设置 `skip_existing = false` | 单事务内**删除并重建**该 `source_month` 的 `adsb_observations`；upsert `public.flights` 时会将新旧 `stand` / `org_runway` / `dst_runway` 合并去重（**若人工改过的机位与 CSV 原值不同，合并后会出现多值冲突，`stand` 会变为 `NULL` 并写入 `conflict_fields`**）；`od_review` 保留，**已有的 `flight_match_results` 不会自动清除**。 | 不可自动撤销。**对已做过人工机位编辑的库强制重导前，务必先执行 [`backup-workbench.bat`](../backup-workbench.bat)。** |
+| 增量导入新月份 | 新 `month` 不在 `public.ingest_batches` | 单事务写入当月 `adsb_observations`，按 `(movement, flight_id)` upsert `public.flights`，重算跨月航班起止时间与点数摘要，并在 `ingest_batches` 登记该月份。 | 可按 [sql/README.md](../../sql/README.md#2-回滚删除某个月份) 按 `source_month` 回滚。 |
+| 重复运行同一月份（默认） | `ingest.toml` 中 `skip_existing = true`（默认） | 检测到该 `month` 已存在于 `public.ingest_batches` 时直接跳过，不修改任何表。 | 无写入风险。 |
+| 强制重新导入已有月份 | 手动设置 `skip_existing = false` | 单事务内删除并重建该 `source_month` 的 `adsb_observations`；upsert `public.flights` 时会将新旧 `stand` / `org_runway` / `dst_runway` 合并去重（**若人工改过的机位与 CSV 原值不同，合并后会出现多值冲突，`stand` 会变为 `NULL` 并写入 `conflict_fields`**）；`od_review` 保留，**已有的 `flight_match_results` 不会自动清除。 | 不可自动撤销。对已做过人工机位编辑的库强制重导前，务必先执行 [`backup-workbench.bat`](../../backup-workbench.bat)。** |
 
----
-
-**导入后核对匹配结果**。重新导入或跨月补充观测点后，受影响航班的旧匹配可能已过时。请在工作台对这些航班强制重算，或重新运行完整批量匹配并省略 `--resume`，再核对路径库和导出结果。普通提交和断点续跑都可能跳过旧结果。
+导入后核对匹配结果。重新导入或跨月补充观测点后，受影响航班的旧匹配可能已过时。请在工作台对这些航班强制重算，或重新运行完整批量匹配并省略 `--resume`，再核对路径库和导出结果。普通提交和断点续跑都可能跳过旧结果。
 
 ## 4. 本地连接配置
 
@@ -93,7 +85,7 @@ dsn = 'postgresql+psycopg://postgres:YOUR_PASSWORD@127.0.0.1:5432/adsb'
 ```
 
 - 连接远程服务器 PostgreSQL 时，先建立 SSH 端口转发，本地 `dsn` 仍指向 `127.0.0.1:5432`：
-  ```powershell
+```powershell
   ssh -L 5432:127.0.0.1:5432 user@your-server
-  ```
+```
 - 使用 DataGrip 查看或执行分析脚本时，直接连接同一 PostgreSQL 实例即可（远程时启用 SSH Tunnel）。

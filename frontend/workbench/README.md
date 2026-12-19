@@ -21,7 +21,7 @@ this directory at `/`. A missing build returns HTTP 503 with build instructions.
 | Flight workbench | `uv run adsb match workbench` | Loads flight catalogue, map comparisons, and observation details. The graph is read-only. |
 
 Configure the flight backend in `config.local.toml` as described in the
-[matching quickstart guide](../../docs/quickstart_matching.md). For frontend development, start
+[matching quickstart guide](../../docs/guides/quickstart_matching.md). For frontend development, start
 the desired Python backend first, then run `pnpm --dir frontend/workbench dev`.
 The Vite proxy forwards `/api` to port 8765. If the backend listens elsewhere,
 adjust the proxy target in `vite.config.ts` for that development session.
@@ -169,7 +169,7 @@ Failed runs retain traces in the ignored
 
 ## Design-system governance
 
-UI changes follow [the design specification](../../docs/workbench-design-system.md)
+UI changes follow [the design specification](../../docs/workbench/workbench-design-system.md)
 and [frontend agent rules](AGENTS.md). Public tokens, primitives and state contracts
 are the default implementation path; temporary deviations belong in
 [the checked exception registry](design-exceptions.json).

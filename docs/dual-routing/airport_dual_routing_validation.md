@@ -31,13 +31,13 @@
 
 在对应项目版本根目录下运行。用其他标签复跑以保护原始记录。
 
-~~~powershell
+```powershell
 $env:PYTHONHASHSEED = '0'
 $dir = $env:ROUTING_REPLAY_DIR
 .venv/Scripts/python.exe "$dir/routing_replay.py" verify
 Get-FileHash "$dir/routing_before.json", "$dir/routing_verify.json"
 .venv/Scripts/python.exe -m pytest -q tests/test_path_map.py tests/test_path_map_real.py tests/test_path_map_batch.py tests/test_architecture.py tests/test_edge_dtw.py tests/test_surface_routing.py tests/test_topology_collapse.py
-~~~
+```
 
 迁移前核心基线 105 项通过。迁移后扩展回归集 121 项通过。全量 473 通过、1 跳过、1 失败。tests/test_ingest_csv_to_postgres.py 第 867 行执行 SQL 时在事务内调用 VACUUM，在迁移前的独立源码快照复现相同 ActiveSqlTransaction。本次没有修改数据库迁移。
 

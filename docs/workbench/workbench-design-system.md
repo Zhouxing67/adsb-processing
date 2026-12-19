@@ -90,7 +90,7 @@
 2. 能复用时直接使用；缺少能力时先扩展公共契约，再接入调用方，不创建页面专用副本。
 3. 公共规范变更必须说明影响范围，检查航班、路径、观测记录和侧栏中相关调用方；保留数据写入、快捷键和导航行为。
 4. 用结构检查防止明确的违规，用浏览器检查验证叠加、键盘可达性、固定列和变量实时调整。静态检查不等于完整视觉验收。
-5. 确需临时偏离时，按[例外清单](../frontend/workbench/design-exceptions.json)的契约登记，并在本次变更说明中解释；不得通过扩大豁免、关闭测试或把测试夹具排除来规避问题。
+5. 确需临时偏离时，按[例外清单](../../frontend/workbench/design-exceptions.json)的契约登记，并在本次变更说明中解释；不得通过扩大豁免、关闭测试或把测试夹具排除来规避问题。
 
 ## 门禁与验收
 
@@ -107,9 +107,9 @@ pnpm --dir frontend/workbench test:design
 
 业务交互有变动风险时追加相关 `test:state` / `test:browser`；Python 测试遵守根 `AGENTS.md`。`test:design` 自行管理临时 Vite 服务，无需手工启动服务器。
 
-[CI 工作流](../.github/workflows/design-system.yml)中的 **Design system gate** 在 PR 和 push 上运行上述静态、单元、构建与设计浏览器检查。架构检查用 `--noconftest`，因其仅扫描源代码，无需加载数据库夹具。浏览器失败时保留 trace。
+[CI 工作流](../../.github/workflows/design-system.yml)中的 Design system gate 在 PR 和 push 上运行上述静态、单元、构建与设计浏览器检查。架构检查用 `--noconftest`，因其仅扫描源代码，无需加载数据库夹具。浏览器失败时保留 trace。
 
-仓库管理员应在受保护分支的 ruleset / branch protection 中将 **Design system gate** 设为合并必需检查，并禁止绕过失败检查。工作流文件本身不能启用远端分支保护。代码评审仍须确认语义、交互和视觉是否合理，不能仅凭门禁全绿接受设计变化。
+仓库管理员应在受保护分支的 ruleset / branch protection 中将 Design system gate 设为合并必需检查，并禁止绕过失败检查。工作流文件本身不能启用远端分支保护。代码评审仍须确认语义、交互和视觉是否合理，不能仅凭门禁全绿接受设计变化。
 
 ## 例外制度
 
@@ -130,7 +130,6 @@ pnpm --dir frontend/workbench test:design
 过期、缺项、重复、歧义和不再命中违规的条目都会令门禁失败。修复代码时同时删除例外；延期必须重新说明原因及移除条件，不得将例外默认为永久规则。非自动检查覆盖的设计差异，应先扩展检查或作为普通规范变更说明，不能用清单伪称已获自动豁免。
 
 当前机器规则：DS001 行内操作几何、DS002 图标切换激活态、DS003 标签外观、DS004 表格操作槽、DS005 弹层表面。扫描 `src/app/`、`src/features/` 及公共巡检控件；公共基础组件实现和普通布局不做全局类名封禁。检查器处理直接 JSX 与命名导入别名；动态 class/style、props spread 或运行时拼接仍需要评审和浏览器检查，不得利用这些边界绕过规范。
-
 
 ## 互斥工作流的装配与共享边界
 

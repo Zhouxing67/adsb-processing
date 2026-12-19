@@ -35,7 +35,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f sql/schema/create_core_tables.sql
 
 ### 1. 直接从原始 CSV 导入一个月份（支持远程服务器单文件独立运行）
 
-[scripts/ingest_csv_to_postgres.py](../scripts/ingest_csv_to_postgres.py) 是零项目依赖的 PEP 723 单文件脚本（内部采用 **DuckDB `spatial` + `psycopg`**），**不负责建表**（运行前需已对目标库执行 `sql/schema/create_core_tables.sql`）。在存放原始 CSV 和 PostgreSQL 的远程服务器上，只需拷贝该脚本与 `data/Geojson/airport_boundary.geojson` 到同一目录即可执行（完整说明见 [数据源搭建与航班导入](../docs/quickstart_data_source.md)）：
+[scripts/ingest_csv_to_postgres.py](../scripts/ingest_csv_to_postgres.py) 是零项目依赖的 PEP 723 单文件脚本（内部采用 **DuckDB `spatial` + `psycopg`**），**不负责建表**（运行前需已对目标库执行 `sql/schema/create_core_tables.sql`）。在存放原始 CSV 和 PostgreSQL 的远程服务器上，只需拷贝该脚本与 `data/Geojson/airport_boundary.geojson` 到同一目录即可执行（完整说明见 [数据源搭建与航班导入](../docs/guides/quickstart_data_source.md)）：
 
 ```bash
 # 首次运行若缺少配置文件会自动生成 ingest.toml，按需填写 [database]、[airport]、[[batches]] 后再次执行

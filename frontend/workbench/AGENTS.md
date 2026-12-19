@@ -4,7 +4,7 @@ These rules supplement the repository root `AGENTS.md` for this directory and al
 
 ## Read before changing UI
 
-- Read [the workbench design specification](../../docs/workbench-design-system.md). It defines state semantics, overlays, tables, controls, map labels, verification, and exception policy.
+- Read [the workbench design specification](../../docs/workbench/workbench-design-system.md). It defines state semantics, overlays, tables, controls, map labels, verification, and exception policy.
 - Find the relevant token in `src/styles/index.css`, public primitive in `src/components/ui/`, and domain presentation in `src/domain/` before implementing a visual change.
 - Keep business behavior intact unless the user explicitly requests a behavior change. Visual cleanup must not rewrite selection, retention, requests, shortcuts, navigation, map picking, numbering preview, or N-toggle behavior.
 

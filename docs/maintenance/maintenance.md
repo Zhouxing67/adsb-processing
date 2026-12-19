@@ -2,16 +2,12 @@
 
 本文面向未来协助维护本项目的 AI 编程助手，以及具备基础 Python 能力的项目所有者，用于在短时间内理清架构、定位代码入口并安全完成修改与验收。
 
----
-
 ## 1. 项目定位与维护原则
 
-- **运行定位**：单用户、单机（Windows 为主）、专业机场地面轨迹分析与科研工作台。
-- **维护目标**：优先保持简单、稳定与可恢复；以最小改动修复实际问题，避免为假想需求引入新框架、新服务或新抽象层。
-- **依赖克制**：优先复用现有依赖（`pyproject.toml` 与 `frontend/workbench/package.json`）与单机基础设施（PostgreSQL + 本地 JSON 图），不引入额外守护进程或云依赖。
-- **尊重契约**：保持现有业务语义、CLI 参数、OpenAPI 契约与四层单向依赖边界。
-
----
+- 运行定位：单用户、单机（Windows 为主）、专业机场地面轨迹分析与科研工作台。
+- 维护目标：优先保持简单、稳定与可恢复；以最小改动修复实际问题，避免为假想需求引入新框架、新服务或新抽象层。
+- 依赖克制：优先复用现有依赖（`pyproject.toml` 与 `frontend/workbench/package.json`）与单机基础设施（PostgreSQL + 本地 JSON 图），不引入额外守护进程或云依赖。
+- 尊重契约：保持现有业务语义、CLI 参数、OpenAPI 契约与四层单向依赖边界。
 
 ## 2. 架构概览
 
@@ -36,8 +32,6 @@ flowchart TB
     L1 --> JSON
 ```
 
----
-
 ## 3. 常见维护需求定位
 
 | 需要修改的内容 | 优先查看的目录或模块 |
@@ -57,15 +51,13 @@ flowchart TB
 | 启动与环境自检 | `start-workbench.bat`、`src/cli/doctor.py`、`src/cli/match.py`、`src/airport_workbench/server.py`、`frontend.py` |
 | 备份与恢复 | `backup-workbench.bat`、`src/cli/backup.py`、`sql/schema/create_recovery_database.sql` |
 
----
-
 ## 4. 测试与验收命令
 
-> **测试数据库隔离红线（必读）**：
-> 涉及数据库的自动化测试（`tests/flight_database_fixture.py` 中的 `reset_test_database()`）会执行 `TRUNCATE TABLE ... RESTART IDENTITY CASCADE` **清空全部 7 张业务表**。
-> 默认连接 `DEFAULT_TEST_DATABASE_DSN`（`127.0.0.1:5432/adsb_test`），可通过环境变量 `ADSB_TEST_DATABASE_DSN` 覆盖。
-> 仓库根目录存在 `config.local.toml` 时，测试夹具会在写入前核对工作台配置。同名库需要通过 PostgreSQL 的 `pg_control_system()` 确认属于不同集群。无法确认时停止，请改用独立异名测试库。该保护不覆盖配置之外的其他业务库。
-> **运行任何数据库测试前，必须同时核对主机、端口与库名**，确保它与 `config.local.toml` 中的真实业务库不是同一个实例——**切勿仅凭数据库名称（例如都叫 `adsb_test` 但端口不同，或反之）判断两者是否隔离**。
+测试数据库隔离红线（必读）：
+涉及数据库的自动化测试（`tests/flight_database_fixture.py` 中的 `reset_test_database()`）会执行 `TRUNCATE TABLE ... RESTART IDENTITY CASCADE` 清空全部 7 张业务表。
+默认连接 `DEFAULT_TEST_DATABASE_DSN`（`127.0.0.1:5432/adsb_test`），可通过环境变量 `ADSB_TEST_DATABASE_DSN` 覆盖。
+仓库根目录存在 `config.local.toml` 时，测试夹具会在写入前核对工作台配置。同名库需要通过 PostgreSQL 的 `pg_control_system()` 确认属于不同集群。无法确认时停止，请改用独立异名测试库。该保护不覆盖配置之外的其他业务库。
+运行任何数据库测试前，必须同时核对主机、端口与库名，确保它与 `config.local.toml` 中的真实业务库不是同一个实例——**切勿仅凭数据库名称（例如都叫 `adsb_test` 但端口不同，或反之）判断两者是否隔离**。
 
 Windows 环境下直接调用 `.venv\Scripts\` 入口（避免 `uv run pytest` 触发同步或网络检查）：
 
@@ -87,15 +79,13 @@ Windows 环境下直接调用 `.venv\Scripts\` 入口（避免 `uv run pytest` �
 
 *注：Windows PowerShell 下若 `pytest` 运行完毕却疑似挂起等待 EOF，改用 `cmd /c .venv\Scripts\python.exe -m pytest -q ...`。*
 
----
-
 ## 5. 核心维护约束
 
 为避免多份文档产生规则分歧，具体开发约束以以下权威文件为准，修改代码前请直接阅读对应文件：
 
-- **仓库总规范与分层约束**：[AGENTS.md](../AGENTS.md)
-- **前端编码与组件约束**：[frontend/workbench/AGENTS.md](../frontend/workbench/AGENTS.md)
-- **视觉与设计系统规范**：[docs/workbench-design-system.md](workbench-design-system.md)
-- **自动化架构门禁实现**：[tests/test_architecture.py](../tests/test_architecture.py)
-- **前端架构与契约细节**：[frontend/workbench/README.md](../frontend/workbench/README.md)
-- **交互状态与字段更新契约**：[docs/flight_inspection.md](flight_inspection.md)、[docs/flight_field_updates.md](flight_field_updates.md)、[docs/keyboard_shortcuts.md](keyboard_shortcuts.md)
+- 仓库总规范与分层约束：[AGENTS.md](../../AGENTS.md)
+- 前端编码与组件约束：[frontend/workbench/AGENTS.md](../../frontend/workbench/AGENTS.md)
+- 视觉与设计系统规范：[docs/workbench-design-system.md](../workbench/workbench-design-system.md)
+- 自动化架构门禁实现：[tests/test_architecture.py](../../tests/test_architecture.py)
+- 前端架构与契约细节：[frontend/workbench/README.md](../../frontend/workbench/README.md)
+- 交互状态与字段更新契约：[docs/flight_inspection.md](../workbench/flight_inspection.md)、[docs/flight_field_updates.md](../workbench/flight_field_updates.md)、[docs/keyboard_shortcuts.md](../workbench/keyboard_shortcuts.md)

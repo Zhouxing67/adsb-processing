@@ -1,8 +1,6 @@
 # 边级状态对偶图 DTW（Edge-Anchored Dual-Graph DTW）算法文档
 
-本文档详细说明 [edge_dtw.py](../src/path_map/engine/edge_dtw.py) 中实现的**边级状态对偶图 DTW** 地图匹配算法，包括其提出动机、数学建模、与通用 [viterbi.py](../src/path_map/engine/viterbi.py) 及有向对偶图 [router.py](../src/path_map/engine/router.py) 的协作方式、超参数物理意义，以及与原投影点 HMM（历史实现）在真实 ZBAA 航班上的对比结论。
-
----
+本文档详细说明 [edge_dtw.py](../../src/path_map/engine/edge_dtw.py) 中实现的边级状态对偶图 DTW 地图匹配算法，包括其提出动机、数学建模、与通用 [viterbi.py](../../src/path_map/engine/viterbi.py) 及有向对偶图 [router.py](../../src/path_map/engine/router.py) 的协作方式、超参数物理意义，以及与原投影点 HMM（历史实现）在真实 ZBAA 航班上的对比结论。
 
 ## 1. 背景：为什么原投影点 HMM 容易受抖动干扰且补丁繁多？
 
@@ -13,23 +11,23 @@ E(d_\perp) = -\frac{d_\perp^2}{2\sigma^2} - \log(\sigma\sqrt{2\pi}), \qquad
 T(D, r) = -\frac{|D - r|}{\beta}
 $$
 
-当该模型与**机场地面强转角约束（有向对偶线图禁止 $>130^\circ$ 掉头）**结合后，在低速/静止段（尤其是机位停靠、推出点、路口排队）会暴露出两个根源性的建模矛盾：
+当该模型与机场地面强转角约束（有向对偶线图禁止 $>130^\circ$ 掉头）结合后，在低速/静止段（尤其是机位停靠、推出点、路口排队）会暴露出两个根源性的建模矛盾：
 
 ### 1.1 纵向噪声被硬编码进状态坐标
 
 将 2D 各向同性高斯定位误差 $\epsilon_t \sim \mathcal{N}(0, \sigma^2 I_2)$ 沿滑行道切向 $\hat{t}$ 与法向 $\hat{n}$ 分解：
 
-- **横向误差 $\epsilon_\perp$**：由发射得分 $E(d_\perp)$ 软吸收；
-- **纵向误差 $\epsilon_\parallel$**：由于状态位置取为投影里程 `offset = line.project(z_t)`，模型隐式假设了“纵向误差为 0”，把纯噪声导致的 `offset` 倒退当成了**飞机真的往回移动**。
+- 横向误差 $\epsilon_\perp$：由发射得分 $E(d_\perp)$ 软吸收；
+- 纵向误差 $\epsilon_\parallel$：由于状态位置取为投影里程 `offset = line.project(z_t)`，模型隐式假设了“纵向误差为 0”，把纯噪声导致的 `offset` 倒退当成了飞机真的往回移动。
 
-在无向自由图上，这种误判顶多损失一点转移分；但在**禁止掉头的有向对偶线图**上，倒退是非法的（转移概率为 $0$，即 $-\infty$）。于是不得不打上层层启发式补丁：
+在无向自由图上，这种误判顶多损失一点转移分；但在禁止掉头的有向对偶线图上，倒退是非法的（转移概率为 $0$，即 $-\infty$）。于是不得不打上层层启发式补丁：
 - `same_edge_jitter_m = 5.0`：允许普通边上 $\le 5\text{ m}$ 的同边回退；
 - `router._stand_edges` 豁免：对 `parking_position` 机位边彻底取消同边回退上限；
 - 但只要噪点稍微越过机位与滑行道的连接节点再抖回来，同边豁免立刻失效，仍会导致断链（`NO_LEGAL_PATH`）或提前浪费离港唯一的推出折返机会。
 
 ### 1.2 观测步长 $r_t$ 的瑞利正偏置（Phantom Drift）
 
-当飞机原地静止（真实沿网位移 $D = 0$）而 ADS-B 以标准差 $\sigma$ 随机抖动时，相邻两帧的欧氏距离 $r_t = \|z_t - z_{t-1}\|$ 服从瑞利分布，其期望**恒为正**：
+当飞机原地静止（真实沿网位移 $D = 0$）而 ADS-B 以标准差 $\sigma$ 随机抖动时，相邻两帧的欧氏距离 $r_t = \|z_t - z_{t-1}\|$ 服从瑞利分布，其期望恒为正：
 
 $$
 \mathbb{E}[r_t] = \sqrt{\pi}\,\sigma \approx 1.77\,\sigma
@@ -41,17 +39,15 @@ $$
 
 这种单向正偏置会把本该静止的飞机“推”出机位或“推”进闭合环路，又倒逼代码加入了 `max_transition_detour_m = 250.0` 与 `has_boundary_layers` 首尾特判等更多补丁。
 
----
-
 ## 2. 核心思想：边级状态 + 驻留自环 + 长度正则
 
-正如**有向对偶线图**把“转角合法性”从过程式 `if` 判断提升为图结构本身，**边级状态对偶图 DTW** 从概率图模型本身消除了上述两个矛盾：
+正如有向对偶线图把“转角合法性”从过程式 `if` 判断提升为图结构本身，边级状态对偶图 DTW 从概率图模型本身消除了上述两个矛盾：
 
-1. **状态不再绑定观测投影点，而是直接锚定到有向对偶图的顶点（有向边 $e$）**，彻底消除 `offset` 与 `fraction`；
-2. **发射项使用点到线段的完整 2D 距离** $\operatorname{dist}(z_t, e)$，同时吸收横向误差与超出端点的纵向误差；
-3. **转移项彻底抛弃 $|D - r|$**，改为**“同边驻留免费 + 跨边按对偶图沿网长度正则化”**。
+1. 状态不再绑定观测投影点，而是直接锚定到有向对偶图的顶点（有向边 $e$），彻底消除 `offset` 与 `fraction`；
+2. 发射项使用点到线段的完整 2D 距离 $\operatorname{dist}(z_t, e)$，同时吸收横向误差与超出端点的纵向误差；
+3. 转移项彻底抛弃 $|D - r|$，改为“同边驻留免费 + 跨边按对偶图沿网长度正则化”。
 
-从图论视角看，这等价于在“时间步 $t \times$ 有向对偶图 $G_{\text{dual}}$”的乘积图上求解带长度正则的 **Graph-DTW 最优对齐路径**；在工程实现上，它依然是标准分层序列 DP，可以直接复用 [viterbi.py](../src/path_map/engine/viterbi.py) 中的通用 `viterbi()`。
+从图论视角看，这等价于在“时间步 $t \times$ 有向对偶图 $G_{\text{dual}}$”的乘积图上求解带长度正则的 Graph-DTW 最优对齐路径；在工程实现上，它依然是标准分层序列 DP，可以直接复用 [viterbi.py](../../src/path_map/engine/viterbi.py) 中的通用 `viterbi()`。
 
 ```mermaid
 flowchart LR
@@ -62,20 +58,18 @@ flowchart LR
     end
 ```
 
----
-
 ## 3. 完整数学模型
 
 ### 3.1 有向对偶线图 $G_{\text{dual}}$
 
-直接复用 [router.py](../src/path_map/engine/router.py) 构建的 `DirectedNetworkRouter.graph`：
+直接复用 [router.py](../../src/path_map/engine/router.py) 构建的 `DirectedNetworkRouter.graph`：
 
-- **顶点集 $V_{\text{dual}}$**：原无向路网中所有非自环、非零长边 `(u, v, key)` 拆成的双向有向边 `(u, v, key)` 与 `(v, u, key)`。
-- **有向边集 $E_{\text{dual}}$**：对任意满足终点接起点的有向边对 $e_1 = (a \to b)$、$e_2 = (b \to c)$，若末端切线与起端切线夹角 $\theta(e_1, e_2) \le \theta_{\max}$（默认 $130^\circ$），则连边 $e_1 \to e_2$，边权为进入边的长度：
+- 顶点集 $V_{\text{dual}}$：原无向路网中所有非自环、非零长边 `(u, v, key)` 拆成的双向有向边 `(u, v, key)` 与 `(v, u, key)`。
+- 有向边集 $E_{\text{dual}}$：对任意满足终点接起点的有向边对 $e_1 = (a \to b)$、$e_2 = (b \to c)$，若末端切线与起端切线夹角 $\theta(e_1, e_2) \le \theta_{\max}$（默认 $130^\circ$），则连边 $e_1 \to e_2$，边权为进入边的长度：
   $$
   w(e_1 \to e_2) = L(e_2)
   $$
-- **对偶最短路距离 $d_{\text{dual}}(e_1, e_2)$**：在 $G_{\text{dual}}$ 上从顶点 $e_1$ 到顶点 $e_2$ 的最短路径权重和（即从离开 $e_1$ 起至完整进入 $e_2$ 止，途径所有后续边的长度之和）。由 `router.distance_array_from_index(router.edge_index(e_1))` 按需缓存计算。
+- 对偶最短路距离 $d_{\text{dual}}(e_1, e_2)$：在 $G_{\text{dual}}$ 上从顶点 $e_1$ 到顶点 $e_2$ 的最短路径权重和（即从离开 $e_1$ 起至完整进入 $e_2$ 止，途径所有后续边的长度之和）。由 `router.distance_array_from_index(router.edge_index(e_1))` 按需缓存计算。
 
 ### 3.2 积状态空间（Product State）
 
@@ -100,13 +94,13 @@ $$
 
 注意：
 - 正向边 `(u, v, key)` 与反向边 `(v, u, key)` 共享同一几何线段，因此具有相同的发射得分；方向由转移约束与前后观测共同决定。
-- 当 $z_t$ 落在边 $e$ 的两端之外时，$d(z_t, e)$ 自动等于点到最近端点的距离，**天然惩罚纵向偏离**。
+- 当 $z_t$ 落在边 $e$ 的两端之外时，$d(z_t, e)$ 自动等于点到最近端点的距离，天然惩罚纵向偏离。
 
 ### 3.4 转移得分（Transition Score）
 
 设第 $t-1$ 层状态为 $s_1 = (e_1, r_1)$，第 $t$ 层状态为 $s_2 = (e_2, r_2)$，长度正则尺度为 $L_{\text{scale}}$（`length_scale_m`，默认 $50.0\text{ m}$），折返等效惩罚长度为 $P_{\text{rev}}$（`reversal_penalty_m`，默认 $40.0\text{ m}$）：
 
-1. **同阶段正常转移（$r_1 = r_2$）**：
+1. 同阶段正常转移（$r_1 = r_2$）：
    $$
    T_{\text{normal}}(e_1 \to e_2) =
    \begin{cases}
@@ -116,7 +110,7 @@ $$
    \end{cases}
    $$
 
-2. **离港单次原地推出折返（$r_1 = 0 \to r_2 = 1$）**：
+2. 离港单次原地推出折返（$r_1 = 0 \to r_2 = 1$）：
    仅当 `allow_single_reversal=True` 且上一帧观测点满足 $\|z_{t-1} - p_{\text{origin}}\| \le R_{\text{pushback}}$（默认 $250\text{ m}$）时开放。设 $e_1 = (u, v, k)$ 的反向边为 $\operatorname{rev}(e_1) = (v, u, k)$：
    $$
    T_{\text{rev}}(e_1 \to e_2) =
@@ -127,7 +121,7 @@ $$
    \end{cases}
    $$
 
-3. **禁止回退阶段（$r_1 = 1 \to r_2 = 0$）**：得分恒为 $-\infty$。
+3. 禁止回退阶段（$r_1 = 1 \to r_2 = 0$）：得分恒为 $-\infty$。
 
 ### 3.5 全局优化目标
 
@@ -141,43 +135,41 @@ $$
 
 用默认参数 $\sigma = 10\text{ m}$、$L_{\text{scale}} = 50\text{ m}$ 算三笔直观账：
 
-1. **机位/滑行道原地抖动**：
-   - 连续 50 帧在机位边来回抖动 15 m：留在原边 $e$ 的转移代价恒为 **$0$**；绝无“虚假推进力”把状态推出机位。
-2. **路口单点越界抖动（迟滞效应 / Hysteresis）**：
+1. 机位/滑行道原地抖动：
+   - 连续 50 帧在机位边来回抖动 15 m：留在原边 $e$ 的转移代价恒为 $0$；绝无“虚假推进力”把状态推出机位。
+2. 路口单点越界抖动（迟滞效应 / Hysteresis）：
    - 假设飞机停在边 $e_1$ 末端，某一帧噪点越过路口探入长 $50\text{ m}$ 的下条边 $e_2$ 达 $5\text{ m}$，下一帧又回到 $e_1$：
      - 留在 $e_1$：多付发射代价 $5^2 / (2 \times 10^2) = \mathbf{0.125}$；
      - 跳进 $e_2$：必须立刻支付进入边长代价 $50 / 50 = \mathbf{1.0}$（且跳过去后回不来！）。
-   - 因此单个噪点**不可能**触发误切边；只有当飞机真正沿 $e_2$ 持续滑行（连续多帧远离 $e_1$，发射代价迅速飙升至几十上百）时，模型才果断切入 $e_2$。
-3. **抑环 vs 不切真实弯道**：
-   - **虚假 $500\text{ m}$ 闭合环路**：长度正则直接重罚 $500 / 50 = \mathbf{10.0}$，无观测支撑的假环会被直接压死；
-   - **真实平行滑行道绕行**：假设某班飞机按 ATC 指令走旁边相距 $30\text{ m}$、总长多 $300\text{ m}$ 的平行滑行道。多出来的长度惩罚为 $300 / 50 = 6.0$，而哪怕只有 **2 个** 观测点落在这条平行滑行道上，留在短滑行道就要多付 $2 \times 30^2 / 200 = \mathbf{9.0} > 6.0$。因此只要有真实轨迹支撑，模型绝不会为了省长度而“切弯”。
+   - 因此单个噪点不可能触发误切边；只有当飞机真正沿 $e_2$ 持续滑行（连续多帧远离 $e_1$，发射代价迅速飙升至几十上百）时，模型才果断切入 $e_2$。
+3. 抑环 vs 不切真实弯道：
+   - 虚假 $500\text{ m}$ 闭合环路：长度正则直接重罚 $500 / 50 = \mathbf{10.0}$，无观测支撑的假环会被直接压死；
+   - 真实平行滑行道绕行：假设某班飞机按 ATC 指令走旁边相距 $30\text{ m}$、总长多 $300\text{ m}$ 的平行滑行道。多出来的长度惩罚为 $300 / 50 = 6.0$，而哪怕只有 2 个 观测点落在这条平行滑行道上，留在短滑行道就要多付 $2 \times 30^2 / 200 = \mathbf{9.0} > 6.0$。因此只要有真实轨迹支撑，模型绝不会为了省长度而“切弯”。
 
 ### 3.7 OD 边界约束的统一表达（Phase 1 与 Phase 2）
 
-- **Phase 1（纯轨迹解码）**：`start_edges=None, end_edges=None`，直接对观测层解码。
-- **Phase 2（OD 边界兜底）**：在首部插入一层 `start_edges`、在尾部追加一层 `end_edges`，且边界层的发射得分设为 $0.0$。
+- Phase 1（纯轨迹解码）：`start_edges=None, end_edges=None`，直接对观测层解码。
+- Phase 2（OD 边界兜底）：在首部插入一层 `start_edges`、在尾部追加一层 `end_edges`，且边界层的发射得分设为 $0.0$。
   - 若第一帧观测恰好已在起始机位边上，$e_{\text{start}} = e_0$，接入代价为 $0$；
-  - 若首尾存在信号遮挡缺失，边界层与首/末观测层之间的转移得分 $-\frac{d_{\text{dual}}}{L_{\text{scale}}}$ 会**自动选择最短的合法转角接入路径**。
+  - 若首尾存在信号遮挡缺失，边界层与首/末观测层之间的转移得分 $-\frac{d_{\text{dual}}}{L_{\text{scale}}}$ 会自动选择最短的合法转角接入路径。
   - 无需像原 HMM 那样伪造 `Candidate(-1, ...)`、复制 `boundary_observations` 或设置 `has_boundary_layers` 豁免 `max_transition_detour_m`。
-
----
 
 ## 4. 算法实现与路径重建
 
-完整实现位于 [edge_dtw.py](../src/path_map/engine/edge_dtw.py)，共 5 个清晰步骤：
+完整实现位于 [edge_dtw.py](../../src/path_map/engine/edge_dtw.py)，共 5 个清晰步骤：
 
-1. **无向候选转双向边距离表**（`directed_edge_distances`）：
+1. 无向候选转双向边距离表（`directed_edge_distances`）：
    - 将 `CandidateIndex` 召回的 Top-K 无向候选边展开为 `(u, v, key)` 和 `(v, u, key)`，记录每个有向边到当前观测点的最小 2D 距离 `distance`（丢弃 `offset`/`fraction`）。
-2. **构造分层状态与发射得分**（`decode_edge_route`）：
+2. 构造分层状态与发射得分（`decode_edge_route`）：
    - 按需拼接 `start_edges` / `end_edges` 边界层；
    - 为每层生成 `(EdgeState, emission)` 列表，使通用 `viterbi()` 无需感知分层发射表。
-3. **构造每步转移策略**（`EdgeTransitionStep`）：
+3. 构造每步转移策略（`EdgeTransitionStep`）：
    - 仅保留 4 个字段：`router`、`length_scale_m`、`allow_reversal`、`reversal_penalty_m`；
    - `_prepare()` 将上一层可达状态按阶段分为 `normal_p0`、`normal_p1`、`reversed_p0` 三组，并提前取出缓存的对偶图距离数组；
    - `best_predecessors()` 对当前层每个目标状态找到最优前驱得分与下标。
-4. **调用纯通用 Viterbi 解码**：
-   - 直接调用 [viterbi.py](../src/path_map/engine/viterbi.py) 的 `viterbi(scored_layers, lambda item: item[1], step_scorers)`，返回最优 `EdgeState` 序列。
-5. **连续有向路径重建**（`reconstruct_edge_path`）：
+4. 调用纯通用 Viterbi 解码：
+   - 直接调用 [viterbi.py](../../src/path_map/engine/viterbi.py) 的 `viterbi(scored_layers, lambda item: item[1], step_scorers)`，返回最优 `EdgeState` 序列。
+5. 连续有向路径重建（`reconstruct_edge_path`）：
    - 初始化 `output = [DirectedEdge(*states[0].edge)]`；
    - 对相邻状态 `(prev, curr)`：
      - 由 `is_reversed = (not prev.reversed_used) and curr.reversed_used` 判断该步是否发生原地推出折返；
@@ -193,27 +185,23 @@ $$
   - 消除了内层 `offset`、`remaining`、`target_adj`、`same_edge_jitter_m`、`_stand_edges` 等浮点与集合判断；
   - 消除了 `AnchoredSource` 与 `Transition` 构造开销。
 
----
-
 ## 5. 超参数物理意义与调参说明
 
-新模型将原有 7+ 个算法参数收敛为 **4 个核心物理参数**（外加折返惩罚常量）：
+新模型将原有 7+ 个算法参数收敛为 4 个核心物理参数（外加折返惩罚常量）：
 
 | 参数 | 默认值 | 物理含义 | 调参影响 |
 |---|---|---|---|
 | `gps_sigma` ($\sigma$) | `10.0 m` | ADS-B 2D 定位误差标准差 | 越大越宽容横向偏离，越倾向走短路径 |
-| `length_scale_m` ($L_{\text{scale}}$) | `50.0 m` | 路径长度正则尺度（每多走 $L_{\text{scale}}$ 米扣 $1.0$ 分） | **太小**（如 `10 m`）：迟滞过强，末端仅探入几米的边界边可能不切入；**太大**（如 `200 m`）：抑环与防路口抖动能力减弱 |
+| `length_scale_m` ($L_{\text{scale}}$) | `50.0 m` | 路径长度正则尺度（每多走 $L_{\text{scale}}$ 米扣 $1.0$ 分） | 太小（如 `10 m`）：迟滞过强，末端仅探入几米的边界边可能不切入；太大（如 `200 m`）：抑环与防路口抖动能力减弱 |
 | `max_transition_turn_angle_deg` ($\theta_{\max}$) | `130.0°` | 对偶图允许的最大局部切线转角 | 过滤非法急转与原地掉头 |
 | `max_pushback_radius_m` ($R_{\text{pushback}}$) | `250.0 m` | 允许单次折返时上一层观测点到参考原点的最大距离 | 控制离港解码中可启用折返的观测层 |
 | `reversal_penalty_m` ($P_{\text{rev}}$) | `40.0 m` | 单次推出折返的等效路径长度惩罚 | 防止顺向直接滑出机位时误触发折返 |
-
----
 
 ## 6. 对比总结与 ZBAA 真实航班实测
 
 ### 6.1 模型与工程复杂度对比
 
-| 维度 | 原投影点 HMM（历史实现） | 边级状态 Edge-DTW（[edge_dtw.py](../src/path_map/engine/edge_dtw.py)） |
+| 维度 | 原投影点 HMM（历史实现） | 边级状态 Edge-DTW（[edge_dtw.py](../../src/path_map/engine/edge_dtw.py)） |
 |---|---|---|
 | 隐藏状态 | `(Candidate(edge, offset, fraction), phase)` | `(EdgeId, reversed_used)` |
 | 纵向抖动处理 | 依赖 `same_edge_jitter_m` + `_stand_edges` 特判 | 同边自环 $T(e \to e) = 0$，零特判 |
@@ -228,24 +216,22 @@ $$
 
 | 指标 | 原投影点 HMM | 边级状态 Edge-DTW（`50 m`） | 变化 |
 |---|---:|---:|---|
-| 总耗时 | `10.48 s` | **`3.23 s`** | **提速 3.2×** |
-| 匹配成功 | `238 / 300` | **`250 / 300`** | **+12 班** |
-| `no_legal_path` 失败 | `15` | **`0`** | **清零** |
-| `closed_loop` 异常环路 | `12` | **`7`** | **-42%** |
+| 总耗时 | `10.48 s` | **`3.23 s` | 提速 3.2×** |
+| 匹配成功 | `238 / 300` | **`250 / 300` | +12 班** |
+| `no_legal_path` 失败 | `15` | **`0` | 清零** |
+| `closed_loop` 异常环路 | `12` | **`7` | -42%** |
 | `missing_od` 失败 | `47` | `50` | +3 班 |
 
 - 两者均成功的 `234` 班中，有 **`199` 班（85.0%）** 产出的有向边序列完全一致；
 - 仅 Edge-DTW 成功 `16` 班（主要来自原 HMM 在机位口/路口因抖动触发 `no_legal_path` 的案例）；
 - 仅原 HMM 成功 `4` 班（其中 3 班为无 OD 标签航班在 Phase 1 末端仅探入边界边数米，因 $L_{\text{scale}} = 50\text{ m}$ 的迟滞门槛未切入边界边而回退为 `missing_od`）。
 
----
-
 ## 7. 已知局限与后续可探索方向
 
-1. **超长边末端轻触时的迟滞权衡**：
+1. 超长边末端轻触时的迟滞权衡：
    - 在 Phase 1（无 OD 边界）下，如果最后一条机位边或跑道接口边很长（如 $>100\text{ m}$），而轨迹仅在末端探入了几米，过小的 `length_scale_m` 会让模型停留在前一条边。
    - 可通过实测调大 `length_scale_m`（如 `80~100 m`），或对首末边界进入边使用折半长度权重来进一步缓解。
 2. **残留的少量 `closed_loop`（300 班中 7 班）**：
-   - 主要是真实地面等待绕行、或存在长距离单帧极端飞点（outlier）导致。由于发射项采用二次方 $d^2 / (2\sigma^2)$，单个 100 m 飞点会产生 $-50$ 的巨大拉力；若后续需要对抗极端飞点，只需将二次发射改为 **Huber / 截断二次发射**（例如 $\min(d, d_{\max})^2 / (2\sigma^2)$）即可一行解决。
-3. **与轨迹前置去抖的正交性**：
-   - 切换为 Edge-DTW 后，前置去抖不再是“防止算法崩坏的刚需”，而是纯粹的**加速选项**（压缩机位静止帧数以进一步减少 $T$）。
+   - 主要是真实地面等待绕行、或存在长距离单帧极端飞点（outlier）导致。由于发射项采用二次方 $d^2 / (2\sigma^2)$，单个 100 m 飞点会产生 $-50$ 的巨大拉力；若后续需要对抗极端飞点，只需将二次发射改为 Huber / 截断二次发射（例如 $\min(d, d_{\max})^2 / (2\sigma^2)$）即可一行解决。
+3. 与轨迹前置去抖的正交性：
+   - 切换为 Edge-DTW 后，前置去抖不再是“防止算法崩坏的刚需”，而是纯粹的加速选项（压缩机位静止帧数以进一步减少 $T$）。

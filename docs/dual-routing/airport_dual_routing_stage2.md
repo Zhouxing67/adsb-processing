@@ -2,7 +2,7 @@
 
 ## 调用方式
 
-~~~python
+```python
 rules = airport.routing_rules()
 for issue in rules.issues:
     print(issue.code, issue.edges, issue.blocking)
@@ -14,7 +14,7 @@ preview = airport.routing_graph("departure", preview=True)
 rules.validate()
 arrival = airport.routing_graph("arrival")
 departure = airport.routing_graph("departure")
-~~~
+```
 
 省略 movement 时沿用阶段 1 的双向拓扑。Matcher 尚未接入双图。preview 仅用于诊断，不可将预览结果用于正式匹配。任意阻断项都会阻止正式调用，即使已生成预览缓存。
 
