@@ -122,3 +122,29 @@ test('inspection choices and rail actions use shared states and respond to inlin
   await expect(manual).toHaveCSS('height', '30px');
   await expect(clear).toHaveCSS('height', '30px');
 });
+
+test('map export accepts presets and custom pixels and restores format defaults', async ({ page }) => {
+  const open = page.getByRole('button', { name: '导出图片', exact: true });
+  await open.click();
+  const size = page.getByRole('textbox', { name: '导出长边（px）' });
+  const png = page.getByRole('button', { name: '导出 PNG' });
+  const svg = page.getByRole('button', { name: '导出 SVG' });
+  await expect(png).toContainText('2400 px');
+  await expect(svg).toContainText('1200 px');
+  await page.getByRole('button', { name: '1800', exact: true }).click();
+  await expect(size).toHaveValue('1800');
+  await size.fill('0.5');
+  await expect(svg).toBeDisabled();
+  await expect(png).toBeDisabled();
+  await size.fill('8193');
+  await expect(png).toBeDisabled();
+  await expect(svg).toBeEnabled();
+  await size.fill('1357');
+  await png.click();
+  await expect(page.getByTestId('format')).toHaveText('png 1357');
+  await open.click();
+  await page.getByRole('button', { name: '恢复默认' }).click();
+  await expect(size).toHaveValue('');
+  await expect(svg).toContainText('1200 px');
+  await expect(png).toContainText('2400 px');
+});

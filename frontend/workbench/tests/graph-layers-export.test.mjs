@@ -430,9 +430,11 @@ test('mixed fibers export separately with an in-bounds scale on narrow canvases'
     assert.ok(m, `missing box for ${id}`);
     return { id, x: Number(m[1]), y: Number(m[2]), w: Number(m[3]), h: Number(m[4]) };
   });
+  const [, viewWidth, viewHeight] = resNarrow.svg.match(/viewBox="0 0 (\d+) (\d+)"/);
+  assert.equal(resNarrow.height, 1200);
   for (const box of boxes) {
-    assert.ok(box.x >= 0 && box.x + box.w <= resNarrow.width + 0.5, `${box.id} overflows canvas width`);
-    assert.ok(box.y >= 0 && box.y + box.h <= resNarrow.height + 0.5, `${box.id} overflows canvas height`);
+    assert.ok(box.x >= 0 && box.x + box.w <= Number(viewWidth) + 0.5, `${box.id} overflows canvas width`);
+    assert.ok(box.y >= 0 && box.y + box.h <= Number(viewHeight) + 0.5, `${box.id} overflows canvas height`);
   }
 });
 
@@ -511,4 +513,41 @@ test('collectRunwayThresholdLabels places bidirectional designators at matching 
     spreadRoutes: true,
   });
   assert.doesNotMatch(withoutLabels.svg, /id="layer-runway-labels"/);
+});
+
+test('output sizing preserves the entire logical map including annotations in both orientations', async () => {
+  const { buildAirportMapSvg } = await import('../src/features/map/mapExport.ts');
+  for (const end of [[116.04, 40.001], [116.001, 40.04]]) {
+    const edge = makeEdge('a', 'b', 'taxiway', [[116, 40], end]);
+    const input = {
+      state: { nodes: { features: [] }, edges: { features: [edge] }, stand_clusters: [] },
+      visibility: { taxiways: true }, flights: new Map(), routes: new Map(), comparisonTrajectories: new Map(),
+      includeAnnotations: true,
+    };
+    const base = buildAirportMapSvg(input);
+    assert.equal(Math.max(base.width, base.height), 1200);
+    assert.ok(base.svg.includes('annotation-scale-bar'));
+    const [, w, h] = base.svg.match(/viewBox="0 0 (\d+) (\d+)"/);
+    for (const longSide of [800, 1379, 2400, 8192]) {
+      const resized = buildAirportMapSvg({ ...input, longSide });
+      assert.equal(Math.max(resized.width, resized.height), longSide);
+      assert.equal(resized.width, Math.round(w * longSide / Math.max(w, h)));
+      assert.equal(resized.height, Math.round(h * longSide / Math.max(w, h)));
+      assert.ok(resized.svg.endsWith(base.svg.slice(base.svg.indexOf('viewBox='))));
+    }
+  }
+});
+
+test('empty maps honor requested output size and invalid sizes fail before drawing', async () => {
+  const { buildAirportMapSvg } = await import('../src/features/map/mapExport.ts');
+  const input = {
+    state: { nodes: { features: [] }, edges: { features: [] }, stand_clusters: [] },
+    visibility: {}, flights: new Map(), routes: new Map(), comparisonTrajectories: new Map(),
+  };
+  const empty = buildAirportMapSvg({ ...input, longSide: 900 });
+  assert.deepEqual([empty.width, empty.height], [900, 600]);
+  for (const longSide of [0, -10, 1.5, NaN, Infinity]) {
+    assert.throws(() => buildAirportMapSvg({ ...input, longSide }), RangeError);
+  }
+  assert.throws(() => buildAirportMapSvg({ ...input, longSide: 8193 }, 'png'), /8192/);
 });

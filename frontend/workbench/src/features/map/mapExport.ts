@@ -1,3 +1,4 @@
+import { DEFAULT_LONG_SIDE, sizeError, type MapExportFormat, type MapExportOptions } from './exportSize';
 import { prepareSnapshot } from './airportScene';
 import { exportAnnotations } from './exportAnnotations';
 import { resolveExportViewport } from './exportViewport';
@@ -8,9 +9,8 @@ import { renderSvgBatches, renderSvgStands } from './svgSceneRenderer';
 
 export type { MapVisibility as AirportMapExportVisibility } from './sceneInput';
 
-export interface AirportMapExportInput extends MapSceneInput {
-  includeAnnotations?: boolean;
-}
+export type { MapExportFormat } from './exportSize';
+export type AirportMapExportInput = MapSceneInput & MapExportOptions;
 
 export interface AirportMapSvgResult {
   svg: string;
@@ -24,21 +24,30 @@ export interface AirportMapExportResult {
   height: number;
 }
 
-export type MapExportFormat = 'png' | 'svg';
+// The viewBox remains in logical map units, including the optional scale bar.
+// Only the outer viewport changes, so labels, line weights and arrows scale together.
+function svgDocument(logicalWidth: number, logicalHeight: number, longSide: number, layers: string[]): AirportMapSvgResult {
+  const longest = Math.max(logicalWidth, logicalHeight);
+  const width = Math.max(1, Math.round(logicalWidth * longSide / longest));
+  const height = Math.max(1, Math.round(logicalHeight * longSide / longest));
+  const svg = [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${logicalWidth} ${logicalHeight}">`,
+    `<rect width="${logicalWidth}" height="${logicalHeight}" fill="#ffffff"/>`,
+    ...layers,
+    `</svg>`,
+  ].join('');
+  return { svg, width, height };
+}
 
-const MAX_PNG_DIMENSION = 8192;
-
-export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgResult {
+export function buildAirportMapSvg(input: AirportMapExportInput, format: MapExportFormat = 'svg'): AirportMapSvgResult {
+  const longSide = input.longSide ?? DEFAULT_LONG_SIDE[format];
+  const error = sizeError(longSide, format);
+  if (error) throw new RangeError(error);
   const style = typeof getComputedStyle === 'undefined' ? headlessStyle : getMapLabelStyle();
   const snapshot = prepareSnapshot(input, style);
   const viewport = resolveExportViewport(input.state, snapshot);
-  if (!viewport) {
-    return {
-      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800"><rect width="1200" height="800" fill="#ffffff"/></svg>',
-      width: 1200,
-      height: 800,
-    };
-  }
+  if (!viewport) return svgDocument(1200, 800, longSide, []);
 
   const { width, height, meanLat, scale, zoom, toSvg } = viewport;
   const layers = renderSvgBatches(snapshot.batches, toSvg);
@@ -50,15 +59,7 @@ export function buildAirportMapSvg(input: AirportMapExportInput): AirportMapSvgR
     if (annotations.layer) layers.push(annotations.layer);
   }
 
-  const svg = [
-    `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${finalHeight}" viewBox="0 0 ${width} ${finalHeight}">`,
-    `<rect width="${width}" height="${finalHeight}" fill="#ffffff"/>`,
-    ...layers,
-    `</svg>`,
-  ].join('');
-
-  return { svg, width, height: finalHeight };
+  return svgDocument(width, finalHeight, longSide, layers);
 }
 
 function formatExportTimestamp(date = new Date()): string {
@@ -107,13 +108,11 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Exports the full airport map as either a vector SVG or a high-resolution (2x, ~4800px) PNG. */
 export async function exportAirportMap(
   input: AirportMapExportInput,
   format: MapExportFormat,
-  pngScale = 2,
 ): Promise<AirportMapExportResult> {
-  const { svg, width, height } = buildAirportMapSvg(input);
+  const { svg, width, height } = buildAirportMapSvg(input, format);
   const filename = buildExportFilename(input, format);
   const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
 
@@ -130,10 +129,9 @@ export async function exportAirportMap(
       img.onerror = () => reject(new Error('无法将机场图 SVG 光栅化为 PNG'));
       img.src = svgUrl;
     });
-    const effectiveScale = Math.min(pngScale, MAX_PNG_DIMENSION / Math.max(width, height, 1));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(width * effectiveScale);
-    canvas.height = Math.round(height * effectiveScale);
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('浏览器不支持 Canvas 2D 渲染上下文');
     context.imageSmoothingEnabled = true;

@@ -3,14 +3,11 @@ import type { ReactNode } from 'react';
 import { Spinner } from '@/components/ui/spinner';
 import { normalizeMapSceneInput } from '@/features/map/sceneInput';
 import type { MapViewProps } from '@/features/map/types';
-import type { MapExportFormat } from '@/features/map/mapExport';
+import type { MapExportFormat, MapExportOptions } from '@/features/map/exportSize';
 import { cn } from '@/lib/utils';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 
 const MapView = lazy(async () => ({ default: (await import('@/features/map/MapView')).MapView }));
-export interface MapExportOptions {
-  includeAnnotations?: boolean;
-}
 interface MapWorkspacePaneProps {
   active: boolean;
   view: MapViewProps;
@@ -29,7 +26,7 @@ export const MapWorkspacePane = memo(function MapWorkspacePane({ active, view, t
       const { exportAirportMap } = await import('@/features/map/mapExport');
       const result = await exportAirportMap({
         ...normalizeMapSceneInput(view),
-        includeAnnotations: options?.includeAnnotations ?? false,
+        ...options,
       }, format);
       showStatus(`已导出 ${result.filename}`);
     } catch (error) {
