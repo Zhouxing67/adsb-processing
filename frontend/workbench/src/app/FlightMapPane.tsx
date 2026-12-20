@@ -17,6 +17,7 @@ import { showStatus } from '@/state/notifications/useStatusStore';
 import type { useTopologySession } from './useTopologySession';
 import type { MapPreviewLine } from '@/features/map/types';
 import { MapWorkspacePane } from './MapWorkspacePane';
+import { useRouteWorkspaceInspection } from '@/features/routes/RouteWorkspace';
 import { useWorkspaceMapProjection } from './useWorkspaceMapProjection';
 
 interface FlightMapPaneProps {
@@ -38,6 +39,7 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
   const focusFeatureRequest = useSurfaceBrowseStore(store => store.focusFeatureRequest);
   const standAssignActive = useStandAssignStore(store => store.active);
   const boxSelectActive = useStandAssignStore(store => store.boxSelectActive);
+  const routeInspection = useRouteWorkspaceInspection();
   const projection = useWorkspaceMapProjection();
   const observation = useObservationLayers(projection.flights);
   const selectedComparisonKey = useRouteInspectionStore(store => store.selectedComparisonKey);
@@ -72,7 +74,7 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
     onComparisonFlightClick: key => {
       routeInspectionActions.selectComparisonFlight(key);
       const id = useRouteInspectionStore.getState().comparisonRouteId;
-      if (id) routeInspectionActions.inspectFlights(id);
+      if (id) routeInspection?.openSupport(id);
     },
     onFlightClick: key => { onOpenLeftRail(); useFlightInspectionStore.getState().select(key); mapActions.highlightFlight({ key }); },
     onRouteClick: routeId => { onOpenLeftRail(); useRouteTableInspectionStore.getState().select(routeId); mapActions.highlightRoute({ routeId }); },

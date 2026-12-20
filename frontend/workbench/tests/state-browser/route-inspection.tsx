@@ -4,7 +4,6 @@ import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDeckTrafficLayers } from '@/features/map/useDeckTrafficLayer';
 import { ShortcutHelp } from '@/features/layout/ShortcutHelp';
-import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
 import { useStatusStore } from '@/state/notifications/useStatusStore';
 import { useStandAssignStore } from '@/state/flights/useStandAssignStore';
 import { memo, useCallback, useRef, useState } from 'react';
@@ -120,11 +119,8 @@ function Content({ layout }: { layout: string }) {
       <aside data-testid="route-rail" style={{ width: 330, display: 'flex', flexDirection: 'column' }}>
         {state && railOpen && <WorkspaceMapSelectionRail state={state} layers={{} as LayerSettings} onLayers={() => {}} splitView onOpenDetail={noop} />}
       </aside>
-      <div data-testid="route-table" style={{ width: 950, position: 'relative' }}><WorkspaceRouteLibraryPanel /></div>
+      <div data-testid="route-table" style={{ width: 950, position: 'relative' }}><WorkspaceRouteLibraryPanel onOpenDetail={noop} /></div>
     </div>
-    {inspected && <div data-testid="related-panel" style={{ height: 600, width: 400 }}>
-      <RouteFlightsPanel routeId={inspected} splitView onOpenDetail={noop} onClose={() => routeInspectionActions.inspectFlights(null)} />
-    </div>}
     <div data-testid="flight-table" style={{ position: 'relative', height: 500 }}><WorkspaceFlightPanel progress={null} /></div>
   </>;
 }

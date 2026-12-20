@@ -72,8 +72,8 @@ function readSplitLeftSize(): number {
   }
 }
 
-export function useFlightWorkspaceLayout({ currentView, onSelectView, ...options }:
-  WorkspaceLayoutOptions & { currentView: MainView; onSelectView: SelectView }) {
+export function useFlightWorkspaceLayout({ currentView, onSelectView, inspectedRouteId, ...options }:
+  WorkspaceLayoutOptions & { currentView: MainView; inspectedRouteId?: string | null; onSelectView: SelectView }) {
   const shell = useWorkspaceLayout(options);
   const { setLeftOpen } = shell;
   const [splitViews, setSplitViews] = useState<[MainView, MainView] | null>(null);
@@ -82,6 +82,23 @@ export function useFlightWorkspaceLayout({ currentView, onSelectView, ...options
   const [dropSide, setDropSide] = useState<'left' | 'right' | null>(null);
   const [splitterResizing, setSplitterResizing] = useState(false);
   const splitView = splitViews !== null;
+  const [supportDetail, setSupportDetail] = useState<{ routeId: string; flightKey: string } | null>(null);
+  const routesVisible = splitViews ? splitViews.includes('routes') : currentView === 'routes';
+  const supportObservation = routesVisible && supportDetail && supportDetail.routeId === inspectedRouteId
+    && !splitViews?.includes('observations') ? supportDetail.flightKey : null;
+  useEffect(() => {
+    if (supportDetail && supportDetail.routeId !== inspectedRouteId) setSupportDetail(null);
+  }, [inspectedRouteId, supportDetail]);
+  const openSupportObservation = (flightKey: string) => {
+    if (!inspectedRouteId) return;
+    if (splitViews?.includes('observations')) {
+      setSplitViews(splitViews[0] === 'routes' ? ['routes', 'map'] : ['map', 'routes']);
+    }
+    setSupportDetail({ routeId: inspectedRouteId, flightKey });
+    onSelectView('routes');
+  };
+  const closeSupportObservation = () => setSupportDetail(null);
+
   const topologyLeft = shell.leftOpen && options.topologyOpen;
   const flightLeft = shell.leftOpen && !options.topologyOpen;
   useEffect(() => {
@@ -194,6 +211,13 @@ export function useFlightWorkspaceLayout({ currentView, onSelectView, ...options
     onSelectView('flights');
   }, [onSelectView, setLeftOpen]);
 
+  const revealRoutes = useCallback((showMap = false) => {
+    if (showMap && !splitViews?.includes('map')) {
+      setSplitViews(splitViews?.[0] === 'routes' ? ['routes', 'map'] : ['map', 'routes']);
+    } else if (currentView === 'map' && !splitViews) setSplitViews(['map', 'routes']);
+    onSelectView('routes');
+  }, [currentView, onSelectView, splitViews]);
+
   const openRouteInspection = useCallback(() => {
     setSplitViews(['map', 'routes']);
     setLeftOpen(true);
@@ -202,6 +226,7 @@ export function useFlightWorkspaceLayout({ currentView, onSelectView, ...options
 
   return { ...shell, splitViews, splitView, splitLeftSize, draggedView, dropSide,
     splitterResizing, setSplitterResizing, topologyLeft, flightLeft,
+    revealRoutes, supportObservation, openSupportObservation, closeSupportObservation,
     openObservation, closeObservation, openFlightInspection, openRouteInspection, startDrag, finishDrag,
     dropIntoWorkspace, returnToSingleView, handleSplitLayoutChange,
     handleWorkspaceDragOver, handleWorkspaceDragLeave };

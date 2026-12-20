@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import { useRouteComparison } from '@/state/routes/useRouteComparison';
 import type { MapRouteEntry } from '@/api/types';
 import { mapActions } from '@/state/map/mapActions';
-import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+import { useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { Prohibit as Ban, Check, Eye, Airplane as Plane, PushPin, PushPinSlash } from '@phosphor-icons/react';
 
 import { Badge } from '@/components/ui/badge';
@@ -207,7 +207,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                         reveal={inspectedRouteId === routeId ? undefined : 'rail'}
                         label="支撑航班"
                         tooltip={shortcutHint('related')}
-                        onClick={() => routeInspectionActions.inspectFlights(routeId)}
+                        onClick={() => tableInspection.openSupport(routeId)}
                       >
                         <Plane />
                       </IconActionButton>

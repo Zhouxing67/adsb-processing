@@ -9,7 +9,6 @@ import { useFilteredSelection } from '@/features/shared/useFilteredSelection';
 import { usePageRecovery } from '@/features/shared/usePageRecovery';
 import { mapActions } from '@/state/map/mapActions';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
-import { routeInspectionActions } from '@/state/routes/useRouteInspectionStore';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -212,10 +211,6 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     setPage(1);
   }, [setPage, setSort]);
 
-  const openRouteFlights = useCallback((routeId: string) => {
-    routeInspectionActions.inspectFlights(routeId);
-  }, []);
-
   const copyRouteId = useCallback((routeId: string) => {
     void copyToClipboard(routeId).then(
       () => showStatus(`已复制路径 ID：${routeId}`),
@@ -245,6 +240,6 @@ export function useRouteLibraryController(active: boolean, splitView: boolean) {
     },
     totalAllStatuses,
     invalidateRoutes, toggleOnMap, filterSameOd, applyReview, applyBatchReview,
-    applyFilters, applyImmediatePatch, resetFilters, openRouteFlights, copyRouteId,
+    applyFilters, applyImmediatePatch, resetFilters, copyRouteId,
   };
 }

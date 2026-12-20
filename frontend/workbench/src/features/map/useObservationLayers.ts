@@ -15,7 +15,9 @@ import type { ObservationPick, NumberedObservationPick } from './deckViewport';
 
 /** Keep the effective trajectory independent of the raw history selection. */
 export function useObservationLayers(flights: Map<string, MapFlightEntry>): MapObservationData {
-  const flightKey = useFlightInspectionStore(store => store.currentKey);
+  const currentKey = useFlightInspectionStore(store => store.currentKey);
+  const supportKey = useObservationStore(store => store.supportKey);
+  const flightKey = supportKey ?? currentKey;
   const raw = useObservationStore(store => store.raw);
   const selectedId = useObservationStore(store => store.selectedId);
   const busy = useObservationStore(store => store.busy);
@@ -39,7 +41,7 @@ export function useObservationLayers(flights: Map<string, MapFlightEntry>): MapO
   }, [flights, flightKey, rows, targetIndex, raw]);
   const color = FLIGHT_COLORS[(flights.get(flightKey ?? '')?.slot ?? 0) % FLIGHT_COLORS.length];
   const points = useMemo<NumberedObservationPick[]>(() => {
-    if (!flightKey || !detail.data || !flights.has(flightKey)) return [];
+    if (!flightKey || !detail.data || (!supportKey && !flights.has(flightKey))) return [];
     const pick = (row: typeof rows[number], sequence: number): NumberedObservationPick => ({
       sequence, deleted: row.deleted === true,
       kind: 'observation', observationId: String(row.observation_id),
@@ -54,7 +56,7 @@ export function useObservationLayers(flights: Map<string, MapFlightEntry>): MapO
     ));
     if (selectedRaw?.deleted) markers.push(pick(selectedRaw, Number(selectedRaw.record_index)));
     return markers;
-  }, [flightKey, detail.data, flights, rows, selectedRaw]);
+  }, [flightKey, supportKey, detail.data, flights, rows, selectedRaw]);
   const fetching = detail.isFetching || (raw && history.isFetching);
   const selectionColor = getMapLabelStyle().selectionColor;
   const layers = useMemo(() => {

@@ -1,5 +1,6 @@
 import { inspectionMetadata, useInspectionNavigation } from '@/features/shared/useInspectionNavigation';
 import { useInspectionGeometry } from '@/features/shared/useInspectionGeometry';
+import { selectMapCategory } from '@/state/flights/useMapViewStore';
 import { useRouteInspectionShortcuts } from './useRouteInspectionShortcuts';
 import { useEffect, useMemo } from 'react';
 import { routeGeometryOptions, routeQueryKeys } from '@/api/routeQueries';
@@ -10,7 +11,7 @@ import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/
 import { useMapLayerStore, useResolvedMapRoutes, type MapRouteMeta } from '@/state/map/useMapLayerStore';
 import type { useRouteLibraryController } from './useRouteLibraryController';
 
-export function useRouteTableInspection(controller: ReturnType<typeof useRouteLibraryController>, openLayout: () => void) {
+export function useRouteTableInspection(controller: ReturnType<typeof useRouteLibraryController>, openLayout: () => void, revealRoutes: (showMap?: boolean) => void = openLayout) {
   const tableSource = useRouteTableInspectionStore(store => store.active);
   const visibility = useRouteTableInspectionStore(store => store.visibility);
   const manual = useMapLayerStore(store => store.routesLayer.entries);
@@ -38,7 +39,19 @@ export function useRouteTableInspection(controller: ReturnType<typeof useRouteLi
     if (state.autoOverlayOnStep) routeInspectionActions.selectComparison(currentKey, null);
     else if (state.comparisonRouteId && state.comparisonRouteId !== currentKey) routeInspectionActions.clearComparison();
   }, [currentKey]);
-  useRouteInspectionShortcuts(navigation, controller);
-  return { ...navigation, ...geometry, rows, review: controller.applyReview, savingReview: controller.savingReview };
+  const openSupport = (routeId: string, fromTable = false) => {
+    selectMapCategory('routes');
+    if (fromTable && !tableSource) useRouteTableInspectionStore.getState().start(routeId);
+    else navigation.select(routeId);
+    routeInspectionActions.inspectFlights(routeId);
+    revealRoutes();
+  };
+  const locateSupportRoute = (routeId: string) => {
+    revealRoutes(true);
+    navigation.select(routeId);
+    navigation.focus(routeId);
+  };
+  const reviewNext = useRouteInspectionShortcuts(navigation, controller, openSupport);
+  return { ...navigation, ...geometry, openSupport, locateSupportRoute, rows, reviewNext, review: controller.applyReview, savingReview: controller.savingReview };
 }
 export type RouteTableInspection = ReturnType<typeof useRouteTableInspection>;

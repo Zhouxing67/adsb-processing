@@ -20,6 +20,8 @@ export function useFlightSession() {
   const queryClient = useQueryClient();
 
   const currentKey = useFlightInspectionStore(store => store.currentKey);
+  const supportKey = useObservationStore(store => store.supportKey);
+  const observationKey = supportKey ?? currentKey;
   const [detailOpen, setDetailOpen] = useState(false);
   const detailKey = detailOpen ? currentKey : null;
   const flightMap = useMapViewStore(store => store.category === 'flights');
@@ -27,10 +29,10 @@ export function useFlightSession() {
   useKeyboardShortcuts([shortcut('clearObservation', () => selectObservation(null, true))],
     { scope: 'editor', contexts: ['map'], enabled: flightMap && historySelection });
   useKeyboardShortcuts([shortcut('observationNumbers', () => useObservationStore.setState(state => ({ showNumbers: !state.showNumbers })))],
-    { enabled: Boolean(currentKey), contexts: ['map', 'observations'] });
+    { enabled: Boolean(observationKey), contexts: ['map', 'observations', 'support-observations'] });
   useEffect(() => {
     useObservationStore.setState({ raw: false, selectedId: null, targetIndex: null, busy: false, focusSequence: 0 });
-  }, [currentKey]);
+  }, [observationKey, supportKey]);
   const detailRequestRef = useRef(0);
   useEffect(() => () => { detailRequestRef.current += 1; }, []);
   const [progress, setProgress] = useState<MatchStatus['progress'] | null>(null);

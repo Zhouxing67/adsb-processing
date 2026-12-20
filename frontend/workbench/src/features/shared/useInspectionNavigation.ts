@@ -67,11 +67,15 @@ export function useInspectionNavigation<V, Entry extends object>({
     // Late geometry must not reveal a hidden group or zoom into a page overview.
     if (visible) focus(currentKey, false);
   }, [currentKey, entries, focus, source, visible, showAllPage]);
+  const lastRowPage = useRef<number | null>(null);
   useEffect(() => {
-    if (loading || currentIndex >= 0) return;
-    const next = keys[0] ?? null;
+    if (loading) return;
+    const landAtEnd = tableSource && lastRowPage.current === page;
+    lastRowPage.current = null;
+    if (currentIndex >= 0) return;
+    const next = keys.at(landAtEnd ? -1 : 0) ?? null;
     if (next !== currentKey) useStore.getState().reconcile(next);
-  }, [loading, keys, currentIndex, currentKey, useStore]);
+  }, [loading, keys, currentIndex, currentKey, useStore, tableSource, page]);
 
   const start = useCallback((key?: string) => {
     selectMapCategory(category);
@@ -92,9 +96,12 @@ export function useInspectionNavigation<V, Entry extends object>({
     const key = navigationKeys[from < 0 ? (delta > 0 ? 0 : navigationKeys.length - 1) : from + delta];
     if (key) select(key);
   };
-  const changePage = (delta: -1 | 1) => {
+  const changePage = (delta: -1 | 1, landAtEnd = false) => {
     const target = page + delta;
-    if (tableSource && !loading && target >= 1 && target <= totalPages) setPage(target);
+    if (tableSource && !loading && target >= 1 && target <= totalPages) {
+      lastRowPage.current = landAtEnd ? target : null;
+      setPage(target);
+    }
   };
   const projection = useMemo(() => {
     const visibleEntries = new Map([...entries].filter(([key, entry]) =>

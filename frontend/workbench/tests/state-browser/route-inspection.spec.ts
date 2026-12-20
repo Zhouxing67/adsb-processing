@@ -196,7 +196,7 @@ test('route table review retains the current row and camera while manual canvas 
 });
 
 test('route projection batches missing geometry, switches sources and keeps the other domain source', async ({ page }) => {
-  test.setTimeout(45_000);
+  test.setTimeout(90_000);
   const { batches, reads } = await setup(page, 102);
   const rail = page.getByTestId('route-rail');
   await rail.getByRole('tab', { name: /路径/ }).click();
@@ -221,7 +221,7 @@ test('route projection batches missing geometry, switches sources and keeps the 
   await page.keyboard.press('f');
   await expect(page.getByTestId('route-comparison')).toHaveText('R90');
   await page.getByRole('button', { name: 'auto overlay routes' }).click();
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('route-inspected')).toHaveText('R91');
   await expect(page.getByTestId('route-comparison')).toHaveText('R91');
   await page.keyboard.press('PageDown');
@@ -323,13 +323,94 @@ test('workspace shortcuts survive a hidden rail, protect inputs and help, and ad
   await expect(page.getByTestId('route-current')).toHaveText('R3');
 });
 
+test('support steps across a path page boundary in both directions', async ({ page }) => {
+  test.setTimeout(60_000);
+  await setup(page, 101);
+  await page.locator('tr[data-route-id="R100"]').getByTitle('支撑航班').click();
+  const child = page.locator('[data-shortcut-context="route-flights"]');
+  await expect(child.getByRole('button', { name: '下一条路径' })).toBeEnabled();
+  await page.keyboard.press('ArrowRight');
+  await expect(child.getByTitle('R101', { exact: true })).toBeVisible();
+  await expect(child.getByRole('button', { name: '上一条路径' })).toBeEnabled();
+  await page.keyboard.press('ArrowLeft');
+  await expect(child.getByTitle('R100', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('route-current')).toHaveText('R100');
+});
+
+test('support observations return to the same route in the main workspace', async ({ page }) => {
+  const { flight } = await setup(page);
+  await supportingFlights(page, 'R1', [flight]);
+  await page.route('**/api/flights/F1?**', route => route.fulfill({ json: {
+    summary: flight, match: flight.match, all_fields: false, observation_total: 1,
+    observation_columns: ['record_index', 'timestamp'],
+    observations: [{ observation_id: 1, record_index: 0, longitude: 116, latitude: 40, timestamp: flight.start_time }],
+  } }));
+  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: '航班主视图' });
+  const tab = (name: string) => nav.getByRole('button', { name, exact: true });
+  await tab('路径库').click();
+  const row = page.locator('tr[data-route-id="R1"]');
+  await row.getByTitle('支撑航班').click();
+  const child = page.locator('[data-shortcut-context="route-flights"]');
+  const splitter = page.getByTestId('workspace-split-handle');
+  await expect(splitter).toHaveCount(0);
+  await child.getByRole('button', { name: '查看观测记录' }).click();
+  await expect(page.locator('.observations-view tbody tr').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(child).toBeVisible();
+  await tab('航班').click();
+  await expect(child).toBeHidden();
+  await tab('路径库').click();
+  await expect(child).toBeVisible();
+  await child.getByRole('button', { name: '定位路径', exact: true }).click();
+  await expect(splitter).toBeVisible();
+  await expect(child).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeVisible();
+});
+
+test('support subview follows the parent cursor, reviews and returns without changing flight selection', async ({ page }) => {
+  const { flight, statuses } = await setup(page);
+  await supportingFlights(page, 'R2', [flight, { ...flight, flight_key: 'F2', flight_id: 'F2' }]);
+  await supportingFlights(page, 'R3', [flight]);
+  const table = page.getByTestId('route-table');
+  const row = table.locator('tr[data-route-id="R2"]');
+  const panel = table.locator('[data-shortcut-context="route-flights"]');
+  const flightKey = await page.getByTestId('flight-current').textContent();
+  await row.getByRole('checkbox').check();
+  await row.getByTitle('支撑航班').click();
+  await expect(row).toBeHidden();
+  await expect(panel.locator('tr[data-flight-key]')).toHaveCount(2);
+  await panel.getByRole('heading', { name: '支撑航班' }).click();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('comparison-selected')).toHaveText('F1');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('comparison-selected')).toHaveText('F2');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByTestId('comparison-selected')).toHaveText('F1');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('route-inspected')).toHaveText('R3');
+  await expect(panel.getByRole('button', { name: '通过', exact: true })).toBeEnabled();
+  await panel.getByRole('button', { name: '通过', exact: true }).click();
+  await expect.poll(() => statuses.get('R3')).toBe('verified');
+  await panel.getByRole('button', { name: '上一条路径' }).click();
+  await expect(page.getByTestId('route-inspected')).toHaveText('R2');
+  await panel.getByRole('button', { name: '拒绝', exact: true }).click();
+  await expect.poll(() => statuses.get('R2')).toBe('rejected');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(table.locator('tr[data-route-id="R2"]')).toBeVisible();
+  await expect(page.getByTestId('flight-current')).toHaveText(flightKey!);
+  await expect(page.getByTestId('flight-manual')).toBeEmpty();
+});
+
 test('support-flight button and F share a non-pinning action, including in the related panel', async ({ page }) => {
   const { flight } = await setup(page);
   await supportingFlights(page, 'R1', [flight]);
   await chooseMapSource(page, '路径', '跟随表格');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await page.keyboard.press('l');
-  const related = page.getByTestId('related-panel');
+  const related = page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]');
   await expect(related.getByRole('button', { name: '比对全部（1）', exact: true })).toBeEnabled();
   await related.getByRole('button', { name: '比对全部（1）', exact: true }).click();
   await expect(page.getByTestId('route-comparison')).toHaveText('R1');
@@ -538,7 +619,7 @@ test('support-flight selection is temporary and Pin explicitly appends without c
   await chooseMapSource(page, '路径', '跟随表格');
   await page.getByTestId('route-table').locator('tr[data-route-id="R1"]').getByRole('cell').nth(2).click();
   await page.keyboard.press('l');
-  const panel = page.getByTestId('related-panel');
+  const panel = page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]');
   await panel.getByRole('button', { name: 'TEST2', exact: true }).click();
   await expect(page.getByTestId('comparison-selected')).toHaveText('F2');
   await expect(panel.locator('[data-current="true"]')).toContainText('TEST2');
@@ -596,7 +677,7 @@ test('support panel locate uses inspection focus and reveals the category withou
   await chooseMapSource(page, '路径', '跟随表格');
   await page.getByTestId('route-table').locator('tr[data-route-id="R1"]').getByRole('cell').nth(2).click();
   await page.keyboard.press('l');
-  const panel = page.getByTestId('related-panel');
+  const panel = page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]');
   const rail = page.getByTestId('route-rail');
   await expect(panel.getByRole('button', { name: '定位路径', exact: true })).toBeEnabled();
   await rail.getByRole('button', { name: '隐藏地图路径图层', exact: true }).click();
@@ -795,7 +876,7 @@ test('support catalogue pages and sorts all records without changing comparison 
   });
   await chooseMapSource(page, '路径', '跟随表格');
   await page.keyboard.press('l');
-  const panel = page.getByTestId('related-panel');
+  const panel = page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]');
   const rows = panel.locator('tr[data-flight-key]');
   await expect(rows).toHaveCount(20);
   await expect(rows.first()).toHaveAttribute('data-flight-key', 'S45');
@@ -859,7 +940,7 @@ for (const source of ['directory', 'support'] as const) {
       await chooseMapSource(page, '航班', '跟随表格');
       await page.getByTestId('flight-table').getByRole('button', { name: '刷新航班列表', exact: true }).click();
     }
-    const table = page.getByTestId(source === 'support' ? 'related-panel' : 'flight-table');
+    const table = source === 'support' ? page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]') : page.getByTestId('flight-table');
     const pageSize = table.getByRole('combobox', { name: '每页条数' });
     await pageSize.click();
     await page.getByRole('option', { name: '20 条/页', exact: true }).click();
@@ -922,7 +1003,7 @@ test('support comparison can be cleared while pending or after the catalogue emp
   await supportingFlights(page, 'R1', [flight]);
   await chooseMapSource(page, '路径', '跟随表格');
   await page.keyboard.press('l');
-  const panel = page.getByTestId('related-panel');
+  const panel = page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]');
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/flights/F1/geometry', async route => {

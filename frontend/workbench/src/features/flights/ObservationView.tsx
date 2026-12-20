@@ -23,6 +23,7 @@ import { ObservationMoveTarget } from './ObservationMoveTarget';
 import { isEditableTarget } from '@/components/ui/keyboard-shortcuts-core';
 
 interface ObservationViewProps {
+  support?: boolean;
   flightKey: string | null;
   onClose(): void;
 }
@@ -69,7 +70,8 @@ function formatObservationCell(column: string, value: unknown): string {
   return String(value);
 }
 
-export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
+export function ObservationView({ flightKey, onClose, support = false }: ObservationViewProps) {
+  const shortcutContext = support ? 'support-observations' : 'observations';
   const focusSequence = useObservationStore(store => store.focusSequence);
   const raw = useObservationStore(store => store.raw);
   const targetRef = useRef<HTMLInputElement>(null);
@@ -119,11 +121,11 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
       else if (raw && editor.selected) editor.select(null, true);
       else onClose();
     }, !editor.pending),
-  ], { contexts: ['observations'], scope: 'editor' });
+  ], { contexts: [shortcutContext], scope: 'editor' });
 
   if (!flightKey) {
     return (
-      <section data-shortcut-context="observations" className="main-view observations-view absolute inset-0 flex h-full w-full items-center justify-center bg-background">
+      <section data-shortcut-context={shortcutContext} className="main-view observations-view absolute inset-0 flex h-full w-full items-center justify-center bg-background">
         <Empty>
           <EmptyDescription>请选择航班</EmptyDescription>
         </Empty>
@@ -131,8 +133,9 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
     );
   }
   if (!current) return (
-    <section data-shortcut-context="observations" className="grid h-full place-items-center">
+    <section data-shortcut-context={shortcutContext} className="grid h-full place-items-center">
       <Empty><EmptyDescription>{error || '加载观测记录…'}</EmptyDescription>
+        {support && <Button variant="outline" size="sm" onClick={onClose}>返回支撑航班</Button>}
         {error && <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>重试</Button>}
         {raw && error && <Button variant="outline" size="sm"
           onClick={() => useObservationStore.setState({ raw: false, selectedId: null })}>有效观测点</Button>}
@@ -156,11 +159,11 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
   const columnKinds = columns.map(column => observationColumnKind(column, editor.rows));
 
   return (
-    <section data-shortcut-context="observations" className="main-view observations-view absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
+    <section data-shortcut-context={shortcutContext} className="main-view observations-view absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
       <ViewHeader className="gap-3">
-        <Button variant="outline" size="sm" onClick={() => navigateTo('flights')}>
+        <Button variant="outline" size="sm" onClick={support ? onClose : () => navigateTo('flights')} disabled={support && editor.pending}>
           <ArrowLeft className="h-3.5 w-3.5" />
-          航班列表
+          {support ? '支撑航班' : '航班列表'}
         </Button>
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <h2 className="m-0 truncate text-[15px] font-semibold text-foreground">
@@ -207,7 +210,7 @@ export function ObservationView({ flightKey, onClose }: ObservationViewProps) {
       </FilterBar>
 
       <DataTableContainer loading={loading || editor.pending} className="observations-content">
-        <div ref={tableRef} tabIndex={0} role="region" data-shortcut-context="observations" aria-label="观测记录" className="min-h-full outline-none"
+        <div ref={tableRef} tabIndex={0} role="region" data-shortcut-context={shortcutContext} aria-label="观测记录" className="min-h-full outline-none"
           onKeyDown={event => {
             if (raw || isEditableTarget(event.target) || disabled || !editor.selected || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
             if (!['Delete', 'Enter'].includes(event.key)) return;

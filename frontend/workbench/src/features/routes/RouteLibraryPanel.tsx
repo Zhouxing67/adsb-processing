@@ -21,7 +21,7 @@ import {
 import { formatRouteOd } from '@/domain/features';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
 import { ChartBar as BarChart3, Crosshair, Scan, Funnel as Filter, GitMerge, PushPinSlash as MapPinOff, PushPin as MapPinPlus } from '@phosphor-icons/react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { RouteAnomalyBadge } from './RouteAnomalyBadge';
 import { RouteBulkBar } from './RouteBulkBar';
 import { ClearGraphRoutesButton } from './ClearGraphRoutesButton';
@@ -30,6 +30,7 @@ import { RouteNoteCell, RouteStatusCell } from './RouteReviewCells';
 import type { useRouteLibraryController } from './useRouteLibraryController';
 
 interface RouteLibraryPanelProps {
+  scrollTop?: MutableRefObject<number>;
   inspection?: RouteTableInspection;
   controller: ReturnType<typeof useRouteLibraryController>;
 }
@@ -96,19 +97,30 @@ function FilterSameOdPopover({
   );
 }
 
-export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: ctrl, inspection }: RouteLibraryPanelProps) {
+export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: ctrl, inspection, scrollTop }: RouteLibraryPanelProps) {
   const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const { mapRoutes, data, loading, batch, sort } = ctrl;
   const tableRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const container = tableRef.current?.querySelector('.workbench-table-container');
+    if (inspectedRouteId || !container || !scrollTop) return;
+    container.scrollTop = scrollTop.current;
+    const remember = () => { scrollTop.current = container.scrollTop; };
+    container.addEventListener('scroll', remember);
+    return () => container.removeEventListener('scroll', remember);
+  }, [inspectedRouteId, scrollTop]);
+  const wasOpen = useRef(false);
   useEffect(() => {
-    if (!inspection?.currentKey) return;
+    if (wasOpen.current && !inspectedRouteId) tableRef.current?.focus({ preventScroll: true });
+    wasOpen.current = Boolean(inspectedRouteId);
+    if (inspectedRouteId || !inspection?.currentKey) return;
     Array.from(tableRef.current?.querySelectorAll<HTMLElement>('tr[data-route-id]') ?? [])
       .find(row => row.dataset.routeId === inspection.currentKey)?.scrollIntoView({ block: 'nearest' });
-  }, [inspection?.currentKey]);
+  }, [inspection?.currentKey, inspectedRouteId]);
 
   return (
-    <section ref={tableRef} data-shortcut-context="routes"
+    <section ref={tableRef} tabIndex={-1} data-shortcut-context="routes"
       className="main-view route-library-panel absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
     >
       <ViewHeader>
@@ -288,7 +300,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                           size="xs"
                           className="table-cell-link text-primary hover:text-primary"
                           title="支撑航班"
-                          onClick={() => ctrl.openRouteFlights(item.route_id)}
+                          onClick={() => inspection?.openSupport(item.route_id, true)}
                         >
                           {item.flight_count}
                         </Button>

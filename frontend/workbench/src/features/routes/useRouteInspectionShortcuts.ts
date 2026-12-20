@@ -10,7 +10,8 @@ import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspec
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import type { useRouteLibraryController } from './useRouteLibraryController';
 
-export function useRouteInspectionShortcuts(queue: InspectionNavigation, controller: ReturnType<typeof useRouteLibraryController>) {
+export function useRouteInspectionShortcuts(queue: InspectionNavigation, controller: ReturnType<typeof useRouteLibraryController>, openSupport: (id: string) => void) {
+  const supportOpen = useRouteInspectionStore(store => store.inspectedRouteId !== null);
   const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const { pinRoute } = useMapEntries();
   const busy = useRef(false);
@@ -45,6 +46,10 @@ export function useRouteInspectionShortcuts(queue: InspectionNavigation, control
       if (!key) return;
       routeInspectionActions.toggleTopComparison(key);
     }, ready),
-    shortcut('related', () => { if (key) routeInspectionActions.inspectFlights(useRouteInspectionStore.getState().inspectedRouteId === key ? null : key); }, ready),
-  ], { scope: 'inspection', contexts: ['routes', ...(category === 'routes' ? ['map'] : [])], enabled: queue.active && !topologyOpen });
+    shortcut('related', () => {
+      if (supportOpen) routeInspectionActions.inspectFlights(null);
+      else if (key) openSupport(key);
+    }, ready || supportOpen),
+  ], { scope: 'inspection', contexts: [...(supportOpen ? [] : ['routes']), ...(category === 'routes' ? ['map'] : [])], enabled: queue.active && !topologyOpen });
+  return (status: 'verified' | 'rejected') => review(status, true);
 }

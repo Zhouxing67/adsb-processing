@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('real supporting panels share header, section and control geometry without changing focus or selection', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 1000 });
   await page.goto('/tests/state-browser/ui-p1-panels.html');
-  await expect(page.getByTestId('support').locator('aside > header')).toHaveCSS('height', '56px');
+  await expect(page.getByTestId('support').locator('section > header')).toHaveCSS('height', '56px');
   for (const id of ['support', 'stand']) {
     await expect(page.getByTestId(id).locator('.workbench-panel-section').first()).toHaveCSS('padding', '12px 16px');
   }
