@@ -1,5 +1,5 @@
 import { chooseMapSource } from './map-source';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const empty = { type: 'FeatureCollection', features: [] };
 const line = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[116, 40], [116.001, 40]] } }] };
@@ -346,6 +346,56 @@ test('support arrows stay on the current page and only page keys change pages', 
   await expect(page.getByTestId('route-current')).toHaveText('R1');
 });
 
+test('subview headers and actions fit the pane and UTC dates stay unambiguous', async ({ page }) => {
+  const { flight } = await setup(page);
+  await supportingFlights(page, 'R1', Array.from({ length: 8 }, (_, index) => ({
+    ...flight, flight_key: 'CA' + (1648 + index), flight_number: 'CA' + (1648 + index),
+  })));
+  await page.route('**/api/flights/CA1648?**', route => {
+    const raw = new URL(route.request().url()).searchParams.get('all_fields') === 'true';
+    const observations = Array.from({ length: 8 }, (_, i) => ({
+      observation_id: String(i + 1), record_index: i, record_count: 1,
+      timestamp: (raw && i === 0 ? '2024-10-14' : '2024-10-15') + 'T15:40:1' + i + '.042Z',
+      longitude: 116.6151 + i / 10000, latitude: 40.0596, altitude: 0, groundspeed: 9, track: 182, vertical_rate: -64,
+    }));
+    return route.fulfill({ json: {
+      summary: { ...flight, flight_number: 'CA1648' }, match: { ...flight.match,
+        diagnostics: { stage: 'trajectory', phase1_result: 'accepted', conflicts: [] } },
+      all_fields: raw, observation_total: observations.length, observations,
+      observation_columns: Object.keys(observations[0]).slice(1),
+    } });
+  });
+  await page.goto('/');
+  await page.getByRole('navigation', { name: '航班主视图' }).getByRole('button', { name: '路径库' }).click();
+  await page.locator('tr[data-route-id="R1"]').getByTitle('支撑航班').click();
+  const support = page.locator('[data-shortcut-context="route-flights"]');
+  await expect(support.locator('tbody tr')).toHaveCount(8);
+  const checkPane = async (pane: Locator, name: string) => {
+    for (const width of [1100, 320]) {
+      await pane.evaluate((el, value) => { el.style.width = value + 'px'; }, width);
+      await expect.poll(() => pane.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await pane.screenshot({ path: test.info().outputPath(name + '-' + width + '.png') });
+    }
+  };
+  await checkPane(support, 'support');
+  const firstCount = support.getByTitle('查看观测记录').first();
+  await expect(firstCount).toBeInViewport({ ratio: 1 });
+  await firstCount.click();
+  const view = page.locator('.observations-view');
+  await expect(view.locator('header time')).toHaveText('2024-10-15');
+  await expect(view.locator('tbody tr').first()).toContainText('15:40:10.042');
+  await expect(view.locator('tbody')).not.toContainText('2024-10-15');
+  await view.locator('tbody tr').nth(2).click();
+  await checkPane(view, 'observations');
+  await expect(view.getByRole('spinbutton', { name: '目标位置' })).toBeInViewport({ ratio: 1 });
+  await expect(view.getByRole('button', { name: '有效观测点' })).toHaveAttribute('aria-pressed', 'true');
+  await view.getByRole('button', { name: '全部观测点' }).click();
+  await expect(view.getByRole('button', { name: '全部观测点' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(view.locator('header time')).toHaveCount(0);
+  await expect(view.locator('tbody')).toContainText('2024-10-14 15:40:10.042');
+  await expect(view.locator('tbody')).toContainText('2024-10-15 15:40:11.042');
+});
+
 test('support observations return to the same route in the main workspace', async ({ page }) => {
   const { flight, statuses } = await setup(page);
   await supportingFlights(page, 'R1', [flight]);
@@ -363,7 +413,10 @@ test('support observations return to the same route in the main workspace', asyn
   const child = page.locator('[data-shortcut-context="route-flights"]');
   const splitter = page.getByTestId('workspace-split-handle');
   await expect(splitter).toHaveCount(0);
-  await child.getByRole('button', { name: '查看观测记录' }).click();
+  const counts = child.getByTitle('查看观测记录');
+  await expect(counts).toHaveText(['20', '20']);
+  await expect(child.locator('.table-actions').getByRole('button', { name: '查看观测记录' })).toHaveCount(0);
+  await counts.first().click();
   const point = page.locator('.observations-view tbody tr').first();
   await expect(point).toBeVisible();
   await page.keyboard.press('v');
@@ -393,7 +446,7 @@ test('support observations return to the same route in the main workspace', asyn
 
 test('support subview follows the parent cursor, reviews and returns without changing flight selection', async ({ page }) => {
   const { flight, statuses } = await setup(page);
-  await supportingFlights(page, 'R2', [flight, { ...flight, flight_key: 'F2', flight_id: 'F2' }]);
+  await supportingFlights(page, 'R2', [flight, { ...flight, flight_key: 'F2', flight_id: 'F2', effective_point_count: 0 }]);
   await supportingFlights(page, 'R3', [flight]);
   const table = page.getByTestId('route-table');
   const row = table.locator('tr[data-route-id="R2"]');
@@ -403,6 +456,9 @@ test('support subview follows the parent cursor, reviews and returns without cha
   await row.getByTitle('支撑航班').click();
   await expect(row).toBeHidden();
   await expect(panel.locator('tr[data-flight-key]')).toHaveCount(2);
+  const zero = panel.locator('tr[data-flight-key="F2"]').getByRole('cell', { name: '0', exact: true });
+  await expect(zero).toBeVisible();
+  await expect(zero.getByRole('button')).toHaveCount(0);
   await panel.getByRole('heading', { name: '支撑航班' }).click();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByTestId('comparison-selected')).toHaveText('F1');

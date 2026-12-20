@@ -1,3 +1,4 @@
+import { DetailViewHeader, SubviewCountCell } from '@/features/shared/TableSubview';
 import { formatFlightLabel } from '@/domain/features';
 import { ControlGroup, MetricGrid, PanelSection } from '@/components/ui/control-layout';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -14,7 +15,7 @@ import { useMapEntries } from '@/features/map/useMapEntries';
 import { mapActions } from '@/state/map/mapActions';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, Stack as Layers, ArrowsClockwise as RefreshCw, Path as Route, ArrowLeft, CaretLeft, CaretRight } from '@phosphor-icons/react';
+import { Stack as Layers, ArrowsClockwise as RefreshCw, Path as Route, CaretLeft, CaretRight } from '@phosphor-icons/react';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -22,11 +23,11 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { IconActionButton, ViewHeader, DataTableContainer, PaginationFooter, TablePagination,
+import { IconActionButton, DataTableContainer, PaginationFooter, TablePagination,
   cycleTableSort, type TableSortState } from '@/components/ui/workbench-shell';
 import { Table, TableBody, TableHeader, TableRow, TableHead, TableActionHead,
   TableActionCell, TableActions } from '@/components/ui/table';
-import { FlightCatalogueSortHead, FlightIdentifierCell, FlightObservationCountCell,
+import { FlightCatalogueSortHead, FlightIdentifierCell,
   FlightStartTimeCell, type FlightCatalogueSortColumn } from '@/features/flights/FlightCatalogueCells';
 import { flightQueryKeys } from '@/api/flightQueries';
 import { useFlightCatalogue } from '@/features/flights/useFlightCatalogue';
@@ -178,22 +179,8 @@ function RouteFlightsCatalogue({
 
   return (
     <section ref={panel} tabIndex={-1} data-shortcut-context="route-flights" className="main-view relative flex h-full min-h-0 w-full flex-col bg-background">
-      <ViewHeader>
-        <Button variant="outline" size="sm" onClick={onClose} title={shortcutHint('back', '返回路径库')}>
-          <ArrowLeft />路径库
-        </Button>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="m-0 truncate text-[15px] leading-tight font-semibold text-foreground">支撑航班</h2>
-            {route && <StatusBadge tone={routeStatusPresentation(route.status).tone}>{routeStatusPresentation(route.status).label}</StatusBadge>}
-          </div>
-          {route && (
-            <p className="m-0 mt-0.5 truncate font-mono text-[11px] leading-tight text-muted-foreground" title={route.route_id}>
-              {formatRouteOd(route)}
-            </p>
-          )}
-        </div>
-        <ControlGroup>
+      <DetailViewHeader parent="路径库" title="支撑航班" onBack={onClose} actions={
+        <ControlGroup wrap={false} spacing="inline">
           <IconActionButton
             variant="ghost"
             size="icon-xs"
@@ -207,67 +194,77 @@ function RouteFlightsCatalogue({
           <IconActionButton label="上一条路径" tooltip={shortcutHint('previousTask', '上一条路径')} disabled={!canStep(-1)} onClick={() => inspection.step(-1)}><CaretLeft /></IconActionButton>
           <IconActionButton label="下一条路径" tooltip={shortcutHint('nextTask', '下一条路径')} disabled={!canStep(1)} onClick={() => inspection.step(1)}><CaretRight /></IconActionButton>
         </ControlGroup>
-      </ViewHeader>
+      }>
+        {route && <>
+          <strong className="truncate font-mono text-sm font-semibold text-foreground" title={route.route_id}>
+            {formatRouteOd(route)}
+          </strong>
+          <StatusBadge tone={routeStatusPresentation(route.status).tone}>{routeStatusPresentation(route.status).label}</StatusBadge>
+        </>}
+      </DetailViewHeader>
 
       {route && (
         <PanelSection className="text-xs">
-          <ControlGroup>
-            <MetricGrid>
-              <span>{Math.round(route.total_length_m)} m</span>
-              <span>{route.edge_count} 条边</span>
-              <span>{data?.total ?? route.flight_count} 架次</span>
-            </MetricGrid>
-            <Button size="sm" variant="outline" title={shortcutHint('verify')} disabled={!inspection.canReview(routeId, 'verified')} onClick={() => void inspection.review(routeId, 'verified')}>通过</Button>
-            <Button size="sm" variant="destructive-outline" title={shortcutHint('reject')} disabled={!inspection.canReview(routeId, 'rejected')} onClick={() => void inspection.review(routeId, 'rejected')}>拒绝</Button>
-          </ControlGroup>
-          <ControlGroup>
-            <Button
-              variant={isCurrentComparison ? 'secondary' : 'default'}
-              size="sm"
-              disabled={!canToggle}
-              title={shortcutHint('compare', isCurrentComparison ? '清除比对' : '叠加支撑航班')}
-              onClick={handleOverlayTop}
-            >
-              {batchLoading ? <Spinner className="h-3 w-3" /> : <Layers className="h-3.5 w-3.5" />}
-              <span>
-                {isCurrentComparison
-                  ? comparisonLabel
-                  : (data?.total ?? 0) <= ROUTE_COMPARISON_LIMIT
-                    ? `比对全部（${data?.total ?? 0}）`
-                    : `比对最近 ${ROUTE_COMPARISON_LIMIT} 架次`}
-              </span>
-            </Button>
-            {route.matches_current_graph && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={batchLoading}
-                onClick={() => void ensureRouteOnMap(route, true)}
+          <ControlGroup spacing="groups" className="justify-between">
+            <ControlGroup spacing="groups">
+              <MetricGrid className="text-muted-foreground">
+                <span><b className="font-medium text-foreground">{Math.round(route.total_length_m)}</b> m</span>
+                <span><b className="font-medium text-foreground">{route.edge_count}</b> 条边</span>
+                <span><b className="font-medium text-foreground">{data?.total ?? route.flight_count}</b> 架次</span>
+              </MetricGrid>
+              <ControlGroup wrap={false}>
+                <Button size="sm" variant="outline" title={shortcutHint('verify')} disabled={!inspection.canReview(routeId, 'verified')} onClick={() => void inspection.review(routeId, 'verified')}>通过</Button>
+                <Button size="sm" variant="destructive-outline" title={shortcutHint('reject')} disabled={!inspection.canReview(routeId, 'rejected')} onClick={() => void inspection.review(routeId, 'rejected')}>拒绝</Button>
+              </ControlGroup>
+            </ControlGroup>
+            <ControlGroup spacing="groups">
+              <ControlGroup>
+                <Button
+                  variant={isCurrentComparison ? 'secondary' : 'default'}
+                  size="sm"
+                  disabled={!canToggle}
+                  title={shortcutHint('compare', isCurrentComparison ? '清除比对' : '叠加支撑航班')}
+                  onClick={handleOverlayTop}
+                >
+                  {batchLoading ? <Spinner className="h-3 w-3" /> : <Layers className="h-3.5 w-3.5" />}
+                  <span>
+                    {isCurrentComparison
+                      ? comparisonLabel
+                      : (data?.total ?? 0) <= ROUTE_COMPARISON_LIMIT
+                        ? `比对全部（${data?.total ?? 0}）`
+                        : `比对最近 ${ROUTE_COMPARISON_LIMIT} 架次`}
+                  </span>
+                </Button>
+                {route.matches_current_graph && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={batchLoading}
+                    onClick={() => void ensureRouteOnMap(route, true)}
+                  >
+                    <Route className="h-3.5 w-3.5" />
+                    <span>{inspection.keys.includes(route.route_id) || routeOnMap ? '定位路径' : '加入地图'}</span>
+                  </Button>
+                )}
+              </ControlGroup>
+              <Label
+                className="flex cursor-pointer items-center gap-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+                title="切换路径时自动叠加轨迹"
               >
-                <Route className="h-3.5 w-3.5" />
-                <span>{inspection.keys.includes(route.route_id) || routeOnMap ? '定位路径' : '加入地图'}</span>
-              </Button>
-            )}
+                <Checkbox
+                  checked={autoOverlayOnStep}
+                  onCheckedChange={checked => routeInspectionActions.setAutoOverlayOnStep(checked === true)}
+                />
+                <span>巡检叠加最近 {ROUTE_COMPARISON_LIMIT} 架次</span>
+              </Label>
+            </ControlGroup>
           </ControlGroup>
-
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <Label
-              className="flex cursor-pointer items-center gap-1.5 text-[11px] font-normal text-muted-foreground hover:text-foreground"
-              title="切换路径时自动叠加轨迹"
-            >
-              <Checkbox
-                checked={autoOverlayOnStep}
-                onCheckedChange={checked => routeInspectionActions.setAutoOverlayOnStep(checked === true)}
-              />
-              <span>巡检叠加最近 {ROUTE_COMPARISON_LIMIT} 架次</span>
-            </Label>
-          </div>
         </PanelSection>
       )}
 
-      <DataTableContainer loading={loading || routeQuery.isFetching}>
+      <DataTableContainer loading={loading || routeQuery.isFetching} className="scroll-pt-(--table-header-height)">
         {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-          <Table actionSlots={3}>
+          <Table actionSlots={2} className="support-flights-table">
             <TableHeader>
               <TableRow>
                 <TableHead kind="identifier">航班</TableHead>
@@ -298,16 +295,13 @@ function RouteFlightsCatalogue({
                     onMouseLeave={() => useMapLayerStore.getState().setHoveredTarget(null)}
                     className="workbench-state-item group cursor-pointer"
                   >
-                    <FlightIdentifierCell item={item} color={slotColor}
+                    <FlightIdentifierCell item={item} color={slotColor ?? 'transparent'}
                       onActivate={() => void selectFlight(item)} />
                     <FlightStartTimeCell item={item} />
-                    <FlightObservationCountCell item={item} onOpen={() => onOpenDetail(item.flight_key)} />
-                    <FlightObservationCountCell item={item} effective onOpen={() => onOpenDetail(item.flight_key)} />
+                    <SubviewCountCell count={item.point_count} label="查看观测记录" onOpen={() => onOpenDetail(item.flight_key)} />
+                    <SubviewCountCell count={item.effective_point_count} label="查看观测记录" onOpen={() => onOpenDetail(item.flight_key)} />
                     <TableActionCell>
                       <TableActions>
-                        <IconActionButton inline label="查看观测记录" onClick={() => void onOpenDetail(item.flight_key)}>
-                          <FileText />
-                        </IconActionButton>
                         <IconActionButton inline active={overlaid} disabled={batchLoading} busy={pending}
                           label={overlaid ? '取消比对' : '参与比对'} onClick={() => void handleToggleFlight(item)}>
                           {overlaid ? <Eye /> : <EyeSlash />}

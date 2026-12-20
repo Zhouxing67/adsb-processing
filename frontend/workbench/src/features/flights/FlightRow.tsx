@@ -1,8 +1,9 @@
-import { FlightIdentifierCell, FlightObservationCountCell, FlightStartTimeCell } from './FlightCatalogueCells';
+import { SubviewCountCell } from '@/features/shared/TableSubview';
+import { FlightIdentifierCell, FlightStartTimeCell } from './FlightCatalogueCells';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { matchActionLabel, matchStatusPresentation } from '@/domain/statusPresentation';
 import type { FlightItem } from '@/api/types';
-import { Crosshair, Scan, FileText, PushPinSlash as MapPinOff, PushPin as MapPinPlus, ArrowClockwise as RotateCw } from '@phosphor-icons/react';
+import { Crosshair, Scan, PushPinSlash as MapPinOff, PushPin as MapPinPlus, ArrowClockwise as RotateCw } from '@phosphor-icons/react';
 import { memo } from 'react';
 
 import { Checkbox } from '@/components/ui/checkbox';
@@ -93,19 +94,11 @@ export const FlightRow = memo(function FlightRow({
           </small>
         )}
       </TableCell>
-      <FlightObservationCountCell item={item} />
+      <SubviewCountCell count={item.point_count} label="查看观测记录" onOpen={() => onOpenDetail(item.flight_key)} />
       <FlightStartTimeCell item={item} />
       <TableActionCell>
         <TableActions>
           {onInspect && <IconActionButton inline label="巡检此航班" reveal="table" onClick={() => onInspect(item.flight_key)}><Scan className="h-3.5 w-3.5" /></IconActionButton>}
-          <IconActionButton inline
-            reveal="table"
-            label="查看观测记录"
-            tooltip="查看观测记录"
-            onClick={() => onOpenDetail(item.flight_key)}
-          >
-            <FileText className="h-3.5 w-3.5" />
-          </IconActionButton>
           <IconActionButton inline
             active={onMap}
             reveal={!onMap ? 'table' : undefined}

@@ -1,3 +1,4 @@
+import { SubviewCountCell } from '@/features/shared/TableSubview';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
 import type { RouteTableInspection } from './useRouteTableInspection';
@@ -290,21 +291,8 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                       {Math.round(item.total_length_m)} m
                     </TableCell>
                     <TableCell kind="numeric">{item.edge_count}</TableCell>
-                    <TableCell kind="numeric">
-                      {(item.flight_count ?? 0) > 0 ? (
-                        <Button
-                          variant="ghost" active={inspectedRouteId === item.route_id}
-                          size="xs"
-                          className="table-cell-link text-primary hover:text-primary"
-                          title="支撑航班"
-                          onClick={() => inspection?.openSupport(item.route_id, true)}
-                        >
-                          {item.flight_count}
-                        </Button>
-                      ) : (
-                        <span>0</span>
-                      )}
-                    </TableCell>
+                    <SubviewCountCell count={item.flight_count} label="支撑航班"
+                      onOpen={() => inspection?.openSupport(item.route_id, true)} />
                     <TableCell>
                       <RouteStatusCell
                         item={item}

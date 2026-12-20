@@ -4,7 +4,7 @@ import { toggleObservationNumbers, useObservationStore } from '@/state/map/useOb
 import { useHotkeys } from '@tanstack/react-hotkeys';
 import { rowNavigation, shortcut } from '@/features/shared/inspectionShortcuts';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Trash } from '@phosphor-icons/react';
+import { Trash } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -12,11 +12,12 @@ import { observationGroupKey } from '@/domain/observations';
 import { formatFlightLabel } from '@/domain/features';
 import { MATCH_CONFLICT_LABELS, MATCH_FALLBACK_LABELS, MATCH_STAGE_LABELS } from '@/domain/palette';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { Badge } from '@/components/ui/badge';
+import { FilterRow, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
+import { DetailViewHeader } from '@/features/shared/TableSubview';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { TableActionHead, TableActionCell, TableActions, type TableCellKind, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, ViewHeader } from '@/components/ui/workbench-shell';
+import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter } from '@/components/ui/workbench-shell';
 
 import { useObservationEditor } from './useObservationEditor';
 import { ObservationMoveTarget } from './ObservationMoveTarget';
@@ -30,11 +31,11 @@ interface ObservationViewProps {
 const COLUMN_LABELS: Record<string, string> = {
   record_index: '序号',
   record_count: '记录数',
-  timestamp: '时间',
+  timestamp: '时间 (UTC)',
   longitude: '经度',
   latitude: '纬度',
   altitude: '高度',
-  groundspeed: '地速',
+  groundspeed: '地速 (kt)',
   track: '航向',
   vertical_rate: '垂直速度',
   source_month: '来源月份',
@@ -50,9 +51,25 @@ function observationColumnKind(column: string, rows: Record<string, unknown>[]):
   return typeof sample === 'number' ? 'numeric' : 'text';
 }
 
-function formatObservationCell(column: string, value: unknown): string {
+function observationDate(rows: Record<string, unknown>[]) {
+  let date = '';
+  for (const { timestamp } of rows) {
+    if (timestamp == null) continue;
+    if (typeof timestamp !== 'string' || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+]00:00)$/.test(timestamp)) return '';
+    const day = timestamp.slice(0, 10);
+    if (date && day !== date) return '';
+    date = day;
+  }
+  return date;
+}
+
+function formatObservationCell(column: string, value: unknown, date: string): string {
   if (value === null || value === undefined || value === '') return '—';
   const key = column.toLowerCase();
+  if (key === 'timestamp' && typeof value === 'string') {
+    const utc = value.replace(/(?:Z|[+]00:00)$/, '');
+    return date ? utc.slice(11) : utc.replace('T', ' ');
+  }
   if (key.includes('time') && typeof value === 'string') {
     return value.replace('T', ' ').replace(/(?:Z|[+-]00:00)$/, ' UTC');
   }
@@ -145,52 +162,50 @@ export function ObservationView({ flightKey, onClose, backLabel }: ObservationVi
     });
   };
   const diagnostics = current.match.diagnostics;
+  const fallback = diagnostics && diagnostics.phase1_result !== 'accepted' && diagnostics.phase1_result !== 'label_conflict'
+    ? MATCH_FALLBACK_LABELS[diagnostics.phase1_result] : null;
+  const date = observationDate(editor.rows);
   const columns = current.observation_columns.filter(column => column !== 'deleted');
   const columnKinds = columns.map(column => observationColumnKind(column, editor.rows));
 
   return (
     <section data-shortcut-context="observations" className="main-view observations-view absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
-      <ViewHeader className="gap-3">
-        <Button variant="outline" size="sm" onClick={onClose} disabled={editor.pending}>
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {backLabel}
-        </Button>
-        <div className="flex min-w-0 flex-1 items-baseline gap-2">
-          <h2 className="m-0 truncate text-[15px] font-semibold text-foreground">
-            {raw ? '全部观测点' : '有效观测点'} {formatFlightLabel(current.summary)}
-          </h2>
-          <span className="text-xs text-muted-foreground tabular-nums">{current.observation_total} 条</span>
-          {raw && <StatusBadge dot={false}>只读</StatusBadge>}
-        </div>
-      </ViewHeader>
+      <DetailViewHeader parent={backLabel} title="观测记录" onBack={onClose} disabled={editor.pending}>
+        <strong className="truncate font-mono text-sm font-semibold text-foreground" title={flightKey}>
+          {formatFlightLabel(current.summary)}
+        </strong>
+        {diagnostics?.stage && <StatusBadge dot={false}>{MATCH_STAGE_LABELS[diagnostics.stage]}</StatusBadge>}
+        {date && <time dateTime={date} className="tabular-nums">{date}</time>}
+      </DetailViewHeader>
 
-      {diagnostics && (
-        <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
-          {diagnostics.stage && <Badge variant="secondary">{MATCH_STAGE_LABELS[diagnostics.stage]}</Badge>}
-          {diagnostics.phase1_result !== 'accepted' && diagnostics.phase1_result !== 'label_conflict' && (
-            <span>{MATCH_FALLBACK_LABELS[diagnostics.phase1_result]}</span>
-          )}
-          {diagnostics.conflicts.map(field => (
-            <span key={field} className="inline-flex items-center gap-2">
-              <StatusBadge dot={false} tone="warning">{MATCH_CONFLICT_LABELS[field]}</StatusBadge>
-              <span>轨迹 {field === 'stand' ? diagnostics.decoded_od?.stand : diagnostics.decoded_od?.runways.join('/') || '—'}
+      <FilterBar className="@container">
+        {diagnostics && (fallback || diagnostics.conflicts.length > 0) && (
+          <FilterRow className="text-xs text-muted-foreground">
+            {fallback && <span>{fallback}</span>}
+            {diagnostics.conflicts.map(field => (
+              <span key={field} className="inline-flex max-w-full flex-wrap items-center gap-2">
+                <StatusBadge dot={false} tone="warning">{MATCH_CONFLICT_LABELS[field]}</StatusBadge>
+                <span>轨迹 {field === 'stand' ? diagnostics.decoded_od?.stand : diagnostics.decoded_od?.runways.join('/') || '—'}</span>
+                <span>上报 {field === 'stand' ? diagnostics.reported_stand : diagnostics.reported_runway}</span>
               </span>
-              <span>上报 {field === 'stand' ? diagnostics.reported_stand : diagnostics.reported_runway}</span>
-            </span>
-          ))}
-        </div>
-      )}
-
-      <FilterBar className="py-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button variant="outline" size="sm" disabled={disabled || editor.dirty} onClick={switchView}>
-            {raw ? '有效观测点' : '全部观测点'}
-          </Button>
+            ))}
+          </FilterRow>
+        )}
+        <FilterRow className="justify-between">
+          <div className="flex items-center gap-2">
+            <SegmentedFilter role="group" aria-label="观测范围">
+              <SegmentedFilterItem pressed={!raw} aria-pressed={!raw} disabled={disabled || editor.dirty}
+                onClick={() => { if (raw) switchView(); }}>有效观测点</SegmentedFilterItem>
+              <SegmentedFilterItem pressed={raw} aria-pressed={raw} disabled={disabled || editor.dirty}
+                onClick={() => { if (!raw) switchView(); }}>全部观测点</SegmentedFilterItem>
+            </SegmentedFilter>
+            {raw && <StatusBadge dot={false}>只读</StatusBadge>}
+          </div>
           {!raw && editor.selected && editor.originalIndex >= 0 && <ObservationMoveTarget key={editor.selected} inputRef={targetRef}
             originalIndex={editor.originalIndex} targetIndex={editor.targetIndex}
             count={editor.rows.length} disabled={disabled} onPreview={editor.moveTo}
             onCommit={() => { editor.commit(); focusTable(); }} onCancel={() => { editor.cancel(); focusTable(); }} />}
-        </div>
+        </FilterRow>
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -199,10 +214,10 @@ export function ObservationView({ flightKey, onClose, backLabel }: ObservationVi
         )}
       </FilterBar>
 
-      <DataTableContainer loading={loading || editor.pending} className="observations-content">
+      <DataTableContainer loading={loading || editor.pending} className="observations-content scroll-pt-(--table-header-height)">
         <div ref={tableRef} tabIndex={0} role="region" aria-label="观测记录" className="min-h-full outline-none">
 
-        <Table actionSlots={raw ? 0 : 1} className="min-w-[680px]">
+        <Table actionSlots={raw ? 0 : 1} className="min-w-[680px]" data-clock-only={!!date || undefined}>
           <TableHeader>
             <TableRow>
               {columns.map((column, columnIndex) => (
@@ -233,13 +248,13 @@ export function ObservationView({ flightKey, onClose, backLabel }: ObservationVi
                     className={columnIndex === 0 ? 'workbench-state-leading' : undefined}
                   >
                     {columnIndex === 0 && row.deleted === true && <span className="sr-only">已删除</span>}
-                    {formatObservationCell(column, column === 'record_index' ? index + 1 : row[column])}
+                    {formatObservationCell(column, column === 'record_index' ? index + 1 : row[column], date)}
                     {columnIndex === 0 && editor.dirty && editor.selected === row.observation_id && <StatusBadge dot={false} tone="warning" className="ml-2">待保存</StatusBadge>}
                   </TableCell>
                 ))}
                 {!raw && <TableActionCell>
                   <TableActions onClick={event => event.stopPropagation()}>
-                    <IconActionButton inline tone="danger" label={shortcutHint('remove', '删除')} disabled={disabled}
+                    <IconActionButton inline reveal={editor.selected === row.observation_id ? undefined : 'table'} tone="danger" label={shortcutHint('remove', '删除')} disabled={disabled}
                       onClick={() => { editor.remove(String(row.observation_id)); focusTable(); }}>
                       <Trash className="h-3.5 w-3.5" />
                     </IconActionButton>

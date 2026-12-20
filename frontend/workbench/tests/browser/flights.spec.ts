@@ -12,8 +12,8 @@ test('flight catalogue, selection, matching, detail and map are React-owned', as
   await page.getByRole('button', { name: '匹配所选航班', exact: true }).click();
   await page.getByRole('button', { name: '确认提交', exact: true }).click();
   await expect(page.getByRole('button', { name: '匹配所选航班', exact: true })).toBeEnabled({ timeout: 20_000 });
-  await page.getByRole('button', { name: '查看观测记录', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'F01' })).toBeVisible();
+  await page.locator('#flight-sheet').getByTitle('查看观测记录').click();
+  await expect(page.locator('.observations-view header strong', { hasText: 'F01' })).toBeVisible();
   await expect(page.locator('.observations-content tbody tr')).toHaveCount(3);
   const tabs = page.getByRole('navigation', { name: '航班主视图' });
   await expect(tabs.getByRole('button')).toHaveText(['地图', '航班', '路径库']);
@@ -220,7 +220,7 @@ test('flight mode restores topology, drag split view and resizable rails', async
 test('observations stay in the flight pane when dragging the flight tab', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
-  await page.getByRole('button', { name: '查看观测记录', exact: true }).first().click();
+  await page.locator('#flight-sheet').getByTitle('查看观测记录').first().click();
   await page.getByRole('button', { name: '航班', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
   await expect(page.locator('.map-view')).toBeVisible();
   await expect(page.locator('.observations-view')).toBeVisible();
@@ -528,7 +528,9 @@ test('observation editing persists a move and retains the deleted point in read-
   await page.getByRole('button', { name: '过滤', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
   const flightAction = page.locator('.sheet-table tbody .table-actions').first();
-  const detail = page.getByRole('button', { name: '查看观测记录', exact: true });
+  const detail = page.locator('#flight-sheet').getByTitle('查看观测记录');
+  await expect(detail).toHaveText('3');
+  await expect(flightAction.getByTitle('查看观测记录')).toHaveCount(0);
   await expect(flightAction).toHaveCSS('position', 'sticky');
   await expect(detail).toBeInViewport();
   const wideWidth = (await flightAction.boundingBox())!.width;
@@ -557,7 +559,7 @@ test('observation editing persists a move and retains the deleted point in read-
   expect(await rows.evaluateAll(elements => elements.map(row => row.getAttribute('data-observation-id')))).toEqual([ids[2], ids[0], ids[1]]);
   await page.reload();
   await page.getByRole('button', { name: '航班', exact: true }).click();
-  await page.getByRole('button', { name: '查看观测记录', exact: true }).click();
+  await page.locator('#flight-sheet').getByTitle('查看观测记录').click();
   await expect(rows.first()).toHaveAttribute('data-observation-id', ids[2]!);
   await rows.first().click();
   await expect(page.getByRole('spinbutton', { name: '目标位置' })).toBeFocused();
@@ -622,7 +624,7 @@ test('map observation picks select table rows and hand off shortcuts without mov
   await page.getByPlaceholder('航班号 / ID').fill('F20');
   await page.getByRole('button', { name: '过滤', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
-  await page.getByRole('button', { name: '查看观测记录', exact: true }).click();
+  await page.locator('#flight-sheet').getByTitle('查看观测记录').click();
   await page.getByRole('button', { name: '航班', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
   const table = page.getByRole('region', { name: '观测记录', exact: true });
   const rows = table.locator('tbody tr');
@@ -686,7 +688,7 @@ test('map observation picks select table rows and hand off shortcuts without mov
   await expect(table).toHaveCount(0);
   await expect(map).not.toHaveAttribute('data-selected-observation');
   await expect(map).toHaveAttribute('data-observation-number-count', '2');
-  await page.locator('#flight-sheet').getByRole('button', { name: '查看观测记录', exact: true }).click();
+  await page.locator('#flight-sheet').getByTitle('查看观测记录').click();
   await page.getByRole('button', { name: '全部观测点', exact: true }).click();
   await expect(rows).toHaveCount(3);
   await expect(table.locator('[data-current=true]')).toHaveCount(0);
@@ -717,7 +719,7 @@ test('overlapping map observations select by identity and scroll the table to th
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
-  await page.getByRole('button', { name: '查看观测记录', exact: true }).first().click();
+  await page.locator('#flight-sheet').getByTitle('查看观测记录').first().click();
   await page.getByRole('button', { name: '航班', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
   const table = page.getByRole('region', { name: '观测记录', exact: true });
   await expect(table.locator('tbody tr')).toHaveCount(120);
@@ -775,7 +777,7 @@ test('N toggles observation numbers and a map point opens its table without chan
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowDown');
   await expect(selected).toHaveAttribute('data-observation-id', selectedId!);
-  await expect(page.locator('.observations-view h2')).toHaveText('有效观测点 F18');
+  await expect(page.locator('.observations-view header strong')).toHaveText('F18');
   await expect(page.getByRole('button', { name: '快捷键', exact: true })).toHaveCount(0);
   await expect(table.getByRole('button', { name: '定位', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '清除定位点', exact: true })).toHaveCount(0);
@@ -912,7 +914,7 @@ test('observation shortcuts follow the inspected flight and restore the split on
   await expect(page.getByRole('button', { name: '确认提交' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: '确认提交' })).toBeHidden();
-  const heading = page.locator('.observations-view h2');
+  const heading = page.locator('.observations-view header strong');
   const first = await heading.innerText();
   await page.keyboard.press('ArrowRight');
   await expect(heading).toBeVisible();

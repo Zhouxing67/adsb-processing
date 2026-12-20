@@ -162,7 +162,7 @@ for (const workflow of ['graph', 'flight'] as const) {
       await page.getByRole('button', { name: '航班', exact: true }).click();
       await expect(page.locator('#flight-sheet')).toBeVisible();
       await checkCumulative(page, workflow, 'opening flight catalogue');
-      await page.getByRole('button', { name: '查看观测记录', exact: true }).first().click();
+      await page.locator('#flight-sheet').getByTitle('查看观测记录').first().click();
       await expect(page.locator('.observations-view')).toBeVisible();
       await checkCumulative(page, workflow, 'opening observations');
       await page.getByRole('button', { name: '地图', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 120, y: 240 } });

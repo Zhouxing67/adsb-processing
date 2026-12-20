@@ -66,15 +66,6 @@ export function FlightIdentifierCell({ item, color, hint, onActivate, children }
   </TableCell>;
 }
 
-export function FlightObservationCountCell({ item, effective = false, onOpen }: {
-  item: FlightItem; effective?: boolean; onOpen?(): void;
-}) {
-  const count = effective ? item.effective_point_count : item.point_count;
-  return <TableCell kind="numeric">{onOpen && count
-    ? <Button className="table-cell-link" variant="ghost" size="xs" onClick={onOpen}>{count}</Button>
-    : count}</TableCell>;
-}
-
 export function FlightStartTimeCell({ item }: { item: FlightItem }) {
   return <TableCell kind="time">{item.start_time.replace('T', ' ').slice(0, 19)}</TableCell>;
 }

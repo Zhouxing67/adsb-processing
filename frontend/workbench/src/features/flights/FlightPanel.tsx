@@ -107,7 +107,7 @@ export const FlightPanel = memo(function FlightPanel({
       />
 
       <DataTableContainer loading={loading}>
-        <Table actionSlots={5} className="min-w-[800px]">
+        <Table actionSlots={4} className="min-w-[800px]">
           <TableHeader>
             <TableRow>
               <TableHead kind="selection">
