@@ -1,5 +1,5 @@
 import { roleNames, type Choice } from '../surface/routing';
-import { Crosshair, ArrowsOutSimple as Maximize2, X } from '@phosphor-icons/react';
+import { Crosshair, ArrowsOutSimple as Maximize2 } from '@phosphor-icons/react';
 import type {
   DeriveEndpointPreview,
   DeriveEndpointSpec,
@@ -13,9 +13,8 @@ import { Button } from '@/components/ui/button';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { InspectorPanel } from '@/components/ui/inspector-panel';
 import { Separator } from '@/components/ui/separator';
-import { IconActionButton } from '@/components/ui/workbench-shell';
 import { formatEdgeId } from '@/domain/features';
 import { SOURCE_TYPE_LABELS } from '@/domain/palette';
 
@@ -246,18 +245,21 @@ export function DeriveSourcePanel({
         : '部分已覆盖';
 
   return (
-    <aside className="flex h-full min-h-0 w-full flex-col bg-background">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-5">
-        <div className="min-w-0">
-          <h2 className="m-0 truncate text-sm font-semibold text-foreground">从来源构造派生边</h2>
-          <p className="m-0 truncate font-mono text-xs text-muted-foreground">{source.source_id}</p>
-        </div>
-        <IconActionButton label="取消来源构造预览" onClick={onCancel}>
-          <X className="h-4 w-4" />
-        </IconActionButton>
-      </div>
-
-      <ScrollArea className="min-h-0 flex-1">
+    <InspectorPanel title="从来源构造派生边" subtitle={source.source_id}
+      closeLabel="取消来源构造预览" onClose={onCancel}
+      footer={<>
+        <Button variant="outline" size="sm" onClick={onCancel} disabled={busy}>
+          取消
+        </Button>
+        <Button
+          variant="default"
+          size="sm"
+          disabled={!preview.can_submit || busy}
+          onClick={onConfirm}
+        >
+          确认构造
+        </Button>
+      </>}>
         <div className="space-y-4 p-4 text-xs">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -344,21 +346,6 @@ export function DeriveSourcePanel({
             onChange={spec => onUpdateEndpoint('end', spec)}
           />
         </div>
-      </ScrollArea>
-
-      <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-background px-4 py-3">
-        <Button variant="outline" size="sm" onClick={onCancel} disabled={busy}>
-          取消
-        </Button>
-        <Button
-          variant="default"
-          size="sm"
-          disabled={!preview.can_submit || busy}
-          onClick={onConfirm}
-        >
-          确认构造
-        </Button>
-      </div>
-    </aside>
+    </InspectorPanel>
   );
 }

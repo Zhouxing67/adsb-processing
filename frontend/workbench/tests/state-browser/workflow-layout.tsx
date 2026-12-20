@@ -5,13 +5,13 @@ import { useGraphWorkspaceLayout, useFlightWorkspaceLayout } from '../../src/app
 import type { MainView } from '../../src/state/workbench/types';
 
 function Graph() {
-  const layout = useGraphWorkspaceLayout({ topologyOpen: false, hasRightContext: true });
+  const layout = useGraphWorkspaceLayout({ topologyOpen: false });
   return <><output data-testid="editing">{String(layout.graphEditing)}</output>
     <Button onClick={() => layout.setGraphEditing(value => !value)}>edit</Button></>;
 }
 function Flight() {
   const [currentView, onSelectView] = useState<MainView>('map');
-  const layout = useFlightWorkspaceLayout({ topologyOpen: false, hasRightContext: true, currentView, onSelectView });
+  const layout = useFlightWorkspaceLayout({ topologyOpen: false, currentView, onSelectView });
   return <><output data-testid="view">{currentView}</output>
     <output data-testid="split">{JSON.stringify(layout.splitViews)}</output>
     <output data-testid="width">{layout.splitLeftSize}</output>

@@ -11,10 +11,10 @@ import { useGraphLifecycle } from '@/features/graph-editor/useGraphLifecycle';
 import { SurfaceEditingContext } from '@/features/surface/SurfaceEditing';
 import { GraphStatusBar, LoadingFallback } from '@/features/layout/WorkspaceFooter';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
-import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import { GraphMapPane } from './GraphMapPane';
 import { RoutingPanel, useRoutingEditor } from '@/features/graph-editor/RoutingPanel';
-import { GraphRightRail } from './GraphRightRail';
+import { useSurfaceInspector } from './SurfaceInspector';
+import { getGraphInspector } from './GraphRightRail';
 import { WorkspaceShell } from './WorkspaceShell';
 import { useSurfaceWorkspace, useSurfaceFocus } from './useSurfaceWorkspace';
 
@@ -26,21 +26,28 @@ export function GraphWorkspace() {
   const commands = useGraphCommands();
   const unsaved = useGraphLifecycle();
   const tool = useEditorStore(store => store.tool);
-  const surface = useSurfaceWorkspace(Boolean(tool === 'routing' || editor.dialog || derive.preview || derive.inspectedSourceId));
+  const surface = useSurfaceWorkspace();
   const { state, topology } = surface;
   const routing = useRoutingEditor(state, tool === 'routing');
-  const layout = useGraphWorkspaceLayout({ topologyOpen: surface.topologyOpen, hasRightContext: surface.hasRightContext });
-  const { focus, highlightOverlays } = useSurfaceFocus(surface, undefined, layout.setRightOpen);
+  const layout = useGraphWorkspaceLayout({ topologyOpen: surface.topologyOpen });
+  const { focus, highlightOverlays } = useSurfaceFocus(surface);
+  const surfaceInspector = useSurfaceInspector(focus);
   const showSourceEdges = layout.layers.sourceEdges || tool === 'derive';
   const { sourceEdges, inspectedSourceEdge } = useSourceEdgesLayer(state?.revision, showSourceEdges,
     derive.inspectedSourceId, derive.clearInspectedSource, derive.clearOverlaps);
   if (!state) return <LoadingFallback />;
+  const inspector = tool === 'routing'
+    ? { id: 'routing', content: <RoutingPanel state={state} editor={routing} /> }
+    : getGraphInspector({
+        editor, derive, inspectedSourceEdge, graphBusy: busy,
+        canEdit: Boolean(state.capabilities.can_edit_graph && layout.graphEditing),
+      }) ?? surfaceInspector;
   const loadCollapse = (ids: string[], auto: boolean) => {
-    topology.resetForCollapse(); layout.setGraphEditing(true); layout.setRightOpen(true);
+    topology.resetForCollapse(); layout.setGraphEditing(true);
     editor.loadNodesForCollapse(ids, auto);
   };
   return <SurfaceEditingContext.Provider value={{ ...commands, busy }}>
-    <WorkspaceShell layout={layout} hasRightContext={surface.hasRightContext} hasUnsavedChanges={unsaved}
+    <WorkspaceShell layout={layout} hasUnsavedChanges={unsaved}
       headerActions={<GraphHeaderActions editing={layout.graphEditing} />}
       left={layout.leftOpen && <GraphLeftRail state={state} layers={layout.layers} onLayers={layout.setLayers}
         sourceEdgeCount={sourceEdges?.features.length} activeClusterId={topology.reviewedClusterId}
@@ -48,12 +55,7 @@ export function GraphWorkspace() {
         angleEdges={topology.angleEdges} onToggleAngleMeasure={topology.toggleAngleMeasure}
         onClearAngleEdges={topology.clearAngleEdges} onSetMapHighlight={topology.setMapHighlight}
         onReviewCluster={focus.handleReviewCluster} onLoadCollapse={loadCollapse} />}
-      right={tool === 'routing' ? <RoutingPanel state={state} editor={routing} /> : <GraphRightRail state={state} editor={editor} derive={derive} inspectedSourceEdge={inspectedSourceEdge}
-        reviewedCluster={focus.reviewedCluster} reviewedClusterEdges={focus.reviewedClusterEdges}
-        graphEditing={layout.graphEditing}
-        onSelectClusterEdge={edge => surfaceBrowseActions.selectFeature({ value: edge, focus: true })}
-        onFocusClusterEdge={surfaceBrowseActions.focusFeature} onCloseClusterReview={() => focus.handleReviewCluster(null)}
-        />}
+      right={inspector}
       footer={<GraphStatusBar />}
       overlay={busy && <LoadingOverlay className="z-[1500] cursor-wait bg-background/35" />}>
       <GraphMapPane routing={routing} active state={state} layers={layout.layers} showSourceEdges={showSourceEdges} sourceEdges={sourceEdges}

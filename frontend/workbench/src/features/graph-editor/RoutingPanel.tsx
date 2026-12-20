@@ -3,10 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { SelectedFeature, WorkbenchState } from '@/api/types';
 import { workbenchQueryKeys } from '@/api/workbenchQueries';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { InspectorPanel } from '@/components/ui/inspector-panel';
 import { SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
-import { ViewHeader } from '@/components/ui/workbench-shell';
 import { formatEdgeId, isNodeFeature } from '@/domain/features';
 import { ROUTING_COLORS } from '@/domain/palette';
 import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
@@ -59,10 +60,8 @@ export function RoutingPanel({ editor, state }: { editor: RoutingEditor; state: 
   const apply = async () => {
     if (await runGraphCommand('/api/graph/edge-roles',body)) clear();
   };
-  return <aside className="flex h-full min-h-0 flex-col">
-    <ViewHeader><h2>运行图</h2><Button size="sm" variant="ghost" onClick={() => editorActions.setTool('inspect')}>退出</Button></ViewHeader>
-    <ScrollArea className="min-h-0 flex-1">
-      <div className="grid gap-4 p-4 text-sm">
+  return <InspectorPanel title="运行图" closeLabel="退出运行图" onClose={() => editorActions.setTool('inspect')}>
+      <div className="grid min-w-0 grid-cols-1 gap-4 p-4 text-sm">
         <SegmentedFilter>
           {(['physical','arrival','departure'] as const).map((m,i) =>
             <SegmentedFilterItem key={m} pressed={mode===m} onClick={() => setMode(m)}>{['物理图','进港图','离港图'][i]}</SegmentedFilterItem>)}
@@ -75,8 +74,10 @@ export function RoutingPanel({ editor, state }: { editor: RoutingEditor; state: 
         </div>}
         {mode !== 'physical' && <p className="text-xs text-muted-foreground">双箭头机位可从两端进出，不可穿行。</p>}
         <div aria-live="polite" className="text-xs text-muted-foreground">
-          {error ? error.message : loading ? '正在计算运行图…' : preview && mode !== 'physical'
-            ? preview.edges.reduce((n,r) => n+r[mode].length,0)+' 个有向状态' : '物理路网'}
+          {error ? <Alert variant="destructive"><AlertDescription>{error.message}</AlertDescription></Alert>
+            : loading ? <span className="flex items-center gap-2"><Spinner />正在计算运行图…</span>
+            : preview && mode !== 'physical'
+              ? preview.edges.reduce((n, r) => n + r[mode].length, 0) + ' 个有向状态' : '物理路网'}
         </div>
         <div className="flex items-center justify-between">
           <h3>已选 {edges.length} 条滑行道</h3>
@@ -91,7 +92,10 @@ export function RoutingPanel({ editor, state }: { editor: RoutingEditor; state: 
         {!!preview?.issues.length && <div className="grid gap-1">
           <h3>待复核 {preview.issues.length}</h3>
           {preview.issues.map((issue,i) => <div key={i} className="grid gap-1">
-            <span>{issue.blocking?'冲突':'提示'} · {issueNames[issue.code] ?? issue.code}</span>
+            <div className="flex flex-wrap gap-2">
+              <span>{issue.blocking ? '冲突' : '提示'}</span>
+              <span>{issueNames[issue.code] ?? issue.code}</span>
+            </div>
             {issue.edges.map(id => {
               const feature = lookup.get(edgeKey(id));
               return feature && <Button key={edgeKey(id)} size="sm" variant="outline" onClick={() => surfaceBrowseActions.focusFeature(feature)}>{formatEdgeId(id)}</Button>;
@@ -111,6 +115,5 @@ export function RoutingPanel({ editor, state }: { editor: RoutingEditor; state: 
           </div>;
         })}
       </div>
-    </ScrollArea>
-  </aside>;
+  </InspectorPanel>;
 }

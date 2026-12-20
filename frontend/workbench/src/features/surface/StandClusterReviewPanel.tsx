@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
-import { CaretRight as ChevronRight, Crosshair, MagnifyingGlass as Search, X } from '@phosphor-icons/react';
+import { CaretRight as ChevronRight, Crosshair, MagnifyingGlass as Search } from '@phosphor-icons/react';
 import type { EdgeProperties, GeoFeature, LineGeometry, StandCluster } from '@/api/types';
+import { MetricGrid, PanelSection } from '@/components/ui/control-layout';
+import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { InspectorPanel } from '@/components/ui/inspector-panel';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { formatClusterLabel, formatEdgeId } from '@/domain/features';
 import { standClusterColor } from '@/domain/palette';
@@ -67,48 +69,32 @@ export function StandClusterReviewPanel({
   }, [normalizedQuery, sortedEdges]);
 
   return (
-    <aside className="details relative flex h-full min-h-0 w-full flex-col bg-background">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <i
-            className="h-2.5 w-2.5 shrink-0 rounded-full"
-            style={{ background: clusterColor }}
-            aria-hidden="true"
-          />
-          <h2 className="m-0 truncate text-[15px] font-semibold text-foreground" title={formatClusterLabel(cluster)}>
-            {formatClusterLabel(cluster)}
-          </h2>
-          <Badge variant="secondary" className="h-5 shrink-0 px-1.5 text-[11px] tabular-nums">
-            {sortedEdges.length} 机位
-          </Badge>
-        </div>
-        <IconActionButton variant="ghost" size="icon-xs" label="关闭机位组检查" onClick={onClose}>
-          <X className="h-4 w-4" />
-        </IconActionButton>
-      </div>
-
+    <InspectorPanel title={formatClusterLabel(cluster)}
+      marker={<i className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: clusterColor }} aria-hidden="true" />}
+      badge={<Badge variant="secondary" className="shrink-0 tabular-nums">{sortedEdges.length} 机位</Badge>}
+      closeLabel="关闭机位组检查" onClose={onClose}>
       {stats && (
-        <div className="shrink-0 space-y-2.5 border-b border-border bg-muted/40 px-4 py-3">
-          <div className="grid grid-cols-3 gap-1.5 tabular-nums">
-            <div className="rounded-md border border-border/70 bg-background px-2 py-1.5">
+        <PanelSection>
+          <MetricGrid>
+            <Card className="min-w-0 px-2 py-1.5">
               <strong className="block text-sm leading-tight font-semibold text-primary">
                 {sortedEdges.length}
               </strong>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">机位边</span>
-            </div>
-            <div className="rounded-md border border-border/70 bg-background px-2 py-1.5">
+            </Card>
+            <Card className="min-w-0 px-2 py-1.5">
               <strong className="block text-sm leading-tight font-semibold text-foreground">
                 {stats.avg} m
               </strong>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">平均长度</span>
-            </div>
-            <div className="rounded-md border border-border/70 bg-background px-2 py-1.5">
-              <strong className="block truncate text-sm leading-tight font-semibold text-foreground">
+            </Card>
+            <Card className="min-w-0 px-2 py-1.5">
+              <strong className="block text-sm leading-tight font-semibold text-foreground">
                 {stats.min === stats.max ? `${stats.min} m` : `${stats.min}–${stats.max} m`}
               </strong>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">长度范围</span>
-            </div>
-          </div>
+            </Card>
+          </MetricGrid>
 
           {sortedEdges.length > 8 && (
             <div className="relative">
@@ -117,15 +103,14 @@ export function StandClusterReviewPanel({
                 value={query}
                 aria-label="筛选机位"
                 placeholder="筛选机位编号或节点…"
-                className="h-7 pl-8 text-xs"
+                className="pl-8"
                 onChange={event => setQuery(event.target.value)}
               />
             </div>
           )}
-        </div>
+        </PanelSection>
       )}
 
-      <ScrollArea className="min-h-0 flex-1 bg-background">
         {sortedEdges.length === 0 ? (
           <Empty className="py-12">
             <EmptyDescription>当前机位组无匹配边</EmptyDescription>
@@ -156,7 +141,7 @@ export function StandClusterReviewPanel({
                     title="机位详情"
                     onClick={() => onSelectEdge(edge)}
                   >
-                    <div className="flex min-w-0 items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <i
                           className="h-2 w-2 shrink-0 rounded-full"
@@ -179,7 +164,7 @@ export function StandClusterReviewPanel({
                         <span className="text-xs font-medium text-foreground tabular-nums">{lengthM} m</span>
                       </div>
                     </div>
-                    <div className="flex min-w-0 items-center justify-between gap-2 pl-3.5 text-[11px] text-muted-foreground tabular-nums">
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pl-3.5 text-[11px] text-muted-foreground tabular-nums">
                       <span className="truncate">
                         {String(edge.properties.u)} → {String(edge.properties.v)}
                       </span>
@@ -203,7 +188,6 @@ export function StandClusterReviewPanel({
             })}
           </div>
         )}
-      </ScrollArea>
-    </aside>
+    </InspectorPanel>
   );
 }

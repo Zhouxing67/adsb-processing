@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { GraphDialog } from '../../src/features/graph-editor/GraphDialog';
+import { WorkspaceShell } from '../../src/app/WorkspaceShell';
+import { useGraphWorkspaceLayout } from '../../src/app/useWorkspaceLayout';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { workbenchQueryKeys } from '../../src/api/workbenchQueries';
@@ -54,11 +57,25 @@ function Preview() {
     <output data-testid="settled">{settled}</output><output data-testid="confirmed">{confirmed}</output>
   </>;
 }
+function Confirmation() {
+  const layout = useGraphWorkspaceLayout({ topologyOpen: false });
+  const [decision, setDecision] = useState('pending');
+  const content = <GraphDialog dialog={{
+    kind: 'delete-edge', edge: { u: '1', v: '2', key: 0 },
+    preview: { edge: '1—2[0]', endpoints: ['1', '2'], revision: 1, source_preserved: true, source_segments: [] },
+  }} onPreview={() => {}} onClose={() => setDecision('cancelled')} onConfirm={async () => setDecision('confirmed')} />;
+  return <WorkspaceShell layout={layout} left={null} footer={null}
+    right={decision === 'pending' ? { id: 'delete-edge', content } : null}>
+    <div data-testid="canvas" className="h-full"><output data-testid="decision">{decision}</output></div>
+  </WorkspaceShell>;
+}
+
 function Diagnostics() {
   useEffect(() => { document.getElementById('root')?.setAttribute('data-ready', 'true'); }, []);
   const [open, setOpen] = useState<DiagnosticGroup | null>(null);
   return <TopologyDiagnosticsSection nodes={[]} edges={[]} openGroup={open} onOpenGroupChange={setOpen} onSetMapHighlight={() => {}} />;
 }
 createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><TooltipProvider>
-  {new URLSearchParams(location.search).has('diagnostics') ? <Diagnostics /> : <Preview />}
+  {new URLSearchParams(location.search).has('confirmation') ? <Confirmation />
+    : new URLSearchParams(location.search).has('diagnostics') ? <Diagnostics /> : <Preview />}
 </TooltipProvider></QueryClientProvider>);

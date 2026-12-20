@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 import { globalShortcutRegistry } from './keyboard-shortcuts-core';
 import type { KeyboardShortcutBinding, ShortcutScope } from './keyboard-shortcuts-core';
 
 export type { KeyboardShortcutBinding } from './keyboard-shortcuts-core';
 
+export const ShortcutsEnabled = createContext(true);
 let listenerAttached = false;
 
 function updateContext(event: Event) {
@@ -41,7 +42,7 @@ export function useKeyboardShortcuts(
   bindings: KeyboardShortcutBinding[],
   optionsOrEnabled: boolean | UseKeyboardShortcutsOptions = true,
 ): void {
-  const enabled = typeof optionsOrEnabled === 'boolean' ? optionsOrEnabled : (optionsOrEnabled.enabled ?? true);
+  const enabled = useContext(ShortcutsEnabled) && (typeof optionsOrEnabled === 'boolean' ? optionsOrEnabled : (optionsOrEnabled.enabled ?? true));
   const scope: ShortcutScope = typeof optionsOrEnabled === 'boolean' ? 'global' : (optionsOrEnabled.scope ?? 'global');
   const contextsKey = JSON.stringify(typeof optionsOrEnabled === 'boolean' ? null : optionsOrEnabled.contexts ?? null);
   const bindingsRef = useRef(bindings);

@@ -24,8 +24,6 @@ interface UseStandFocusActionsOptions {
   reviewedClusterId: number | null;
   setReviewedClusterId(id: number | null): void;
   setMapHighlight(next: MapHighlightState): void;
-  setRightOpen(open: boolean): void;
-  onInspectCluster?(): void;
 }
 
 export function useStandFocusActions({
@@ -35,8 +33,6 @@ export function useStandFocusActions({
   reviewedClusterId,
   setReviewedClusterId,
   setMapHighlight,
-  setRightOpen,
-  onInspectCluster,
 }: UseStandFocusActionsOptions) {
   const reviewedCluster: StandCluster | null = useMemo(
     () =>
@@ -105,11 +101,9 @@ export function useStandFocusActions({
     const cluster = (state.stand_clusters ?? []).find(item => item.c_id === clusterId);
     if (!cluster) return;
     const matched = matchClusterEdges(state.edges.features, cluster);
-    onInspectCluster?.();
     setReviewedClusterId(clusterId);
     setMapHighlight(EMPTY_MAP_HIGHLIGHT);
     surfaceBrowseActions.selectFeature({ value: null });
-    setRightOpen(true);
     if (matched.length > 0) {
       surfaceBrowseActions.focusFeature(matched[0]);
       onShowMap?.();
@@ -136,7 +130,6 @@ export function useStandFocusActions({
     setReviewedClusterId(clusterId);
     setMapHighlight(EMPTY_MAP_HIGHLIGHT);
     surfaceBrowseActions.selectFeature({ value: null });
-    setRightOpen(true);
     if (matched.length > 0) {
       surfaceBrowseActions.focusFeature(matched[0]);
     }

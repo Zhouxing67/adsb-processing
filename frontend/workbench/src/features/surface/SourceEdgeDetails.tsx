@@ -1,9 +1,8 @@
-import { Path as Route, X } from '@phosphor-icons/react';
+import { Path as Route } from '@phosphor-icons/react';
 import type { SourceEdgeFeature } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { IconActionButton } from '@/components/ui/workbench-shell';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { InspectorPanel } from '@/components/ui/inspector-panel';
 import { SOURCE_TYPE_LABELS } from '@/domain/palette';
 
 interface SourceEdgeDetailsProps {
@@ -23,19 +22,9 @@ export function SourceEdgeDetails({
   const typeLabel = SOURCE_TYPE_LABELS[p.source_type] ?? p.source_type;
 
   return (
-    <aside className="flex h-full min-h-0 w-full flex-col bg-background">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-5">
-        <div className="min-w-0">
-          <h2 className="m-0 truncate text-sm font-semibold text-foreground">原始来源线</h2>
-          <p className="m-0 truncate font-mono text-xs text-muted-foreground">{p.source_id}</p>
-        </div>
-        <IconActionButton label="关闭来源线详情" onClick={onClose}>
-          <X className="h-4 w-4" />
-        </IconActionButton>
-      </div>
-
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="space-y-4 p-5 text-xs">
+    <InspectorPanel title="原始来源线" subtitle={p.source_id}
+      closeLabel="关闭来源线详情" onClose={onClose}>
+        <div className="space-y-4 p-4 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant={p.source_type === 'osm' ? 'secondary' : 'outline'}>{typeLabel}</Badge>
             {p.aeroway && <Badge variant="outline">{p.aeroway}</Badge>}
@@ -87,7 +76,6 @@ export function SourceEdgeDetails({
             </Button>
           )}
         </div>
-      </ScrollArea>
-    </aside>
+    </InspectorPanel>
   );
 }

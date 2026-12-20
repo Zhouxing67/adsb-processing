@@ -55,7 +55,6 @@ export function TopologyPanel({
   const workbenchState = useWorkbenchState();
   const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const selectedFeature = useSurfaceBrowseStore(store => store.selected);
-  const detailsOpen = useSurfaceBrowseStore(store => store.detailsOpen);
   const topology = workbenchState?.topology;
   const standClusters = useMemo(() => workbenchState?.stand_clusters ?? [], [workbenchState?.stand_clusters]);
   const [openAnomaly, setOpenAnomaly] = useState<AnomalyKey | null>(null);
@@ -205,7 +204,7 @@ export function TopologyPanel({
     category: '机位组巡检',
     onSelect: showClusterReview,
     onExit: () => {
-      if (selectedFeature && detailsOpen) {
+      if (selectedFeature) {
         surfaceBrowseActions.selectFeature({ value: null });
       } else {
         onReviewCluster(null);

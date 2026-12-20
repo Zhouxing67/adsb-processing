@@ -22,7 +22,7 @@ import { useSurfaceWorkspace, useSurfaceFocus } from './useSurfaceWorkspace';
 import { WorkspaceShell } from './WorkspaceShell';
 import { FlightMapPane } from './FlightMapPane';
 import { RouteCoverageDialog } from '@/features/routes/RouteCoveragePanel';
-import { FlightRightRail } from './FlightRightRail';
+import { useSurfaceInspector } from './SurfaceInspector';
 
 export function FlightWorkspace() {
   const session = useFlightSession();
@@ -30,9 +30,10 @@ export function FlightWorkspace() {
   const surface = useSurfaceWorkspace();
   const { state, topology } = surface;
   const currentView = useNavigationStore(store => store.view);
-  const layout = useFlightWorkspaceLayout({ topologyOpen: surface.topologyOpen, hasRightContext: surface.hasRightContext,
+  const layout = useFlightWorkspaceLayout({ topologyOpen: surface.topologyOpen,
     currentView, inspectedRouteId, onSelectView: navigateTo });
-  const { focus, highlightOverlays: baseHighlightOverlays } = useSurfaceFocus(surface, () => { if (!layout.splitViews?.includes('map')) navigateTo('map'); }, layout.setRightOpen);
+  const { focus, highlightOverlays: baseHighlightOverlays } = useSurfaceFocus(surface, () => { if (!layout.splitViews?.includes('map')) navigateTo('map'); });
+  const inspector = useSurfaceInspector(focus);
   useLayoutEffect(() => {
     useObservationStore.setState({ supportKey: layout.supportObservation });
     return () => { useObservationStore.setState({ supportKey: null }); };
@@ -87,7 +88,7 @@ export function FlightWorkspace() {
     splitView={splitView} openLayout={layout.openRouteInspection} revealRoutes={layout.revealRoutes}>
     <FlightWorkspaceProvider runwayOptions={runwayOptions} active={inspectingFlights || (splitViews ? splitViews.includes('flights') : currentView === 'flights')}
       splitView={splitView} onOpenDetail={session.openFlightDetail} tracking={session.tracking} submitMatches={session.submitMatches} openLayout={layout.openFlightInspection}>
-      <WorkspaceShell layout={layout} hasRightContext={surface.hasRightContext}
+      <WorkspaceShell layout={layout}
         splitterResizing={layout.splitterResizing} dropSide={layout.dropSide}
         mainInteractions={{ onDragOver: layout.handleWorkspaceDragOver, onDragLeave: layout.handleWorkspaceDragLeave, onDrop: layout.dropIntoWorkspace }}
         left={layout.topologyLeft ? <TopologyPanel angleMeasureActive={topology.angleMeasureActive} angleEdges={topology.angleEdges}
@@ -95,8 +96,8 @@ export function FlightWorkspace() {
           onClearAngleEdges={topology.clearAngleEdges} onSetMapHighlight={topology.setMapHighlight} onReviewCluster={focus.handleReviewCluster} />
           : layout.flightLeft && <MapSelectionRail state={state} layers={layout.layers} onLayers={layout.setLayers} splitView={splitView}
             activeClusterId={topology.reviewedClusterId} onOpenDetail={session.openFlightDetail} onFocusCluster={focus.handleInspectCluster} />}
-        right={<FlightRightRail focus={focus} />}
-        footer={<WorkspaceFooter shellLeft={layout.shellLeft} splitView={splitView} draggedView={layout.draggedView}
+        right={inspector}
+        footer={<WorkspaceFooter shellLeft={layout.leftOpen} splitView={splitView} draggedView={layout.draggedView}
           splitViews={splitViews} currentView={currentView} hasDetail={Boolean(session.detailKey)}
           tabTitle={splitView ? '拖回标签栏退出分屏' : '拖至内容区分屏'}
           onDragOver={event => { if (layout.draggedView) event.preventDefault(); }} onDrop={layout.returnToSingleView}

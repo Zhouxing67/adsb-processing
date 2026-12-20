@@ -1,4 +1,3 @@
-import { IconActionButton } from '@/components/ui/workbench-shell';
 import type { GraphPostInput, GraphPostPath } from '@/api/client';
 import type { NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
@@ -7,10 +6,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { InspectorPanel } from '@/components/ui/inspector-panel';
 import { MAP_OVERLAY_COLORS, PAIR_PREVIEW_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/types';
-import { X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CollapseNodesDialog } from './CollapseNodesDialog';
 import type { GraphDialogState } from './types';
@@ -256,16 +254,21 @@ function StandardGraphDialog({
   };
 
   return (
-    <aside className="details relative flex h-full w-full flex-col bg-background">
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5">
-        <h2 className="m-0 text-[15px] font-semibold text-foreground">{dialogTitles[dialog.kind]}</h2>
-        <IconActionButton variant="ghost" size="icon-xs" label="关闭" onClick={onClose}>
-          <X className="h-4 w-4" />
-        </IconActionButton>
-      </div>
-
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="space-y-3 p-5 text-[13px]">
+    <InspectorPanel title={dialogTitles[dialog.kind]} closeLabel="关闭" onClose={onClose}
+      footer={<>
+        <Button variant="outline" size="sm" onClick={onClose}>
+          取消
+        </Button>
+        <Button
+          variant="default"
+          size="sm"
+          disabled={confirmDisabled}
+          onClick={() => void confirm()}
+        >
+          确认
+        </Button>
+      </>}>
+        <div className="space-y-3 p-4 text-[13px]">
 
           {dialog.kind === 'delete-edge' && (
             <>
@@ -401,21 +404,6 @@ function StandardGraphDialog({
             </>
           )}
         </div>
-      </ScrollArea>
-
-      <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-background px-4 py-3">
-        <Button variant="outline" size="sm" onClick={onClose}>
-          取消
-        </Button>
-        <Button
-          variant="default"
-          size="sm"
-          disabled={confirmDisabled}
-          onClick={() => void confirm()}
-        >
-          确认
-        </Button>
-      </div>
-    </aside>
+    </InspectorPanel>
   );
 }

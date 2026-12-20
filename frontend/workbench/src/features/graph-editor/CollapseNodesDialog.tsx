@@ -1,16 +1,15 @@
-import { IconActionButton } from '@/components/ui/workbench-shell';
 import type { EdgeIdentity, NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { InspectorPanel } from '@/components/ui/inspector-panel';
 import { Toggle } from '@/components/ui/toggle';
 import { MAP_OVERLAY_COLORS } from '@/domain/palette';
 import type { MapPreviewLine } from '@/features/map/types';
 import { cn } from '@/lib/utils';
-import { Warning as AlertTriangle, CheckCircle as CheckCircle2, CaretDown as ChevronDown, Crosshair, X } from '@phosphor-icons/react';
+import { Warning as AlertTriangle, CheckCircle as CheckCircle2, CaretDown as ChevronDown, Crosshair } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { CollapsePreview } from './types';
 
@@ -195,16 +194,16 @@ export function CollapseNodesDialog({
   };
 
   return (
-    <aside className="details relative flex h-full w-full flex-col bg-background">
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-5">
-        <h2 className="m-0 text-[15px] font-semibold text-foreground">简化拓扑预览</h2>
-        <IconActionButton variant="ghost" size="icon-xs" label="关闭" onClick={onClose}>
-          <X className="h-4 w-4" />
-        </IconActionButton>
-      </div>
-
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="space-y-4 p-5 text-xs">
+    <InspectorPanel title="简化拓扑预览" closeLabel="关闭" onClose={onClose}
+      footer={<>
+        <Button variant="outline" size="sm" onClick={onClose}>
+          取消
+        </Button>
+        <Button variant="default" size="sm" onClick={() => void onConfirm()}>
+          确认简化
+        </Button>
+      </>}>
+        <div className="space-y-4 p-4 text-xs">
           <div className="grid grid-cols-3 gap-2 tabular-nums">
             {summaryMetrics.map(metric => (
               <div key={metric.label} className="rounded-md border border-border/70 bg-muted/30 px-2.5 py-2">
@@ -388,16 +387,6 @@ export function CollapseNodesDialog({
             </div>
           )}
         </div>
-      </ScrollArea>
-
-      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-muted/30 px-5 py-3">
-        <Button variant="outline" size="sm" onClick={onClose}>
-          取消
-        </Button>
-        <Button variant="default" size="sm" onClick={() => void onConfirm()}>
-          确认简化
-        </Button>
-      </div>
-    </aside>
+    </InspectorPanel>
   );
 }

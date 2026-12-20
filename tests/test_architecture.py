@@ -381,6 +381,7 @@ def test_workbench_workflow_frontend_boundaries():
                 "WorkspaceShell.tsx",
                 "MapWorkspacePane.tsx",
                 "useSurfaceWorkspace.ts",
+                "SurfaceInspector.tsx",
                 "useTopologySession.ts",
                 "useStandFocusActions.ts",
                 "useWorkspaceLayout.ts",
@@ -399,7 +400,6 @@ def test_workbench_workflow_frontend_boundaries():
             for name in (
                 "FlightWorkspace.tsx",
                 "FlightMapPane.tsx",
-                "FlightRightRail.tsx",
             )
         ],
     }

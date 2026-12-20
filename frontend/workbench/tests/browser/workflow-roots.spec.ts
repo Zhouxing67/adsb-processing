@@ -43,7 +43,7 @@ function injectForbiddenLayout(code: string, workflow: Workflow, name: string): 
   if (!root.body) throw new Error(`Missing body for ${name}`);
   const at = root.body.getStart(source) + 1;
   const forbidden = layoutNames[workflow === 'flight' ? 'graph' : 'flight'];
-  const call = `useForbiddenLayout({topologyOpen: false, hasRightContext: false,
+  const call = `useForbiddenLayout({topologyOpen: false,
     currentView: 'map', onSelectView: () => {}});`;
   return `import { ${forbidden} as useForbiddenLayout } from '/src/app/useWorkspaceLayout.ts';\n`
     + code.slice(0, at) + call + code.slice(at);

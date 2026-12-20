@@ -10,11 +10,10 @@ const HEADER_HIDDEN_KEY = 'airport-workbench.header-hidden';
 type SelectView = (view: MainView) => void;
 interface WorkspaceLayoutOptions {
   topologyOpen: boolean;
-  hasRightContext: boolean;
 }
 
 /** Common shell state; workflow-specific hooks below add only their own transitions. */
-export function useWorkspaceLayout({ topologyOpen, hasRightContext }: WorkspaceLayoutOptions) {
+export function useWorkspaceLayout({ topologyOpen }: WorkspaceLayoutOptions) {
   const [headerHidden, setHeaderHidden] = useState(() => {
     try { return localStorage.getItem(HEADER_HIDDEN_KEY) === 'true'; }
     catch { return false; }
@@ -26,7 +25,6 @@ export function useWorkspaceLayout({ topologyOpen, hasRightContext }: WorkspaceL
   }, [headerHidden]);
   const [zoomLocked, setZoomLocked] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
   const [layers, setLayers] = useState<LayerSettings>({
     base: 'none',
     taxiways: true,
@@ -41,20 +39,25 @@ export function useWorkspaceLayout({ topologyOpen, hasRightContext }: WorkspaceL
     colorByCluster: false,
   });
 
-  const showRightRail = rightOpen && hasRightContext;
-  const shellLeft = leftOpen;
-  const gridTemplateColumns = shellLeft && showRightRail
+  useEffect(() => { if (topologyOpen) setLeftOpen(true); }, [topologyOpen]);
+  return { headerHidden, zoomLocked, setZoomLocked, leftOpen, setLeftOpen, layers, setLayers };
+}
+
+export function useRailLayout({ headerHidden, leftOpen }: ReturnType<typeof useWorkspaceLayout>, context: string | null) {
+  const [collapsed, setCollapsed] = useState<string | null>(null);
+  // A collapse belongs only to the current inspection, never to the next selection.
+  useEffect(() => { setCollapsed(null); }, [context]);
+  const showRightRail = context !== null && context !== collapsed;
+  const toggleRight = () => setCollapsed(showRightRail ? context : null);
+  const gridTemplateColumns = leftOpen && showRightRail
     ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))'
-    : shellLeft ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr)'
+    : leftOpen ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr)'
       : showRightRail ? 'minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))' : 'minmax(0, 1fr)';
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     return () => window.cancelAnimationFrame(frame);
   }, [headerHidden, leftOpen, showRightRail]);
-  useEffect(() => { if (topologyOpen) setLeftOpen(true); }, [topologyOpen]);
-  useEffect(() => { setRightOpen(hasRightContext); }, [hasRightContext]);
-  return { headerHidden, zoomLocked, setZoomLocked, leftOpen, setLeftOpen, rightOpen, setRightOpen,
-    layers, setLayers, showRightRail, shellLeft, gridTemplateColumns };
+  return { showRightRail, toggleRight, gridTemplateColumns };
 }
 
 export function useGraphWorkspaceLayout(options: WorkspaceLayoutOptions) {

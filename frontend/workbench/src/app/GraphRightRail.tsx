@@ -1,47 +1,27 @@
-import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
-import type { EdgeProperties, GeoFeature, LineGeometry, SourceEdgeFeature, StandCluster, WorkbenchState } from '@/api/types';
-import { formatClusterLabel } from '@/domain/features';
+import type { SourceEdgeFeature } from '@/api/types';
 import { DeriveSourcePanel } from '@/features/graph-editor/DeriveSourcePanel';
-import { FeatureDetails } from '@/features/surface/FeatureDetails';
 import { GraphDialog } from '@/features/graph-editor/GraphDialog';
 import { SourceEdgeDetails } from '@/features/surface/SourceEdgeDetails';
-import { StandClusterReviewPanel } from '@/features/surface/StandClusterReviewPanel';
 import type { useDeriveSourceController } from '@/features/graph-editor/useDeriveSourceController';
-import { useGraphBusy } from '@/features/graph-editor/useGraphCommands';
 import type { useGraphEditorMachine } from '@/features/graph-editor/useGraphEditorMachine';
 
-
-interface GraphRightRailProps {
-  state: WorkbenchState;
+interface GraphInspectorOptions {
   editor: ReturnType<typeof useGraphEditorMachine>;
   derive: ReturnType<typeof useDeriveSourceController>;
   inspectedSourceEdge: SourceEdgeFeature | null;
-  reviewedCluster: StandCluster | null;
-  reviewedClusterEdges: GeoFeature<LineGeometry, EdgeProperties>[];
-  graphEditing: boolean;
-  onFocusClusterEdge(edge: GeoFeature<LineGeometry, EdgeProperties>): void;
-  onSelectClusterEdge(edge: GeoFeature<LineGeometry, EdgeProperties>): void;
-  onCloseClusterReview(): void;
+  canEdit: boolean;
+  graphBusy: boolean;
 }
 
-export function GraphRightRail({
-  state,
+export function getGraphInspector({
   editor,
   derive,
   inspectedSourceEdge,
-  reviewedCluster,
-  reviewedClusterEdges,
-  graphEditing,
-  onFocusClusterEdge,
-  onSelectClusterEdge,
-  onCloseClusterReview,
-}: GraphRightRailProps) {
-  const graphBusy = useGraphBusy();
-  const selectedFeature = useSurfaceBrowseStore(store => store.selected);
-  const detailsOpen = useSurfaceBrowseStore(store => store.detailsOpen);
-
+  canEdit,
+  graphBusy,
+}: GraphInspectorOptions) {
   if (editor.dialog) {
-    return (
+    return { id: 'dialog:' + editor.dialog.kind, content: (
       <GraphDialog
         dialog={editor.dialog}
         collapsePickingHub={editor.collapsePickingHub}
@@ -51,10 +31,10 @@ export function GraphRightRail({
         onPreview={editor.setPreviewOverlays}
         onConfirm={editor.confirmDialog}
       />
-    );
+    ) };
   }
   if (derive.preview) {
-    return (
+    return { id: 'derive:' + derive.preview.source.source_id, content: (
       <DeriveSourcePanel
         preview={derive.preview}
         pickMode={derive.pickMode}
@@ -66,36 +46,17 @@ export function GraphRightRail({
         onConfirm={() => void derive.confirm()}
         onCancel={derive.cancel}
       />
-    );
+    ) };
   }
   if (inspectedSourceEdge) {
-    return (
+    return { id: 'source:' + inspectedSourceEdge.properties.source_id, content: (
       <SourceEdgeDetails
         sourceEdge={inspectedSourceEdge}
-        canEdit={Boolean(state.capabilities.can_edit_graph && graphEditing)}
+        canEdit={canEdit}
         onStartDerive={derive.startDeriveFromInspected}
         onClose={derive.clearInspectedSource}
       />
-    );
-  }
-  if (selectedFeature && detailsOpen) {
-    return (
-      <FeatureDetails
-        backLabel={reviewedCluster ? formatClusterLabel(reviewedCluster) : undefined}
-        onBack={reviewedCluster ? () => surfaceBrowseActions.selectFeature({ value: null }) : undefined}
-      />
-    );
-  }
-  if (reviewedCluster) {
-    return (
-      <StandClusterReviewPanel
-        cluster={reviewedCluster}
-        edges={reviewedClusterEdges}
-        onSelectEdge={onSelectClusterEdge}
-        onFocusEdge={onFocusClusterEdge}
-        onClose={onCloseClusterReview}
-      />
-    );
+    ) };
   }
   return null;
 }

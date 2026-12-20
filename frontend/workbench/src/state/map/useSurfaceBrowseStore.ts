@@ -9,16 +9,16 @@ interface SurfaceBrowseState {
   focusFeatureRequest: FocusFeatureRequest | null;
   topologyOpen: boolean;
   searchOpen: boolean;
-  detailsOpen: boolean;
+  selectionVersion: number;
 }
 export const useSurfaceBrowseStore = create<SurfaceBrowseState>(() => ({
-  selected: null, focusedEdges: [], focusFeatureRequest: null, topologyOpen: false, searchOpen: false, detailsOpen: false,
+  selected: null, focusedEdges: [], focusFeatureRequest: null, topologyOpen: false, searchOpen: false, selectionVersion: 0,
 }));
 export const surfaceBrowseActions = {
   selectFeature({ value, focus }: { value: SelectedFeature | null; focus?: boolean }) {
     useStatusStore.getState().clearError();
     useSurfaceBrowseStore.setState(state => ({
-      selected: value, focusedEdges: [], detailsOpen: Boolean(value),
+      selected: value, focusedEdges: [], selectionVersion: state.selectionVersion + 1,
       focusFeatureRequest: value && focus
         ? { feature: value, seq: (state.focusFeatureRequest?.seq ?? 0) + 1 }
         : state.focusFeatureRequest,
@@ -30,7 +30,7 @@ export const surfaceBrowseActions = {
       focusFeatureRequest: { feature: value, seq: (state.focusFeatureRequest?.seq ?? 0) + 1 },
     }));
   },
-  setPanel({ panel, value }: { panel: 'topologyOpen' | 'searchOpen' | 'detailsOpen'; value: boolean }) {
+  setPanel({ panel, value }: { panel: 'topologyOpen' | 'searchOpen'; value: boolean }) {
     useSurfaceBrowseStore.setState({ [panel]: value });
   },
 };

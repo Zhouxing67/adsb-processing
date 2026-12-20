@@ -1,10 +1,9 @@
-import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
-import { IconActionButton } from '@/components/ui/workbench-shell';
+import type { SelectedFeature } from '@/api/types';
+import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { RoleSelect } from './RoleSelect';
 import type { Choice } from './routing';
 import { useSurfaceEditing } from './SurfaceEditing';
-import { ArrowLeft, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -12,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { InspectorPanel } from '@/components/ui/inspector-panel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatClusterLabel, formatEdgeId, isNodeFeature, isParkingEdgeFeature } from '@/domain/features';
 import type { Aeroway } from '@/domain/properties';
@@ -38,17 +37,16 @@ const basicKeys = new Set(['aeroway', 'name', 'ref', 'cluster_id', 'source_type'
 const topologyKeys = new Set(['u', 'v', 'key', 'geometry_length_m', 'degree', 'longitude', 'latitude']);
 
 interface FeatureDetailsProps {
+  feature: SelectedFeature;
   backLabel?: string;
   onBack?(): void;
 }
 
-export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) {
-  const feature = useSurfaceBrowseStore(store => store.selected);
-  const detailsOpen = useSurfaceBrowseStore(store => store.detailsOpen);
+export function FeatureDetails({ feature, backLabel, onBack }: FeatureDetailsProps) {
   const workbenchState = useWorkbenchState();
   const editing = useSurfaceEditing();
   const graphBusy = editing?.busy ?? false;
-  const attributes = feature?.properties.editable_attributes ?? {};
+  const attributes = feature.properties.editable_attributes ?? {};
   const [aeroway, setAeroway] = useState('');
   const [role, setRole] = useState<Choice>('auto');
   const [name, setName] = useState('');
@@ -62,14 +60,13 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
     setName(String(attributes.name ?? ''));
     setRef(String(attributes.ref ?? ''));
     const currentCluster =
-      feature && !isNodeFeature(feature) && feature.properties.cluster_id != null
+      !isNodeFeature(feature) && feature.properties.cluster_id != null
         ? String(feature.properties.cluster_id)
         : '__none__';
     setClusterIdValue(currentCluster);
     setValidationError('');
   }, [feature, attributes.role, attributes.aeroway, attributes.name, attributes.ref]);
 
-  if (!feature || !detailsOpen) return null;
 
   const node = isNodeFeature(feature);
   const entries = Object.entries(feature.properties).filter(([key]) => !['editable_attributes', 'id'].includes(key));
@@ -151,40 +148,11 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
   const customAeroway = aeroway && !aerowayTypes.includes(aeroway as Aeroway);
 
   return (
-    <aside className="details relative flex h-full min-h-0 w-full flex-col bg-background">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="m-0 truncate text-[15px] font-semibold text-foreground" title={node ? feature.properties.id : formatEdgeId(feature.properties.id)}>
-            {node ? feature.properties.id : formatEdgeId(feature.properties.id)}
-          </h2>
-          <Badge variant="secondary" className="shrink-0">
-            {node ? '节点' : '边'}
-          </Badge>
-        </div>
-        <IconActionButton
-          variant="ghost"
-          size="icon-xs"
-          label="关闭要素详情"
-          onClick={() => surfaceBrowseActions.selectFeature({ value: null })}
-        >
-          <X className="h-4 w-4" />
-        </IconActionButton>
-      </div>
-      {onBack && (
-        <div className="shrink-0 border-b border-border bg-muted/40 px-4 py-1.5">
-          <Button
-            variant="ghost"
-            size="xs"
-            className="h-6 gap-1 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
-            onClick={onBack}
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>返回{backLabel ? ` ${backLabel}` : '机位组列表'}</span>
-          </Button>
-        </div>
-      )}
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="px-5 py-2">
+    <InspectorPanel title={node ? feature.properties.id : formatEdgeId(feature.properties.id)}
+      badge={<Badge variant="secondary" className="shrink-0">{node ? '节点' : '边'}</Badge>}
+      backLabel={backLabel} onBack={onBack}
+      closeLabel="关闭要素详情" onClose={() => surfaceBrowseActions.selectFeature({ value: null })}>
+      <div className="px-4 py-2">
         {renderFields('基本信息', basicEntries)}
         {renderFields('拓扑信息', topologyEntries)}
         {renderFields('检查状态', inspectionEntries)}
@@ -267,8 +235,7 @@ export function FeatureDetails({ backLabel, onBack }: FeatureDetailsProps = {}) 
             </Button>
           </section>
         )}
-        </div>
-      </ScrollArea>
-    </aside>
+      </div>
+    </InspectorPanel>
   );
 }

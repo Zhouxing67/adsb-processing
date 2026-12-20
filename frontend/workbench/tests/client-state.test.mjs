@@ -30,7 +30,7 @@ test('navigation and route inspection do not update editor state; selection keep
   surfaceBrowseActions.selectFeature({ value: feature, focus: true });
   surfaceBrowseActions.focusFeature(feature);
   assert.equal(useSurfaceBrowseStore.getState().focusFeatureRequest.seq, 2);
-  assert.equal(useSurfaceBrowseStore.getState().detailsOpen, true);
+  assert.equal(useSurfaceBrowseStore.getState().selected.properties.id, '1');
   editorActions.cancelConflict();
   assert.equal(useSurfaceBrowseStore.getState().selected, null);
   assert.equal(useEditorStore.getState().graphConflictVersion, 1);
@@ -45,7 +45,7 @@ test('coverage focus preserves inspected features and clears its overlay on the 
   surfaceBrowseActions.focusFeature(edge, [edge]);
   const focused = useSurfaceBrowseStore.getState();
   assert.equal(focused.selected, selected);
-  assert.equal(focused.detailsOpen, true);
+  assert.equal(focused.selectionVersion, 1);
   assert.equal(focused.focusFeatureRequest.feature, edge);
   assert.deepEqual(focused.focusedEdges, [edge]);
   surfaceBrowseActions.selectFeature({ value: null });
@@ -126,7 +126,7 @@ test('surface browsing does not mutate editing state or mark the graph dirty', t
   surfaceBrowseActions.setPanel({ panel: 'searchOpen', value: true });
   surfaceBrowseActions.selectFeature({ value: { geometry: { type: 'Point', coordinates: [116, 40] }, properties: { id: '1' } }, focus: true });
   assert.equal(useEditorStore.getState(), before);
-  assert.equal(useSurfaceBrowseStore.getState().detailsOpen, true);
+  assert.equal(useSurfaceBrowseStore.getState().selected.properties.id, '1');
   assert.equal(useSurfaceBrowseStore.getState().focusFeatureRequest.seq, 1);
 });
 
