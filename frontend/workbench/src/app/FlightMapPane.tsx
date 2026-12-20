@@ -11,6 +11,7 @@ import { standAssignActions, useStandAssignStore } from '@/state/flights/useStan
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { routeInspectionActions, useRouteInspectionStore } from '@/state/routes/useRouteInspectionStore';
+import { useObservationStore } from '@/state/map/useObservationStore';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { mapActions } from '@/state/map/mapActions';
 import { showStatus } from '@/state/notifications/useStatusStore';
@@ -30,10 +31,11 @@ interface FlightMapPaneProps {
   onToggleZoomLocked(): void;
   onToggleSpreadRoutes(): void;
   onOpenLeftRail(): void;
+  observationAnchor(node: HTMLDivElement | null): void;
   onSelectObservation(id: string): void;
 }
 export function FlightMapPane({ active, state, layers, zoomLocked, topology, highlightOverlays,
-  onToggleZoomLocked, onToggleSpreadRoutes, onOpenLeftRail, onSelectObservation }: FlightMapPaneProps) {
+  onToggleZoomLocked, onToggleSpreadRoutes, onOpenLeftRail, onSelectObservation, observationAnchor }: FlightMapPaneProps) {
   const selectedFeature = useSurfaceBrowseStore(store => store.selected);
   const topologyOpen = useSurfaceBrowseStore(store => store.topologyOpen);
   const focusFeatureRequest = useSurfaceBrowseStore(store => store.focusFeatureRequest);
@@ -41,6 +43,7 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
   const boxSelectActive = useStandAssignStore(store => store.boxSelectActive);
   const routeInspection = useRouteWorkspaceInspection();
   const projection = useWorkspaceMapProjection();
+  const editingOnMap = useObservationStore(store => !store.raw && store.focusRequest?.source === 'map');
   const observation = useObservationLayers(projection.flights);
   const selectedComparisonKey = useRouteInspectionStore(store => store.selectedComparisonKey);
   const railHoveredTarget = useMapLayerStore(store => store.hoveredTarget);
@@ -55,7 +58,7 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
     showIntermediateNodes: layers.intermediateNodes || topologyOpen,
     spreadRoutes: layers.spreadRoutes, colorByCluster: layers.colorByCluster,
     zoomLocked, highlightOverlays, suppressIncidentHighlight: Boolean(topology.mapHighlight.suppressIncident),
-    observation, railHoveredTarget, selectedComparisonKey, onObservationClick: onSelectObservation,
+    observation, observationAnchor: active && editingOnMap ? observationAnchor : undefined, railHoveredTarget, selectedComparisonKey, onObservationClick: onSelectObservation,
     boxSelectEnabled: standAssignActive && boxSelectActive, boxSelectSticky: true,
     onFeature: feature => {
       if (topology.pickAngleEdge(feature)) return;

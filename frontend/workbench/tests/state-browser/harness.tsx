@@ -54,7 +54,7 @@ const ObservationProbe = lazy(async () => {
     const view = useObservationLayers(flights);
     return <div data-testid="map-points" data-base-trajectory={view.flights === flights}>{view.points.map(point =>
       <button key={point.observationId} data-point-id={point.observationId} aria-pressed={point.observationId === view.selectedId}
-        onClick={() => selectObservation(point.observationId, true)}>{point.sequence}</button>)}</div>;
+        onClick={() => selectObservation(point.observationId, 'map')}>{point.sequence}</button>)}</div>;
   } };
 });
 function Harness() {

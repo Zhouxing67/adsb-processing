@@ -1,7 +1,7 @@
 import { TableSubview } from '@/features/shared/TableSubview';
 import { useFlightWorkspaceLayout } from './useWorkspaceLayout';
 import { selectObservation, useObservationStore } from '@/state/map/useObservationStore';
-import { useEffect, useLayoutEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { FlightHotkeys } from './FlightHotkeys';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { FlightWorkspaceProvider, WorkspaceFlightPanel as FlightPanel, WorkspaceMapSelectionRail as MapSelectionRail } from '@/features/flights/FlightWorkspace';
@@ -47,10 +47,11 @@ export function FlightWorkspace() {
   const shortcutContext = currentView === 'routes' && inspectedRouteId
     ? supportKey ? 'observations' : 'route-flights'
     : currentView === 'flights' && flightKey ? 'observations' : currentView;
+  const [mapAnchor, setMapAnchor] = useState<HTMLDivElement | null>(null);
   const observationsVisible = Boolean(supportKey || flightKey);
   useEffect(() => {
     if (!observationsVisible && useObservationStore.getState().raw) {
-      useObservationStore.setState({ selectedId: null, focusSequence: 0 });
+      useObservationStore.setState({ selectedId: null, focusRequest: null });
     }
   }, [observationsVisible]);
   const inspectingFlights = useFlightInspectionStore(store => store.active);
@@ -70,27 +71,27 @@ export function FlightWorkspace() {
     layout.restoreMapLayout();
   };
   if (!state) return <LoadingFallback />;
-  const renderMap = (active: boolean) => <FlightMapPane active={active} state={state} layers={layout.layers}
+  const renderMap = (active: boolean) => <FlightMapPane active={active} observationAnchor={setMapAnchor} state={state} layers={layout.layers}
     zoomLocked={layout.zoomLocked} topology={topology} highlightOverlays={highlightOverlays}
     onToggleZoomLocked={() => layout.setZoomLocked(value => !value)}
     onToggleSpreadRoutes={() => layout.setLayers(value => ({ ...value, spreadRoutes: !value.spreadRoutes }))}
     onOpenLeftRail={() => layout.setLeftOpen(true)}
     onSelectObservation={id => {
-      selectObservation(id, true);
+      selectObservation(id, 'map');
       if (!supportKey) {
         session.openObservationDetail();
         layout.revealFlightFromMap();
       }
     }} />;
   const renderFlights = (active: boolean) => {
-    const observation = flightKey && <ObservationView key={flightKey} flightKey={flightKey}
+    const observation = flightKey && <ObservationView mapAnchor={mapAnchor} key={flightKey} flightKey={flightKey}
       backLabel="航班列表" onClose={closeObservations} />;
     return <TableSubview active={active} detail={observation}>
       <FlightPanel progress={session.progress} active={active && !flightKey} />
     </TableSubview>;
   };
   const routes = <WorkspaceRouteLibraryPanel onOpenDetail={session.openSupportObservation}
-    observation={supportKey && <ObservationView key={supportKey} flightKey={supportKey}
+    observation={supportKey && <ObservationView mapAnchor={mapAnchor} key={supportKey} flightKey={supportKey}
       backLabel="支撑航班" onClose={session.closeFlightDetail} />} />;
   const renderPane = (view: MainView) => {
     if (view === 'map') return renderMap(true);

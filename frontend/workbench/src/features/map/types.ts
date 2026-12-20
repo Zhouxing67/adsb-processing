@@ -44,6 +44,7 @@ export interface MapViewProps {
   observation?: MapObservationData;
   railHoveredTarget?: TrafficTargetRef | null;
   selectedComparisonKey?: string | null;
+  observationAnchor?(node: HTMLDivElement | null): void;
   onObservationClick?(id: string): void;
   state: WorkbenchState;
   flights: Map<string, MapFlightEntry>;

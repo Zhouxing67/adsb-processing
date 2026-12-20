@@ -6,21 +6,21 @@ interface ObservationState {
   selectedId: string | null;
   targetIndex: number | null;
   busy: boolean;
-  focusSequence: number;
+  focusRequest: { source: 'table' | 'map' } | null;
   showNumbers: boolean;
 }
 
 export const useObservationStore = create<ObservationState>(() => ({
-  supportKey: null, raw: false, selectedId: null, targetIndex: null, busy: false, focusSequence: 0, showNumbers: false,
+  supportKey: null, raw: false, selectedId: null, targetIndex: null, busy: false, focusRequest: null, showNumbers: false,
 }));
 
-export function selectObservation(id: string | null, requestFocus = false) {
+export function selectObservation(id: string | null, source?: 'table' | 'map') {
   const state = useObservationStore.getState();
   if (state.busy) return;
   useObservationStore.setState({
     selectedId: state.raw && state.selectedId === id ? null : id,
     targetIndex: state.selectedId === id ? state.targetIndex : null,
-    focusSequence: state.focusSequence + Number(requestFocus),
+    focusRequest: source ? { source } : null,
   });
 }
 

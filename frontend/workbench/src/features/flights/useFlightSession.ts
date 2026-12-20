@@ -34,12 +34,12 @@ export function useFlightSession(inspectedRouteId: string | null) {
   }, [inspectedRouteId, supportDetail]);
   const flightMap = useMapViewStore(store => store.category === 'flights');
   const historySelection = useObservationStore(store => store.raw && store.selectedId !== null);
-  useHotkeys([shortcut('back', () => selectObservation(null, true), flightMap && historySelection)],
+  useHotkeys([shortcut('back', () => selectObservation(null, 'table'), flightMap && historySelection)],
     { scope: 'map' });
   useHotkeys([shortcut('observationNumbers', toggleObservationNumbers, Boolean(observationKey))],
     { scope: 'map' });
   useEffect(() => {
-    useObservationStore.setState({ raw: false, selectedId: null, targetIndex: null, busy: false, focusSequence: 0 });
+    useObservationStore.setState({ raw: false, selectedId: null, targetIndex: null, busy: false, focusRequest: null });
   }, [observationKey, supportKey]);
   const detailRequestRef = useRef(0);
   useEffect(() => () => { detailRequestRef.current += 1; }, []);
@@ -116,7 +116,7 @@ export function useFlightSession(inspectedRouteId: string | null) {
     closeFlightDetail: () => {
       detailRequestRef.current += 1;
       setDetail(null);
-      useObservationStore.setState({ raw: false, selectedId: null, targetIndex: null, focusSequence: 0 });
+      useObservationStore.setState({ raw: false, selectedId: null, targetIndex: null, focusRequest: null });
     },
     progress: matchRun ? progress : null,
     openFlightDetail,

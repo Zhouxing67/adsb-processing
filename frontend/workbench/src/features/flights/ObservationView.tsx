@@ -4,7 +4,8 @@ import { toggleObservationNumbers, useObservationStore } from '@/state/map/useOb
 import { useHotkeys } from '@tanstack/react-hotkeys';
 import { rowNavigation, shortcut } from '@/features/shared/inspectionShortcuts';
 import { useQuery } from '@tanstack/react-query';
-import { Trash } from '@phosphor-icons/react';
+import { Check, Trash, X } from '@phosphor-icons/react';
+import { createPortal } from 'react-dom';
 import { useEffect, useRef } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -12,7 +13,7 @@ import { observationGroupKey } from '@/domain/observations';
 import { formatFlightLabel } from '@/domain/features';
 import { MATCH_CONFLICT_LABELS, MATCH_FALLBACK_LABELS, MATCH_STAGE_LABELS } from '@/domain/palette';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { FilterRow, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
+import { FilterRow, FloatingToolbar, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
 import { DetailViewHeader } from '@/features/shared/TableSubview';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
@@ -23,6 +24,7 @@ import { useObservationEditor } from './useObservationEditor';
 import { ObservationMoveTarget } from './ObservationMoveTarget';
 
 interface ObservationViewProps {
+  mapAnchor?: HTMLDivElement | null;
   backLabel: string;
   flightKey: string;
   onClose(): void;
@@ -86,11 +88,12 @@ function formatObservationCell(column: string, value: unknown, date: string): st
   return String(value);
 }
 
-export function ObservationView({ flightKey, onClose, backLabel }: ObservationViewProps) {
-  const focusSequence = useObservationStore(store => store.focusSequence);
+export function ObservationView({ flightKey, onClose, backLabel, mapAnchor }: ObservationViewProps) {
+  const focusRequest = useObservationStore(store => store.focusRequest);
   const raw = useObservationStore(store => store.raw);
   const targetRef = useRef<HTMLInputElement>(null);
-  const handledFocus = useRef(0);
+  const anchor = focusRequest?.source === 'map' ? mapAnchor : null;
+  const handledFocus = useRef<{ request: typeof focusRequest; element: HTMLElement } | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const detailQuery = useQuery(flightDetailOptions(flightKey, raw));
   const current = detailQuery.data;
@@ -105,15 +108,13 @@ export function ObservationView({ flightKey, onClose, backLabel }: ObservationVi
   }, [editor.selected, editor.rows]);
   useEffect(() => {
     // Only explicit table/map picks request focus. Keyboard stepping stays on the table.
-    if (!focusSequence || handledFocus.current === focusSequence || disabled) return;
-    handledFocus.current = focusSequence;
-    if (raw || !targetRef.current) {
-      tableRef.current?.focus({ preventScroll: true });
-      return;
-    }
-    targetRef.current.focus({ preventScroll: true });
-    targetRef.current.select();
-  }, [focusSequence, disabled, raw]);
+    const element = targetRef.current ?? tableRef.current;
+    if (!focusRequest || disabled || !element) return;
+    if (handledFocus.current?.request === focusRequest && handledFocus.current.element === element) return;
+    handledFocus.current = { request: focusRequest, element };
+    element.focus({ preventScroll: true });
+    targetRef.current?.select();
+  }, [focusRequest, disabled, anchor]);
   const focusTable = () => tableRef.current?.focus({ preventScroll: true });
 
   const selectAt = (index: number) => {
@@ -129,7 +130,7 @@ export function ObservationView({ flightKey, onClose, backLabel }: ObservationVi
     ...rowNavigation(editor.originalIndex, editor.rows.length, selectAt, canStep),
     shortcut('back', () => {
       if (editor.dirty) editor.cancel();
-      else if (raw && editor.selected) editor.select(null, true);
+      else if (raw && editor.selected) editor.select(null, 'table');
       else onClose();
     }, !editor.pending),
   ], { scope: 'observations' });
@@ -157,10 +158,18 @@ export function ObservationView({ flightKey, onClose, backLabel }: ObservationVi
       ? editor.rows.find(row => !row.deleted && observationGroupKey(row) === observationGroupKey(selected))
       : selected;
     useObservationStore.setState({
-      raw: !raw, targetIndex: null,
+      raw: !raw, targetIndex: null, focusRequest: null,
       selectedId: representative ? String(representative.observation_id) : null,
     });
   };
+  const commit = () => { editor.commit(); focusTable(); };
+  const cancel = () => { editor.cancel(); focusTable(); };
+  const target = !raw && editor.selected && editor.originalIndex >= 0 && (
+    <ObservationMoveTarget key={editor.selected} inputRef={targetRef}
+      originalIndex={editor.originalIndex} targetIndex={editor.targetIndex}
+      count={editor.rows.length} disabled={disabled} onPreview={editor.moveTo}
+      onCommit={commit} onCancel={cancel} />
+  );
   const diagnostics = current.match.diagnostics;
   const fallback = diagnostics && diagnostics.phase1_result !== 'accepted' && diagnostics.phase1_result !== 'label_conflict'
     ? MATCH_FALLBACK_LABELS[diagnostics.phase1_result] : null;
@@ -192,19 +201,23 @@ export function ObservationView({ flightKey, onClose, backLabel }: ObservationVi
           </FilterRow>
         )}
         <FilterRow className="justify-between">
-          <div className="flex items-center gap-2">
-            <SegmentedFilter role="group" aria-label="观测范围">
-              <SegmentedFilterItem pressed={!raw} aria-pressed={!raw} disabled={disabled || editor.dirty}
-                onClick={() => { if (raw) switchView(); }}>有效观测点</SegmentedFilterItem>
-              <SegmentedFilterItem pressed={raw} aria-pressed={raw} disabled={disabled || editor.dirty}
-                onClick={() => { if (!raw) switchView(); }}>全部观测点</SegmentedFilterItem>
-            </SegmentedFilter>
-            {raw && <StatusBadge dot={false}>只读</StatusBadge>}
-          </div>
-          {!raw && editor.selected && editor.originalIndex >= 0 && <ObservationMoveTarget key={editor.selected} inputRef={targetRef}
-            originalIndex={editor.originalIndex} targetIndex={editor.targetIndex}
-            count={editor.rows.length} disabled={disabled} onPreview={editor.moveTo}
-            onCommit={() => { editor.commit(); focusTable(); }} onCancel={() => { editor.cancel(); focusTable(); }} />}
+          <SegmentedFilter role="group" aria-label="观测范围">
+            <SegmentedFilterItem pressed={!raw} aria-pressed={!raw} disabled={disabled || editor.dirty}
+              onClick={() => { if (raw) switchView(); }}>有效观测点</SegmentedFilterItem>
+            <SegmentedFilterItem pressed={raw} aria-pressed={raw} disabled={disabled || editor.dirty}
+              onClick={() => { if (!raw) switchView(); }}>全部观测点</SegmentedFilterItem>
+          </SegmentedFilter>
+          {anchor && target ? createPortal(
+            <FloatingToolbar className="@container static w-48 justify-center" data-shortcut-context="observations">
+              {target}
+              <IconActionButton inline label={shortcutHint('commit', '保存')} disabled={disabled || !editor.dirty} onClick={commit}>
+                <Check />
+              </IconActionButton>
+              <IconActionButton inline label={shortcutHint('back', '取消')} disabled={editor.pending} onClick={cancel}>
+                <X />
+              </IconActionButton>
+            </FloatingToolbar>, anchor,
+          ) : target}
         </FilterRow>
         {error && (
           <Alert variant="destructive">
@@ -238,7 +251,7 @@ export function ObservationView({ flightKey, onClose, backLabel }: ObservationVi
                 data-deleted={row.deleted === true || undefined}
                 data-observation-id={String(row.observation_id)}
                 data-current={editor.selected === row.observation_id}
-                onClick={() => editor.select(String(row.observation_id), true)}>
+                onClick={() => editor.select(String(row.observation_id), 'table')}>
 
                 {columns.map((column, columnIndex) => (
                   <TableCell

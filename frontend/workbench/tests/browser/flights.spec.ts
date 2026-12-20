@@ -662,7 +662,16 @@ test('map observation picks select table rows and hand off shortcuts without mov
   await expect(map.locator('.map-tooltip')).toHaveText(/^2/);
   await page.mouse.click(point.x, point.y);
   await expect(rows.nth(1)).toHaveAttribute('data-current', 'true');
-  await expect(page.getByRole('spinbutton', { name: '目标位置' })).toBeFocused();
+  const mapTarget = map.getByRole('spinbutton', { name: '目标位置' });
+  await expect(mapTarget).toBeFocused();
+  await expect(mapTarget).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('map-observation-editor.png') });
+  await mapTarget.fill('1');
+  await map.getByRole('button', { name: /^取消/ }).click();
+  await expect(mapTarget).toHaveCount(0);
+  await expect(rows.nth(1)).toHaveAttribute('data-observation-id', ids[1]!);
+  await page.mouse.click(point.x, point.y);
+  await expect(mapTarget).toBeFocused();
   await expect(map).toHaveAttribute('data-zoom', zoom!);
   await page.getByRole('spinbutton', { name: '目标位置', exact: true }).fill('1');
   await table.focus();
@@ -678,6 +687,8 @@ test('map observation picks select table rows and hand off shortcuts without mov
   await expect(map).not.toHaveAttribute('data-selected-observation');
   await page.getByRole('button', { name: '全部观测点', exact: true }).click();
   await expect(rows).toHaveCount(3);
+  await expect(page.getByText('只读', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('spinbutton', { name: '目标位置' })).toHaveCount(0);
   await table.focus();
   await page.keyboard.press('n');
   await expect(map).toHaveAttribute('data-observation-number-count', '2');

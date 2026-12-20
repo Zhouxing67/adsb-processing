@@ -25,6 +25,18 @@ import { useObservationLabelRenderer } from './useObservationLabelRenderer';
 
 import { normalizeMapSceneInput } from './sceneInput';
 
+function ObservationAnchor({ position, width, height, anchor }: {
+  position: [number, number]; width: number; height: number; anchor: MapViewProps['observationAnchor'];
+}) {
+  const camera = useMapCameraStore(store => store.camera);
+  if (!camera || !width || !height) return null;
+  const [x, y] = createViewport(camera, width, height).project(position);
+  if (x < 0 || x > width || y < 0 || y > height) return null;
+  return <div ref={anchor} className="absolute z-[810] w-max -translate-x-1/2 cursor-auto"
+    style={{ left: `clamp(7rem, ${x}px, 100% - 7rem)`, top: y,
+      transform: y < 120 ? 'translateY(16px)' : 'translateY(calc(-100% - 16px))' }} />;
+}
+
 export const MapView = memo(function MapView(props: MapViewProps) {
   const input = normalizeMapSceneInput(props);
   const { state, flights, routes, sourceEdges } = input;
@@ -85,6 +97,8 @@ export const MapView = memo(function MapView(props: MapViewProps) {
   const observation = useMemo(() => props.observation ?? {
     flights, layers: [], points: [], selectedId: null, showNumbers: false, numberCount: 0,
   }, [props.observation, flights]);
+  const selectedPoint = props.observationAnchor && observation.selectedId
+    ? observation.points.find(point => point.observationId === observation.selectedId) : null;
   const renderObservationLabels = useObservationLabelRenderer(observation.points, observation.selectedId, hoveredId, observation.showNumbers);
   const { allLayers, stands, traffic } = useAirportMapLayers(input, props, observation, {
     hoveredId, hoveredTarget: hoveredTraffic ?? props.railHoveredTarget ?? null, clickedTarget: clickedTraffic,
@@ -404,7 +418,9 @@ export const MapView = memo(function MapView(props: MapViewProps) {
     >
       <canvas ref={canvasRef} className="block" />
       <canvas ref={labelCanvasRef} className="pointer-events-none absolute top-0 left-0 block" />
-      <div ref={tooltipRef} className="map-tooltip" />
+      <div ref={tooltipRef} className="map-tooltip"
+        style={{ visibility: selectedPoint && hoveredId === selectedPoint.hoverId ? 'hidden' : undefined }} />
+      {selectedPoint && <ObservationAnchor {...viewportSize} position={selectedPoint.position} anchor={props.observationAnchor} />}
     </div>
   );
 });

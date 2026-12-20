@@ -72,7 +72,7 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
     error: mutation.error instanceof Error ? mutation.error.message
       : refresh.isError ? (mutation.isSuccess ? '已保存，刷新失败' : '刷新失败') : '',
     select: selectObservation,
-    cancel: () => useObservationStore.setState({ targetIndex: null }),
+    cancel: () => useObservationStore.setState({ targetIndex: null, focusRequest: null }),
     remove: (id: string) => {
       if (!editable || mutation.isPending) return;
       useObservationStore.setState({ targetIndex: null });
@@ -83,6 +83,7 @@ export function useObservationEditor(flightKey: string, current: FlightDetail | 
       if (!editable || !selected || !dirty || mutation.isPending) return;
       const anchor = resolveObservationMoveAnchor(rows, selected);
       if (!anchor) return;
+      useObservationStore.setState({ focusRequest: null });
       mutation.mutate({ kind: 'move', id: selected, anchor_id: anchor.anchor_id,
         placement: anchor.placement });
     },
