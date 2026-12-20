@@ -34,8 +34,10 @@ test('flight layout retains split transitions and width independently of graph e
   await page.getByRole('button', { name: 'routes', exact: true }).click();
   await expect(page.getByTestId('view')).toHaveText('routes');
   await expect(page.getByTestId('split')).toHaveText('["map","routes"]');
-  await page.getByRole('button', { name: 'observations', exact: true }).click();
-  await expect(page.getByTestId('split')).toHaveText('["map","observations"]');
+  await page.getByRole('button', { name: 'pick point', exact: true }).click();
+  await expect(page.getByTestId('split')).toHaveText('["map","flights"]');
+  await page.getByRole('button', { name: 'back', exact: true }).click();
+  await expect(page.getByTestId('split')).toHaveText('["map","routes"]');
   await page.getByRole('button', { name: 'resize', exact: true }).click();
   await expect(page.getByTestId('width')).toHaveText('65');
   expect(await page.evaluate(() => localStorage.getItem('airport-workbench.map-split-width'))).toBe('65');

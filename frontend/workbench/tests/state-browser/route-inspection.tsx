@@ -128,8 +128,8 @@ export function RouteInspectionHarness() {
   const [layout, setLayout] = useState('routes');
   const routeLayout = useCallback(() => setLayout('map,routes'), []);
   const flightLayout = useCallback(() => setLayout('map,flights'), []);
-  return <RouteWorkspaceProvider active splitView openLayout={routeLayout}>
-    <FlightWorkspaceProvider active splitView openLayout={flightLayout} onOpenDetail={noop} submitMatches={noop}>
+  return <RouteWorkspaceProvider active splitView openLayout={routeLayout} revealRoutes={routeLayout}>
+    <FlightWorkspaceProvider active splitView openLayout={flightLayout} runwayOptions={["01", "19"]} onOpenDetail={noop} submitMatches={noop}>
       <Content layout={layout} />
     </FlightWorkspaceProvider>
   </RouteWorkspaceProvider>;

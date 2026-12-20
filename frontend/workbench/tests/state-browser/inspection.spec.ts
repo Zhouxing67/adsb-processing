@@ -120,7 +120,7 @@ test('review shortcuts keep the current route and inspection stops at both bound
   await page.route('**/api/routes/R1', async route => {
     const { status } = route.request().postDataJSON();
     reviews.push({ routeId: 'R1', status });
-    await route.fulfill({ json: { route_id: 'R1', status, total_length_m: 100, flight_count: 0, note: null } });
+    await route.fulfill({ json: { route_id: 'R1', matches_current_graph: true, status, total_length_m: 100, flight_count: 0, note: null } });
   });
   await page.goto('/tests/state-browser/harness.html?inspection');
   await page.getByRole('button', { name: 'open inspection rail' }).click();
@@ -134,7 +134,10 @@ test('review shortcuts keep the current route and inspection stops at both bound
   await expect(page.getByTestId('isolated-route')).toHaveText('R1');
   // Wait for the completed review, rather than an enabled button from the preceding render.
   await expect(page.getByText('已通过', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '通过路径 R1' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '通过路径 R1' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '拒绝路径 R1' })).toBeEnabled();
+  await page.keyboard.press('v');
+  expect(reviews).toHaveLength(1);
   await page.keyboard.press('x');
   await expect.poll(() => reviews.length).toBe(2);
   expect(reviews.map(item => item.status)).toEqual(['verified', 'rejected']);

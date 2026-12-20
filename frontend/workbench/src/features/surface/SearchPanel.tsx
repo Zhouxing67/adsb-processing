@@ -1,3 +1,4 @@
+import { shortcutActions } from '@/domain/shortcuts';
 import { isComposingKey } from '@/lib/keyboard';
 import { surfaceBrowseActions, useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 import { IconActionButton } from '@/components/ui/workbench-shell';
@@ -7,13 +8,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { getHotkeyManager, useHotkey } from '@tanstack/react-hotkeys';
 import { Label } from '@/components/ui/label';
 import { formatEdgeId, isNodeFeature, isParkingEdgeFeature, isSameEdge } from '@/domain/features';
 import { cn } from '@/lib/utils';
 import { showStatus } from '@/state/notifications/useStatusStore';
 import { Crosshair, X } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 
 type EdgeFeature = GeoFeature<LineGeometry, EdgeProperties>;
 
@@ -32,16 +33,11 @@ export function SearchPanel({ avoidToolDock = false }: SearchPanelProps) {
   const [edgeV, setEdgeV] = useState('');
   const [matchedEdges, setMatchedEdges] = useState<EdgeFeature[]>([]);
 
-  useKeyboardShortcuts(
-    [
-      {
-        key: 'Escape',
-        allowInInput: true,
-        onTrigger: () => surfaceBrowseActions.setPanel({ panel: 'searchOpen', value: false }),
-      },
-    ],
-    { scope: 'dialog', enabled: searchOpen },
-  );
+  useLayoutEffect(() => {
+    if (searchOpen) return getHotkeyManager().activateScope('search', { exclusive: true });
+  }, [searchOpen]);
+  useHotkey(shortcutActions.back, () => surfaceBrowseActions.setPanel({ panel: 'searchOpen', value: false }),
+    { scope: 'search', ignoreInputs: false });
 
   if (!searchOpen || !workbenchState) return null;
 

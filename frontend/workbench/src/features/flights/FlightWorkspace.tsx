@@ -1,7 +1,6 @@
-import { useTablePageShortcut } from '@/features/shared/useTablePageShortcut';
+import { useCatalogueShortcuts } from '@/features/shared/useCatalogueShortcuts';
 import { RailFlightRunwayPopover } from './RunwayEditor';
 import { RailFlightStandPopover } from './RailFlightStandPopover';
-import { useTableSearchShortcut } from '@/features/shared/useTableSearchShortcut';
 import { createContext, memo, useContext, type ComponentProps, type ReactNode } from 'react';
 import { useFlightPanelController } from './useFlightPanelController';
 import { useFlightInspection, type FlightInspection } from './useFlightInspection';
@@ -16,11 +15,10 @@ export const useFlightMapProjection = () => useContext(ProjectionContext);
 
 /** Own table interactions below Workspace, so filter drafts and dialogs cannot render the map shell. */
 export function FlightWorkspaceProvider({ children, openLayout, runwayOptions, ...options }:
-  Parameters<typeof useFlightPanelController>[0] & { runwayOptions?: string[]; openLayout(): void; children: ReactNode }) {
+  Parameters<typeof useFlightPanelController>[0] & { runwayOptions: string[]; openLayout(): void; children: ReactNode }) {
   const controller = useFlightPanelController(options);
   const inspection = useFlightInspection(controller, openLayout);
-  useTableSearchShortcut('flights', options.active, inspection.source === 'table');
-  useTablePageShortcut('flights', options.active, inspection.source === 'table', controller.canAppendPage, controller.appendPageToMap);
+  useCatalogueShortcuts('flights', controller, controller.catalogue?.total_pages);
   const { editor } = inspection;
   const editorProps = editor && {
     flightKey: editor.key,
@@ -34,7 +32,7 @@ export function FlightWorkspaceProvider({ children, openLayout, runwayOptions, .
       {children}
       {editor && editorProps && <div key={editor.key} className="fixed left-1/2 top-20 z-[2100]">
         {editor.field === 'runway'
-          ? <RailFlightRunwayPopover {...editorProps} runwayOptions={runwayOptions ?? controller.catalogue?.graph_runway_options ?? []} />
+          ? <RailFlightRunwayPopover {...editorProps} runwayOptions={runwayOptions} />
           : <RailFlightStandPopover {...editorProps} standOptions={controller.catalogue?.graph_stand_options ?? []} />}
       </div>}
     </ProjectionContext.Provider>

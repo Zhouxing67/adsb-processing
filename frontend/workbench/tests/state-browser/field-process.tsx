@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { extractGraphRunwayOptions } from '@/domain/features';
 import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { useHotkey } from '@tanstack/react-hotkeys';
 import { RailFlightStandPopover } from '@/features/flights/RailFlightStandPopover';
 import { RailStandAssignPanel } from '@/features/flights/RailStandAssignPanel';
 import { BatchRunwayPopover, RailFlightRunwayPopover, RunwayEditorCell } from '@/features/flights/RunwayEditor';
@@ -34,12 +34,7 @@ export function FieldProcessHarness() {
   const queryClient = useQueryClient();
   const geomQuery = useQuery(flightGeometryOptions('A'));
 
-  useKeyboardShortcuts([{
-    id: 'test-bg-shortcut',
-    chord: 'i',
-    scope: 'global',
-    handler: () => setShortcutHits(count => count + 1),
-  }]);
+  useHotkey('I', () => setShortcutHits(count => count + 1));
 
   const graphEdges = graphIndex === 0
     ? [

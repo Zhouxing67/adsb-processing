@@ -13,14 +13,14 @@ async function supportingFlights(page: Page, routeId: string, items: unknown[], 
       total, page: total ? currentPage : 0, page_size: size, total_pages: Math.ceil(total / size) } });
   });
 }
-async function setup(page: Page, count = 4, flightCount = 2, matchStatus = 'success', issueKeys: string[] = []) {
+async function setup(page: Page, count = 4, flightCount = 2, matchStatus = 'success', issueKeys: string[] = [], mismatchedRoute?: string) {
   const statuses = new Map<string, string>();
   const notes = new Map<string, string | null>();
   const batches: string[][] = [];
   const reads: string[] = [];
   const flightBatches: string[][] = [];
   const item = (id: string) => ({ route_id: id, movement: 'departure', stand_ref: id === 'BACKGROUND' ? 'BG' : id.slice(1).padStart(3, '0'),
-    runway_ref: '01', runway_interface_node: 'N', matches_current_graph: true, graph_id: 'graph',
+    runway_ref: '01', runway_interface_node: 'N', matches_current_graph: id !== mismatchedRoute, graph_id: 'graph',
     status: statuses.get(id) ?? 'candidate', note: notes.get(id) ?? null, total_length_m: 100, edge_count: 2, flight_count: 1 });
   const filtered = (status: string | null) => Array.from({ length: count }, (_, index) => `R${index + 1}`).filter(id => !status || item(id).status === status);
   await page.setViewportSize({ width: 1600, height: 1200 });
@@ -103,9 +103,7 @@ test('focused rail tabs keep route and flight action shortcuts available', async
     const routeId = await page.getByTestId('route-current').textContent();
     await rail.getByRole('tab', { name: /路径/ }).click();
     await page.keyboard.press('l');
-    await expect(page.getByTestId('route-inspected')).toHaveText(routeId!);
-    await page.keyboard.press('l');
-    await expect(page.getByTestId('route-inspected')).not.toHaveText(routeId!);
+    await expect(page.getByTestId('route-inspected')).toBeEmpty();
     await page.keyboard.press('f');
     await expect(page.getByTestId('route-comparison')).toHaveText(routeId!);
     await page.keyboard.press('f');
@@ -216,7 +214,8 @@ test('route projection batches missing geometry, switches sources and keeps the 
   await expect(page.getByTestId('route-manual')).toHaveText('BACKGROUND,R90');
   await chooseMapSource(page, '路径', '跟随表格');
   await expect(rail.locator('[data-route-id="R90"]').getByRole('button', { name: /^已加入地图/ })).toBeDisabled();
-  await page.keyboard.press('l');
+  await page.locator('.route-library-panel').focus();
+  await page.keyboard.press('Enter');
   await expect(page.getByTestId('route-inspected')).toHaveText('R90');
   await page.keyboard.press('f');
   await expect(page.getByTestId('route-comparison')).toHaveText('R90');
@@ -224,6 +223,7 @@ test('route projection batches missing geometry, switches sources and keeps the 
   await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('route-inspected')).toHaveText('R91');
   await expect(page.getByTestId('route-comparison')).toHaveText('R91');
+  await page.keyboard.press('Escape');
   await page.keyboard.press('PageDown');
   await expect(page.getByTestId('route-current')).toHaveText('R101');
   await expect(rail.locator('[data-route-id]')).toHaveCount(2);
@@ -259,6 +259,7 @@ test('late review completion cannot retain an old row after changing pages', asy
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await page.keyboard.press('v');
   await expect.poll(() => started).toBe(true);
+  await page.keyboard.press('Escape');
   await page.keyboard.press('PageDown');
   await expect(page.getByTestId('route-current')).toHaveText('R101');
   release();
@@ -289,6 +290,8 @@ test('workspace shortcuts survive a hidden rail, protect inputs and help, and ad
   await page.keyboard.press('Home');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
   await page.keyboard.press('a');
+  await expect(page.getByTestId('route-visible')).toHaveText('R1');
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('route-visible')).toHaveText('R1,R2,R3,R4');
   await page.keyboard.press('ArrowDown');
   await expect(page.getByTestId('route-visible')).toHaveText('R1');
@@ -323,27 +326,33 @@ test('workspace shortcuts survive a hidden rail, protect inputs and help, and ad
   await expect(page.getByTestId('route-current')).toHaveText('R3');
 });
 
-test('support steps across a path page boundary in both directions', async ({ page }) => {
+test('support arrows stay on the current page and only page keys change pages', async ({ page }) => {
   test.setTimeout(60_000);
   await setup(page, 101);
   await page.locator('tr[data-route-id="R100"]').getByTitle('支撑航班').click();
   const child = page.locator('[data-shortcut-context="route-flights"]');
-  await expect(child.getByRole('button', { name: '下一条路径' })).toBeEnabled();
+  await expect(child.getByRole('button', { name: '下一条路径' })).toBeDisabled();
   await page.keyboard.press('ArrowRight');
-  await expect(child.getByTitle('R101', { exact: true })).toBeVisible();
-  await expect(child.getByRole('button', { name: '上一条路径' })).toBeEnabled();
-  await page.keyboard.press('ArrowLeft');
   await expect(child.getByTitle('R100', { exact: true })).toBeVisible();
-  await expect(page.getByTestId('route-current')).toHaveText('R100');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('PageDown');
+  await expect(page.getByTestId('route-current')).toHaveText('R101');
+  await page.keyboard.press('Enter');
+  await expect(child.getByRole('button', { name: '上一条路径' })).toBeDisabled();
+  await page.keyboard.press('ArrowLeft');
+  await expect(child.getByTitle('R101', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('PageUp');
+  await expect(page.getByTestId('route-current')).toHaveText('R1');
 });
 
 test('support observations return to the same route in the main workspace', async ({ page }) => {
-  const { flight } = await setup(page);
+  const { flight, statuses } = await setup(page);
   await supportingFlights(page, 'R1', [flight]);
   await page.route('**/api/flights/F1?**', route => route.fulfill({ json: {
     summary: flight, match: flight.match, all_fields: false, observation_total: 1,
     observation_columns: ['record_index', 'timestamp'],
-    observations: [{ observation_id: 1, record_index: 0, longitude: 116, latitude: 40, timestamp: flight.start_time }],
+    observations: [{ observation_id: '1', record_index: 0, longitude: 116, latitude: 40, timestamp: flight.start_time }],
   } }));
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: '航班主视图' });
@@ -355,9 +364,21 @@ test('support observations return to the same route in the main workspace', asyn
   const splitter = page.getByTestId('workspace-split-handle');
   await expect(splitter).toHaveCount(0);
   await child.getByRole('button', { name: '查看观测记录' }).click();
-  await expect(page.locator('.observations-view tbody tr').first()).toBeVisible();
+  const point = page.locator('.observations-view tbody tr').first();
+  await expect(point).toBeVisible();
+  await page.keyboard.press('v');
+  await expect.poll(() => statuses.get('R1')).toBe('verified');
+  await page.keyboard.press('ArrowDown');
+  await expect(point).toHaveAttribute('data-current', 'true');
   await page.keyboard.press('Escape');
-  await expect(child).toBeVisible();
+  await expect(child).toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  await expect(point).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(child.getByTitle('R2', { exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(child.getByTitle('R1', { exact: true })).toBeVisible();
   await tab('航班').click();
   await expect(child).toBeHidden();
   await tab('路径库').click();
@@ -367,6 +388,7 @@ test('support observations return to the same route in the main workspace', asyn
   await expect(child).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(row).toBeVisible();
+  await expect(page.locator('.route-library-panel')).toBeFocused();
 });
 
 test('support subview follows the parent cursor, reviews and returns without changing flight selection', async ({ page }) => {
@@ -409,7 +431,8 @@ test('support-flight button and F share a non-pinning action, including in the r
   await supportingFlights(page, 'R1', [flight]);
   await chooseMapSource(page, '路径', '跟随表格');
   await expect(page.getByTestId('route-current')).toHaveText('R1');
-  await page.keyboard.press('l');
+  await page.locator('.route-library-panel').focus();
+  await page.keyboard.press('Enter');
   const related = page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]');
   await expect(related.getByRole('button', { name: '比对全部（1）', exact: true })).toBeEnabled();
   await related.getByRole('button', { name: '比对全部（1）', exact: true }).click();
@@ -418,6 +441,31 @@ test('support-flight button and F share a non-pinning action, including in the r
   await page.keyboard.press('f');
   await expect(page.getByTestId('route-comparison')).toBeEmpty();
   await expect(page.getByTestId('route-manual')).toHaveText('BACKGROUND');
+});
+
+test('OD preview is requested only while the flight panel is mounted', async ({ page }) => {
+  await setup(page);
+  const previews: string[] = [];
+  const completed: string[] = [];
+  // StrictMode can abort an initial fetch and remount the panel.
+  page.on('requestfinished', request => {
+    if (request.url().endsWith('/api/od-backfill/preview')) completed.push(...request.postDataJSON().flight_keys);
+  });
+  await page.route('**/api/od-backfill/preview', route => {
+    previews.push(...route.request().postDataJSON().flight_keys);
+    return route.fulfill({ json: [] });
+  });
+  await chooseMapSource(page, '航班', '跟随表格');
+  await expect.poll(() => completed).toEqual(['F1']);
+  const toggle = page.getByRole('button', { name: 'toggle test rail' });
+  await toggle.click();
+  await page.locator('#flight-sheet').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('flight-current')).toHaveText('F2');
+  await expect(page.getByTestId('flight-trajectory')).toHaveText('true');
+  expect(previews).not.toContain('F2');
+  await toggle.click();
+  await expect.poll(() => completed).toEqual(['F1', 'F2']);
 });
 
 test('flight shortcuts pin, toggle geometry, edit stands, and separate marking from advancing', async ({ page }) => {
@@ -618,7 +666,8 @@ test('support-flight selection is temporary and Pin explicitly appends without c
   await supportingFlights(page, 'R1', [flight, { ...flight, flight_key: 'F2', flight_id: 'F2', flight_number: 'TEST2' }], 555);
   await chooseMapSource(page, '路径', '跟随表格');
   await page.getByTestId('route-table').locator('tr[data-route-id="R1"]').getByRole('cell').nth(2).click();
-  await page.keyboard.press('l');
+  await page.locator('.route-library-panel').focus();
+  await page.keyboard.press('Enter');
   const panel = page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]');
   await panel.getByRole('button', { name: 'TEST2', exact: true }).click();
   await expect(page.getByTestId('comparison-selected')).toHaveText('F2');
@@ -676,7 +725,8 @@ test('support panel locate uses inspection focus and reveals the category withou
   const before = await page.getByTestId('route-canvas-snapshot').textContent();
   await chooseMapSource(page, '路径', '跟随表格');
   await page.getByTestId('route-table').locator('tr[data-route-id="R1"]').getByRole('cell').nth(2).click();
-  await page.keyboard.press('l');
+  await page.locator('.route-library-panel').focus();
+  await page.keyboard.press('Enter');
   const panel = page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]');
   const rail = page.getByTestId('route-rail');
   await expect(panel.getByRole('button', { name: '定位路径', exact: true })).toBeEnabled();
@@ -798,6 +848,22 @@ test('default retention survives failed refresh and automatic page recovery, and
   await expect(page.getByTestId('route-current')).toHaveText('R1');
 });
 
+test('a manual route outside the catalogue cannot be reviewed against a different graph', async ({ page }) => {
+  let writes = 0;
+  await page.route('**/api/routes/BACKGROUND', route => { writes++; return route.abort(); });
+  await setup(page, 4, 2, 'success', [], 'BACKGROUND');
+  await page.getByRole('tab', { name: '路径' }).click();
+  const manual = page.getByTestId('route-rail').locator('[data-route-id="BACKGROUND"]');
+  await manual.getByRole('button', { name: '支撑航班' }).click();
+  const support = page.locator('[data-shortcut-context="route-flights"]');
+  await expect(support.getByRole('button', { name: '通过', exact: true })).toBeDisabled();
+  await support.focus();
+  for (const key of ['v', 'x', 'Shift+v', 'Shift+x']) await page.keyboard.press(key);
+  await page.keyboard.press('?');
+  await expect(page.getByRole('alertdialog', { name: '快捷键' })).not.toContainText('通过并下一条');
+  expect(writes).toBe(0);
+});
+
 test('manual routes use review-and-next and retain the edited table row automatically', async ({ page }) => {
   const { statuses } = await setup(page);
   const table = page.getByTestId('route-table');
@@ -875,7 +941,8 @@ test('support catalogue pages and sorts all records without changing comparison 
       total: samples.length, page: currentPage, page_size: size, total_pages: Math.ceil(samples.length / size) } });
   });
   await chooseMapSource(page, '路径', '跟随表格');
-  await page.keyboard.press('l');
+  await page.locator('.route-library-panel').focus();
+  await page.keyboard.press('Enter');
   const panel = page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]');
   const rows = panel.locator('tr[data-flight-key]');
   await expect(rows).toHaveCount(20);
@@ -884,7 +951,7 @@ test('support catalogue pages and sorts all records without changing comparison 
   await panel.getByRole('button', { name: 'SUP45', exact: true }).click();
   await expect(page.getByTestId('comparison-selected')).toHaveText('S45');
   await expect(page.getByTestId('category-comparisons')).toHaveText('S45');
-  await panel.getByRole('button', { name: '下一页', exact: true }).click();
+  await page.keyboard.press('PageDown');
   await expect(rows.first()).toHaveAttribute('data-flight-key', 'S25');
   await expect(page.getByTestId('category-comparisons')).toHaveText('S45');
   await panel.getByRole('button', { name: 'SUP25', exact: true }).click();
@@ -907,6 +974,12 @@ test('support catalogue pages and sorts all records without changing comparison 
   expect(requests.some(params => params.get('page_size') === '5'
     && params.get('sort_by') === 'start_time' && params.get('sort_dir') === 'desc')).toBe(true);
   await expect(panel.getByRole('textbox')).toHaveCount(0);
+  await panel.focus();
+  await page.keyboard.press('End');
+  await expect(page.getByTestId('comparison-selected')).toHaveText('S20');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.first()).toHaveAttribute('data-flight-key', 'S1');
+  await expect(page.getByTestId('comparison-selected')).toHaveText('S20');
   await expect(page.getByTestId('flight-manual')).toBeEmpty();
 });
 
@@ -935,7 +1008,8 @@ for (const source of ['directory', 'support'] as const) {
     });
     if (source === 'support') {
       await chooseMapSource(page, '路径', '跟随表格');
-      await page.keyboard.press('l');
+      await page.locator('.route-library-panel').focus();
+      await page.keyboard.press('Enter');
     } else {
       await chooseMapSource(page, '航班', '跟随表格');
       await page.getByTestId('flight-table').getByRole('button', { name: '刷新航班列表', exact: true }).click();
@@ -1002,7 +1076,8 @@ test('support comparison can be cleared while pending or after the catalogue emp
   const { flight } = await setup(page);
   await supportingFlights(page, 'R1', [flight]);
   await chooseMapSource(page, '路径', '跟随表格');
-  await page.keyboard.press('l');
+  await page.locator('.route-library-panel').focus();
+  await page.keyboard.press('Enter');
   const panel = page.getByTestId('route-table').locator('[data-shortcut-context="route-flights"]');
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });

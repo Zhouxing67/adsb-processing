@@ -1,3 +1,4 @@
+import { shortcutActions } from '@/domain/shortcuts';
 import { roleNames, type Choice } from '../surface/routing';
 import { Crosshair, ArrowsOutSimple as Maximize2 } from '@phosphor-icons/react';
 import type {
@@ -10,7 +11,7 @@ import type {
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { useHotkey } from '@tanstack/react-hotkeys';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { InspectorPanel } from '@/components/ui/inspector-panel';
@@ -230,10 +231,7 @@ export function DeriveSourcePanel({
   onConfirm,
   onCancel,
 }: DeriveSourcePanelProps) {
-  useKeyboardShortcuts(
-    [{ key: 'Escape', allowInInput: true, label: '取消来源构造', category: '确认面板', onTrigger: onCancel }],
-    { scope: 'dialog' },
-  );
+  useHotkey(shortcutActions.back, onCancel, { ignoreInputs: false });
 
   const { source, coverage } = preview;
   const typeLabel = SOURCE_TYPE_LABELS[source.source_type] ?? source.source_type;

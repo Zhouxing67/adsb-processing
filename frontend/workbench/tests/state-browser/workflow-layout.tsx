@@ -17,7 +17,8 @@ function Flight() {
     <output data-testid="width">{layout.splitLeftSize}</output>
     <Button onClick={layout.openFlightInspection}>flights</Button>
     <Button onClick={layout.openRouteInspection}>routes</Button>
-    <Button onClick={layout.openObservation}>observations</Button>
+    <Button onClick={layout.revealFlightFromMap}>pick point</Button>
+    <Button onClick={layout.restoreMapLayout}>back</Button>
     <Button onClick={() => layout.handleSplitLayoutChange({ left: 65 })}>resize</Button></>;
 }
 createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).has('flight') ? <Flight /> : <Graph />);

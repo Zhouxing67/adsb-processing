@@ -1,8 +1,9 @@
-import { shortcutActions } from '@/domain/shortcuts';
+import { shortcut } from '@/features/shared/inspectionShortcuts';
+import { shortcutActions, shortcutHint, type ShortcutAction } from '@/domain/shortcuts';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { useHotkeys } from '@tanstack/react-hotkeys';
 import { useGraphBusy, useGraphCommands } from '@/features/graph-editor/useGraphCommands';
 import { cn } from '@/lib/utils';
 import { editorActions, useEditorStore } from '@/state/editor/useEditorStore';
@@ -11,14 +12,14 @@ import type { EditorTool } from '@/state/workbench/types';
 import { Crosshair, Stack as Layers, ArrowsInSimple as Minimize2, PenNib as PenLine, Path as Route, Scissors, Trash as Trash2 } from '@phosphor-icons/react';
 import type { ComponentType } from 'react';
 
-const tools: Array<{ key: EditorTool; shortcut: string; label: string; icon: ComponentType<{ className?: string }> }> = [
-  { key: 'inspect', shortcut: shortcutActions.toolInspect.key, label: '查看', icon: Crosshair },
-  { key: 'split', shortcut: shortcutActions.toolSplit.key, label: '分割点', icon: Scissors },
-  { key: 'draw', shortcut: shortcutActions.toolDraw.key, label: '绘制连接', icon: PenLine },
-  { key: 'derive', shortcut: shortcutActions.toolDerive.key, label: '来源构造', icon: Route },
-  { key: 'collapse', shortcut: shortcutActions.toolCollapse.key, label: '简化拓扑', icon: Minimize2 },
-  { key: 'cluster', shortcut: shortcutActions.toolCluster.key, label: '机位分组', icon: Layers },
-  { key: 'delete', shortcut: shortcutActions.toolDelete.key, label: '删除', icon: Trash2 },
+const tools: Array<{ key: EditorTool; shortcut: ShortcutAction; label: string; icon: ComponentType<{ className?: string }> }> = [
+  { key: 'inspect', shortcut: 'toolInspect', label: '查看', icon: Crosshair },
+  { key: 'split', shortcut: 'toolSplit', label: '分割点', icon: Scissors },
+  { key: 'draw', shortcut: 'toolDraw', label: '绘制连接', icon: PenLine },
+  { key: 'derive', shortcut: 'toolDerive', label: '来源构造', icon: Route },
+  { key: 'collapse', shortcut: 'toolCollapse', label: '简化拓扑', icon: Minimize2 },
+  { key: 'cluster', shortcut: 'toolCluster', label: '机位分组', icon: Layers },
+  { key: 'delete', shortcut: 'toolDelete', label: '删除', icon: Trash2 },
 ];
 
 interface ToolDockProps {
@@ -33,46 +34,19 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
   const canEdit = Boolean(workbenchState?.capabilities.can_edit_graph);
   const canUndo = Boolean(workbenchState?.can_undo);
 
-  useKeyboardShortcuts(
-    [
-      {
-        ...shortcutActions.graphUndo, id: 'graphUndo',
-        onTrigger: () => {
-          if (canUndo && !graphBusy) void runGraphCommand('/api/undo');
-        },
-      },
-      {
-        ...shortcutActions.graphSave, id: 'graphSave',
-        onTrigger: () => {
-          if (!graphBusy) void runGraphCommand('/api/save');
-        },
-      },
-      ...(editorTool !== 'inspect'
-        ? [
-            {
-              key: 'Escape',
-              label: '退回查看模式',
-              category: '编辑工具',
-              onTrigger: () => {
-                editorActions.setTool('inspect');
-                showStatus(tools[0].label);
-                onResetSelection?.();
-              },
-            },
-          ]
-        : []),
-      ...tools.map(item => ({
-        key: item.shortcut,
-        label: `切换工具：${item.label}`,
-        category: '编辑工具',
-        onTrigger: () => {
-          editorActions.setTool(item.key);
-          showStatus(item.label);
-        },
-      })),
-    ],
-    { scope: 'editor', enabled: canEdit, contexts: ['map'] },
-  );
+  useHotkeys(canEdit ? [
+    shortcut('graphUndo', () => void runGraphCommand('/api/undo'), canUndo && !graphBusy),
+    shortcut('graphSave', () => void runGraphCommand('/api/save'), !graphBusy),
+    shortcut('back', () => {
+      editorActions.setTool('inspect');
+      showStatus(tools[0].label);
+      onResetSelection?.();
+    }, editorTool !== 'inspect'),
+    ...tools.map(item => shortcut(item.shortcut, () => {
+      editorActions.setTool(item.key);
+      showStatus(item.label);
+    })),
+  ] : []);
 
   if (!canEdit) return null;
 
@@ -88,7 +62,7 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
               key={tool.key}
               variant={active && !danger ? 'default' : 'ghost'}
               size="sm"
-              title={`${tool.label} (${tool.shortcut})`}
+              title={shortcutHint(tool.shortcut, tool.label)}
               className={cn(
                 'h-8 w-full justify-start gap-2 px-2.5 text-left text-xs font-normal',
                 active && !danger && 'font-medium',
@@ -105,7 +79,7 @@ export function ToolDock({ onResetSelection }: ToolDockProps) {
               <Icon className="h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{tool.label}</span>
               <span className={cn('shrink-0 font-mono text-[11px]', active && !danger ? 'opacity-80' : 'opacity-45')}>
-                {tool.shortcut}
+                {String(shortcutActions[tool.shortcut].hotkey)}
               </span>
             </Button>
           );

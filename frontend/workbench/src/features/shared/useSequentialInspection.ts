@@ -1,26 +1,12 @@
 import { shortcut } from './inspectionShortcuts';
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { useLayoutEffect } from 'react';
+import { getHotkeyManager, useHotkeys } from '@tanstack/react-hotkeys';
 
-export function clampInspectionCursor(cursor: number, count: number): number {
-  if (count <= 0) return 0;
-  return Math.max(0, Math.min(cursor, count - 1));
-}
-
-export function stepInspectionCursor(cursor: number, count: number, delta: -1 | 1, wrap = false): number | null {
-  if (count <= 0) return null;
-  const current = clampInspectionCursor(cursor, count);
-  const next = current + delta;
-  if (next >= 0 && next < count) return next;
-  if (!wrap) return null;
-  return (next + count) % count;
-}
-
-export interface UseSequentialInspectionOptions {
+interface UseSequentialInspectionOptions {
   count: number;
   cursor: number;
   active: boolean;
-  wrap?: boolean;
-  category?: string;
+  category: string;
   onSelect(index: number): void;
   onExit(): void;
 }
@@ -30,36 +16,24 @@ export function useSequentialInspection({
   count,
   cursor,
   active,
-  wrap = false,
-  category = '拓扑巡检',
+  category,
   onSelect,
   onExit,
 }: UseSequentialInspectionOptions) {
-  const safeCursor = clampInspectionCursor(cursor, count);
-  const prevTarget = stepInspectionCursor(safeCursor, count, -1, wrap);
-  const nextTarget = stepInspectionCursor(safeCursor, count, 1, wrap);
+  const safeCursor = Math.max(0, Math.min(cursor, count - 1));
+  const canPrev = safeCursor > 0;
+  const canNext = safeCursor + 1 < count;
+  const stepPrev = () => { if (canPrev) onSelect(safeCursor - 1); };
+  const stepNext = () => { if (canNext) onSelect(safeCursor + 1); };
 
-  const stepPrev = () => {
-    if (prevTarget !== null) onSelect(prevTarget);
-  };
-  const stepNext = () => {
-    if (nextTarget !== null) onSelect(nextTarget);
-  };
+  useLayoutEffect(() => {
+    if (active) return getHotkeyManager().activateScope(category, { exclusive: { allow: ['global'] } });
+  }, [active, category]);
+  useHotkeys(active ? [
+    shortcut('previous', stepPrev, canPrev),
+    shortcut('next', stepNext, canNext),
+    shortcut('back', onExit),
+  ] : [], { scope: category });
 
-  useKeyboardShortcuts(
-    [
-      ...(['previous', 'previousAlt'] as const).map(action => ({ ...shortcut(action, stepPrev, prevTarget !== null), label: '上一项', category })),
-      ...(['next', 'nextAlt'] as const).map(action => ({ ...shortcut(action, stepNext, nextTarget !== null), label: '下一项', category })),
-      { ...shortcut('exit', onExit), category },
-    ],
-    { scope: 'inspection', enabled: active },
-  );
-
-  return {
-    safeCursor,
-    canPrev: prevTarget !== null,
-    canNext: nextTarget !== null,
-    stepPrev,
-    stepNext,
-  };
+  return { safeCursor, canPrev, canNext, stepPrev, stepNext };
 }

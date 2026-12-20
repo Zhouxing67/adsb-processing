@@ -41,6 +41,7 @@ export function useFlightInspection(controller: ReturnType<typeof useFlightPanel
     if (boxSelectActive) useFlightInspectionStore.getState().showAll();
   }, [boxSelectActive]);
   const editor = useFlightInspectionShortcuts(navigation, controller);
-  return { ...navigation, ...geometry, ...editor, rows, match: controller.handleRetryMatchRow };
+  return { ...navigation, ...geometry, ...editor, rows, match: controller.handleRetryMatchRow,
+    odBlocked: controller.tracking || Boolean(controller.confirmDialog) };
 }
 export type FlightInspection = ReturnType<typeof useFlightInspection>;

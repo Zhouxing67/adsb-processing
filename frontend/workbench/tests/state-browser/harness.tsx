@@ -1,3 +1,8 @@
+import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
+import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
+import { HotkeysProvider } from '@tanstack/react-hotkeys';
+import { FlightHotkeys } from '@/app/FlightHotkeys';
+import { shortcutActions, hotkeyDefaults } from '@/domain/shortcuts';
 import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
 import { RouteInspectionHarness } from './route-inspection';
 import { FlightInspectionHarness } from './flight-inspection';
@@ -53,7 +58,7 @@ const ObservationProbe = lazy(async () => {
   } };
 });
 function Harness() {
-  const session = useFlightSession();
+  const session = useFlightSession(null);
   const progress = session.progress;
   const currentView = useNavigationStore(store => store.view);
   const metadata = useMapLayerStore(store => store.flightsLayer.entries);
@@ -98,12 +103,20 @@ function Harness() {
     <output data-testid="geometry-status">{geometryStatus}</output>
     <output data-testid="error">{error}</output>
     <output data-testid="catalogue-invalidated">{String(client.getQueryState(flightQueryKeys.catalogue({}))?.isInvalidated)}</output>
-    {currentView === 'observations' && <div style={{ height: 600, position: 'relative' }}>
-      <ObservationView key={session.detailKey} flightKey={session.detailKey} onClose={session.closeFlightDetail} />
+    {currentView === 'flights' && session.detailKey && <div style={{ height: 600, position: 'relative' }}>
+      <ObservationView backLabel="航班列表" key={session.detailKey} flightKey={session.detailKey} onClose={session.closeFlightDetail} />
     </div>}
   </>;
 }
+function HarnessHotkeys() {
+  const flights = useFlightInspectionStore(store => store.active);
+  const routes = useRouteTableInspectionStore(store => store.active);
+  const support = useRouteInspectionStore(store => !!store.inspectedRouteId);
+  return <FlightHotkeys view="map" flightCatalogue={flights} routeCatalogue={routes && !support} />;
+}
 createRoot(document.getElementById('root')!).render(<StrictMode>
+  <HotkeysProvider appHotkeys={shortcutActions} defaultOptions={hotkeyDefaults}>
+  <HarnessHotkeys />
   <QueryClientProvider client={client}><TooltipProvider><WorkbenchLifecycle>
     {new URLSearchParams(location.search).has('route-inspection') ? <RouteInspectionHarness />
       : new URLSearchParams(location.search).has('flight-inspection') ? <FlightInspectionHarness />
@@ -115,4 +128,5 @@ createRoot(document.getElementById('root')!).render(<StrictMode>
       : new URLSearchParams(location.search).has('inspection') ? <InspectionHarness />
       : new URLSearchParams(location.search).has('operations') ? <OperationsHarness /> : <Harness />}
   </WorkbenchLifecycle></TooltipProvider></QueryClientProvider>
+  </HotkeysProvider>
 </StrictMode>);

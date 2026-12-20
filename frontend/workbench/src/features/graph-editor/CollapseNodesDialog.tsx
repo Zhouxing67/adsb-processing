@@ -1,7 +1,8 @@
+import { shortcutActions } from '@/domain/shortcuts';
 import type { EdgeIdentity, NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { useHotkey } from '@tanstack/react-hotkeys';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { InspectorPanel } from '@/components/ui/inspector-panel';
@@ -123,31 +124,8 @@ export function CollapseNodesDialog({
     return () => onPreview([]);
   }, [preview, activeTurnCheck, hoveredEdgeKey, onPreview]);
 
-  useKeyboardShortcuts(
-    [
-      {
-        key: 'Escape', allowInInput: true,
-        label: pickingHub ? '退出点选汇聚中心' : '关闭简化拓扑预览',
-        category: '确认面板',
-        onTrigger: () => {
-          if (pickingHub) onTogglePickHub(false);
-          else onClose();
-        },
-      },
-      ...(!pickingHub
-        ? [
-            {
-              key: 'Enter',
-              label: '确认简化拓扑',
-              category: '确认面板',
-              ignoreInButton: true,
-              onTrigger: () => void onConfirm(),
-            },
-          ]
-        : []),
-    ],
-    { scope: 'dialog' },
-  );
+  useHotkey(shortcutActions.back, () => pickingHub ? onTogglePickHub(false) : onClose(), { ignoreInputs: false });
+  useHotkey(shortcutActions.confirm, () => void onConfirm(), { enabled: !pickingHub });
 
   const selectedRadio = preview.is_new_hub ? '__custom__' : String(preview.hub_node_id ?? '');
 

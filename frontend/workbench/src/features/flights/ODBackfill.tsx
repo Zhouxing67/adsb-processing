@@ -1,13 +1,12 @@
-import { useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { flightODOptions } from '@/api/flightQueries';
+import { flightODOptions, flightQueryKeys } from '@/api/flightQueries';
 import type { ODBackfillRequest, ODSnapshot } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { shortcutHint } from '@/domain/shortcuts';
 import { OD_FIELD_LABELS } from '@/domain/palette';
 import { showError, showStatus } from '@/state/notifications/useStatusStore';
 import {
@@ -31,14 +30,15 @@ function formatBackfillSummary(outcome: ODBackfillExecutionOutcome, totalSelecte
   return outcome.refreshError ? `${summary}，刷新失败，请手动刷新` : summary;
 }
 
-export function useTrajectoryOD(key: string | null, version: string | null | undefined, blocked: boolean) {
+function useTrajectoryOD(key: string, version: string | null | undefined, blocked: boolean) {
   const client = useQueryClient();
-  const query = useQuery({ ...flightODOptions(key ?? ''), enabled: Boolean(key) && !blocked });
+  const query = useQuery({ ...flightODOptions(key), enabled: !blocked });
   const item = query.data;
-  const busy = useRef(false);
+  const mutationKey = flightQueryKeys.od();
+  const saving = useIsMutating({ mutationKey }) > 0;
   const task = useMutation({
+    mutationKey,
     mutationFn: async (action: Field) => {
-      if (!key) return;
       if (!item || item.flight_key !== key) return;
       const outcome = await executeODBackfill(client, {
         field: action,
@@ -52,25 +52,26 @@ export function useTrajectoryOD(key: string | null, version: string | null | und
       }
     },
     onError: error => showError(error.message),
-    onSettled: () => { busy.current = false; },
   });
-  const ready = Boolean(key) && !blocked && !task.isPending;
+  const ready = !blocked && !saving;
   const current = !query.isFetching && !query.isError && item?.match_updated_at && version
     && item.match_updated_at.replace(/Z$/, '+00:00') === version.replace(/Z$/, '+00:00');
   const canApply = (field: Field) => Boolean(ready && current && item && changes(item, field));
   function run(action: Field) {
-    if (busy.current || !canApply(action)) return;
-    busy.current = true;
+    if (!canApply(action) || client.isMutating({ mutationKey })) return;
     task.mutate(action);
   }
   return { item, current, canApply, apply: run,
     error: query.isError, retry: query.refetch };
 }
 
-export function ODPanel({ od }: { od: ReturnType<typeof useTrajectoryOD> }) {
+export function ODPanel({ flightKey, version, blocked }: {
+  flightKey: string; version: string | null | undefined; blocked: boolean;
+}) {
+  const od = useTrajectoryOD(flightKey, version, blocked);
   return <div className="shrink-0 space-y-1 border-b border-border px-2 py-1.5 text-xs">
     <div className="flex gap-1">
-      <Button className="flex-1" size="sm" disabled={!od.canApply('both')} onClick={() => od.apply('both')}>{shortcutHint('backfill')}</Button>
+      <Button className="flex-1" size="sm" disabled={!od.canApply('both')} onClick={() => od.apply('both')}>回填 OD</Button>
     </div>
     {od.error ? <Button variant="ghost" size="sm" onClick={() => void od.retry()}>重新读取 OD</Button> :
       <div className="grid grid-cols-4 items-center text-center tabular-nums">

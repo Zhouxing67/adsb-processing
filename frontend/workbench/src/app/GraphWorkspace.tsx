@@ -1,6 +1,4 @@
 import { useGraphWorkspaceLayout } from './useWorkspaceLayout';
-import { useEffect } from 'react';
-import { globalShortcutRegistry } from '@/components/ui/keyboard-shortcuts-core';
 import { LoadingOverlay } from '@/components/ui/workbench-shell';
 import { GraphLeftRail } from '@/features/graph-editor/GraphLeftRail';
 import { GraphHeaderActions } from '@/features/graph-editor/GraphHeaderActions';
@@ -19,7 +17,6 @@ import { WorkspaceShell } from './WorkspaceShell';
 import { useSurfaceWorkspace, useSurfaceFocus } from './useSurfaceWorkspace';
 
 export function GraphWorkspace() {
-  useEffect(() => { globalShortcutRegistry.setContext('map'); }, []);
   const editor = useGraphEditorMachine();
   const derive = useDeriveSourceController();
   const busy = useGraphBusy();

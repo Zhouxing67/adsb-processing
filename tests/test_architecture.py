@@ -354,19 +354,17 @@ def test_frontend_table_views_share_workbench_shell():
 
 
 def test_frontend_global_keyboard_shortcuts_are_centralized():
-    """Global keydown listeners must go through components/ui/keyboard-shortcuts.tsx."""
+    """TanStack Hotkeys owns global keydown listeners."""
     global_keydown = re.compile(r"\b(?:window|document)\.addEventListener\s*\(\s*['\"]keydown['\"]")
     offenders: list[str] = []
 
     for ts_file in FRONTEND_SRC.rglob("*.ts*"):
         rel = ts_file.relative_to(FRONTEND_SRC).as_posix()
-        if rel == "components/ui/keyboard-shortcuts.tsx":
-            continue
         if global_keydown.search(ts_file.read_text(encoding="utf-8")):
             offenders.append(rel)
 
     assert not offenders, (
-        "Direct global keydown listener outside components/ui/keyboard-shortcuts.tsx:\n"
+        "Direct global keydown listener outside TanStack Hotkeys:\n"
         + "\n".join(offenders)
     )
 

@@ -1,3 +1,4 @@
+import { HotkeysProvider } from '@tanstack/react-hotkeys';
 import * as React from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { cn } from '@/lib/utils';
@@ -10,7 +11,7 @@ interface PopoverContentProps extends React.ComponentPropsWithoutRef<typeof Popo
 export const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
   PopoverContentProps
->(({ className, align = 'start', sideOffset = 6, padding = 'form', ...props }, ref) => (
+>(({ className, align = 'start', sideOffset = 6, padding = 'form', children, ...props }, ref) => (
   <PopoverPrimitive.Portal>
     <PopoverPrimitive.Content
       ref={ref}
@@ -23,7 +24,9 @@ export const PopoverContent = React.forwardRef<
         className,
       )}
       {...props}
-    />
+    >
+      <HotkeysProvider scope="popover" exclusive>{children}</HotkeysProvider>
+    </PopoverPrimitive.Content>
   </PopoverPrimitive.Portal>
 ));
 PopoverContent.displayName = PopoverPrimitive.Content.displayName;

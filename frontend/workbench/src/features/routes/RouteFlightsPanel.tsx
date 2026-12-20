@@ -3,11 +3,11 @@ import { ControlGroup, MetricGrid, PanelSection } from '@/components/ui/control-
 import { StatusBadge } from '@/components/ui/status-badge';
 import { routeStatusPresentation } from '@/domain/statusPresentation';
 import type { RouteTableInspection } from './useRouteTableInspection';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { Eye, EyeSlash, PushPin } from '@phosphor-icons/react';
 import { showError } from '@/state/notifications/useStatusStore';
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
-import { shortcut } from '@/features/shared/inspectionShortcuts';
+import { useHotkeys } from '@tanstack/react-hotkeys';
+import { rowNavigation, shortcut } from '@/features/shared/inspectionShortcuts';
 import { shortcutHint } from '@/domain/shortcuts';
 import type { FlightItem, RouteItem } from '@/api/types';
 import { useMapEntries } from '@/features/map/useMapEntries';
@@ -47,9 +47,8 @@ export interface SupportPage {
 }
 
 interface RouteFlightsPanelProps {
-  inspection?: RouteTableInspection;
-  memory?: MutableRefObject<SupportPage | null>;
-  suspended?: boolean;
+  inspection: RouteTableInspection;
+  memory: MutableRefObject<SupportPage | null>;
   routeId: string;
   splitView: boolean;
   onOpenDetail(flightKey: string): void;
@@ -61,16 +60,16 @@ export function RouteFlightsPanel(props: RouteFlightsPanelProps) {
 }
 
 function RouteFlightsCatalogue({
-  routeId, inspection, memory, suspended,
+  routeId, inspection, memory,
   splitView,
   onOpenDetail,
   onClose,
 }: RouteFlightsPanelProps) {
-  const saved = memory?.current?.routeId === routeId ? memory.current : null;
+  const saved = memory.current?.routeId === routeId ? memory.current : null;
   const panel = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    if (!suspended) panel.current?.focus({ preventScroll: true });
-  }, [suspended]);
+    panel.current?.focus({ preventScroll: true });
+  }, []);
   const mapRoutes = useMapLayerStore(store => store.routesLayer.entries);
   const comparison = useRouteComparison();
   const isCurrentComparison = comparison.routeId === routeId;
@@ -93,7 +92,7 @@ function RouteFlightsCatalogue({
   });
   useLayoutEffect(() => {
     const container = panel.current?.querySelector('.workbench-table-container');
-    if (!container || !memory) return;
+    if (!container) return;
     const previous = memory.current;
     if (previous?.routeId === routeId && previous.page === page && previous.pageSize === pageSize && previous.sort === sort) {
       container.scrollTop = previous.scrollTop;
@@ -127,7 +126,7 @@ function RouteFlightsCatalogue({
   const routeOnMap = route ? mapRoutes.has(route.route_id) : false;
 
   const ensureRouteOnMap = async (target: RouteItem, focus = false) => {
-    if (focus && inspection?.keys.includes(target.route_id)) {
+    if (focus && inspection.keys.includes(target.route_id)) {
       inspection.locateSupportRoute(target.route_id);
       return true;
     }
@@ -148,12 +147,12 @@ function RouteFlightsCatalogue({
   const handleToggleFlight = (item: FlightItem) => {
     routeInspectionActions.toggleComparisonFlight(routeId, item.flight_key, comparisonFlightKeys);
   };
-  const selectFlight = useCallback((item: FlightItem) => {
+  const selectFlight = (item: FlightItem) => {
     routeInspectionActions.selectComparisonFlight(item.flight_key);
     if (!comparisonFlightKeys.includes(item.flight_key)) {
       routeInspectionActions.toggleComparisonFlight(routeId, item.flight_key, comparisonFlightKeys);
     }
-  }, [comparisonFlightKeys, routeId]);
+  };
   const handlePin = async (item: FlightItem) => {
     setPinning(item.flight_key);
     try {
@@ -163,55 +162,24 @@ function RouteFlightsCatalogue({
     }
   };
 
-  const routeIndex = inspection?.keys.indexOf(routeId) ?? -1;
-  const canStep = (delta: -1 | 1) => Boolean(inspection && !inspection.loading && routeIndex >= 0
-    && (inspection.keys[routeIndex + delta] || (delta < 0 ? inspection.page > 1 : inspection.page < inspection.totalPages)));
-  const stepRoute = (delta: -1 | 1) => {
-    if (!inspection || !canStep(delta)) return;
-    const next = inspection.keys[routeIndex + delta];
-    if (next) inspection.select(next);
-    else inspection.changePage(delta, delta < 0);
-  };
-  const reviewReady = Boolean(inspection && !inspection.savingReview && route?.matches_current_graph);
-  const review = (status: 'verified' | 'rejected') => {
-    if (reviewReady) void inspection?.review(routeId, status);
-  };
-  const pendingStep = useRef<-1 | 1 | null>(null);
-  const stepFlight = (delta: -1 | 1) => {
-    const index = items.findIndex(item => item.flight_key === selectedKey);
-    const next = items[index < 0 ? (delta < 0 ? items.length - 1 : 0) : index + delta];
-    if (next) selectFlight(next);
-    else if (page + delta > 0 && page + delta <= (data?.total_pages ?? 0)) {
-      pendingStep.current = delta;
-      setPage(page + delta);
-    }
-  };
-  useEffect(() => {
-    if (!pendingStep.current || loading) return;
-    const item = pendingStep.current > 0 ? data?.items[0] : data?.items.at(-1);
-    pendingStep.current = null;
-    if (!error && data?.page === page && item) selectFlight(item);
-  }, [data, loading, error, page, selectFlight]);
-  useKeyboardShortcuts([
-    shortcut('compare', () => routeInspectionActions.toggleTopComparison(routeId)),
-    shortcut('previousPage', () => inspection?.changePage(-1), Boolean(inspection && inspection.page > 1)),
-    shortcut('nextPage', () => inspection?.changePage(1), Boolean(inspection && inspection.page < inspection.totalPages)),
-    shortcut('related', onClose),
-    shortcut('backToRoutes', onClose),
-    shortcut('previousRoute', () => stepRoute(-1), canStep(-1)),
-    shortcut('nextRoute', () => stepRoute(1), canStep(1)),
-    shortcut('previousSupport', () => stepFlight(-1), !loading && !!items.length),
-    shortcut('nextSupport', () => stepFlight(1), !loading && !!items.length),
-    shortcut('verify', () => review('verified'), reviewReady),
-    shortcut('reject', () => review('rejected'), reviewReady),
-    shortcut('verifyNext', () => void inspection?.reviewNext('verified'), reviewReady && inspection?.isolatedKey === routeId),
-    shortcut('rejectNext', () => void inspection?.reviewNext('rejected'), reviewReady && inspection?.isolatedKey === routeId),
-  ], { scope: 'inspection', contexts: ['route-flights', 'routes'], enabled: !suspended });
+  const routeIndex = inspection.navigationKeys.indexOf(routeId);
+  const canStep = (delta: -1 | 1) => Boolean(!inspection.loading && routeIndex >= 0
+    && inspection.navigationKeys[routeIndex + delta]);
+  const index = items.findIndex(item => item.flight_key === selectedKey);
+  const selectAt = (position: number) => { if (items[position]) selectFlight(items[position]); };
+  const ready = !loading && items.length > 0;
+  useHotkeys([
+    shortcut('previousPage', () => flightsQuery.changePage(page - 1), !loading && page > 1),
+    shortcut('nextPage', () => flightsQuery.changePage(page + 1), !loading && page < (data?.total_pages ?? 0)),
+    shortcut('back', onClose),
+    ...rowNavigation(index, items.length, selectAt, ready),
+    shortcut('enter', () => onOpenDetail(items[index].flight_key), ready && index >= 0),
+  ], { scope: 'route-flights' });
 
   return (
     <section ref={panel} tabIndex={-1} data-shortcut-context="route-flights" className="main-view relative flex h-full min-h-0 w-full flex-col bg-background">
       <ViewHeader>
-        <Button variant="outline" size="sm" onClick={onClose} title={shortcutHint('backToRoutes')}>
+        <Button variant="outline" size="sm" onClick={onClose} title={shortcutHint('back', '返回路径库')}>
           <ArrowLeft />路径库
         </Button>
         <div className="min-w-0">
@@ -236,10 +204,8 @@ function RouteFlightsCatalogue({
           >
             <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
           </IconActionButton>
-          {inspection && <>
-            <IconActionButton label="上一条路径" tooltip={shortcutHint('previousRoute')} disabled={!canStep(-1)} onClick={() => stepRoute(-1)}><CaretLeft /></IconActionButton>
-            <IconActionButton label="下一条路径" tooltip={shortcutHint('nextRoute')} disabled={!canStep(1)} onClick={() => stepRoute(1)}><CaretRight /></IconActionButton>
-          </>}
+          <IconActionButton label="上一条路径" tooltip={shortcutHint('previousTask', '上一条路径')} disabled={!canStep(-1)} onClick={() => inspection.step(-1)}><CaretLeft /></IconActionButton>
+          <IconActionButton label="下一条路径" tooltip={shortcutHint('nextTask', '下一条路径')} disabled={!canStep(1)} onClick={() => inspection.step(1)}><CaretRight /></IconActionButton>
         </ControlGroup>
       </ViewHeader>
 
@@ -251,10 +217,8 @@ function RouteFlightsCatalogue({
               <span>{route.edge_count} 条边</span>
               <span>{data?.total ?? route.flight_count} 架次</span>
             </MetricGrid>
-            {inspection && <>
-              <Button size="sm" variant="outline" title={shortcutHint('verify')} disabled={!reviewReady || route.status === 'verified'} onClick={() => review('verified')}>通过</Button>
-              <Button size="sm" variant="destructive-outline" title={shortcutHint('reject')} disabled={!reviewReady || route.status === 'rejected'} onClick={() => review('rejected')}>拒绝</Button>
-            </>}
+            <Button size="sm" variant="outline" title={shortcutHint('verify')} disabled={!inspection.canReview(routeId, 'verified')} onClick={() => void inspection.review(routeId, 'verified')}>通过</Button>
+            <Button size="sm" variant="destructive-outline" title={shortcutHint('reject')} disabled={!inspection.canReview(routeId, 'rejected')} onClick={() => void inspection.review(routeId, 'rejected')}>拒绝</Button>
           </ControlGroup>
           <ControlGroup>
             <Button
@@ -281,7 +245,7 @@ function RouteFlightsCatalogue({
                 onClick={() => void ensureRouteOnMap(route, true)}
               >
                 <Route className="h-3.5 w-3.5" />
-                <span>{inspection?.keys.includes(route.route_id) || routeOnMap ? '定位路径' : '加入地图'}</span>
+                <span>{inspection.keys.includes(route.route_id) || routeOnMap ? '定位路径' : '加入地图'}</span>
               </Button>
             )}
           </ControlGroup>

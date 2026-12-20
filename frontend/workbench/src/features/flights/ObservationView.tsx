@@ -1,8 +1,8 @@
+import { shortcutHint } from '@/domain/shortcuts';
 import { flightDetailOptions } from '@/api/flightQueries';
-import { useObservationStore } from '@/state/map/useObservationStore';
-import { navigateTo } from '@/state/workbench/useNavigationStore';
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
-import { shortcut } from '@/features/shared/inspectionShortcuts';
+import { toggleObservationNumbers, useObservationStore } from '@/state/map/useObservationStore';
+import { useHotkeys } from '@tanstack/react-hotkeys';
+import { rowNavigation, shortcut } from '@/features/shared/inspectionShortcuts';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Trash } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
@@ -20,11 +20,10 @@ import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, View
 
 import { useObservationEditor } from './useObservationEditor';
 import { ObservationMoveTarget } from './ObservationMoveTarget';
-import { isEditableTarget } from '@/components/ui/keyboard-shortcuts-core';
 
 interface ObservationViewProps {
-  support?: boolean;
-  flightKey: string | null;
+  backLabel: string;
+  flightKey: string;
   onClose(): void;
 }
 
@@ -70,19 +69,15 @@ function formatObservationCell(column: string, value: unknown): string {
   return String(value);
 }
 
-export function ObservationView({ flightKey, onClose, support = false }: ObservationViewProps) {
-  const shortcutContext = support ? 'support-observations' : 'observations';
+export function ObservationView({ flightKey, onClose, backLabel }: ObservationViewProps) {
   const focusSequence = useObservationStore(store => store.focusSequence);
   const raw = useObservationStore(store => store.raw);
   const targetRef = useRef<HTMLInputElement>(null);
   const handledFocus = useRef(0);
   const tableRef = useRef<HTMLDivElement>(null);
-  const detailQuery = useQuery({
-    ...flightDetailOptions(flightKey ?? '', raw),
-    enabled: Boolean(flightKey),
-  });
+  const detailQuery = useQuery(flightDetailOptions(flightKey, raw));
   const current = detailQuery.data;
-  const editor = useObservationEditor(flightKey ?? '', current);
+  const editor = useObservationEditor(flightKey, current);
   const loading = detailQuery.isFetching;
   const disabled = loading || editor.pending || !current;
   const error = editor.error || (detailQuery.error instanceof Error ? detailQuery.error.message : '');
@@ -104,8 +99,7 @@ export function ObservationView({ flightKey, onClose, support = false }: Observa
   }, [focusSequence, disabled, raw]);
   const focusTable = () => tableRef.current?.focus({ preventScroll: true });
 
-  const stepPoint = (delta: -1 | 1) => {
-    const index = editor.originalIndex < 0 ? (delta > 0 ? 0 : editor.rows.length - 1) : editor.originalIndex + delta;
+  const selectAt = (index: number) => {
     const row = editor.rows[index];
     if (row) {
       editor.select(String(row.observation_id));
@@ -113,29 +107,25 @@ export function ObservationView({ flightKey, onClose, support = false }: Observa
     }
   };
   const canStep = !disabled && !editor.dirty;
-  useKeyboardShortcuts([
-    shortcut('previousPoint', () => stepPoint(-1), canStep),
-    shortcut('nextPoint', () => stepPoint(1), canStep),
-    shortcut(raw && editor.selected ? 'clearObservation' : 'closeObservations', () => {
+  useHotkeys([
+    shortcut('observationNumbers', toggleObservationNumbers),
+    ...rowNavigation(editor.originalIndex, editor.rows.length, selectAt, canStep),
+    shortcut('back', () => {
       if (editor.dirty) editor.cancel();
       else if (raw && editor.selected) editor.select(null, true);
       else onClose();
     }, !editor.pending),
-  ], { contexts: [shortcutContext], scope: 'editor' });
+  ], { scope: 'observations' });
+  const editable = !raw && !disabled && !!editor.selected;
+  useHotkeys([
+    shortcut('remove', () => { if (editor.selected) editor.remove(editor.selected); focusTable(); }, editable),
+    shortcut('commit', () => { editor.commit(); focusTable(); }, editable && editor.dirty),
+  ], { target: tableRef, scope: 'observations' });
 
-  if (!flightKey) {
-    return (
-      <section data-shortcut-context={shortcutContext} className="main-view observations-view absolute inset-0 flex h-full w-full items-center justify-center bg-background">
-        <Empty>
-          <EmptyDescription>请选择航班</EmptyDescription>
-        </Empty>
-      </section>
-    );
-  }
   if (!current) return (
-    <section data-shortcut-context={shortcutContext} className="grid h-full place-items-center">
+    <section data-shortcut-context="observations" className="grid h-full place-items-center">
       <Empty><EmptyDescription>{error || '加载观测记录…'}</EmptyDescription>
-        {support && <Button variant="outline" size="sm" onClick={onClose}>返回支撑航班</Button>}
+        <Button variant="outline" size="sm" onClick={onClose}>返回{backLabel}</Button>
         {error && <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>重试</Button>}
         {raw && error && <Button variant="outline" size="sm"
           onClick={() => useObservationStore.setState({ raw: false, selectedId: null })}>有效观测点</Button>}
@@ -159,11 +149,11 @@ export function ObservationView({ flightKey, onClose, support = false }: Observa
   const columnKinds = columns.map(column => observationColumnKind(column, editor.rows));
 
   return (
-    <section data-shortcut-context={shortcutContext} className="main-view observations-view absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
+    <section data-shortcut-context="observations" className="main-view observations-view absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
       <ViewHeader className="gap-3">
-        <Button variant="outline" size="sm" onClick={support ? onClose : () => navigateTo('flights')} disabled={support && editor.pending}>
+        <Button variant="outline" size="sm" onClick={onClose} disabled={editor.pending}>
           <ArrowLeft className="h-3.5 w-3.5" />
-          {support ? '支撑航班' : '航班列表'}
+          {backLabel}
         </Button>
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <h2 className="m-0 truncate text-[15px] font-semibold text-foreground">
@@ -210,16 +200,7 @@ export function ObservationView({ flightKey, onClose, support = false }: Observa
       </FilterBar>
 
       <DataTableContainer loading={loading || editor.pending} className="observations-content">
-        <div ref={tableRef} tabIndex={0} role="region" data-shortcut-context={shortcutContext} aria-label="观测记录" className="min-h-full outline-none"
-          onKeyDown={event => {
-            if (raw || isEditableTarget(event.target) || disabled || !editor.selected || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-            if (!['Delete', 'Enter'].includes(event.key)) return;
-            event.preventDefault();
-            event.stopPropagation();
-            if (event.key === 'Delete') editor.remove(editor.selected);
-            if (event.key === 'Enter') editor.commit();
-            focusTable();
-          }}>
+        <div ref={tableRef} tabIndex={0} role="region" aria-label="观测记录" className="min-h-full outline-none">
 
         <Table actionSlots={raw ? 0 : 1} className="min-w-[680px]">
           <TableHeader>
@@ -258,7 +239,7 @@ export function ObservationView({ flightKey, onClose, support = false }: Observa
                 ))}
                 {!raw && <TableActionCell>
                   <TableActions onClick={event => event.stopPropagation()}>
-                    <IconActionButton inline tone="danger" label="删除 (Delete)" disabled={disabled}
+                    <IconActionButton inline tone="danger" label={shortcutHint('remove', '删除')} disabled={disabled}
                       onClick={() => { editor.remove(String(row.observation_id)); focusTable(); }}>
                       <Trash className="h-3.5 w-3.5" />
                     </IconActionButton>
@@ -274,8 +255,8 @@ export function ObservationView({ flightKey, onClose, support = false }: Observa
       <PaginationFooter>
         <span className="text-xs text-muted-foreground tabular-nums">共 {current.observation_total} 条</span>
         {editor.dirty && <div className="flex items-center gap-2">
-          <Button size="sm" disabled={disabled} onClick={editor.commit}>保存 (Enter)</Button>
-          <Button variant="outline" size="sm" disabled={editor.pending} onClick={editor.cancel}>取消 (Esc)</Button>
+          <Button size="sm" disabled={disabled} onClick={editor.commit}>{shortcutHint('commit', '保存')}</Button>
+          <Button variant="outline" size="sm" disabled={editor.pending} onClick={editor.cancel}>{shortcutHint('back', '取消')}</Button>
         </div>}
       </PaginationFooter>
     </section>

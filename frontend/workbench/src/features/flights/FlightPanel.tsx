@@ -12,7 +12,6 @@ import {
   ViewHeader,
 } from '@/components/ui/workbench-shell';
 import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
-import { cn } from '@/lib/utils';
 import { matchSelectionActions } from '@/state/flights/useMatchSelectionStore';
 import { FlightBulkBar } from './FlightBulkBar';
 import { FlightConfirmDialog } from './FlightConfirmDialog';
@@ -39,11 +38,11 @@ export const FlightPanel = memo(function FlightPanel({
 
   const tableRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!inspection?.currentKey) return;
+    if (!active || !inspection?.currentKey) return;
     const row = Array.from(tableRef.current?.querySelectorAll<HTMLTableRowElement>('tr[data-flight-key]') ?? [])
       .find(row => row.dataset.flightKey === inspection.currentKey);
     row?.scrollIntoView({ block: 'nearest' });
-  }, [inspection?.currentKey]);
+  }, [active, inspection?.currentKey]);
   const editableStandOptions = catalogue?.graph_stand_options?.length
     ? catalogue.graph_stand_options
     : (catalogue?.stand_options ?? []);
@@ -57,11 +56,8 @@ export const FlightPanel = memo(function FlightPanel({
   return (
     <section
       ref={tableRef}
-      id="flight-sheet" data-shortcut-context="flights"
-      className={cn(
-        'main-view flight-sheet absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background',
-        !active && 'hidden',
-      )}
+      tabIndex={-1} id="flight-sheet" data-shortcut-context="flights"
+      className="main-view flight-sheet absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
     >
       <ViewHeader>
         <h2 className="m-0 text-[15px] font-semibold text-foreground">航班</h2>
@@ -173,7 +169,6 @@ export const FlightPanel = memo(function FlightPanel({
                 onMap={mapFlights.has(item.flight_key)}
                 isInspecting={Boolean(inspection && inspection.currentKey === item.flight_key)}
                 onInspect={inspection ? key => inspection.source === 'table' ? inspection.select(key) : inspection.start(key) : undefined}
-                inspectionActive={Boolean(inspection)}
                 standOptions={editableStandOptions}
                 runwayOptions={editableRunwayOptions}
                 onToggleMatch={handleToggleMatch}

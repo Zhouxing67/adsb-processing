@@ -84,7 +84,6 @@ interface WorkspaceFooterProps {
   draggedView: MainView | null;
   splitViews: [MainView, MainView] | null;
   currentView: MainView;
-  hasDetail: boolean;
   tabTitle: string;
   onDragOver(event: DragEvent<HTMLElement>): void;
   onDrop(event: DragEvent<HTMLElement>): void;
@@ -99,7 +98,6 @@ export function WorkspaceFooter({
   draggedView,
   splitViews,
   currentView,
-  hasDetail,
   tabTitle,
   onDragOver,
   onDrop,
@@ -108,10 +106,9 @@ export function WorkspaceFooter({
   onSelectView,
 }: WorkspaceFooterProps) {
   const tabs = [
-    { key: 'map' as const, label: '地图', visible: true },
-    { key: 'flights' as const, label: '航班', visible: true },
-    { key: 'routes' as const, label: '路径库', visible: true },
-    { key: 'observations' as const, label: '观测记录', visible: hasDetail },
+    { key: 'map' as const, label: '地图' },
+    { key: 'flights' as const, label: '航班' },
+    { key: 'routes' as const, label: '路径库' },
   ];
 
   return (
@@ -125,7 +122,7 @@ export function WorkspaceFooter({
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
-      {tabs.filter(tab => tab.visible).map(tab => (
+      {tabs.map(tab => (
         <Button
           key={tab.key}
           variant="ghost"

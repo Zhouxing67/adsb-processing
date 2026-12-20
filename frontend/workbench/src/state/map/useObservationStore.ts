@@ -23,3 +23,7 @@ export function selectObservation(id: string | null, requestFocus = false) {
     focusSequence: state.focusSequence + Number(requestFocus),
   });
 }
+
+export function toggleObservationNumbers() {
+  useObservationStore.setState(state => ({ showNumbers: !state.showNumbers }));
+}

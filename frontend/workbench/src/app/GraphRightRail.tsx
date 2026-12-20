@@ -21,7 +21,7 @@ export function getGraphInspector({
   graphBusy,
 }: GraphInspectorOptions) {
   if (editor.dialog) {
-    return { id: 'dialog:' + editor.dialog.kind, content: (
+    return { exclusive: true, id: 'dialog:' + editor.dialog.kind, content: (
       <GraphDialog
         dialog={editor.dialog}
         collapsePickingHub={editor.collapsePickingHub}
@@ -34,7 +34,7 @@ export function getGraphInspector({
     ) };
   }
   if (derive.preview) {
-    return { id: 'derive:' + derive.preview.source.source_id, content: (
+    return { exclusive: true, id: 'derive:' + derive.preview.source.source_id, content: (
       <DeriveSourcePanel
         preview={derive.preview}
         pickMode={derive.pickMode}

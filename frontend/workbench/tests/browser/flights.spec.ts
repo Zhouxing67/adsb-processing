@@ -15,7 +15,13 @@ test('flight catalogue, selection, matching, detail and map are React-owned', as
   await page.getByRole('button', { name: '查看观测记录', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'F01' })).toBeVisible();
   await expect(page.locator('.observations-content tbody tr')).toHaveCount(3);
+  const tabs = page.getByRole('navigation', { name: '航班主视图' });
+  await expect(tabs.getByRole('button')).toHaveText(['地图', '航班', '路径库']);
+  await expect(page.getByTestId('workspace-split-handle')).toHaveCount(0);
   await page.getByRole('button', { name: '航班列表', exact: false }).click();
+  await expect(page.locator('#flight-sheet')).toBeFocused();
+  await expect(page.getByPlaceholder('航班号 / ID')).toHaveValue('F01');
+  await expect(page.getByText('已选 1 架次')).toBeVisible();
   await page.getByRole('button', { name: '加入地图', exact: true }).first().click();
   await expect(page.getByRole('button', { name: '移出地图', exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: '地图', exact: true }).click();
@@ -211,11 +217,11 @@ test('flight mode restores topology, drag split view and resizable rails', async
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--right-sidebar-width').trim())).toBe('304px');
 });
 
-test('observation records can be split with the map by dragging the tab', async ({ page }) => {
+test('observations stay in the flight pane when dragging the flight tab', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await page.getByRole('button', { name: '查看观测记录', exact: true }).first().click();
-  await page.getByRole('button', { name: '观测记录', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
+  await page.getByRole('button', { name: '航班', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
   await expect(page.locator('.map-view')).toBeVisible();
   await expect(page.locator('.observations-view')).toBeVisible();
   await expect(page.getByTestId('workspace-split-handle')).toBeVisible();
@@ -617,7 +623,7 @@ test('map observation picks select table rows and hand off shortcuts without mov
   await page.getByRole('button', { name: '过滤', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(1);
   await page.getByRole('button', { name: '查看观测记录', exact: true }).click();
-  await page.getByRole('button', { name: '观测记录', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
+  await page.getByRole('button', { name: '航班', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
   const table = page.getByRole('region', { name: '观测记录', exact: true });
   const rows = table.locator('tbody tr');
   await expect(rows).toHaveCount(3);
@@ -680,7 +686,8 @@ test('map observation picks select table rows and hand off shortcuts without mov
   await expect(table).toHaveCount(0);
   await expect(map).not.toHaveAttribute('data-selected-observation');
   await expect(map).toHaveAttribute('data-observation-number-count', '2');
-  await page.getByRole('button', { name: '观测记录', exact: true }).click();
+  await page.locator('#flight-sheet').getByRole('button', { name: '查看观测记录', exact: true }).click();
+  await page.getByRole('button', { name: '全部观测点', exact: true }).click();
   await expect(rows).toHaveCount(3);
   await expect(table.locator('[data-current=true]')).toHaveCount(0);
   await rows.nth(1).click();
@@ -711,7 +718,7 @@ test('overlapping map observations select by identity and scroll the table to th
   await page.getByRole('button', { name: '航班', exact: true }).click();
   await expect(page.locator('.sheet-table tbody tr')).toHaveCount(20);
   await page.getByRole('button', { name: '查看观测记录', exact: true }).first().click();
-  await page.getByRole('button', { name: '观测记录', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
+  await page.getByRole('button', { name: '航班', exact: true }).dragTo(page.locator('.workspace'), { targetPosition: { x: 700, y: 240 } });
   const table = page.getByRole('region', { name: '观测记录', exact: true });
   await expect(table.locator('tbody tr')).toHaveCount(120);
   await table.locator('tbody tr').first().click();
@@ -889,7 +896,8 @@ test('observation shortcuts follow the inspected flight and restore the split on
   const flights = page.locator('tr[data-flight-key]');
   const second = await flights.nth(1).getAttribute('data-flight-key');
   await flights.first().getByRole('button', { name: '巡检此航班' }).click();
-  await flights.first().getByRole('button', { name: '查看观测记录', exact: true }).click();
+  await page.locator('#flight-sheet').focus();
+  await page.keyboard.press('Enter');
   const table = page.getByRole('region', { name: '观测记录', exact: true });
   await table.focus();
   await page.keyboard.press('ArrowDown');
@@ -921,7 +929,7 @@ test('focused flight backfills only the observed stand after a failed match', as
   const row = page.locator('tr[data-flight-key="departure:F03"]');
   await row.getByRole('button', { name: '巡检此航班' }).click();
   const rail = page.locator('.map-selection');
-  const apply = rail.getByRole('button', { name: '回填 OD (2)' });
+  const apply = rail.getByRole('button', { name: '回填 OD' });
   await expect(rail.getByRole('button', { name: /轨迹解码/ })).toHaveCount(0);
   await expect(apply).toBeDisabled();
   const submitted = page.waitForResponse(r => r.url().endsWith('/api/matches') && r.request().method() === 'POST');
@@ -933,7 +941,7 @@ test('focused flight backfills only the observed stand after a failed match', as
   await expect(apply).toBeEnabled({ timeout: 12000 });
   await expect(rail.getByRole('button', { name: '回填跑道' })).toBeDisabled();
   const saved = page.waitForResponse(r => r.url().endsWith('/api/od-backfill'));
-  await page.keyboard.press('2');
+  await apply.click();
   expect(await (await saved).json()).toEqual({ updated: 1, skipped: 0, preserved: 0, invalidated: 1, invalidated_keys: ['departure:F03'] });
   await expect(apply).toBeDisabled();
   await expect(row).toContainText('A01');

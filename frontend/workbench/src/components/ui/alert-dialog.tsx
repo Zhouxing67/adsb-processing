@@ -1,3 +1,4 @@
+import { HotkeysProvider } from '@tanstack/react-hotkeys';
 import * as React from 'react';
 import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog';
 import { cn } from '@/lib/utils';
@@ -31,7 +32,9 @@ export const AlertDialogContent = React.forwardRef<
         className,
       )}
       {...props}
-    />
+    >
+      <HotkeysProvider scope="alert" exclusive>{props.children}</HotkeysProvider>
+    </AlertDialogPrimitive.Content>
   </AlertDialogPortal>
 ));
 AlertDialogContent.displayName = AlertDialogPrimitive.Content.displayName;

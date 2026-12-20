@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { workbenchQueryKeys } from '@/api/workbenchQueries';
 import { routeQueryKeys } from '@/api/routeQueries';
 import { flightQueryKeys } from '@/api/flightQueries';
 import type { WorkbenchState } from '@/api/types';
-import { RouteFlightsPanel } from '@/features/routes/RouteFlightsPanel';
+import { useRouteTableInspection } from '@/features/routes/useRouteTableInspection';
+import { useRouteLibraryController } from '@/features/routes/useRouteLibraryController';
+import { RouteFlightsPanel, type SupportPage } from '@/features/routes/RouteFlightsPanel';
 import { Button } from '@/components/ui/button';
 import { routeInspectionActions } from '@/state/routes/useRouteInspectionStore';
 import { RouteCoverageDialog } from '@/features/routes/RouteCoveragePanel';
@@ -29,10 +31,13 @@ client.setQueryData(routeQueryKeys.coverage(), { fine_od_rate: 0.5, effective_od
   cluster_count: 0, covered_runways: 0, total_runways: 1, by_movement: [], uncovered_clusters: [],
   uncovered_unclustered_stands: Array.from({ length: 50 }, (_, index) => String(index + 1).padStart(3, '0')), uncovered_runways: ['01'] });
 function Harness() {
+  const library = useRouteLibraryController(false, true);
+  const inspection = useRouteTableInspection(library, () => {}, () => {});
+  const memory = useRef<SupportPage | null>(null);
   const [focused, setFocused] = useState('');
   const [closed, setClosed] = useState('');
   return <><div className="flex gap-4">
-    <div className="h-[600px] w-[320px]" data-testid="support"><RouteFlightsPanel routeId="R1" splitView onOpenDetail={async () => {}} onClose={() => setClosed('support')} /></div>
+    <div className="h-[600px] w-[320px]" data-testid="support"><RouteFlightsPanel inspection={inspection} memory={memory} routeId="R1" splitView onOpenDetail={async () => {}} onClose={() => setClosed('support')} /></div>
     <Button onClick={() => routeInspectionActions.setCoverageOpen(true)}>覆盖率</Button>
     <RouteCoverageDialog onFocusStand={setFocused} onFocusCluster={value => setFocused(String(value))} />
     <div className="h-[600px] w-[320px]" data-testid="anomalies"><RouteAnomalyBadge item={{ anomaly_status: 'anomalous', anomaly_reasons: [{ code: 'closed_loop', message: '节点 A' }] }} /></div>

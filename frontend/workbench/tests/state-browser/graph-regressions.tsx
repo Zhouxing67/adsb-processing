@@ -1,3 +1,5 @@
+import { HotkeysProvider } from '@tanstack/react-hotkeys';
+import { shortcutActions, hotkeyDefaults } from '@/domain/shortcuts';
 import { useEffect, useState } from 'react';
 import { GraphDialog } from '../../src/features/graph-editor/GraphDialog';
 import { WorkspaceShell } from '../../src/app/WorkspaceShell';
@@ -65,7 +67,7 @@ function Confirmation() {
     preview: { edge: '1—2[0]', endpoints: ['1', '2'], revision: 1, source_preserved: true, source_segments: [] },
   }} onPreview={() => {}} onClose={() => setDecision('cancelled')} onConfirm={async () => setDecision('confirmed')} />;
   return <WorkspaceShell layout={layout} left={null} footer={null}
-    right={decision === 'pending' ? { id: 'delete-edge', content } : null}>
+    right={decision === 'pending' ? { id: 'delete-edge', exclusive: true, content } : null}>
     <div data-testid="canvas" className="h-full"><output data-testid="decision">{decision}</output></div>
   </WorkspaceShell>;
 }
@@ -75,7 +77,7 @@ function Diagnostics() {
   const [open, setOpen] = useState<DiagnosticGroup | null>(null);
   return <TopologyDiagnosticsSection nodes={[]} edges={[]} openGroup={open} onOpenGroupChange={setOpen} onSetMapHighlight={() => {}} />;
 }
-createRoot(document.getElementById('root')!).render(<QueryClientProvider client={client}><TooltipProvider>
+createRoot(document.getElementById('root')!).render(<HotkeysProvider appHotkeys={shortcutActions} defaultOptions={hotkeyDefaults}><QueryClientProvider client={client}><TooltipProvider>
   {new URLSearchParams(location.search).has('confirmation') ? <Confirmation />
     : new URLSearchParams(location.search).has('diagnostics') ? <Diagnostics /> : <Preview />}
-</TooltipProvider></QueryClientProvider>);
+</TooltipProvider></QueryClientProvider></HotkeysProvider>);

@@ -1,4 +1,4 @@
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { useHotkeys } from '@tanstack/react-hotkeys';
 import { shortcut } from '@/features/shared/inspectionShortcuts';
 import type { LayerSettings } from '@/features/surface/Inspector';
 import type { MainView } from '@/state/workbench/types';
@@ -18,7 +18,7 @@ export function useWorkspaceLayout({ topologyOpen }: WorkspaceLayoutOptions) {
     try { return localStorage.getItem(HEADER_HIDDEN_KEY) === 'true'; }
     catch { return false; }
   });
-  useKeyboardShortcuts([shortcut('toggleHeader', () => setHeaderHidden(hidden => !hidden))], { scope: 'global' });
+  useHotkeys([shortcut('toggleHeader', () => setHeaderHidden(hidden => !hidden))]);
   useEffect(() => {
     try { localStorage.setItem(HEADER_HIDDEN_KEY, String(headerHidden)); }
     catch { /* Keep the toggle usable when storage is unavailable. */ }
@@ -75,8 +75,8 @@ function readSplitLeftSize(): number {
   }
 }
 
-export function useFlightWorkspaceLayout({ currentView, onSelectView, inspectedRouteId, ...options }:
-  WorkspaceLayoutOptions & { currentView: MainView; inspectedRouteId?: string | null; onSelectView: SelectView }) {
+export function useFlightWorkspaceLayout({ currentView, onSelectView, ...options }:
+  WorkspaceLayoutOptions & { currentView: MainView; onSelectView: SelectView }) {
   const shell = useWorkspaceLayout(options);
   const { setLeftOpen } = shell;
   const [splitViews, setSplitViews] = useState<[MainView, MainView] | null>(null);
@@ -85,23 +85,6 @@ export function useFlightWorkspaceLayout({ currentView, onSelectView, inspectedR
   const [dropSide, setDropSide] = useState<'left' | 'right' | null>(null);
   const [splitterResizing, setSplitterResizing] = useState(false);
   const splitView = splitViews !== null;
-  const [supportDetail, setSupportDetail] = useState<{ routeId: string; flightKey: string } | null>(null);
-  const routesVisible = splitViews ? splitViews.includes('routes') : currentView === 'routes';
-  const supportObservation = routesVisible && supportDetail && supportDetail.routeId === inspectedRouteId
-    && !splitViews?.includes('observations') ? supportDetail.flightKey : null;
-  useEffect(() => {
-    if (supportDetail && supportDetail.routeId !== inspectedRouteId) setSupportDetail(null);
-  }, [inspectedRouteId, supportDetail]);
-  const openSupportObservation = (flightKey: string) => {
-    if (!inspectedRouteId) return;
-    if (splitViews?.includes('observations')) {
-      setSplitViews(splitViews[0] === 'routes' ? ['routes', 'map'] : ['map', 'routes']);
-    }
-    setSupportDetail({ routeId: inspectedRouteId, flightKey });
-    onSelectView('routes');
-  };
-  const closeSupportObservation = () => setSupportDetail(null);
-
   const topologyLeft = shell.leftOpen && options.topologyOpen;
   const flightLeft = shell.leftOpen && !options.topologyOpen;
   useEffect(() => {
@@ -191,22 +174,25 @@ export function useFlightWorkspaceLayout({ currentView, onSelectView, inspectedR
     if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropSide(null);
   };
 
-  const previousLayout = useRef<{ view: MainView; panes: typeof splitViews }>({ view: 'flights', panes: null });
+  // Only a map pick can borrow a pane. A later manual layout change supersedes it.
+  const mapReturn = useRef<{ temporary: [MainView, MainView]; previous: typeof splitViews } | null>(null);
   useEffect(() => {
-    if (currentView !== 'observations' && !splitViews?.includes('observations')) {
-      previousLayout.current = { view: currentView, panes: splitViews };
+    if (mapReturn.current?.temporary !== splitViews) mapReturn.current = null;
+  }, [splitViews]);
+  const revealFlightFromMap = () => {
+    if (!splitViews?.includes('flights')) {
+      const temporary: [MainView, MainView] = splitViews?.[1] === 'map' ? ['flights', 'map'] : ['map', 'flights'];
+      mapReturn.current = { temporary, previous: splitViews };
+      setSplitViews(temporary);
     }
-  }, [currentView, splitViews]);
-  const closeObservation = () => {
-    setSplitViews(previousLayout.current.panes);
-    onSelectView(previousLayout.current.view);
+    onSelectView('flights');
   };
-
-  const openObservation = useCallback(() => {
-    setSplitViews(current => current?.includes('observations') ? current
-      : current?.[1] === 'map' ? ['observations', 'map'] : ['map', 'observations']);
-    onSelectView('observations');
-  }, [onSelectView]);
+  const restoreMapLayout = () => {
+    if (!mapReturn.current) return;
+    setSplitViews(mapReturn.current.previous);
+    mapReturn.current = null;
+    onSelectView('map');
+  };
 
   const openFlightInspection = useCallback(() => {
     setSplitViews(['map', 'flights']);
@@ -229,8 +215,8 @@ export function useFlightWorkspaceLayout({ currentView, onSelectView, inspectedR
 
   return { ...shell, splitViews, splitView, splitLeftSize, draggedView, dropSide,
     splitterResizing, setSplitterResizing, topologyLeft, flightLeft,
-    revealRoutes, supportObservation, openSupportObservation, closeSupportObservation,
-    openObservation, closeObservation, openFlightInspection, openRouteInspection, startDrag, finishDrag,
+    revealRoutes, revealFlightFromMap, restoreMapLayout,
+    openFlightInspection, openRouteInspection, startDrag, finishDrag,
     dropIntoWorkspace, returnToSingleView, handleSplitLayoutChange,
     handleWorkspaceDragOver, handleWorkspaceDragLeave };
 }

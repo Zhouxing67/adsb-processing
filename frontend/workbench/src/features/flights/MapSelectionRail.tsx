@@ -1,7 +1,7 @@
 import { useMapViewStore, selectMapCategory as setTab } from '@/state/flights/useMapViewStore';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import { shortcutHint } from '@/domain/shortcuts';
+import { inspectionHints } from '@/domain/shortcuts';
 import { useRouteTableInspectionStore } from '@/state/routes/useRouteTableInspectionStore';
 import { useRouteWorkspaceInspection } from '@/features/routes/RouteWorkspace';
 import { useMapEntries } from '@/features/map/useMapEntries';
@@ -211,11 +211,11 @@ export function MapSelectionRail({
             currentIndex={mapFlightInspection.currentIndex}
             onPrev={() => inspection.step(-1)}
             onNext={() => inspection.step(1)}
-            showAllHint={shortcutHint('all')}
-            showAllShortcut="Esc"
+            hints={inspectionHints}
             onShowAll={inspection.showAll}
           />
-          {isolatedKey && <ODPanel od={inspection.od} />}
+          {isolatedKey && inspection.keys.includes(isolatedKey) && <ODPanel flightKey={isolatedKey}
+            version={inspection.entries.get(isolatedKey)?.geometry.match.updated_at} blocked={inspection.loading || inspection.odBlocked} />}
           {inspection?.error && <Button variant="outline" size="sm" onClick={inspection.retry}>重新加载航班</Button>}
           <ScrollArea className="min-h-0 flex-1 bg-background/60">
             <div className="divide-y divide-border/60 px-2 py-1">

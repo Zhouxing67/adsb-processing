@@ -1,5 +1,5 @@
-import { useTablePageShortcut } from '@/features/shared/useTablePageShortcut';
-import { useTableSearchShortcut } from '@/features/shared/useTableSearchShortcut';
+import { TableSubview } from '@/features/shared/TableSubview';
+import { useCatalogueShortcuts } from '@/features/shared/useCatalogueShortcuts';
 import { createContext, memo, useContext, useRef, type MutableRefObject, type ReactNode } from 'react';
 import { useRouteLibraryController } from './useRouteLibraryController';
 import { useRouteTableInspection, type RouteTableInspection } from './useRouteTableInspection';
@@ -18,15 +18,13 @@ export const useRouteMapProjection = () => useContext(ProjectionContext);
 export const useRouteWorkspaceInspection = () => useContext(WorkspaceContext)?.inspection;
 
 export function RouteWorkspaceProvider({ active, splitView, openLayout, revealRoutes, children }: {
-  active: boolean; splitView: boolean; openLayout(): void; revealRoutes?(showMap?: boolean): void; children: ReactNode;
+  active: boolean; splitView: boolean; openLayout(): void; revealRoutes(showMap?: boolean): void; children: ReactNode;
 }) {
   const tableScroll = useRef(0);
   const memory = useRef<SupportPage | null>(null);
   const controller = useRouteLibraryController(active, splitView);
   const inspection = useRouteTableInspection(controller, openLayout, revealRoutes);
-  const supportOpen = useRouteInspectionStore(store => store.inspectedRouteId !== null);
-  useTableSearchShortcut('routes', active && !supportOpen, inspection.source === 'table');
-  useTablePageShortcut('routes', active && !supportOpen, inspection.source === 'table', controller.canAppendPage, controller.appendPageToMap);
+  useCatalogueShortcuts('routes', controller, controller.data?.total_pages);
   return <WorkspaceContext.Provider value={{ controller, inspection, splitView, memory, tableScroll }}>
     <ProjectionContext.Provider value={inspection.projection}>{children}</ProjectionContext.Provider>
   </WorkspaceContext.Provider>;
@@ -38,14 +36,15 @@ export const WorkspaceRouteLibraryPanel = memo(function WorkspaceRouteLibraryPan
   const routeId = useRouteInspectionStore(store => store.inspectedRouteId);
   const workspace = useContext(WorkspaceContext);
   if (!workspace) throw new Error('RouteWorkspaceProvider required');
-  return <>
-    <div hidden={Boolean(routeId)} className="absolute inset-0">
-      <RouteLibraryPanel scrollTop={workspace.tableScroll} controller={workspace.controller} inspection={workspace.inspection} />
-    </div>
-    {routeId && <div hidden={Boolean(observation)} className="absolute inset-0">
-      <RouteFlightsPanel routeId={routeId} inspection={workspace.inspection} memory={workspace.memory} splitView={workspace.splitView} suspended={Boolean(observation)}
+  const support = routeId && (
+    <TableSubview detail={observation}>
+      <RouteFlightsPanel routeId={routeId} inspection={workspace.inspection} memory={workspace.memory} splitView={workspace.splitView}
         onOpenDetail={onOpenDetail} onClose={() => routeInspectionActions.inspectFlights(null)} />
-    </div>}
-    {observation}
-  </>;
+    </TableSubview>
+  );
+  return (
+    <TableSubview detail={support}>
+      <RouteLibraryPanel scrollTop={workspace.tableScroll} controller={workspace.controller} inspection={workspace.inspection} />
+    </TableSubview>
+  );
 });

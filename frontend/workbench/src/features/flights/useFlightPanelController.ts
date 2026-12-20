@@ -233,10 +233,14 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     matchSelectionActions.toggleMatch({ key, checked });
   }, []);
 
-  const handleOpenDetailRow = useCallback((flightKey: string) => {
-    useFlightInspectionStore.getState().start(flightKey);
+  const openCurrentDetail = useCallback((flightKey: string) => {
     void onOpenDetail(flightKey, setError);
   }, [onOpenDetail]);
+
+  const handleOpenDetailRow = useCallback((flightKey: string) => {
+    useFlightInspectionStore.getState().start(flightKey);
+    openCurrentDetail(flightKey);
+  }, [openCurrentDetail]);
 
   const handleToggleMapRow = useCallback((item: FlightItem) => {
     void toggleMap(item);
@@ -295,7 +299,7 @@ export function useFlightPanelController({ active, splitView, onOpenDetail, subm
     mutatingIssues, mapLoader, toggleFiltered: filteredSelection.toggle,
     mutateIssues, addSelectedToMap, page, requestSubmit, loading,
     sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand, saveRunway, batchSaveRunway,
-    handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
+    openCurrentDetail, handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
     pageSize, setPage, setPageSize, confirmDialog, setConfirmDialog,
     executeConfirm, selectionBlocked: filteredSelection.blocked, getSelected: filteredSelection.getSelected,
   };

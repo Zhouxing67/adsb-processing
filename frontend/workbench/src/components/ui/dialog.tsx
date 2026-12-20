@@ -1,3 +1,4 @@
+import { HotkeysProvider } from '@tanstack/react-hotkeys';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -29,7 +30,7 @@ export function Dialog({ open, label, onDismiss, className, children }: DialogPr
       onCancel={event => { event.preventDefault(); onDismiss(); }}
       onClick={event => { if (event.target === event.currentTarget) onDismiss(); }}
       className={cn('fixed inset-0 m-auto overflow-hidden rounded-lg border border-border bg-background p-0 text-foreground shadow-xl backdrop:bg-black/40', className)}>
-      {children}
+      <HotkeysProvider scope="dialog" enabled={open} exclusive>{children}</HotkeysProvider>
     </dialog>
   );
 }

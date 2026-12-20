@@ -1,9 +1,10 @@
+import { shortcutActions } from '@/domain/shortcuts';
 import type { GraphPostInput, GraphPostPath } from '@/api/client';
 import type { NodeId } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { useHotkey } from '@tanstack/react-hotkeys';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { InspectorPanel } from '@/components/ui/inspector-panel';
@@ -229,23 +230,8 @@ function StandardGraphDialog({
     }
   }, [dialog, choice, pairs, discard, onConfirm]);
 
-  useKeyboardShortcuts(
-    [
-      { key: 'Escape', allowInInput: true, label: '取消操作', category: '确认面板', onTrigger: onClose },
-      ...(!confirmDisabled
-        ? [
-            {
-              key: 'Enter',
-              label: '确认操作',
-              category: '确认面板',
-              ignoreInButton: true,
-              onTrigger: () => void confirm(),
-            },
-          ]
-        : []),
-    ],
-    { scope: 'dialog' },
-  );
+  useHotkey(shortcutActions.back, onClose, { ignoreInputs: false });
+  useHotkey(shortcutActions.confirm, () => void confirm(), { enabled: !confirmDisabled });
 
   const dialogTitles: Record<StandardDialogState['kind'], string> = {
     'delete-edge': '删除派生边',

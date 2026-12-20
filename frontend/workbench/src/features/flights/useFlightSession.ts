@@ -1,8 +1,8 @@
 import { useFlightInspectionStore } from '@/state/flights/useFlightInspectionStore';
 import { mapActions } from '@/state/map/mapActions';
 import { selectMapCategory, useMapViewStore } from '@/state/flights/useMapViewStore';
-import { selectObservation, useObservationStore } from '@/state/map/useObservationStore';
-import { useKeyboardShortcuts } from '@/components/ui/keyboard-shortcuts';
+import { selectObservation, toggleObservationNumbers, useObservationStore } from '@/state/map/useObservationStore';
+import { useHotkeys } from '@tanstack/react-hotkeys';
 import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { api } from '@/api/client';
 import { useMapEntries } from '@/features/map/useMapEntries';
@@ -16,20 +16,28 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useMatchPolling } from './useMatchPolling';
 
-export function useFlightSession() {
+type ObservationDetail = 'flights' | { routeId: string; flightKey: string };
+
+export function useFlightSession(inspectedRouteId: string | null) {
   const queryClient = useQueryClient();
 
   const currentKey = useFlightInspectionStore(store => store.currentKey);
   const supportKey = useObservationStore(store => store.supportKey);
   const observationKey = supportKey ?? currentKey;
-  const [detailOpen, setDetailOpen] = useState(false);
-  const detailKey = detailOpen ? currentKey : null;
+  // Both panes share a single observation editor and map selection.
+  const [detail, setDetail] = useState<ObservationDetail | null>(null);
+  const detailKey = detail === 'flights' ? currentKey : null;
+  const supportDetail = detail && detail !== 'flights' ? detail : null;
+  const supportObservation = supportDetail?.routeId === inspectedRouteId ? supportDetail.flightKey : null;
+  useEffect(() => {
+    if (supportDetail && supportDetail.routeId !== inspectedRouteId) setDetail(null);
+  }, [inspectedRouteId, supportDetail]);
   const flightMap = useMapViewStore(store => store.category === 'flights');
   const historySelection = useObservationStore(store => store.raw && store.selectedId !== null);
-  useKeyboardShortcuts([shortcut('clearObservation', () => selectObservation(null, true))],
-    { scope: 'editor', contexts: ['map'], enabled: flightMap && historySelection });
-  useKeyboardShortcuts([shortcut('observationNumbers', () => useObservationStore.setState(state => ({ showNumbers: !state.showNumbers })))],
-    { enabled: Boolean(observationKey), contexts: ['map', 'observations', 'support-observations'] });
+  useHotkeys([shortcut('back', () => selectObservation(null, true), flightMap && historySelection)],
+    { scope: 'map' });
+  useHotkeys([shortcut('observationNumbers', toggleObservationNumbers, Boolean(observationKey))],
+    { scope: 'map' });
   useEffect(() => {
     useObservationStore.setState({ raw: false, selectedId: null, targetIndex: null, busy: false, focusSequence: 0 });
   }, [observationKey, supportKey]);
@@ -59,8 +67,8 @@ export function useFlightSession() {
       try {
         await queryClient.fetchQuery(flightDetailOptions(flightKey));
         if (request !== detailRequestRef.current || useFlightInspectionStore.getState().currentKey !== flightKey) return;
-        setDetailOpen(true);
-        navigateTo('observations');
+        setDetail('flights');
+        navigateTo('flights');
       } catch (failure) {
         if (request !== detailRequestRef.current || useFlightInspectionStore.getState().currentKey !== flightKey) return;
         const message = failure instanceof Error ? failure.message : '详情加载失败';
@@ -94,10 +102,20 @@ export function useFlightSession() {
 
   return {
     detailKey,
-    openObservationDetail: () => setDetailOpen(true),
+    supportObservation,
+    openSupportObservation: (flightKey: string) => {
+      if (!inspectedRouteId) return;
+      detailRequestRef.current++;
+      setDetail({ routeId: inspectedRouteId, flightKey });
+      navigateTo('routes');
+    },
+    openObservationDetail: () => {
+      detailRequestRef.current++;
+      setDetail('flights');
+    },
     closeFlightDetail: () => {
       detailRequestRef.current += 1;
-      setDetailOpen(false);
+      setDetail(null);
       useObservationStore.setState({ raw: false, selectedId: null, targetIndex: null, focusSequence: 0 });
     },
     progress: matchRun ? progress : null,

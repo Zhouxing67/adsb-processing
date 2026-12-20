@@ -67,13 +67,10 @@ export function useInspectionNavigation<V, Entry extends object>({
     // Late geometry must not reveal a hidden group or zoom into a page overview.
     if (visible) focus(currentKey, false);
   }, [currentKey, entries, focus, source, visible, showAllPage]);
-  const lastRowPage = useRef<number | null>(null);
   useEffect(() => {
     if (loading) return;
-    const landAtEnd = tableSource && lastRowPage.current === page;
-    lastRowPage.current = null;
     if (currentIndex >= 0) return;
-    const next = keys.at(landAtEnd ? -1 : 0) ?? null;
+    const next = keys[0] ?? null;
     if (next !== currentKey) useStore.getState().reconcile(next);
   }, [loading, keys, currentIndex, currentKey, useStore, tableSource, page]);
 
@@ -96,10 +93,9 @@ export function useInspectionNavigation<V, Entry extends object>({
     const key = navigationKeys[from < 0 ? (delta > 0 ? 0 : navigationKeys.length - 1) : from + delta];
     if (key) select(key);
   };
-  const changePage = (delta: -1 | 1, landAtEnd = false) => {
+  const changePage = (delta: -1 | 1) => {
     const target = page + delta;
     if (tableSource && !loading && target >= 1 && target <= totalPages) {
-      lastRowPage.current = landAtEnd ? target : null;
       setPage(target);
     }
   };
@@ -115,5 +111,5 @@ export function useInspectionNavigation<V, Entry extends object>({
 }
 
 export type InspectionNavigation = Pick<ReturnType<typeof useInspectionNavigation>,
-  'active' | 'tableSource' | 'keys' | 'navigationKeys' | 'isolatedKey' | 'loading' | 'page' | 'totalPages' |
-  'step' | 'select' | 'showAll' | 'focus' | 'changePage'>;
+  'active' | 'tableSource' | 'keys' | 'navigationKeys' | 'isolatedKey' | 'loading' |
+  'step' | 'select' | 'showAll' | 'focus'>;

@@ -8,9 +8,8 @@ interface InspectionStepperProps {
   currentIndex: number;
   onPrev(): void;
   onNext(): void;
-  onShowAll?(): void;
-  showAllShortcut?: string | null;
-  showAllHint?: string;
+  onShowAll(): void;
+  hints: { previous: string; next: string; exit: string };
 }
 
 /** Compact sequential inspection bar for stepping through map flights or routes one by one. */
@@ -20,7 +19,7 @@ export function InspectionStepper({
   onPrev,
   onNext,
   onShowAll,
-  showAllShortcut = 'Esc', showAllHint,
+  hints,
 }: InspectionStepperProps) {
   if (total === 0) return null;
   const isolated = currentIndex >= 0;
@@ -33,7 +32,7 @@ export function InspectionStepper({
           size="icon-xs"
           inline
           label="上一条"
-          tooltip="上一条 (↑/←)"
+          tooltip={hints.previous}
           disabled={isolated && currentIndex === 0}
           onClick={onPrev}
         >
@@ -47,24 +46,23 @@ export function InspectionStepper({
           size="icon-xs"
           inline
           label="下一条"
-          tooltip="下一条 (↓/→)"
+          tooltip={hints.next}
           disabled={isolated && currentIndex === total - 1}
           onClick={onNext}
         >
           <ChevronRight className="h-3.5 w-3.5" />
         </IconActionButton>
       </ControlGroup>
-      {onShowAll && <Button
+      <Button
         variant={isolated ? 'secondary' : 'ghost'}
         size="xs"
         disabled={!isolated}
-
-        title={showAllHint ?? (showAllShortcut ? `显示全部 (${showAllShortcut})` : '全部')}
+        title={hints.exit}
         onClick={onShowAll}
       >
         <Layers className="h-3 w-3" />
         <span>全部</span>
-      </Button>}
+      </Button>
     </div>
   );
 }

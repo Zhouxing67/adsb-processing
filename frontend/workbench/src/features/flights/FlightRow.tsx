@@ -16,7 +16,6 @@ import { RunwayEditorCell } from './RunwayEditor';
 interface FlightRowProps {
   item: FlightItem;
   onInspect?(key: string): void;
-  inspectionActive?: boolean;
   retained?: boolean;
   retentionLabel?: string;
   checked: boolean;
@@ -37,7 +36,6 @@ interface FlightRowProps {
 export const FlightRow = memo(function FlightRow({
   item,
   onInspect,
-  inspectionActive = false,
   retained = false,
   retentionLabel = '暂留',
   checked,
@@ -59,7 +57,7 @@ export const FlightRow = memo(function FlightRow({
       data-flight-key={item.flight_key}
       data-current={isInspecting}
       onClick={event => {
-        if (inspectionActive && !(event.target as HTMLElement).closest('button, input, [role="checkbox"], [role="combobox"]')) onInspect?.(item.flight_key);
+        if (!(event.target as HTMLElement).closest('button, input, [role="checkbox"], [role="combobox"]')) onInspect?.(item.flight_key);
       }}
       className="group workbench-state-item"
     >

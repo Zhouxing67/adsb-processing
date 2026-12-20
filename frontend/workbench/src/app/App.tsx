@@ -1,3 +1,5 @@
+import { HotkeysProvider } from '@tanstack/react-hotkeys';
+import { shortcutActions, hotkeyDefaults } from '@/domain/shortcuts';
 import { lazy, Suspense } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useWorkbenchState } from '@/api/useWorkbenchQueries';
@@ -16,6 +18,8 @@ function WorkspaceEntry() {
 }
 export function App() {
   return <ErrorBoundary><TooltipProvider delayDuration={300}>
-    <WorkbenchLifecycle><WorkspaceEntry /></WorkbenchLifecycle>
+    <HotkeysProvider appHotkeys={shortcutActions} defaultOptions={hotkeyDefaults}>
+      <WorkbenchLifecycle><WorkspaceEntry /></WorkbenchLifecycle>
+    </HotkeysProvider>
   </TooltipProvider></ErrorBoundary>;
 }

@@ -89,11 +89,13 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   await expect(page.getByTestId('projection-renders')).toHaveText(renders!);
   await page.getByRole('button', { name: 'pan camera' }).click();
   const camera = await page.getByTestId('camera').textContent();
-  await expect(rail.getByRole('button', { name: '回填 OD (2)' })).toBeEnabled();
+  await expect(rail.getByRole('button', { name: '回填 OD' })).toBeEnabled();
   await page.keyboard.press('1');
   expect(submitted).toEqual([]);
-  await expect(rail.getByRole('button', { name: '回填 OD (2)' })).toBeEnabled();
+  await expect(rail.getByRole('button', { name: '回填 OD' })).toBeEnabled();
   await page.keyboard.press('2');
+  expect(writes).toEqual([]);
+  await rail.getByRole('button', { name: '回填 OD', exact: true }).click();
   await expect.poll(() => writes).toEqual([{ field: 'both', targets: [{ flight_key: 'K1', token: 'snapshot' }] }]);
   await expect(current).toHaveText('K1');
   await expect(page.getByTestId('camera')).toHaveText(camera!);

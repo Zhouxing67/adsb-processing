@@ -1,22 +1,42 @@
 import type { InspectionNavigation } from './useInspectionNavigation';
-import type { KeyboardShortcutBinding } from '@/components/ui/keyboard-shortcuts';
 import { shortcutActions, type ShortcutAction } from '@/domain/shortcuts';
 
-export function shortcut(action: ShortcutAction, onTrigger: () => void, enabled = true): KeyboardShortcutBinding {
-  return { ...shortcutActions[action], id: action, onTrigger, enabled };
+// These controls own focus even for letters the browser doesn't consume.
+function workspaceFocus() {
+  return !document.activeElement?.closest('[role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="separator"], [role="combobox"], [role="listbox"]');
 }
-export function inspectionNavigation(options: InspectionNavigation): KeyboardShortcutBinding[] {
-  const { keys, isolatedKey: currentKey, loading, select, showAll, focus, changePage, page, totalPages } = options;
-  const index = keys.indexOf(currentKey ?? '');
-  const { step } = options;
-  const canPrev = !loading && keys.length > 0 && index !== 0;
-  const canNext = !loading && keys.length > 0 && index !== keys.length - 1;
-  return [shortcut('previous', () => step(-1), canPrev), shortcut('previousAlt', () => step(-1), canPrev),
-    shortcut('next', () => step(1), canNext), shortcut('nextAlt', () => step(1), canNext),
+
+export function shortcut(action: ShortcutAction, callback: () => void, enabled = true) {
+  return { hotkey: shortcutActions[action], callback, options: { enabled: enabled && workspaceFocus } };
+}
+
+export function taskNavigation(queue: InspectionNavigation) {
+  const { isolatedKey: key, loading, step, focus } = queue;
+  return [
+    shortcut('previousTask', () => step(-1), !loading),
+    shortcut('nextTask', () => step(1), !loading),
+    shortcut('focus', () => { if (key) focus(key); }, Boolean(key) && !loading),
+  ];
+}
+
+export function inspectionNavigation(queue: InspectionNavigation, open: (key: string) => void) {
+  const { navigationKeys: keys, isolatedKey: key, loading, step, select, showAll } = queue;
+  return [
+    shortcut('previous', () => step(-1), !loading),
+    shortcut('next', () => step(1), !loading),
     shortcut('first', () => select(keys[0]), !loading && keys.length > 0),
     shortcut('last', () => select(keys[keys.length - 1]), !loading && keys.length > 0),
-    shortcut('all', showAll, keys.length > 0), shortcut('focus', () => { if (currentKey) focus(currentKey); }, Boolean(currentKey) && !loading),
     shortcut('exit', showAll),
-    shortcut('previousPage', () => changePage(-1), !loading && page > 1),
-    shortcut('nextPage', () => changePage(1), !loading && page < totalPages)];
+    shortcut('enter', () => { if (key) open(key); }, !!key && !loading),
+  ];
+}
+
+export function rowNavigation(index: number, count: number, select: (index: number) => void, ready: boolean) {
+  const active = ready && count > 0;
+  return [
+    shortcut('first', () => select(0), active),
+    shortcut('last', () => select(count - 1), active),
+    shortcut('previous', () => select(index < 0 ? count - 1 : index - 1), active && index !== 0),
+    shortcut('next', () => select(index + 1), active && index < count - 1),
+  ];
 }

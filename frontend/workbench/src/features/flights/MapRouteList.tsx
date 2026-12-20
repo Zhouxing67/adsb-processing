@@ -1,6 +1,6 @@
 import { StatusBadge } from '@/components/ui/status-badge';
 import { routeStatusPresentation } from '@/domain/statusPresentation';
-import { shortcutHint } from '@/domain/shortcuts';
+import { inspectionHints, shortcutHint } from '@/domain/shortcuts';
 import type { RouteTableInspection } from '@/features/routes/useRouteTableInspection';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { formatRouteOd } from '@/domain/features';
@@ -42,7 +42,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
   const handleIsolateRoute = (routeId: string | null) => {
     if (routeId) tableInspection.select(routeId); else tableInspection.showAll();
   };
-  const reviewRoute = (routeId: string, status: 'verified' | 'rejected') => tableInspection.review(routeId, status);
+
   const inspection = useRailInspection({
     sortedEntries: sortedRoutes,
     isolatedKey,
@@ -56,8 +56,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
         currentIndex={inspection.currentIndex}
         onPrev={() => tableInspection.step(-1)}
         onNext={() => tableInspection.step(1)}
-        showAllHint={shortcutHint('all')}
-        showAllShortcut="Esc"
+        hints={inspectionHints}
         onShowAll={tableInspection.showAll}
       />
       {tableInspection?.error && <Button size="sm" variant="outline" onClick={tableInspection.retry}>重新加载路径</Button>}
@@ -181,10 +180,10 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                       active={route.status === 'verified'}
                       tone="success"
                       reveal={route.status === 'verified' || current ? undefined : 'rail'}
-                      disabled={tableInspection.savingReview}
+                      disabled={!tableInspection.canReview(routeId, 'verified')}
                       label={`通过路径 ${entry.label}`}
                       tooltip={shortcutHint('verify')}
-                      onClick={() => void reviewRoute(routeId, 'verified')}
+                      onClick={() => void tableInspection.review(routeId, 'verified')}
                     >
                       <Check />
                     </IconActionButton>
@@ -193,10 +192,10 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                       active={route.status === 'rejected'}
                       tone="danger"
                       reveal={route.status === 'rejected' || current ? undefined : 'rail'}
-                      disabled={tableInspection.savingReview}
+                      disabled={!tableInspection.canReview(routeId, 'rejected')}
                       label={`拒绝路径 ${entry.label}`}
                       tooltip={shortcutHint('reject')}
-                      onClick={() => void reviewRoute(routeId, 'rejected')}
+                      onClick={() => void tableInspection.review(routeId, 'rejected')}
                     >
                       <Ban />
                     </IconActionButton>
@@ -206,7 +205,7 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
                         active={inspectedRouteId === routeId}
                         reveal={inspectedRouteId === routeId ? undefined : 'rail'}
                         label="支撑航班"
-                        tooltip={shortcutHint('related')}
+                        tooltip={shortcutHint('enter', '支撑航班')}
                         onClick={() => tableInspection.openSupport(routeId)}
                       >
                         <Plane />

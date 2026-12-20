@@ -1,7 +1,8 @@
+import { TableSubview } from '@/features/shared/TableSubview';
 import { useFlightWorkspaceLayout } from './useWorkspaceLayout';
 import { selectObservation, useObservationStore } from '@/state/map/useObservationStore';
 import { useEffect, useLayoutEffect, useMemo } from 'react';
-import { globalShortcutRegistry } from '@/components/ui/keyboard-shortcuts-core';
+import { FlightHotkeys } from './FlightHotkeys';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { FlightWorkspaceProvider, WorkspaceFlightPanel as FlightPanel, WorkspaceMapSelectionRail as MapSelectionRail } from '@/features/flights/FlightWorkspace';
 import { RouteWorkspaceProvider, WorkspaceRouteLibraryPanel } from '@/features/routes/RouteWorkspace';
@@ -25,26 +26,28 @@ import { RouteCoverageDialog } from '@/features/routes/RouteCoveragePanel';
 import { useSurfaceInspector } from './SurfaceInspector';
 
 export function FlightWorkspace() {
-  const session = useFlightSession();
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
+  const session = useFlightSession(inspectedRouteId);
   const surface = useSurfaceWorkspace();
   const { state, topology } = surface;
   const currentView = useNavigationStore(store => store.view);
   const layout = useFlightWorkspaceLayout({ topologyOpen: surface.topologyOpen,
-    currentView, inspectedRouteId, onSelectView: navigateTo });
+    currentView, onSelectView: navigateTo });
   const { focus, highlightOverlays: baseHighlightOverlays } = useSurfaceFocus(surface, () => { if (!layout.splitViews?.includes('map')) navigateTo('map'); });
   const inspector = useSurfaceInspector(focus);
+  const { splitViews, splitView } = layout;
+  const flightsVisible = splitViews ? splitViews.includes('flights') : currentView === 'flights';
+  const routesVisible = splitViews ? splitViews.includes('routes') : currentView === 'routes';
+  const supportKey = routesVisible ? session.supportObservation : null;
+  const flightKey = flightsVisible ? session.detailKey : null;
   useLayoutEffect(() => {
-    useObservationStore.setState({ supportKey: layout.supportObservation });
+    useObservationStore.setState({ supportKey });
     return () => { useObservationStore.setState({ supportKey: null }); };
-  }, [layout.supportObservation]);
+  }, [supportKey]);
   const shortcutContext = currentView === 'routes' && inspectedRouteId
-    ? layout.supportObservation ? 'support-observations' : 'route-flights' : currentView;
-  useEffect(() => { globalShortcutRegistry.setContext(shortcutContext); }, [shortcutContext]);
-  // Switching focus between split panes keeps the observation table visible.
-  const observationsVisible = Boolean(layout.supportObservation) || (layout.splitViews
-    ? layout.splitViews.includes('observations')
-    : currentView === 'observations');
+    ? supportKey ? 'observations' : 'route-flights'
+    : currentView === 'flights' && flightKey ? 'observations' : currentView;
+  const observationsVisible = Boolean(supportKey || flightKey);
   useEffect(() => {
     if (!observationsVisible && useObservationStore.getState().raw) {
       useObservationStore.setState({ selectedId: null, focusSequence: 0 });
@@ -64,30 +67,41 @@ export function FlightWorkspace() {
   const runwayOptions = useMemo(() => state ? extractGraphRunwayOptions(state.edges.features) : [], [state]);
   const closeObservations = () => {
     session.closeFlightDetail();
-    layout.closeObservation();
+    layout.restoreMapLayout();
   };
   if (!state) return <LoadingFallback />;
-  const { splitViews, splitView } = layout;
   const renderMap = (active: boolean) => <FlightMapPane active={active} state={state} layers={layout.layers}
     zoomLocked={layout.zoomLocked} topology={topology} highlightOverlays={highlightOverlays}
     onToggleZoomLocked={() => layout.setZoomLocked(value => !value)}
     onToggleSpreadRoutes={() => layout.setLayers(value => ({ ...value, spreadRoutes: !value.spreadRoutes }))}
     onOpenLeftRail={() => layout.setLeftOpen(true)}
-    onSelectObservation={id => { selectObservation(id, true); if (!layout.supportObservation) { session.openObservationDetail(); layout.openObservation(); } }} />;
-  const renderFlights = (active: boolean) => <FlightPanel progress={session.progress} active={active} />;
-  const routes = <WorkspaceRouteLibraryPanel onOpenDetail={layout.openSupportObservation}
-    observation={layout.supportObservation && <ObservationView key={layout.supportObservation}
-      flightKey={layout.supportObservation} support onClose={layout.closeSupportObservation} />} />;
+    onSelectObservation={id => {
+      selectObservation(id, true);
+      if (!supportKey) {
+        session.openObservationDetail();
+        layout.revealFlightFromMap();
+      }
+    }} />;
+  const renderFlights = (active: boolean) => {
+    const observation = flightKey && <ObservationView key={flightKey} flightKey={flightKey}
+      backLabel="航班列表" onClose={closeObservations} />;
+    return <TableSubview active={active} detail={observation}>
+      <FlightPanel progress={session.progress} active={active && !flightKey} />
+    </TableSubview>;
+  };
+  const routes = <WorkspaceRouteLibraryPanel onOpenDetail={session.openSupportObservation}
+    observation={supportKey && <ObservationView key={supportKey} flightKey={supportKey}
+      backLabel="支撑航班" onClose={session.closeFlightDetail} />} />;
   const renderPane = (view: MainView) => {
     if (view === 'map') return renderMap(true);
     if (view === 'flights') return renderFlights(true);
-    if (view === 'routes') return routes;
-    return <ObservationView key={session.detailKey} flightKey={session.detailKey} onClose={closeObservations} />;
+    return routes;
   };
-  return <RouteWorkspaceProvider active={inspectingRoutes || (splitViews ? splitViews.includes('routes') : currentView === 'routes')}
+  return <RouteWorkspaceProvider active={inspectingRoutes || routesVisible}
     splitView={splitView} openLayout={layout.openRouteInspection} revealRoutes={layout.revealRoutes}>
-    <FlightWorkspaceProvider runwayOptions={runwayOptions} active={inspectingFlights || (splitViews ? splitViews.includes('flights') : currentView === 'flights')}
+    <FlightWorkspaceProvider runwayOptions={runwayOptions} active={inspectingFlights || flightsVisible}
       splitView={splitView} onOpenDetail={session.openFlightDetail} tracking={session.tracking} submitMatches={session.submitMatches} openLayout={layout.openFlightInspection}>
+      <FlightHotkeys view={shortcutContext} flightCatalogue={inspectingFlights && !flightKey} routeCatalogue={inspectingRoutes && !inspectedRouteId} />
       <WorkspaceShell layout={layout}
         splitterResizing={layout.splitterResizing} dropSide={layout.dropSide}
         mainInteractions={{ onDragOver: layout.handleWorkspaceDragOver, onDragLeave: layout.handleWorkspaceDragLeave, onDrop: layout.dropIntoWorkspace }}
@@ -98,7 +112,7 @@ export function FlightWorkspace() {
             activeClusterId={topology.reviewedClusterId} onOpenDetail={session.openFlightDetail} onFocusCluster={focus.handleInspectCluster} />}
         right={inspector}
         footer={<WorkspaceFooter shellLeft={layout.leftOpen} splitView={splitView} draggedView={layout.draggedView}
-          splitViews={splitViews} currentView={currentView} hasDetail={Boolean(session.detailKey)}
+          splitViews={splitViews} currentView={currentView}
           tabTitle={splitView ? '拖回标签栏退出分屏' : '拖至内容区分屏'}
           onDragOver={event => { if (layout.draggedView) event.preventDefault(); }} onDrop={layout.returnToSingleView}
           onDragStart={layout.startDrag} onDragEnd={layout.finishDrag} onSelectView={navigateTo} />}>
@@ -116,7 +130,6 @@ export function FlightWorkspace() {
         </> : <>
           {renderMap(currentView === 'map')}{renderFlights(currentView === 'flights')}
           {currentView === 'routes' && routes}
-          {currentView === 'observations' && <ObservationView key={session.detailKey} flightKey={session.detailKey} onClose={closeObservations} />}
         </>}
         <FlightStatusBanner />
       </WorkspaceShell>

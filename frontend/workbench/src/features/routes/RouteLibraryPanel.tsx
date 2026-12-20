@@ -110,10 +110,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
     container.addEventListener('scroll', remember);
     return () => container.removeEventListener('scroll', remember);
   }, [inspectedRouteId, scrollTop]);
-  const wasOpen = useRef(false);
   useEffect(() => {
-    if (wasOpen.current && !inspectedRouteId) tableRef.current?.focus({ preventScroll: true });
-    wasOpen.current = Boolean(inspectedRouteId);
     if (inspectedRouteId || !inspection?.currentKey) return;
     Array.from(tableRef.current?.querySelectorAll<HTMLElement>('tr[data-route-id]') ?? [])
       .find(row => row.dataset.routeId === inspection.currentKey)?.scrollIntoView({ block: 'nearest' });

@@ -2,7 +2,7 @@ import type { ReactNode, HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 import { Header } from '@/features/layout/Header';
 import { RailResizer, RestoreRailWidth } from '@/features/layout/RailResizer';
-import { ShortcutsEnabled } from '@/components/ui/keyboard-shortcuts';
+import { HotkeysProvider } from '@tanstack/react-hotkeys';
 import { useRailLayout, type useWorkspaceLayout } from './useWorkspaceLayout';
 
 interface WorkspaceShellProps {
@@ -13,7 +13,7 @@ interface WorkspaceShellProps {
   headerActions?: ReactNode;
   hasUnsavedChanges?: boolean;
   left: ReactNode;
-  right: { id: string; content: ReactNode } | null;
+  right: { id: string; content: ReactNode; exclusive?: boolean } | null;
   footer: ReactNode;
   children: ReactNode;
   overlay?: ReactNode;
@@ -43,7 +43,7 @@ export function WorkspaceShell({ layout, headerActions, hasUnsavedChanges,
     {right && <div hidden={!showRightRail} className={cn('right-rail row-start-2 min-h-0 min-w-0 overflow-hidden border-l border-border bg-background',
       shellLeft ? 'col-start-3' : 'col-start-2',
       'max-md:fixed max-md:bottom-[34px] max-md:right-0 max-md:top-[var(--workspace-header-height)] max-md:z-[1250] max-md:w-[min(320px,85vw)] max-md:shadow-xl')}>
-      <ShortcutsEnabled.Provider value={showRightRail}>{right.content}</ShortcutsEnabled.Provider>
+      <HotkeysProvider enabled={showRightRail} scope={right.exclusive ? 'confirmation' : undefined} exclusive={right.exclusive}>{right.content}</HotkeysProvider>
     </div>}
     {shellLeft && <RailResizer side="left" />}
     {showRightRail && <RailResizer side="right" />}

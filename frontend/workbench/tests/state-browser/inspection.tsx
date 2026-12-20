@@ -20,7 +20,8 @@ export function InspectionHarness() {
   const [railOpen, setRailOpen] = useState(false);
   const isolated = useRouteTableInspectionStore(store => store.currentKey);
   const library = useRouteLibraryController(false, true);
-  const inspection = useRouteTableInspection(library, useCallback(() => {}, []));
+  const openLayout = useCallback(() => {}, []);
+  const inspection = useRouteTableInspection(library, openLayout, openLayout);
   const comparison = useRouteComparison();
   const [referenceSnapshot, setReferenceSnapshot] = useState<typeof comparison | null>(null);
   const [renderCount, setRenderCount] = useState(0);
@@ -35,7 +36,7 @@ export function InspectionHarness() {
     <button onClick={() => {
       for (const [key] of railEntries) {
         client.setQueryData(routeQueryKeys.geometry(key), {
-          route: { route_id: key, status: 'candidate', total_length_m: 100, flight_count: 0, note: null },
+          route: { route_id: key, matches_current_graph: true, status: 'candidate', total_length_m: 100, flight_count: 0, note: null },
           path: { type: 'FeatureCollection', features: [] },
         });
         mapActions.setRoute({ routeId: key, value: { label: key } });
