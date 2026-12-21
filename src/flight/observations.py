@@ -23,6 +23,9 @@ _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _OBS = adsb_observations_table.c
 
 
+type ObservationDetail = tuple[
+    list[str], dict[str, Any], dict[str, list[Any]], list[dict[str, Any]], int
+]
 type LonLat = tuple[float, float]
 type Trajectory = list[LonLat]
 type ObservationOrderRow = tuple[int, int, float, float]
@@ -233,7 +236,7 @@ class FlightObservationRepository:
         identifier: str,
         *,
         raw: bool = False,
-    ) -> tuple[list[str], dict[str, Any], dict[str, list[Any]], list[dict[str, Any]], int]:
+    ) -> ObservationDetail:
         with self._database.session() as session:
             flight_row = session.scalar(
                 select(FlightRow).where(
@@ -244,6 +247,10 @@ class FlightObservationRepository:
             if flight_row is None:
                 return list(OBSERVATION_COLUMNS), {}, {}, [], 0
 
+        return self.detail_for_row(flight_row, raw=raw)
+
+    def detail_for_row(self, flight_row: FlightRow, *, raw: bool) -> ObservationDetail:
+        with self._database.session() as session:
             fields = _flight_base_fields(flight_row)
             fields["source_month"] = flight_row.source_month
 
@@ -401,14 +408,16 @@ class FlightObservationRepository:
                 )
                 .order_by(FlightRow.flight_id)
             )
-            if limit is not None and not exclude_flight_ids:
+            if exclude_flight_ids:
+                excluded = func.unnest(cast(list(exclude_flight_ids), ARRAY(Text))).column_valued(
+                    "excluded_id"
+                )
+                stmt = stmt.where(
+                    ~select(excluded).where(excluded == FlightRow.flight_id).exists()
+                )
+            if limit is not None:
                 stmt = stmt.limit(limit)
             flight_ids = list(session.scalars(stmt).all())
-
-        if exclude_flight_ids:
-            flight_ids = [fid for fid in flight_ids if fid not in exclude_flight_ids]
-            if limit is not None:
-                flight_ids = flight_ids[:limit]
 
         for start in range(0, len(flight_ids), batch_size):
             chunk_ids = flight_ids[start : start + batch_size]

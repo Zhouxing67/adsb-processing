@@ -7,11 +7,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, exists, literal, select, tuple_
+from sqlalchemy import ColumnElement, delete, exists, literal, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from db import ConnectionProvider
 
+from .keys import database_flight_key
 from .tables import FlightRow, MatchIssueRow
 
 BATCH_MUTATION_SIZE = 200
@@ -43,27 +44,34 @@ def _row_to_entry(row: MatchIssueRow) -> MatchIssueEntry:
     )
 
 
+def _in_catalogue() -> ColumnElement[bool]:
+    return exists(
+        select(literal(1)).where(
+            FlightRow.movement == MatchIssueRow.movement,
+            FlightRow.flight_id == MatchIssueRow.flight_id,
+            FlightRow.start_time.is_not(None),
+            FlightRow.end_time.is_not(None),
+        )
+    )
+
+
 class MatchIssueRepository:
     """Manage archived problematic flights in public.issues."""
 
     def __init__(self, database: ConnectionProvider) -> None:
         self._database = database
 
+    def catalogue_keys(self) -> list[str]:
+        stmt = select(MatchIssueRow.movement, MatchIssueRow.flight_id).where(_in_catalogue())
+        with self._database.session() as session:
+            return sorted(database_flight_key(m, fid) for m, fid in session.execute(stmt))
+
     def list_all(self, *, catalogue_only: bool = False) -> list[MatchIssueEntry]:
         stmt = select(MatchIssueRow).order_by(
             MatchIssueRow.created_at.desc(), MatchIssueRow.issue_id
         )
         if catalogue_only:
-            stmt = stmt.where(
-                exists(
-                    select(literal(1)).where(
-                        FlightRow.movement == MatchIssueRow.movement,
-                        FlightRow.flight_id == MatchIssueRow.flight_id,
-                        FlightRow.start_time.is_not(None),
-                        FlightRow.end_time.is_not(None),
-                    )
-                )
-            )
+            stmt = stmt.where(_in_catalogue())
         with self._database.session() as session:
             rows = session.scalars(stmt).all()
         return [_row_to_entry(row) for row in rows]

@@ -257,15 +257,15 @@ def test_match_issue_mutation_rolls_back_if_response_list_fails(monkeypatch, rem
         flight_key = client.get("/api/flights").json()["items"][0]["flight_key"]
         if remove:
             store.issues.add([("departure", "F1", "人工归档", None)])
-        original_list = MatchIssueRepository.list_all
+        original_list = MatchIssueRepository.catalogue_keys
         before = store.issues.list_all()
 
-        def fail_list_after_write(self, *, catalogue_only=False):
-            assert len(original_list(self, catalogue_only=catalogue_only)) == (0 if remove else 1)
+        def fail_list_after_write(self):
+            assert len(original_list(self)) == (0 if remove else 1)
             raise store.database_error("simulated issue list failure")
 
         with monkeypatch.context() as patch:
-            patch.setattr(MatchIssueRepository, "list_all", fail_list_after_write)
+            patch.setattr(MatchIssueRepository, "catalogue_keys", fail_list_after_write)
             endpoint = "/api/match-issues/remove" if remove else "/api/match-issues"
             response = client.post(endpoint, json={"flight_keys": [flight_key], "reason": "手工"})
         assert response.status_code == 503
@@ -1403,6 +1403,76 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
         ) == ["departure:F1"]
     finally:
         workbench.close()
+
+
+def test_snapshot_reuses_metadata_and_invalidates_after_external_commit(monkeypatch):
+    from sqlalchemy import text
+
+    graph = _mini_graph()
+    store = _single_flight_db()
+    wb = FlightWorkbench(graph, store)
+    repo = wb.routes_service.repository
+    entry = RouteEntry.from_path(
+        graph, Path(graph, [("1", "2", 0), ("2", "3", 0)]),
+        movement="departure", stand_ref="009", runway_ref="01",
+    )
+    repo.upsert_routes([entry])
+    try:
+        initial = wb.catalogue()
+        initial["stand_options"].clear()
+        metadata = repo.query_metadata_page(graph_id=entry.graph_id)
+        metadata["status_counts"]["candidate"] = 123
+        with monkeypatch.context() as patch:
+            def unexpected(*args):
+                pytest.fail("unchanged pages should reuse their global metadata")
+
+            patch.setattr(store.catalogue, "_load_options", unexpected)
+            patch.setattr(repo, "_load_metadata", unexpected)
+            assert wb.catalogue(sort_by="runway")["stand_options"] == ["009"]
+            empty = repo.query_metadata_page(graph_id=entry.graph_id, stand_refs=[])
+            assert empty["total"] == 0 and empty["status_counts"]["candidate"] == 1
+            assert empty["stand_options"] == ["009"]
+        assert not repo.query_metadata_page(graph_id="other")["stand_options"]
+        assert repo.query_metadata_page(graph_id=entry.graph_id)["stand_options"] == ["009"]
+        with store.postgres.session(write=True) as session:
+            session.execute(text("UPDATE flights SET runway = ' 19 '"))
+            session.execute(text("UPDATE route_library SET status = 'verified'"))
+            assert wb.catalogue()["runway_options"] == ["01"]
+            pending = repo.query_metadata_page(graph_id=entry.graph_id)
+            assert pending["status_counts"]["verified"] == 0
+        assert wb.catalogue(FlightFilter(runways=("19",)))["total"] == 1
+        assert wb.catalogue()["runway_options"] == ["19"]
+        assert repo.query_metadata_page(graph_id=entry.graph_id)["status_counts"]["verified"] == 1
+    finally:
+        wb.close()
+        store.close()
+
+
+def test_issue_default_reason_and_mutations_use_narrow_projections(monkeypatch):
+    store = _single_flight_db()
+    wb = FlightWorkbench(_mini_graph(), store)
+    try:
+        key = "departure:F1"
+        store.match_results.upsert_many([FlightMatchResultRecord(
+            graph_id=wb.match_tasks.graph_id, movement="departure", flight_id="F1",
+            status="failed", reason="outside", diagnostics={"detail": "x" * 1000},
+        )])
+
+        def unexpected(*args, **kwargs):
+            pytest.fail("full records are unnecessary for key and reason lookups")
+
+        monkeypatch.setattr(store.catalogue, "get_by_keys", unexpected)
+        monkeypatch.setattr(store.match_results, "get_by_keys", unexpected)
+        monkeypatch.setattr(MatchIssueRepository, "list_all", unexpected)
+        assert wb.issues_service.add_issues([key, key])["issue_flight_keys"] == [key]
+        assert wb.detail(key)["summary"]["issue_reason"] == "outside"
+        assert wb.issues_service.remove_issues([key])["issue_flight_keys"] == []
+        with pytest.raises(KeyError):
+            wb.issues_service.add_issues([key, "departure:missing"])
+        assert not wb.issues_service.list_issue_keys()["flight_keys"]
+    finally:
+        wb.close()
+        store.close()
 
 
 def test_catalogue_options_read_current_database_values_without_refresh_cache():

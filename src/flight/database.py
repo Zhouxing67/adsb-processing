@@ -11,11 +11,11 @@ from sqlalchemy.orm import Session, load_only
 
 from db import ConnectionProvider, PostgresConnection
 
-from .catalogue import FlightCatalogueRepository
+from .catalogue import CataloguePageRow, FlightCatalogueRepository
 from .keys import database_flight_key, parse_flight_key, split_flight_keys
 from .match_issues import MatchIssueRepository
 from .match_results import FlightMatchResultRepository
-from .observations import FlightObservationRepository
+from .observations import FlightObservationRepository, ObservationDetail
 from .od_mutation import (
     UNSET,
     ODMutation,
@@ -143,6 +143,15 @@ class FlightDatabase:
         self.stands = StandRepository(self._database)
         self.issues = MatchIssueRepository(self._database)
         self.match_results = FlightMatchResultRepository(self._database)
+
+    def detail(
+        self, flight_key: str, *, result_graph_id: str, raw: bool
+    ) -> tuple[CataloguePageRow, ObservationDetail] | None:
+        result = self.catalogue.detail_row(flight_key, result_graph_id)
+        if result is None:
+            return None
+        entry, flight = result
+        return entry, self.observations.detail_for_row(flight, raw=raw)
 
     @property
     def postgres(self) -> PostgresConnection:

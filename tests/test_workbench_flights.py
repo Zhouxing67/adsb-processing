@@ -10,6 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 from airport_surface import AirportGraph
 from airport_workbench.flights import (
@@ -739,6 +741,32 @@ def test_label_conflict_filter_counts_and_selects_before_pagination():
         workbench.close()
 
 
+def test_od_filters_preserve_legacy_whitespace_and_conflicts(flight_database_factory):
+    from sqlalchemy import text
+
+    from flight.catalogue import FlightQuery
+
+    store = flight_database_factory([flight(k) for k in ("A", "B", "C", "D")])
+    with store.postgres.session(write=True) as session:
+        session.execute(text("""
+            UPDATE flights SET
+              runway = CASE flight_id WHEN 'A' THEN ' 01 ' WHEN 'B' THEN ' ' ELSE NULL END,
+              stand = CASE flight_id WHEN 'A' THEN '009' WHEN 'B' THEN '' ELSE NULL END,
+              conflict_fields = CASE WHEN flight_id = 'D'
+                THEN jsonb_build_object('stand', true, 'runway', true) ELSE '{}'::jsonb END
+        """))
+
+    def ids(**kwargs):
+        return store.catalogue.query_flight_keys(FlightQuery(**kwargs))
+
+    assert ids(stands=("009", "")) == ["departure:A", "departure:B", "departure:C"]
+    assert ids(runways=("01",)) == ["departure:A"]
+    assert ids(runways=("",)) == ["departure:B", "departure:C"]
+    assert ids(od_field="stand") == ids(od_field="runway") == [
+        "departure:B", "departure:C", "departure:D"
+    ]
+
+
 def test_catalogue_and_selection_filter_by_multiple_runways_and_empty_runway() -> None:
     dep_01 = flight_with_points("dep-01", 3)
     dep_01.runway = "01"
@@ -1122,7 +1150,38 @@ def test_no_label_conflict_requires_explicit_assessment_and_filters_before_pagin
         wb.close()
 
 
-def test_observation_edit_moves_by_anchor_and_invalidates_all_graph_results() -> None:
+def test_detail_and_resume_query_costs() -> None:
+    wb = FlightWorkbench(SmallGraph(), [flight(k) for k in ("A", "B", "C", "D")])
+    statements: list[str] = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement.lower())
+
+    event.listen(Engine, "before_cursor_execute", capture)
+    try:
+        for raw in (False, True):
+            statements.clear()
+            assert wb.detail("departure:A", all_fields=raw)["observation_total"] == 2
+            assert len(statements) == 2
+            assert "count(" not in statements[0]
+            assert "adsb_observations" in statements[1]
+
+        repo = wb.flight_database.observations
+        statements.clear()
+        excluded = {"A", "C", "unknown"}
+        assert [f.flight_id for f in repo.iterate("departure", 1, exclude_flight_ids=excluded)] == [
+            "B"
+        ]
+        assert "unnest" in statements[0] and "limit" in statements[0]
+        remaining = repo.iterate("departure", None, exclude_flight_ids=excluded)
+        assert [f.flight_id for f in remaining] == ["B", "D"]
+        assert list(repo.iterate("departure", 0, exclude_flight_ids=excluded)) == []
+    finally:
+        event.remove(Engine, "before_cursor_execute", capture)
+        wb.close()
+
+
+def test_observation_edit_moves_by_anchor_and_invalidates_all_graph_results(monkeypatch) -> None:
     workbench = FlightWorkbench(SmallGraph(), [flight_with_points("edit", 205)])
     key = _all_keys(workbench)[0]
     detail = workbench.detail(key)
@@ -1133,7 +1192,12 @@ def test_observation_edit_moves_by_anchor_and_invalidates_all_graph_results() ->
         FlightMatchResultRecord(graph_id="other-graph", movement="departure", flight_id="edit",
                                 status="failed"),
     ])
-    workbench.edit_observation(key, int(ids[2]), anchor_id=int(ids[0]), placement="before")
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            workbench.flight_database.catalogue, "dataset_stats",
+            lambda **kwargs: pytest.fail("rank-only moves must not refresh dataset bounds"),
+        )
+        workbench.edit_observation(key, int(ids[2]), anchor_id=int(ids[0]), placement="before")
     moved = workbench.detail(key)
     assert [row["observation_id"] for row in moved["observations"]] == [ids[2], *ids[:2], *ids[3:]]
     assert moved["match"]["status"] == "unmatched"

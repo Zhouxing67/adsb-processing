@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from math import ceil
 from typing import Any
 
@@ -34,7 +34,7 @@ class RouteLibraryService:
         flight_database: FlightDatabase,
         *,
         graph_id: str,
-        resolve_items: Callable[[Sequence[str]], dict[str, Any]],
+        resolve_items: Callable[[Sequence[str]], Container[str]],
     ) -> None:
         self.airport_graph = airport_graph
         self.flight_database = flight_database

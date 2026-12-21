@@ -59,6 +59,15 @@ CREATE INDEX IF NOT EXISTS idx_flights_runway
 ON public.flights (runway)
 WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
 
+-- Keep legacy padded OD values searchable without changing their stored spelling.
+CREATE INDEX IF NOT EXISTS idx_flights_effective_stand
+ON public.flights (NULLIF(btrim(stand), ''), movement, flight_id)
+WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_flights_effective_runway
+ON public.flights (NULLIF(btrim(runway), ''), movement, flight_id)
+WHERE start_time IS NOT NULL AND end_time IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS public.adsb_observations (
     observation_id BIGSERIAL PRIMARY KEY,
     flight_pk     BIGINT NOT NULL,
@@ -78,6 +87,10 @@ CREATE TABLE IF NOT EXISTS public.adsb_observations (
 CREATE INDEX IF NOT EXISTS idx_adsb_observations_flight_rk
 ON public.adsb_observations (flight_pk, rk, observation_id)
 WHERE NOT deleted;
+
+-- Raw detail includes deleted observations in timestamp order.
+CREATE INDEX IF NOT EXISTS idx_adsb_observations_raw_flight_ts
+ON public.adsb_observations (flight_pk, ts, observation_id);
 
 CREATE INDEX IF NOT EXISTS idx_adsb_observations_source_month
 ON public.adsb_observations (source_month)
@@ -164,11 +177,18 @@ CREATE INDEX IF NOT EXISTS idx_flight_match_results_diagnostics
 ON public.flight_match_results USING gin (diagnostics jsonb_path_ops)
 WHERE diagnostics @> '{"phase1_result":"label_conflict"}'::jsonb;
 
+CREATE INDEX IF NOT EXISTS idx_flight_match_results_flight
+ON public.flight_match_results (movement, flight_id);
+
 CREATE INDEX IF NOT EXISTS idx_flight_match_results_graph_status
 ON public.flight_match_results (graph_id, status, failure_type);
 
 CREATE INDEX IF NOT EXISTS idx_flight_match_results_graph_od
 ON public.flight_match_results (graph_id, movement, stand_ref, runway_ref);
+
+CREATE INDEX IF NOT EXISTS idx_flight_match_results_graph_route
+ON public.flight_match_results (graph_id, route_id)
+WHERE route_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_flight_match_results_route
 ON public.flight_match_results (route_id)

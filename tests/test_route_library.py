@@ -352,6 +352,47 @@ def test_runway_ref_required_and_enforced_by_database(tmp_path):
             )
 
 
+def test_import_stream_projects_only_eligible_matches(flight_database_factory):
+    from dataclasses import replace
+
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    from flight.match_results import FlightMatchResultRecord
+
+    database = flight_database_factory([])
+    matches = database.match_results
+    valid = FlightMatchResultRecord(
+        graph_id="g", movement="arrival", flight_id="A", status="success",
+        edges_json='[["1","2",0]]', diagnostics={"large": "x" * 4096},
+    )
+    matches.upsert_many([
+        valid,
+        replace(valid, flight_id="B", status="failed"),
+        replace(valid, flight_id="C", config={"trajectory_only": True}),
+        replace(valid, flight_id="D", edges_json=None),
+        replace(valid, graph_id="other"),
+    ])
+    queries = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        queries.append((statement.lower(), cursor.name))
+
+    event.listen(Engine, "before_cursor_execute", capture)
+    try:
+        (total, row), = matches.iter_route_import("g")
+    finally:
+        event.remove(Engine, "before_cursor_execute", capture)
+    assert total == 4 and row is not None and row.flight_id == "A"
+    (sql, cursor_name), = queries
+    assert cursor_name and "diagnostics" not in sql
+    keys = ["arrival:A", "arrival:A", "arrival:B", "invalid"]
+    assert list(matches.iter_route_import("g", keys)) == [(2, row)]
+    assert list(matches.iter_route_import("g", ["arrival:B"])) == [(1, None)]
+    assert list(matches.iter_route_import("g", [])) == [(0, None)]
+    assert list(matches.iter_route_import("missing")) == [(0, None)]
+
+
 def test_route_import_excludes_trajectory_only_results():
     from dataclasses import replace
 
@@ -756,9 +797,10 @@ def test_import_routes_from_match_results_does_not_recompute_graph_id_per_path(m
     monkeypatch.setattr("route_library.models.graph_id", fail_if_called)
 
     class FakeMatchResults:
-        def list_for_graph(self, identity):
+        def iter_route_import(self, identity, flight_keys):
             assert identity == gid
-            return records
+            for record in records:
+                yield len(records), record
 
     class FakeRepo:
         def replace_candidates(self, _gid, entries, *, flight_matches=()):
@@ -867,6 +909,37 @@ def test_workbench_persists_and_reads_postgres_match_results_across_restarts(tmp
             wb2.catalogue(FlightFilter(status="matching"))
     finally:
         wb2.close()
+
+
+def test_filtered_counts_include_unbound_routes_and_sort_before_paging(flight_database_factory):
+    from flight.match_results import FlightMatchResultRecord
+
+    graph, _ = _persisted_od_graph()
+    store = flight_database_factory([])
+    repo = RouteLibraryRepository(store.postgres)
+    path = Path(graph, [("1", "2", 0), ("2", "3", 1)])
+    entries = [
+        RouteEntry.from_path(graph, path, movement="departure", stand_ref=stand, runway_ref=rw)
+        for stand, rw in [("009", "01"), ("009", "19"), ("010", "19")]
+    ]
+    gid = entries[0].graph_id
+    store.match_results.upsert_many([
+        FlightMatchResultRecord(graph_id=gid, movement="departure", flight_id=fid, status="success")
+        for fid in ("A", "B", "C")
+    ])
+    repo.upsert_routes(entries, flight_matches=[
+        RouteFlightMatch(route_id=entries[index].route_id, movement="departure", flight_id=fid)
+        for fid, index in [("A", 1), ("B", 2), ("C", 2)]
+    ])
+    for direction, offset, expected in [("desc", 0, 1), ("desc", 1, 0), ("asc", 0, 0)]:
+        page = repo.query_metadata_page(
+            graph_id=gid, stand_refs=["009"], sort_by="flight_count", sort_dir=direction,
+            limit=1, offset=offset,
+        )
+        assert page["total"] == 2
+        assert page["status_counts"]["candidate"] == 3
+        assert page["items"][0]["flight_count"] == expected
+        assert page["items"][0]["route_id"] == entries[expected].route_id
 
 
 def test_route_filters_support_plural_page_queries_and_singular_find_by_od():

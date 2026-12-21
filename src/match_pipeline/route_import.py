@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from airport_surface import AirportGraph, graph_id
-from flight.match_results import (
-    FlightMatchResultRecord,
-    FlightMatchResultRepository,
-)
+from flight.match_results import FlightMatchResultRepository
 from path_map import Path as MatchedPath
 from route_library import (
     MatchedRouteItem,
@@ -63,58 +60,44 @@ def import_routes_from_match_results(
     behave identically across both entry points.
     """
     identity = graph_identity or graph_id(airport_graph)
-    if flight_keys is None:
-        records: list[FlightMatchResultRecord] = match_results.list_for_graph(identity)
-    else:
-        unique_keys = list(dict.fromkeys(flight_keys))
-        records = (
-            list(match_results.get_by_keys(identity, unique_keys).values())
-            if unique_keys
-            else []
-        )
+    total_match_rows = 0
 
-    if replace_candidates and not records:
-        raise EmptyMatchResultsError(
-            f"No match results found in public.flight_match_results for graph "
-            f"{identity}. Run `adsb match batch` first."
-        )
-
-    resolved_cache: dict[str, MatchedPath] = {}
-    matched_items: list[MatchedRouteItem] = []
-
-    for record in records:
-        if record.status != "success" or not record.edges_json:
-            continue
-        # Standard matches can also finish at the trajectory stage.
-        if record.config.get("trajectory_only"):
-            continue
-        matched_path = resolved_cache.get(record.edges_json)
-        if matched_path is None:
-            edges = deserialize_edges(record.edges_json)
-            if not edges:
+    def matched_items() -> Iterator[MatchedRouteItem]:
+        nonlocal total_match_rows
+        resolved_cache: dict[str, MatchedPath] = {}
+        for total_match_rows, record in match_results.iter_route_import(identity, flight_keys):
+            if record is None:
+                if replace_candidates and not total_match_rows:
+                    raise EmptyMatchResultsError(
+                        f"No match results found in public.flight_match_results for graph "
+                        f"{identity}. Run `adsb match batch` first."
+                    )
                 continue
-            matched_path = MatchedPath(airport_graph, edges, validate=False)
-            resolved_cache[record.edges_json] = matched_path
-        matched_items.append(
-            MatchedRouteItem(
+            matched_path = resolved_cache.get(record.edges_json)
+            if matched_path is None:
+                edges = deserialize_edges(record.edges_json)
+                if not edges:
+                    continue
+                matched_path = MatchedPath(airport_graph, edges, validate=False)
+                resolved_cache[record.edges_json] = matched_path
+            yield MatchedRouteItem(
                 flight_id=record.flight_id,
                 movement=record.movement,
                 stand_ref=record.stand_ref,
                 runway_ref=record.runway_ref,
                 path=matched_path,
             )
-        )
 
     result = import_matched_paths(
         airport_graph,
         identity,
-        matched_items,
+        matched_items(),
         route_repository,
         replace_candidates=replace_candidates,
     )
     return RouteImportOutcome(
         graph_id=result.graph_id,
-        total_match_rows=len(records),
+        total_match_rows=total_match_rows,
         evaluated_flights=result.evaluated_flights,
         unique_routes=result.unique_routes,
         deleted_candidates=result.deleted_candidates,

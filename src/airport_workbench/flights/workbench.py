@@ -30,6 +30,7 @@ from flight.database import (
     database_flight_key,
     flight_source_name,
     parse_flight_key,
+    split_flight_keys,
 )
 from flight.match_results import FlightMatchResultRepository
 from flight.models import FlightSummary
@@ -200,12 +201,12 @@ class FlightWorkbench:
             self.airport_graph,
             self.flight_database,
             graph_id=self.match_tasks.graph_id,
-            resolve_items=self._resolve_items_batch,
+            resolve_items=self._validate_keys,
         )
         self.issues_service = MatchIssueService(
             self.flight_database,
             graph_id=self.match_tasks.graph_id,
-            resolve_items=self._resolve_items_batch,
+            resolve_items=self._validate_keys,
         )
 
     def _summary_to_item(self, key: str, summary: FlightSummary) -> FlightCatalogItem:
@@ -283,6 +284,9 @@ class FlightWorkbench:
                     )
             except self.flight_database.database_error as error:
                 raise RuntimeError("观测点更新事务失败") from error
+            # Relocation changes only rank, never the time bounds or point count.
+            if anchor_id is not None:
+                return
             stats = self.flight_database.catalogue.dataset_stats(
                 display_timezone=self.display_timezone
             )
@@ -297,11 +301,11 @@ class FlightWorkbench:
         deduped = list(dict.fromkeys(flight_keys))
         if not deduped:
             raise ValueError("flight_keys 不能为空")
-        resolved = self._resolve_items_batch(deduped)
+        resolved = self._validate_keys(deduped)
         missing = [key for key in deduped if key not in resolved]
         if missing:
             raise KeyError(f"未知 flight_key: {missing[0]}")
-        pairs = [(resolved[key].movement_type, resolved[key].flight_id) for key in deduped]
+        pairs = list(zip(*split_flight_keys(deduped), strict=True))
         return deduped, pairs
 
     def _assert_not_actively_matching(self, keys: Sequence[str], field_label: str) -> None:
@@ -420,12 +424,14 @@ class FlightWorkbench:
             raise ValueError("page must be >= 1 and page_size must be between 1 and 100")
         criteria = self._flight_query(filters)
         start = (page - 1) * page_size
+        stored_options: dict[str, list[str]] = {}
         page_rows, total, issue_count = self.flight_database.catalogue.query_catalogue_page(
             criteria, result_graph_id=self.match_tasks.graph_id,
             sort_by=sort_by,
             sort_dir=sort_dir,
             offset=start,
             limit=page_size,
+            options_out=stored_options,
         )
         total_pages = ceil(total / page_size) if total else 0
         if total_pages and page > total_pages:
@@ -434,7 +440,6 @@ class FlightWorkbench:
             raise CataloguePageOutOfRange(page, 0)
 
         rows = self._catalogue_rows(page_rows)
-        stored_options = self.flight_database.catalogue.filter_options()
         stand_options = stored_options["stand_options"]
         runway_options = stored_options["runway_options"]
 
@@ -501,22 +506,15 @@ class FlightWorkbench:
         *,
         all_fields: bool = False,
     ) -> dict[str, Any]:
-        page_rows, _, _ = self.flight_database.catalogue.query_catalogue_page(
-            FlightQuery(include_keys=(flight_key,)),
-            result_graph_id=self.match_tasks.graph_id, limit=1,
+        result = self.flight_database.detail(
+            flight_key, result_graph_id=self.match_tasks.graph_id, raw=all_fields
         )
-        if not page_rows:
+        if result is None:
             raise KeyError(f"未知 flight_key: {flight_key}")
-        item = page_rows[0].summary
-        summary = self._catalogue_rows(page_rows)[0]
+        entry, detail = result
+        summary = self._catalogue_rows([entry])[0]
         match_public = summary.pop("match")
-        columns, fields, inconsistent, records, observation_total = (
-            self.flight_database.observations.detail(
-                item.movement,
-                item.flight_id,
-                raw=all_fields,
-            )
-        )
+        columns, fields, inconsistent, records, observation_total = detail
         fields = {name: to_json_value(value) for name, value in fields.items()}
         inconsistent = to_json_value(inconsistent)
         default_names = [col for col in self._DEFAULT_OBSERVATION_COLUMNS if col in columns]

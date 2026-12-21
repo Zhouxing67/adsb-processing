@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Container, Sequence
 from typing import Any
 
-from flight.database import FlightDatabase, database_flight_key
+from flight.database import FlightDatabase, database_flight_key, split_flight_keys
 from flight.match_issues import MatchIssueRepository
 
 logger = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ class MatchIssueService:
         flight_database: FlightDatabase,
         *,
         graph_id: str,
-        resolve_items: Callable[[Sequence[str]], dict[str, Any]],
+        resolve_items: Callable[[Sequence[str]], Container[str]],
     ) -> None:
         self.flight_database = flight_database
         self.graph_id = graph_id
@@ -37,8 +37,15 @@ class MatchIssueService:
         }
 
     def list_issue_keys(self) -> dict[str, Any]:
-        keys = sorted(self.issue_map())
+        keys = self.flight_database.issues.catalogue_keys()
         return {"flight_keys": keys, "count": len(keys)}
+
+    def _validated_pairs(self, keys: Sequence[str]) -> list[tuple[str, str]]:
+        resolved = self._resolve_items(keys)
+        for key in keys:
+            if key not in resolved:
+                raise KeyError(f"未知 flight_key: {key}")
+        return list(zip(*split_flight_keys(keys), strict=True))
 
     def add_issues(
         self,
@@ -49,29 +56,27 @@ class MatchIssueService:
         keys = list(dict.fromkeys(flight_keys))
         if not keys:
             raise ValueError("至少选择一条航班")
-        resolved = self._resolve_items(keys)
-        for key in keys:
-            if key not in resolved:
-                raise KeyError(f"未知 flight_key: {key}")
+        pairs = self._validated_pairs(keys)
         default_reasons: dict[str, str | None] = {}
         if reason is None:
-            stored = self.flight_database.match_results.get_by_keys(self.graph_id, keys)
-            default_reasons = {key: record.reason for key, record in stored.items()}
+            default_reasons = self.flight_database.match_results.reasons_by_keys(
+                self.graph_id, keys
+            )
 
         records = [
             (
-                resolved[key].movement_type,
-                resolved[key].flight_id,
+                movement,
+                flight_id,
                 reason if reason is not None else default_reasons.get(key),
                 self.graph_id,
             )
-            for key in keys
+            for key, (movement, flight_id) in zip(keys, pairs, strict=True)
         ]
         try:
             with self.flight_database.postgres.transaction() as transaction:
                 issues = MatchIssueRepository(transaction)
                 inserted, existing = issues.add(records)
-                issue_keys = sorted(self._issue_map(issues))
+                issue_keys = issues.catalogue_keys()
         except self.flight_database.database_error as error:
             logger.exception("Failed to archive %d match issues", len(records))
             raise RuntimeError("异常航班归档失败") from error
@@ -86,16 +91,12 @@ class MatchIssueService:
         keys = list(dict.fromkeys(flight_keys))
         if not keys:
             raise ValueError("至少选择一条航班")
-        resolved = self._resolve_items(keys)
-        for key in keys:
-            if key not in resolved:
-                raise KeyError(f"未知 flight_key: {key}")
-        pairs = [(resolved[key].movement_type, resolved[key].flight_id) for key in keys]
+        pairs = self._validated_pairs(keys)
         try:
             with self.flight_database.postgres.transaction() as transaction:
                 issues = MatchIssueRepository(transaction)
                 deleted = issues.remove(pairs)
-                issue_keys = sorted(self._issue_map(issues))
+                issue_keys = issues.catalogue_keys()
         except self.flight_database.database_error as error:
             logger.exception("Failed to remove %d match issues", len(pairs))
             raise RuntimeError("异常航班移出失败") from error

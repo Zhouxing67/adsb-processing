@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import (
     ColumnElement,
     Date,
+    Select,
     Text,
     and_,
     any_,
@@ -19,16 +20,18 @@ from sqlalchemy import (
     false,
     func,
     literal,
+    literal_column,
     not_,
     or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import Session, aliased
 
 from db import PostgresConnection
+from db.snapshot import SnapshotCache, snapshot_marker
 
-from .keys import split_flight_keys
+from .keys import parse_flight_key, split_flight_keys
 from .match_results import FlightMatchSummary
 from .models import FlightSummary
 from .tables import (
@@ -40,8 +43,19 @@ from .tables import (
 
 BEIJING = "Asia/Shanghai"
 
+
+def _normalized_od(column: Any) -> ColumnElement[str | None]:
+    # Keep the empty literal constant so prepared plans match the expression indexes.
+    return func.nullif(func.btrim(column), literal_column("''"))
+
+
+def _od_membership(column: ColumnElement[str | None], values: Sequence[str]) -> ColumnElement[bool]:
+    matches = column == any_(cast(list(values), ARRAY(Text)))
+    return or_(matches, column.is_(None)) if "" in values else matches
+
+
 def _effective_runway_expr(row: Any = FlightRow) -> ColumnElement[str | None]:
-    return func.nullif(func.btrim(row.runway), "")
+    return _normalized_od(row.runway)
 
 
 def _effective_flight_number_expr(row: Any = FlightRow) -> ColumnElement[str | None]:
@@ -49,7 +63,7 @@ def _effective_flight_number_expr(row: Any = FlightRow) -> ColumnElement[str | N
 
 
 def _effective_stand_expr(row: Any = FlightRow) -> ColumnElement[str | None]:
-    return func.nullif(func.btrim(row.stand), "")
+    return _normalized_od(row.stand)
 
 
 def _key_membership_clause(
@@ -303,7 +317,7 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
         clauses.append(
             and_(
                 ~FlightRow.conflict_fields.has_key("stand"),
-                func.coalesce(stand, "") == any_(cast(list(criteria.stands), ARRAY(Text))),
+                _od_membership(stand, criteria.stands),
             )
         )
 
@@ -329,8 +343,7 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
         clauses.append(
             and_(
                 ~FlightRow.conflict_fields.has_key("runway"),
-                func.coalesce(_effective_runway_expr(), "")
-                == any_(cast(list(criteria.runways), ARRAY(Text))),
+                _od_membership(_effective_runway_expr(), criteria.runways),
             )
         )
 
@@ -359,8 +372,10 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
         clauses.append(exists(route_match))
 
     if criteria.od_field:
-        column = FlightRow.stand if criteria.od_field == "stand" else _effective_runway_expr()
-        clauses.append(func.nullif(func.trim(column), "").is_(None))
+        column = (
+            _effective_stand_expr() if criteria.od_field == "stand" else _effective_runway_expr()
+        )
+        clauses.append(column.is_(None))
 
     if criteria.issues_only:
         clauses.append(
@@ -428,9 +443,58 @@ def _match_summary(row: Any) -> FlightMatchSummary:
     )
 
 
+def _with_catalogue_state(stmt: Select, fl: Any, result_graph_id: str) -> Select:
+    return (
+        stmt.add_columns(
+            MatchIssueRow.flight_id.is_not(None).label("is_issue"),
+            MatchIssueRow.reason.label("issue_reason"),
+            FlightMatchResultRow.graph_id.label("mr_graph_id"),
+            FlightMatchResultRow.status.label("mr_status"),
+            FlightMatchResultRow.diagnostics.label("mr_diagnostics"),
+            FlightMatchResultRow.failure_type.label("mr_failure_type"),
+            FlightMatchResultRow.error_kind.label("mr_error_kind"),
+            FlightMatchResultRow.reason.label("mr_reason"),
+            FlightMatchResultRow.elapsed_seconds.label("mr_elapsed_seconds"),
+            FlightMatchResultRow.config_json.label("mr_config_json"),
+            FlightMatchResultRow.updated_at.label("mr_updated_at"),
+            and_(
+                FlightMatchResultRow.edges_json.is_not(None),
+                func.btrim(FlightMatchResultRow.edges_json, " []\t\n\r") != "",
+            ).label("mr_has_edges"),
+        )
+        .outerjoin(
+            MatchIssueRow,
+            and_(
+                MatchIssueRow.movement == fl.movement,
+                MatchIssueRow.flight_id == fl.flight_id,
+            ),
+        )
+        .outerjoin(
+            FlightMatchResultRow,
+            and_(
+                FlightMatchResultRow.is_standard(),
+                FlightMatchResultRow.graph_id == result_graph_id,
+                FlightMatchResultRow.movement == fl.movement,
+                FlightMatchResultRow.flight_id == fl.flight_id,
+            ),
+        )
+    )
+
+
+def _catalogue_item(row: Any, summary: FlightSummary) -> CataloguePageRow:
+    return CataloguePageRow(
+        flight_key=f"{summary.movement}:{summary.flight_id}",
+        summary=summary,
+        is_issue=bool(row["is_issue"]),
+        issue_reason=str(row["issue_reason"]) if row["issue_reason"] is not None else None,
+        match=_match_summary(row),
+    )
+
+
 class FlightCatalogueRepository:
     def __init__(self, database: PostgresConnection) -> None:
         self._database = database
+        self._options = SnapshotCache[dict[str, list[str]]]()
 
     def dataset_stats(self, *, display_timezone: str = BEIJING) -> dict[str, Any]:
         """Compute dataset bounds in PostgreSQL."""
@@ -460,24 +524,22 @@ class FlightCatalogueRepository:
         }
 
     def filter_options(self) -> dict[str, list[str]]:
-        """Read current stand and runway options directly from PostgreSQL."""
-        valid_time = (FlightRow.start_time.is_not(None), FlightRow.end_time.is_not(None))
-        runway = _effective_runway_expr().label("runway")
         with self._database.session() as session:
-            stands = session.scalars(
-                select(FlightRow.stand).distinct()
-                .where(*valid_time, FlightRow.stand.is_not(None))
-                .order_by(FlightRow.stand)
-            ).all()
-            runways = session.scalars(
-                select(runway).distinct()
-                .where(*valid_time, _effective_runway_expr().is_not(None))
-                .order_by(runway)
-            ).all()
-        return {
-            "stand_options": [str(value) for value in stands],
-            "runway_options": [str(value) for value in runways],
-        }
+            return self._options.read(
+                session.scalar(select(snapshot_marker())), lambda: self._load_options(session)
+            )
+
+    @staticmethod
+    def _load_options(session: Session) -> dict[str, list[str]]:
+        valid_time = (FlightRow.start_time.is_not(None), FlightRow.end_time.is_not(None))
+        runway = _effective_runway_expr()
+        stands = select(FlightRow.stand).distinct().where(*valid_time, FlightRow.stand.is_not(None))
+        runways = select(runway).distinct().where(*valid_time, runway.is_not(None))
+        row = session.execute(select(
+            func.array(stands.order_by(FlightRow.stand).scalar_subquery()),
+            func.array(runways.order_by(runway).scalar_subquery()),
+        )).one()
+        return {"stand_options": list(row[0]), "runway_options": list(row[1])}
 
     def get_by_keys(self, flight_keys: Sequence[str]) -> dict[str, FlightSummary]:
         """Resolve flight summaries by flight_key via UNIQUE (movement, flight_id)."""
@@ -503,6 +565,26 @@ class FlightCatalogueRepository:
             ).all()
         return {f"{row.movement}:{row.flight_id}": _row_to_summary(row) for row in rows}
 
+    def detail_row(
+        self, flight_key: str, result_graph_id: str
+    ) -> tuple[CataloguePageRow, FlightRow] | None:
+        identity = parse_flight_key(flight_key)
+        if identity is None:
+            return None
+        stmt = _with_catalogue_state(select(FlightRow), FlightRow, result_graph_id).where(
+            FlightRow.movement == identity[0],
+            FlightRow.flight_id == identity[1],
+            FlightRow.start_time.is_not(None),
+            FlightRow.end_time.is_not(None),
+            FlightRow.point_count >= 0,
+        )
+        with self._database.session() as session:
+            row = session.execute(stmt).mappings().one_or_none()
+            if row is None:
+                return None
+            flight = row[FlightRow]
+            return _catalogue_item(row, _row_to_summary(flight)), flight
+
     def query_catalogue_page(
         self,
         criteria: FlightQuery = FlightQuery(),
@@ -512,14 +594,11 @@ class FlightCatalogueRepository:
         sort_dir: str | None = None,
         offset: int = 0,
         limit: int = 20,
+        options_out: dict[str, list[str]] | None = None,
     ) -> tuple[list[CataloguePageRow], int, int]:
-        """Fetch paginated flights, counts, issues, and match summaries in 2 SQL statements."""
+        """Read page and counts, optionally sharing their snapshot with catalogue options."""
         order_by = _flight_order_by(sort_by, sort_dir)
         with self._database.session() as session:
-            if criteria.include_keys == ():
-                issue_count = int(session.scalar(_issue_count_stmt()) or 0)
-                return [], 0, issue_count
-
             clauses = _build_filter_clauses(criteria)
             counts_row = session.execute(
                 select(
@@ -529,8 +608,13 @@ class FlightCatalogueRepository:
                     .scalar_subquery()
                     .label("total_count"),
                     _issue_count_stmt().scalar_subquery().label("issue_count"),
+                    snapshot_marker().label("snapshot"),
                 )
             ).one()
+            if options_out is not None:
+                options_out.update(
+                    self._options.read(counts_row.snapshot, lambda: self._load_options(session))
+                )
             total = int(counts_row.total_count or 0)
             issue_count = int(counts_row.issue_count or 0)
             if total == 0 or offset >= total:
@@ -558,70 +642,17 @@ class FlightCatalogueRepository:
             page_order = _flight_order_by(sort_by, sort_dir, aliased(FlightRow, page_cte))
             page_rows = (
                 session.execute(
-                    select(
-                        fl.movement,
-                        fl.flight_id,
-                        fl.number,
-                        fl.start_time,
-                        fl.end_time,
-                        fl.point_count,
-                        fl.effective_point_count,
-                        fl.stand,
-                        fl.runway,
-                        MatchIssueRow.flight_id.is_not(None).label("is_issue"),
-                        MatchIssueRow.reason.label("issue_reason"),
-                        FlightMatchResultRow.graph_id.label("mr_graph_id"),
-                        FlightMatchResultRow.status.label("mr_status"),
-                        FlightMatchResultRow.diagnostics.label("mr_diagnostics"),
-                        FlightMatchResultRow.failure_type.label("mr_failure_type"),
-                        FlightMatchResultRow.error_kind.label("mr_error_kind"),
-                        FlightMatchResultRow.reason.label("mr_reason"),
-                        FlightMatchResultRow.elapsed_seconds.label("mr_elapsed_seconds"),
-                        FlightMatchResultRow.config_json.label("mr_config_json"),
-                        FlightMatchResultRow.updated_at.label("mr_updated_at"),
-                        and_(
-                            FlightMatchResultRow.edges_json.is_not(None),
-                            func.btrim(FlightMatchResultRow.edges_json, " []\t\n\r") != "",
-                        ).label("mr_has_edges"),
-                    )
-                    .select_from(page_cte)
-                    .outerjoin(
-                        MatchIssueRow,
-                        and_(
-                            MatchIssueRow.movement == fl.movement,
-                            MatchIssueRow.flight_id == fl.flight_id,
-                        ),
-                    )
-                    .outerjoin(
-                        FlightMatchResultRow,
-                        and_(
-                            FlightMatchResultRow.is_standard(),
-                            FlightMatchResultRow.graph_id == result_graph_id,
-                            FlightMatchResultRow.movement == fl.movement,
-                            FlightMatchResultRow.flight_id == fl.flight_id,
-                        ),
-                    )
-                    .order_by(*page_order)
+                    _with_catalogue_state(
+                        select(page_cte),
+                        fl,
+                        result_graph_id,
+                    ).order_by(*page_order)
                 )
                 .mappings()
                 .all()
             )
 
-        items: list[CataloguePageRow] = []
-        for row in page_rows:
-            summary = _mapping_to_summary(row)
-            flight_key = f"{summary.movement}:{summary.flight_id}"
-            items.append(
-                CataloguePageRow(
-                    flight_key=flight_key,
-                    summary=summary,
-                    is_issue=bool(row["is_issue"]),
-                    issue_reason=(
-                        str(row["issue_reason"]) if row["issue_reason"] is not None else None
-                    ),
-                    match=_match_summary(row),
-                )
-            )
+        items = [_catalogue_item(row, _mapping_to_summary(row)) for row in page_rows]
         return items, total, issue_count
 
     def query_flight_keys(

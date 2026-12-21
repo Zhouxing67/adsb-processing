@@ -11,11 +11,11 @@ from sqlalchemy import (
     ColumnElement,
     Integer,
     Text,
-    and_,
     any_,
     cast,
     delete,
     func,
+    literal,
     or_,
     select,
     text,
@@ -27,6 +27,7 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session, aliased
 
 from db import ConnectionProvider
+from db.snapshot import SnapshotCache, snapshot_marker
 
 from .anomalies import RouteAnomalyReport
 from .models import (
@@ -87,7 +88,9 @@ def _route_order_by(
     return (primary, *default_order)
 
 
-def _flight_count_subquery(*, graph_id: str | None = None) -> Any:
+def _flight_count_subquery(
+    clauses: Sequence[ColumnElement[bool]], *, graph_id: str | None = None
+) -> Any:
     stmt = (
         select(
             _MR.route_id.label("route_id"),
@@ -98,6 +101,11 @@ def _flight_count_subquery(*, graph_id: str | None = None) -> Any:
     )
     if graph_id is not None:
         stmt = stmt.where(_MR.graph_id == graph_id)
+    # Unfiltered pages already cover the graph. For narrower searches, let
+    # PostgreSQL choose between indexed lookups and a hash join on candidate IDs.
+    if clauses and (graph_id is None or len(clauses) > 1):
+        candidates = select(RouteLibraryRow.route_id).where(*clauses)
+        stmt = stmt.where(_MR.route_id.in_(candidates))
     return stmt.subquery()
 
 
@@ -212,6 +220,7 @@ class RouteLibraryRepository:
 
     def __init__(self, database: ConnectionProvider) -> None:
         self._database = database
+        self._metadata = SnapshotCache[dict[str, Any]]()
 
     def count_graph(self, graph_id: str) -> int:
         """Count all routes belonging to one graph, regardless of review status."""
@@ -430,7 +439,7 @@ class RouteLibraryRepository:
             clauses.append(RouteLibraryRow.stand_ref == normalize_stand_ref(stand_ref))
         if runway_ref is not None:
             clauses.append(RouteLibraryRow.runway_ref == normalize_runway_ref(runway_ref))
-        fc = _flight_count_subquery()
+        fc = _flight_count_subquery(clauses)
         flight_count_expr = func.coalesce(fc.c.flight_count, 0)
         stmt = (
             select(RouteLibraryRow, flight_count_expr.label("flight_count"))
@@ -464,14 +473,7 @@ class RouteLibraryRepository:
         offset: int = 0,
         limit: int = 20,
     ) -> dict[str, Any]:
-        """Filter, paginate, and summarize route metadata in 4 SQL statements without edges_json."""
-        fc = _flight_count_subquery(graph_id=graph_id) if sort_by == "flight_count" else None
-        flight_count_expr = func.coalesce(fc.c.flight_count, 0) if fc is not None else None
-        order_by = _route_order_by(sort_by, sort_dir, flight_count_expr=flight_count_expr)
-
-        scope_clauses: list[ColumnElement[bool]] = (
-            [RouteLibraryRow.graph_id == graph_id] if graph_id is not None else []
-        )
+        """Page summaries and reuse graph-wide options while visibility is unchanged."""
         filter_clauses = _build_route_clauses(
             graph_id=graph_id,
             movement=movement,
@@ -483,64 +485,25 @@ class RouteLibraryRepository:
             query=query,
         )
 
+        fc = (
+            _flight_count_subquery(filter_clauses or [], graph_id=graph_id)
+            if sort_by == "flight_count" else None
+        )
+        flight_count_expr = func.coalesce(fc.c.flight_count, 0) if fc is not None else None
+        order_by = _route_order_by(sort_by, sort_dir, flight_count_expr=flight_count_expr)
         with self._database.session() as session:
-            opt_row = session.execute(
-                select(
-                    func.array_agg(
-                        aggregate_order_by(
-                            RouteLibraryRow.stand_ref.distinct(),
-                            RouteLibraryRow.stand_ref,
-                        )
-                    ),
-                    func.array_agg(
-                        aggregate_order_by(
-                            RouteLibraryRow.runway_ref.distinct(),
-                            RouteLibraryRow.runway_ref,
-                        )
-                    ),
-                    func.array_agg(
-                        aggregate_order_by(
-                            RouteLibraryRow.runway_interface_node.distinct(),
-                            RouteLibraryRow.runway_interface_node,
-                        )
-                    ).filter(
-                        and_(
-                            RouteLibraryRow.runway_interface_node.is_not(None),
-                            RouteLibraryRow.runway_interface_node != "",
-                        )
-                    ),
-                )
-                .select_from(RouteLibraryRow)
-                .where(*scope_clauses)
-            ).one()
-            stand_options = [str(v) for v in (opt_row[0] or ())]
-            runway_options = [str(v) for v in (opt_row[1] or ())]
-            runway_interface_options = [str(v) for v in (opt_row[2] or ())]
-
-            status_counts = {member.value: 0 for member in RouteStatus}
-            for st_val, cnt in session.execute(
-                select(RouteLibraryRow.status, func.count())
-                .where(*scope_clauses)
-                .group_by(RouteLibraryRow.status)
-            ).all():
-                status_counts[str(st_val)] = int(cnt)
-
-            if filter_clauses is None:
-                return {
-                    "items": [],
-                    "total": 0,
-                    "stand_options": stand_options,
-                    "runway_options": runway_options,
-                    "runway_interface_options": runway_interface_options,
-                    "status_counts": status_counts,
-                }
-
-            total = int(
-                session.scalar(
-                    select(func.count()).select_from(RouteLibraryRow).where(*filter_clauses)
-                )
-                or 0
+            count = (
+                select(func.count()).select_from(RouteLibraryRow)
+                .where(*filter_clauses).scalar_subquery()
+                if filter_clauses is not None else literal(0)
             )
+            total, snapshot = session.execute(select(count, snapshot_marker())).one()
+            metadata = self._metadata.read(
+                snapshot, lambda: self._load_metadata(session, graph_id), scope=graph_id
+            )
+            if filter_clauses is None:
+                return {"items": [], "total": 0, **metadata}
+
             if total == 0 or offset >= total:
                 items: list[dict[str, Any]] = []
             elif sort_by == "flight_count" and fc is not None and flight_count_expr is not None:
@@ -609,13 +572,31 @@ class RouteLibraryRepository:
                 )
                 items = [_summary_mapping_to_dict(row) for row in page_rows]
 
+        return {"items": items, "total": total, **metadata}
+
+    @staticmethod
+    def _load_metadata(session: Session, graph_id: str | None) -> dict[str, Any]:
+        route = RouteLibraryRow
+        node = route.runway_interface_node
+        stmt = select(
+            func.array_agg(aggregate_order_by(route.stand_ref.distinct(), route.stand_ref)),
+            func.array_agg(aggregate_order_by(route.runway_ref.distinct(), route.runway_ref)),
+            func.array_agg(aggregate_order_by(node.distinct(), node)).filter(
+                node.is_not(None), node != ""
+            ),
+            *(
+                func.count().filter(route.status == status.value).label(status.value)
+                for status in RouteStatus
+            ),
+        )
+        if graph_id is not None:
+            stmt = stmt.where(route.graph_id == graph_id)
+        row = session.execute(stmt).one()
         return {
-            "items": items,
-            "total": total,
-            "stand_options": stand_options,
-            "runway_options": runway_options,
-            "runway_interface_options": runway_interface_options,
-            "status_counts": status_counts,
+            "stand_options": list(row[0] or ()),
+            "runway_options": list(row[1] or ()),
+            "runway_interface_options": list(row[2] or ()),
+            "status_counts": {status.value: row._mapping[status.value] for status in RouteStatus},
         }
 
     def query_route_ids(

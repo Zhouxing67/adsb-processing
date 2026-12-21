@@ -336,8 +336,8 @@ def test_routes_import_exits_without_wiping_candidates_when_no_match_results(
     graph_file = tmp_path / "graph.json"
 
     class EmptyMatchResults:
-        def list_for_graph(self, _gid: str) -> list[Any]:
-            return []
+        def iter_route_import(self, _gid: str, flight_keys):
+            yield 0, None
 
     class FakeRouteRepo:
         def replace_candidates(self, *_args, **_kwargs):

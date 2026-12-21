@@ -863,14 +863,25 @@ def test_add_observation_rk_migration_groups_same_coords_and_ignores_deleted() -
                 (pk, pk, pk, pk, pk),
             )
 
+            # Send VACUUM separately, as psql does. A multi-statement execute wraps it
+            # in an implicit transaction even on an autocommit connection.
+            migration, vacuum = migration_sql.rsplit("VACUUM ANALYZE", 1)
+
+            def migrate() -> None:
+                cur.execute(migration)
+                cur.execute("VACUUM ANALYZE" + vacuum)
+
             # First run backfills rk; manual rk edits afterwards must survive a re-run.
-            cur.execute(migration_sql)
+            migrate()
             cur.execute(
                 "UPDATE public.adsb_observations SET rk = -1024 "
                 "WHERE flight_pk = %s AND longitude = 116.51 AND NOT deleted",
                 (pk,),
             )
-            cur.execute(migration_sql)
+            migrate()
+            assert cur.execute(
+                "SELECT to_regclass('public.idx_adsb_observations_raw_flight_ts') IS NOT NULL"
+            ).fetchone() == (True,)
 
             rows = cur.execute(
                 """

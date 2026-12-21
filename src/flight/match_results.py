@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -20,6 +20,7 @@ from sqlalchemy import (
     delete,
     func,
     select,
+    true,
     tuple_,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -127,6 +128,15 @@ def _results_for_keys(
         .join(keys, and_(result.movement == keys.c.movement, result.flight_id == keys.c.flight_id))
         .where(result.graph_id == graph_id)
     )
+
+
+@dataclass(frozen=True, slots=True)
+class RouteImportRow:
+    movement: str
+    flight_id: str
+    stand_ref: str | None
+    runway_ref: str | None
+    edges_json: str
 
 
 class FlightMatchResultRepository:
@@ -264,6 +274,47 @@ class FlightMatchResultRepository:
                 session.execute(upsert_stmt)
         return len(deduped)
 
+    def iter_route_import(
+        self, graph_id: str, flight_keys: Sequence[str] | None = None
+    ) -> Iterator[tuple[int, RouteImportRow | None]]:
+        """Stream eligible paths with the unfiltered count from the same snapshot.
+
+        A single (total, None) row distinguishes no matches from all-ineligible matches.
+        """
+        mr = FlightMatchResultRow
+        scope = (
+            select(mr).where(mr.graph_id == graph_id)
+            if flight_keys is None else _results_for_keys(graph_id, flight_keys)
+        )
+        if scope is None:
+            yield 0, None
+            return
+        counts = scope.with_only_columns(func.count(mr.flight_id).label("total")).subquery()
+        eligible = (
+            scope.with_only_columns(
+                mr.movement, mr.flight_id, mr.stand_ref, mr.runway_ref, mr.edges_json
+            )
+            .where(
+                mr.status == "success",
+                mr.edges_json.is_not(None),
+                mr.edges_json != "",
+                mr.is_standard(),
+            )
+            .order_by(mr.movement, mr.flight_id)
+            .subquery()
+        )
+        stmt = (
+            select(counts.c.total, eligible)
+            .select_from(counts.outerjoin(eligible, true()))
+            .execution_options(yield_per=1000)
+        )
+        with self._database.session() as session:
+            for total, movement, fid, stand, runway, edges in session.execute(stmt):
+                yield total, (
+                    RouteImportRow(movement, fid, stand, runway, edges)
+                    if edges is not None else None
+                )
+
     def list_for_graph(
         self,
         graph_id: str,
@@ -293,6 +344,20 @@ class FlightMatchResultRepository:
         return {
             database_flight_key(row.movement, row.flight_id): _row_to_record(row) for row in rows
         }
+
+    def reasons_by_keys(
+        self, graph_id: str, flight_keys: Sequence[str]
+    ) -> dict[str, str | None]:
+        query = _results_for_keys(graph_id, flight_keys)
+        if query is None:
+            return {}
+        mr = FlightMatchResultRow
+        stmt = query.with_only_columns(mr.movement, mr.flight_id, mr.reason)
+        with self._database.session() as session:
+            return {
+                database_flight_key(movement, fid): reason
+                for movement, fid, reason in session.execute(stmt)
+            }
 
     def current_success_keys(
         self,
