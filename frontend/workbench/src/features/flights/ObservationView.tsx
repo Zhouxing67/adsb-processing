@@ -13,7 +13,7 @@ import { observationGroupKey } from '@/domain/observations';
 import { formatFlightLabel } from '@/domain/features';
 import { MATCH_CONFLICT_LABELS, MATCH_FALLBACK_LABELS, MATCH_STAGE_LABELS } from '@/domain/palette';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { FilterRow, FloatingToolbar, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
+import { FilterRow, FloatingToolbar, SegmentedFilter, SegmentedFilterItem, ToolbarSeparator } from '@/components/ui/control-layout';
 import { DetailViewHeader } from '@/features/shared/TableSubview';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
@@ -135,8 +135,10 @@ export function ObservationView({ flightKey, onClose, backLabel, mapAnchor }: Ob
     }, !editor.pending),
   ], { scope: 'observations' });
   const editable = !raw && !disabled && !!editor.selected;
+  const remove = (id: string) => { editor.remove(id); focusTable(); };
+  const removeSelected = () => { if (editor.selected) remove(editor.selected); };
   useHotkeys([
-    shortcut('remove', () => { if (editor.selected) editor.remove(editor.selected); focusTable(); }, editable),
+    shortcut('remove', removeSelected, editable),
     shortcut('commit', () => { editor.commit(); focusTable(); }, editable && editor.dirty),
   ], { target: tableRef, scope: 'observations' });
 
@@ -208,13 +210,17 @@ export function ObservationView({ flightKey, onClose, backLabel, mapAnchor }: Ob
               onClick={() => { if (!raw) switchView(); }}>全部观测点</SegmentedFilterItem>
           </SegmentedFilter>
           {anchor && target ? createPortal(
-            <FloatingToolbar className="@container static w-48 justify-center" data-shortcut-context="observations">
+            <FloatingToolbar className="@container static w-56 justify-center" data-shortcut-context="observations">
               {target}
               <IconActionButton inline label={shortcutHint('commit', '保存')} disabled={disabled || !editor.dirty} onClick={commit}>
                 <Check />
               </IconActionButton>
               <IconActionButton inline label={shortcutHint('back', '取消')} disabled={editor.pending} onClick={cancel}>
                 <X />
+              </IconActionButton>
+              <ToolbarSeparator />
+              <IconActionButton inline tone="danger" label="删除" disabled={disabled || editor.dirty} onClick={removeSelected}>
+                <Trash />
               </IconActionButton>
             </FloatingToolbar>, anchor,
           ) : target}
@@ -268,7 +274,7 @@ export function ObservationView({ flightKey, onClose, backLabel, mapAnchor }: Ob
                 {!raw && <TableActionCell>
                   <TableActions onClick={event => event.stopPropagation()}>
                     <IconActionButton inline reveal={editor.selected === row.observation_id ? undefined : 'table'} tone="danger" label={shortcutHint('remove', '删除')} disabled={disabled}
-                      onClick={() => { editor.remove(String(row.observation_id)); focusTable(); }}>
+                      onClick={() => remove(String(row.observation_id))}>
                       <Trash className="h-3.5 w-3.5" />
                     </IconActionButton>
                   </TableActions>
