@@ -323,6 +323,93 @@ def test_july_csv_without_registration_runways_or_stands(tmp_path: Path):
         ).fetchone() == ("CA863_20240701035300", None, None, None, None, None)
 
 
+def test_optional_time_field_drives_entire_ingest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+
+    from tests.flight_database_fixture import reset_test_database
+
+    # Reuse a real nullable destination so the extension test needs no schema changes.
+    base = tuple(field for field in ingest.FLIGHT_FIELDS if field.name != "sche_arr")
+    extra = ingest.FlightField("sche_arr", "local_time", source="extra_time", optional=True)
+    monkeypatch.setattr(ingest, "_SQL", ingest._build_sql((*base, extra)))
+    pg_dsn = ingest._normalize_psycopg_dsn(reset_test_database())
+    header = (
+        "fnum,org_name,dst_name,r_type,sche_dep,actual_dep,actual_arr,"
+        "time_,lon,lat,height,speed,vspeed,angle"
+    )
+    expected = datetime(2024, 7, 1, 0, 30, tzinfo=timezone.utc)
+    batches = [
+        ("2024-06", "", "", None, None),
+        ("2024-07", ",extra_time", ", 2024-07-01 08:30:00 ", expected, None),
+        ("2024-08", ",extra_time", ",invalid", expected, None),
+        ("2024-09", ",extra_time", ",2024-07-01 08:31:00", None, "元数据冲突: sche_arr"),
+    ]
+    with duckdb.connect() as con, psycopg.connect(pg_dsn, autocommit=True) as pg:
+        con.execute(
+            "CREATE TEMP TABLE airport_boundary AS SELECT "
+            "116.5 AS min_lon, 116.7 AS max_lon, 40.0 AS min_lat, 40.15 AS max_lat"
+        )
+        for month, column, value, stored, reason in batches:
+            path = tmp_path / f"{month}.csv"
+            path.write_text(
+                f"{header}{column}\n"
+                "CA123,北京首都,上海虹桥,A320,,2024-06-30 23:58:00,,"
+                f"{month}-01 00:01:00,116.60,40.08,35,10,0,180{value}\n",
+                encoding="utf-8",
+            )
+            summary = ingest.build_surface_observations(con, path, spatial_predicate="TRUE")
+            ingest._write_to_postgres(con, pg_dsn, month, path, summary)
+            assert pg.execute(
+                "SELECT sche_arr, conflict_fields, reason FROM public.flights "
+                "LEFT JOIN public.issues USING (movement, flight_id)"
+            ).fetchall() == [(stored, {}, reason)]
+
+
+def test_fourteenth_field_does_not_shadow_flight_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The extra timestamp used to share "actual_local" with the flight ID expression.
+    extra = ingest.FlightField("actual", "local_time", source="extra_time", optional=True)
+    sql = ingest._build_sql((*ingest.FLIGHT_FIELDS, extra))
+    monkeypatch.setattr(ingest, "_SQL", sql)
+    path = tmp_path / "extra.csv"
+    path.write_text(
+        "fnum,org_name,dst_name,r_type,sche_dep,sche_arr,actual_dep,actual_arr,"
+        "time_,lon,lat,height,speed,vspeed,angle,extra_time\n"
+        "CA1,北京首都,上海虹桥,A320,,,2024-07-01 12:00:00,2024-07-01 13:00:00,"
+        "2024-07-01 11:58:00,116.6,40.08,0,10,0,180,2024-07-01 15:00:00\n"
+        "CA2,上海虹桥,北京首都,A320,,,2024-07-01 12:00:00,2024-07-01 13:00:00,"
+        "2024-07-01 13:02:00,116.6,40.08,0,10,0,180,2024-07-01 15:00:00\n",
+        encoding="utf-8",
+    )
+    with duckdb.connect() as con:
+        con.execute(
+            "CREATE TEMP TABLE airport_boundary AS SELECT "
+            "116.5 AS min_lon, 116.7 AS max_lon, 40.0 AS min_lat, 40.15 AS max_lat"
+        )
+        ingest.build_surface_observations(con, path, spatial_predicate="TRUE")
+        rows = con.execute(f"SELECT {sql.staging_columns} FROM surface_obs ORDER BY flight_id")
+        columns = [col[0] for col in rows.description]
+        assert columns[-14:] == [field.name for field in ingest.FLIGHT_FIELDS] + ["actual"]
+        expected = datetime(2024, 7, 1, 7, tzinfo=timezone.utc)
+        assert [(row[columns.index("flight_id")], row[-1]) for row in rows.fetchall()] == [
+            ("CA1_20240701120000", expected),
+            ("CA2_20240701130000", expected),
+        ]
+    assert "actual TIMESTAMPTZ" in sql.create_staging
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["a_num", "flight_id", "stand", "bad-name", "sche_dep_local", "_ingest_ts", "local_stand"],
+)
+def test_invalid_metadata_column_is_rejected(name: str) -> None:
+    with pytest.raises(ValueError):
+        ingest._build_sql((*ingest.FLIGHT_FIELDS, ingest.FlightField(name, "text")))
+
+
 def test_cross_month_ingest_recomputes_flight_summary_across_months(tmp_path: Path):
     from flight.database import FlightDatabase
     from tests.flight_database_fixture import reset_test_database
@@ -551,8 +638,60 @@ def test_ingest_records_any_metadata_conflict_in_issues_only(tmp_path: Path) -> 
     assert issue_row is not None
     assert issue_row[0] == "departure"
     assert issue_row[1] == "CA777_20240615080500"
-    assert "a_num" in issue_row[2] and "r_type" in issue_row[2]
+    assert issue_row[2] == "元数据冲突: a_num, r_type"
     assert issue_row[3] is None
+
+
+def test_mixed_metadata_and_local_od_conflicts(tmp_path: Path) -> None:
+    import psycopg
+
+    from tests.flight_database_fixture import reset_test_database
+
+    pg_dsn = ingest._normalize_psycopg_dsn(reset_test_database())
+    # Only the local runway conflicts with history. Both stand candidates come
+    # from the CSV, so the issue should name org_stand without repeating stand.
+    with psycopg.connect(pg_dsn) as pg:
+        pg.execute(
+            "INSERT INTO public.flights (movement, flight_id, runway) "
+            "VALUES ('departure', 'CA777_20240615080500', '18R')"
+        )
+    path = tmp_path / "mixed.csv"
+    path.write_text(
+        "fnum,org_name,dst_name,r_type,a_num,org_runway,dep_stand_position,"
+        "sche_dep,sche_arr,actual_dep,actual_arr,time_,lon,lat,height,speed,vspeed,angle\n"
+        "CA777,北京首都,上海虹桥,A320,B-1111,18L,D1,,2024-06-15 10:00:00,"
+        "2024-06-15 08:05:00,,2024-06-15 08:06:00,116.60,40.08,35,10,0,180\n"
+        "CA777,北京首都,上海虹桥,A321,B-2222,18L,D2,,2024-06-15 10:01:00,"
+        "2024-06-15 08:05:00,,2024-06-15 08:07:00,116.61,40.08,35,10,0,180\n",
+        encoding="utf-8",
+    )
+    with duckdb.connect() as con:
+        con.execute(
+            "CREATE TEMP TABLE airport_boundary AS SELECT "
+            "116.5 AS min_lon, 116.7 AS max_lon, 40.0 AS min_lat, 40.15 AS max_lat"
+        )
+        summary = ingest.build_surface_observations(con, path, spatial_predicate="TRUE")
+        ingest._write_to_postgres(con, pg_dsn, "2024-06", path, summary)
+
+    with psycopg.connect(pg_dsn) as pg:
+        assert pg.execute(
+            "SELECT a_num, r_type, org_stand, sche_arr, stand, runway, org_runway, "
+            "conflict_fields FROM public.flights"
+        ).fetchall() == [
+            (
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                "18L",
+                {"stand": ["D1", "D2"], "runway": ["18L", "18R"]},
+            )
+        ]
+        assert pg.execute("SELECT reason FROM public.issues").fetchall() == [
+            ("元数据冲突: a_num, r_type, org_stand, runway, sche_arr",)
+        ]
 
 
 def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> None:
@@ -802,6 +941,7 @@ def test_duckdb_and_api_normalization_agree_on_whitespace_and_case(tmp_path: Pat
     }
     assert "A12" in reloaded.stand_to_edges
 
+
 def test_duckdb_trim_set_matches_python_strip():
     import sys
 
@@ -899,4 +1039,3 @@ def test_add_observation_rk_migration_groups_same_coords_and_ignores_deleted() -
                 (116.50, 0, False),
                 (116.52, None, True),
             ]
-

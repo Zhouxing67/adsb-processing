@@ -34,7 +34,7 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, LiteralString, cast
 
 import duckdb
 import psycopg
@@ -84,7 +84,61 @@ file = "adsb_data_2024-09-2.csv"
 note = ""
 """
 
-_STAGING_COLS = (
+
+@dataclass(frozen=True, slots=True)
+class FlightField:
+    """One CSV metadata column. Optional means older files may omit the header."""
+
+    name: str
+    kind: Literal["text", "code", "local_time"]
+    source: str | None = None
+    optional: bool = False
+
+    @property
+    def csv_name(self) -> str:
+        return self.source or self.name
+
+    @property
+    def pg_type(self) -> str:
+        return "TIMESTAMPTZ" if self.kind == "local_time" else "TEXT"
+
+    @property
+    def parsed_name(self) -> str:
+        return f"{self.name}_local" if self.kind == "local_time" else self.name
+
+    def parse_sql(self) -> str:
+        value = f"""NULLIF(TRIM("{self.csv_name}", $trim_chars), '')"""
+        if self.kind == "local_time":
+            return f"TRY_CAST({value} AS TIMESTAMP) AS {self.parsed_name}"
+        if self.kind == "code":
+            value = f"UPPER({value})"
+        return f"{value} AS {self.name}"
+
+    def normalized_sql(self) -> str:
+        if self.kind == "local_time":
+            return f"timezone('Asia/Shanghai', {self.parsed_name}) AS {self.name}"
+        return self.name
+
+
+# Declare ordinary flight metadata here in conflict-report order. Keep identity,
+# local stand/runway resolution and trajectory statistics explicit in the SQL.
+FLIGHT_FIELDS = (
+    FlightField("number", "code", source="fnum"),
+    FlightField("a_num", "code", optional=True),
+    FlightField("r_type", "code"),
+    FlightField("org_name", "text"),
+    FlightField("dst_name", "text"),
+    FlightField("org_runway", "code", optional=True),
+    FlightField("dst_runway", "code", optional=True),
+    FlightField("org_stand", "code", source="dep_stand_position", optional=True),
+    FlightField("dst_stand", "code", source="arr_stand_position", optional=True),
+    FlightField("sche_dep", "local_time"),
+    FlightField("sche_arr", "local_time"),
+    FlightField("actual_dep", "local_time"),
+    FlightField("actual_arr", "local_time"),
+)
+
+_OBSERVATION_COLS = (
     "movement",
     "flight_id",
     "ts",
@@ -94,41 +148,91 @@ _STAGING_COLS = (
     "groundspeed",
     "vertical_rate",
     "track",
-    "number",
-    "a_num",
-    "r_type",
-    "org_name",
-    "dst_name",
-    "org_runway",
-    "dst_runway",
-    "org_stand",
-    "dst_stand",
-    "sche_dep",
-    "sche_arr",
-    "actual_dep",
-    "actual_arr",
 )
 
-_SQL_SURFACE_OBS = """
+
+def _merge_field_sql(field: FlightField) -> str:
+    name = field.name
+    return f"""(
+        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
+        FROM (
+            SELECT unnest(COALESCE(p.{name}s, ARRAY[]::{field.pg_type}[])) AS val
+            UNION
+            SELECT existing.{name} AS val WHERE existing.{name} IS NOT NULL
+        ) u
+        WHERE val IS NOT NULL
+    ) AS {name}s"""
+
+
+@dataclass(frozen=True, slots=True)
+class _IngestSQL:
+    staging_columns: str
+    surface_obs: str
+    create_staging: LiteralString
+    merge_flights: LiteralString
+    upsert_flights: LiteralString
+    upsert_issues: LiteralString
+
+
+def _validate_fields(fields: tuple[FlightField, ...]) -> None:
+    # Identifiers are internal constants. CSV values and runtime options stay bound.
+    names = [field.name for field in fields]
+    reserved = {
+        *_OBSERVATION_COLS,
+        "stand",
+        "runway",
+        "flight_pk",
+        "od_review",
+        "updated_at",
+        "conflict_fields",
+        "source_month",
+        "local_month",
+        "local_stand",  # The merge step appends "s" and already uses local_stands.
+        "local_runway",
+        "start_time",
+        "end_time",
+        "point_count",
+        "effective_point_count",
+    }
+    if len(set(names)) != len(names) or reserved.intersection(names):
+        raise ValueError("Duplicate or reserved flight metadata column")
+    parsed_names: set[str] = set()
+    for field in fields:
+        if field.name.startswith("_ingest_") or field.parsed_name in parsed_names:
+            raise ValueError(f"Duplicate or reserved intermediate column: {field.parsed_name}")
+        parsed_names.add(field.parsed_name)
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", field.name) or not re.fullmatch(
+            r"[A-Za-z_][A-Za-z0-9_]*", field.csv_name
+        ):
+            raise ValueError(f"Invalid flight field: {field}")
+
+
+def _build_sql(fields: tuple[FlightField, ...]) -> _IngestSQL:
+    _validate_fields(fields)
+    names = [field.name for field in fields]
+    return _IngestSQL(
+        staging_columns=", ".join((*_OBSERVATION_COLS, *names)),
+        surface_obs=_surface_sql(fields),
+        create_staging=cast(LiteralString, _staging_sql(fields)),
+        merge_flights=cast(LiteralString, _merge_sql(fields)),
+        upsert_flights=cast(LiteralString, _upsert_sql(names)),
+        upsert_issues=cast(LiteralString, _issues_sql(names)),
+    )
+
+
+def _surface_sql(fields: tuple[FlightField, ...]) -> str:
+    optional = ", ".join(
+        f'NULL::VARCHAR AS "{field.csv_name}"' for field in fields if field.optional
+    )
+    fallback = f"UNION ALL BY NAME SELECT {optional} WHERE FALSE" if optional else ""
+    parsed = ",\n        ".join(field.parse_sql() for field in fields)
+    normalized = ",\n        ".join(field.normalized_sql() for field in fields)
+    return f"""
 CREATE OR REPLACE TEMP TABLE surface_obs AS
 WITH parsed AS (
     SELECT
-        UPPER(NULLIF(TRIM(fnum, $trim_chars), '')) AS number,
-        NULLIF(TRIM(org_name, $trim_chars), '') AS org_name,
-        NULLIF(TRIM(dst_name, $trim_chars), '') AS dst_name,
-        UPPER(NULLIF(TRIM(r_type, $trim_chars), '')) AS r_type,
-        UPPER(NULLIF(TRIM(a_num, $trim_chars), '')) AS a_num,
-        UPPER(NULLIF(TRIM(org_runway, $trim_chars), '')) AS org_runway,
-        UPPER(NULLIF(TRIM(dst_runway, $trim_chars), '')) AS dst_runway,
-        UPPER(NULLIF(TRIM(dep_stand_position, $trim_chars), '')) AS dep_stand_position,
-        UPPER(NULLIF(TRIM(arr_stand_position, $trim_chars), '')) AS arr_stand_position,
-        TRY_CAST(NULLIF(TRIM(sche_dep, $trim_chars), '') AS TIMESTAMP) AS sche_dep_local,
-        TRY_CAST(NULLIF(TRIM(sche_arr, $trim_chars), '') AS TIMESTAMP) AS sche_arr_local,
-        TRY_CAST(NULLIF(TRIM(actual_dep, $trim_chars), '') AS TIMESTAMP)
-            AS actual_dep_local,
-        TRY_CAST(NULLIF(TRIM(actual_arr, $trim_chars), '') AS TIMESTAMP)
-            AS actual_arr_local,
-        TRY_CAST(NULLIF(TRIM(time_, $trim_chars), '') AS TIMESTAMP) AS ts_local,
+        {parsed},
+        TRY_CAST(NULLIF(TRIM(time_, $trim_chars), '') AS TIMESTAMP) AS _ingest_ts_local,
         TRY_CAST(NULLIF(TRIM(lon, $trim_chars), '') AS DOUBLE) AS longitude,
         TRY_CAST(NULLIF(TRIM(lat, $trim_chars), '') AS DOUBLE) AS latitude,
         TRY_CAST(NULLIF(TRIM(height, $trim_chars), '') AS DOUBLE) AS altitude,
@@ -145,20 +249,14 @@ WITH parsed AS (
             strict_mode = false
         )
         -- Supply schema for optional columns absent in older CSV headers.
-        UNION ALL BY NAME
-        SELECT NULL::VARCHAR AS a_num, NULL::VARCHAR AS org_runway,
-               NULL::VARCHAR AS dst_runway, NULL::VARCHAR AS dep_stand_position,
-               NULL::VARCHAR AS arr_stand_position
-        WHERE FALSE
+        {fallback}
     ) AS raw_csv
 ),
 filtered AS (
     SELECT
         CASE WHEN p.dst_name = $airport_name THEN 'arrival' ELSE 'departure' END AS movement,
         CASE WHEN p.dst_name = $airport_name THEN p.actual_arr_local ELSE p.actual_dep_local END
-            AS actual_local,
-        p.dep_stand_position AS org_stand,
-        p.arr_stand_position AS dst_stand,
+            AS _ingest_actual_local,
         p.*
     FROM parsed p
     CROSS JOIN airport_boundary b
@@ -166,39 +264,27 @@ filtered AS (
       AND isfinite(p.longitude) AND isfinite(p.latitude)
       AND p.longitude BETWEEN b.min_lon AND b.max_lon
       AND p.latitude BETWEEN b.min_lat AND b.max_lat
-      AND {spatial_predicate}
-      AND {speed_predicate}
+      AND {{spatial_predicate}}
+      AND {{speed_predicate}}
       AND p.number IS NOT NULL
       AND (p.dst_name = $airport_name OR p.org_name = $airport_name)
-      AND p.ts_local IS NOT NULL
+      AND p._ingest_ts_local IS NOT NULL
 ),
 normalized AS (
     SELECT
         movement,
-        number || '_' || strftime(actual_local, '%Y%m%d%H%M%S') AS flight_id,
-        timezone('Asia/Shanghai', ts_local) AS ts,
-        strftime(ts_local, '%Y-%m') AS local_month,
+        number || '_' || strftime(_ingest_actual_local, '%Y%m%d%H%M%S') AS flight_id,
+        timezone('Asia/Shanghai', _ingest_ts_local) AS ts,
+        strftime(_ingest_ts_local, '%Y-%m') AS local_month,
         longitude,
         latitude,
         CASE WHEN isfinite(altitude) THEN altitude END AS altitude,
         CASE WHEN isfinite(groundspeed) THEN groundspeed END AS groundspeed,
         CASE WHEN isfinite(vertical_rate) THEN vertical_rate END AS vertical_rate,
         CASE WHEN isfinite(track) THEN track END AS track,
-        number, a_num, r_type, org_name, dst_name, org_runway, dst_runway, org_stand, dst_stand,
-        CASE
-            WHEN sche_dep_local IS NOT NULL THEN timezone('Asia/Shanghai', sche_dep_local)
-        END AS sche_dep,
-        CASE
-            WHEN sche_arr_local IS NOT NULL THEN timezone('Asia/Shanghai', sche_arr_local)
-        END AS sche_arr,
-        CASE
-            WHEN actual_dep_local IS NOT NULL THEN timezone('Asia/Shanghai', actual_dep_local)
-        END AS actual_dep,
-        CASE
-            WHEN actual_arr_local IS NOT NULL THEN timezone('Asia/Shanghai', actual_arr_local)
-        END AS actual_arr
+        {normalized}
     FROM filtered
-    WHERE actual_local IS NOT NULL
+    WHERE _ingest_actual_local IS NOT NULL
 )
 SELECT *
 FROM normalized
@@ -208,7 +294,10 @@ QUALIFY ROW_NUMBER() OVER (
 ) = 1
 """
 
-_SQL_CREATE_STAGING = """
+
+def _staging_sql(fields: tuple[FlightField, ...]) -> str:
+    staging = ",\n    ".join(f"{field.name} {field.pg_type}" for field in fields)
+    return f"""
 CREATE TEMP TABLE _staging_obs (
     movement      TEXT NOT NULL,
     flight_id     TEXT NOT NULL,
@@ -219,51 +308,25 @@ CREATE TEMP TABLE _staging_obs (
     groundspeed   REAL,
     vertical_rate REAL,
     track         REAL,
-    number        TEXT,
-    a_num         TEXT,
-    r_type        TEXT,
-    org_name      TEXT,
-    dst_name      TEXT,
-    org_runway    TEXT,
-    dst_runway    TEXT,
-    org_stand     TEXT,
-    dst_stand     TEXT,
-    sche_dep      TIMESTAMPTZ,
-    sche_arr      TIMESTAMPTZ,
-    actual_dep    TIMESTAMPTZ,
-    actual_arr    TIMESTAMPTZ
+    {staging}
 ) ON COMMIT DROP
 """
 
-_SQL_BUILD_MERGED_FLIGHTS = """
+
+def _merge_sql(fields: tuple[FlightField, ...]) -> str:
+    names = [field.name for field in fields]
+    aggregates = ",\n        ".join(
+        f"ARRAY_AGG(DISTINCT {name} ORDER BY {name}) FILTER (WHERE {name} IS NOT NULL) AS {name}s"
+        for name in names
+    )
+    merged = ",\n    ".join(_merge_field_sql(field) for field in fields)
+    return f"""
 CREATE TEMP TABLE _merged_flights ON COMMIT DROP AS
 WITH per_flight AS (
     SELECT
         movement,
         flight_id,
-        ARRAY_AGG(DISTINCT number ORDER BY number) FILTER (WHERE number IS NOT NULL) AS numbers,
-        ARRAY_AGG(DISTINCT a_num ORDER BY a_num) FILTER (WHERE a_num IS NOT NULL) AS a_nums,
-        ARRAY_AGG(DISTINCT r_type ORDER BY r_type) FILTER (WHERE r_type IS NOT NULL) AS r_types,
-        ARRAY_AGG(DISTINCT org_name ORDER BY org_name)
-            FILTER (WHERE org_name IS NOT NULL) AS org_names,
-        ARRAY_AGG(DISTINCT dst_name ORDER BY dst_name)
-            FILTER (WHERE dst_name IS NOT NULL) AS dst_names,
-        ARRAY_AGG(DISTINCT org_runway ORDER BY org_runway)
-            FILTER (WHERE org_runway IS NOT NULL) AS org_runways,
-        ARRAY_AGG(DISTINCT dst_runway ORDER BY dst_runway)
-            FILTER (WHERE dst_runway IS NOT NULL) AS dst_runways,
-        ARRAY_AGG(DISTINCT org_stand ORDER BY org_stand)
-            FILTER (WHERE org_stand IS NOT NULL) AS org_stands,
-        ARRAY_AGG(DISTINCT dst_stand ORDER BY dst_stand)
-            FILTER (WHERE dst_stand IS NOT NULL) AS dst_stands,
-        ARRAY_AGG(DISTINCT sche_dep ORDER BY sche_dep)
-            FILTER (WHERE sche_dep IS NOT NULL) AS sche_deps,
-        ARRAY_AGG(DISTINCT sche_arr ORDER BY sche_arr)
-            FILTER (WHERE sche_arr IS NOT NULL) AS sche_arrs,
-        ARRAY_AGG(DISTINCT actual_dep ORDER BY actual_dep)
-            FILTER (WHERE actual_dep IS NOT NULL) AS actual_deps,
-        ARRAY_AGG(DISTINCT actual_arr ORDER BY actual_arr)
-            FILTER (WHERE actual_arr IS NOT NULL) AS actual_arrs,
+        {aggregates},
         MIN(ts) AS start_time,
         MAX(ts) AS end_time,
         COUNT(*)::INTEGER AS point_count,
@@ -274,87 +337,7 @@ WITH per_flight AS (
 SELECT
     p.movement,
     p.flight_id,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.numbers, ARRAY[]::TEXT[])) AS val
-            UNION
-            SELECT existing.number AS val WHERE existing.number IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS numbers,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.a_nums, ARRAY[]::TEXT[])) AS val
-            UNION
-            SELECT existing.a_num AS val WHERE existing.a_num IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS a_nums,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.r_types, ARRAY[]::TEXT[])) AS val
-            UNION
-            SELECT existing.r_type AS val WHERE existing.r_type IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS r_types,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.org_names, ARRAY[]::TEXT[])) AS val
-            UNION
-            SELECT existing.org_name AS val WHERE existing.org_name IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS org_names,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.dst_names, ARRAY[]::TEXT[])) AS val
-            UNION
-            SELECT existing.dst_name AS val WHERE existing.dst_name IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS dst_names,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.org_runways, ARRAY[]::TEXT[])) AS val
-            UNION
-            SELECT existing.org_runway AS val WHERE existing.org_runway IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS org_runways,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.dst_runways, ARRAY[]::TEXT[])) AS val
-            UNION
-            SELECT existing.dst_runway AS val WHERE existing.dst_runway IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS dst_runways,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.org_stands, ARRAY[]::TEXT[])) AS val
-            UNION
-            SELECT existing.org_stand AS val WHERE existing.org_stand IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS org_stands,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.dst_stands, ARRAY[]::TEXT[])) AS val
-            UNION
-            SELECT existing.dst_stand AS val WHERE existing.dst_stand IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS dst_stands,
+    {merged},
     (
         SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
         FROM (
@@ -389,42 +372,6 @@ SELECT
         ) u
         WHERE val IS NOT NULL
     ) AS local_stands,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.sche_deps, ARRAY[]::TIMESTAMPTZ[])) AS val
-            UNION
-            SELECT existing.sche_dep AS val WHERE existing.sche_dep IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS sche_deps,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.sche_arrs, ARRAY[]::TIMESTAMPTZ[])) AS val
-            UNION
-            SELECT existing.sche_arr AS val WHERE existing.sche_arr IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS sche_arrs,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.actual_deps, ARRAY[]::TIMESTAMPTZ[])) AS val
-            UNION
-            SELECT existing.actual_dep AS val WHERE existing.actual_dep IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS actual_deps,
-    (
-        SELECT ARRAY_AGG(DISTINCT val ORDER BY val)
-        FROM (
-            SELECT unnest(COALESCE(p.actual_arrs, ARRAY[]::TIMESTAMPTZ[])) AS val
-            UNION
-            SELECT existing.actual_arr AS val WHERE existing.actual_arr IS NOT NULL
-        ) u
-        WHERE val IS NOT NULL
-    ) AS actual_arrs,
     p.start_time,
     p.end_time,
     p.point_count,
@@ -435,26 +382,23 @@ LEFT JOIN public.flights existing
  AND existing.flight_id = p.flight_id
 """
 
-_SQL_UPSERT_FLIGHTS_FROM_MERGED = """
+
+def _upsert_sql(names: list[str]) -> str:
+    columns = ", ".join(names)
+    unique_values = ",\n    ".join(
+        f"CASE WHEN cardinality({name}s) = 1 THEN {name}s[1] END AS {name}" for name in names
+    )
+    updates = ",\n    ".join(f"{name} = EXCLUDED.{name}" for name in names)
+    return f"""
 INSERT INTO public.flights (
-    movement, flight_id, number, a_num, r_type,
-    org_name, dst_name, org_runway, dst_runway, org_stand, dst_stand,
+    movement, flight_id, {columns},
     runway, stand, conflict_fields,
-    sche_dep, sche_arr, actual_dep, actual_arr,
     start_time, end_time, point_count, effective_point_count, source_month
 )
 SELECT
     movement,
     flight_id,
-    CASE WHEN cardinality(numbers) = 1 THEN numbers[1] END AS number,
-    CASE WHEN cardinality(a_nums) = 1 THEN a_nums[1] END AS a_num,
-    CASE WHEN cardinality(r_types) = 1 THEN r_types[1] END AS r_type,
-    CASE WHEN cardinality(org_names) = 1 THEN org_names[1] END AS org_name,
-    CASE WHEN cardinality(dst_names) = 1 THEN dst_names[1] END AS dst_name,
-    CASE WHEN cardinality(org_runways) = 1 THEN org_runways[1] END AS org_runway,
-    CASE WHEN cardinality(dst_runways) = 1 THEN dst_runways[1] END AS dst_runway,
-    CASE WHEN cardinality(org_stands) = 1 THEN org_stands[1] END AS org_stand,
-    CASE WHEN cardinality(dst_stands) = 1 THEN dst_stands[1] END AS dst_stand,
+    {unique_values},
     CASE WHEN cardinality(local_runways) = 1 THEN local_runways[1] END AS runway,
     CASE WHEN cardinality(local_stands) = 1 THEN local_stands[1] END AS stand,
     jsonb_strip_nulls(jsonb_build_object(
@@ -463,48 +407,24 @@ SELECT
         'runway',
         CASE WHEN cardinality(local_runways) > 1 THEN to_jsonb(local_runways) END
     )),
-    CASE WHEN cardinality(sche_deps) = 1 THEN sche_deps[1] END AS sche_dep,
-    CASE WHEN cardinality(sche_arrs) = 1 THEN sche_arrs[1] END AS sche_arr,
-    CASE WHEN cardinality(actual_deps) = 1 THEN actual_deps[1] END AS actual_dep,
-    CASE WHEN cardinality(actual_arrs) = 1 THEN actual_arrs[1] END AS actual_arr,
     start_time, end_time, point_count, effective_point_count, %(source_month)s
 FROM _merged_flights
 ON CONFLICT (movement, flight_id) DO UPDATE SET
-    number = EXCLUDED.number,
-    a_num = EXCLUDED.a_num,
-    r_type = EXCLUDED.r_type,
-    org_name = EXCLUDED.org_name,
-    dst_name = EXCLUDED.dst_name,
-    org_runway = EXCLUDED.org_runway,
-    dst_runway = EXCLUDED.dst_runway,
-    org_stand = EXCLUDED.org_stand,
-    dst_stand = EXCLUDED.dst_stand,
+    {updates},
     runway = EXCLUDED.runway,
     stand = EXCLUDED.stand,
     conflict_fields = EXCLUDED.conflict_fields,
-    sche_dep = EXCLUDED.sche_dep,
-    sche_arr = EXCLUDED.sche_arr,
-    actual_dep = EXCLUDED.actual_dep,
-    actual_arr = EXCLUDED.actual_arr,
     source_month = EXCLUDED.source_month,
     updated_at = now()
 """
 
-_SQL_UPSERT_METADATA_CONFLICT_ISSUES = """
-WITH conflicts AS (
-    SELECT
-        movement,
-        flight_id,
-        ARRAY_REMOVE(ARRAY[
-            CASE WHEN cardinality(numbers) > 1 THEN 'number' END,
-            CASE WHEN cardinality(a_nums) > 1 THEN 'a_num' END,
-            CASE WHEN cardinality(r_types) > 1 THEN 'r_type' END,
-            CASE WHEN cardinality(org_names) > 1 THEN 'org_name' END,
-            CASE WHEN cardinality(dst_names) > 1 THEN 'dst_name' END,
-            CASE WHEN cardinality(org_runways) > 1 THEN 'org_runway' END,
-            CASE WHEN cardinality(dst_runways) > 1 THEN 'dst_runway' END,
-            CASE WHEN cardinality(org_stands) > 1 THEN 'org_stand' END,
-            CASE WHEN cardinality(dst_stands) > 1 THEN 'dst_stand' END,
+
+def _issues_sql(names: list[str]) -> str:
+    # Report local conflicts after the source OD columns, suppressing duplicates.
+    conflicts = [f"CASE WHEN cardinality({name}s) > 1 THEN '{name}' END" for name in names]
+    conflicts.insert(
+        names.index("dst_stand") + 1,
+        """
             CASE
                 WHEN cardinality(local_runways) > 1
                  AND NOT (
@@ -520,11 +440,17 @@ WITH conflicts AS (
                      OR (movement = 'arrival' AND cardinality(dst_stands) > 1)
                  )
                 THEN 'stand'
-            END,
-            CASE WHEN cardinality(sche_deps) > 1 THEN 'sche_dep' END,
-            CASE WHEN cardinality(sche_arrs) > 1 THEN 'sche_arr' END,
-            CASE WHEN cardinality(actual_deps) > 1 THEN 'actual_dep' END,
-            CASE WHEN cardinality(actual_arrs) > 1 THEN 'actual_arr' END
+            END
+    """.strip(),
+    )
+    conflict_names = ",\n            ".join(conflicts)
+    return f"""
+WITH conflicts AS (
+    SELECT
+        movement,
+        flight_id,
+        ARRAY_REMOVE(ARRAY[
+            {conflict_names}
         ], NULL) AS conflict_names
     FROM _merged_flights
 )
@@ -539,6 +465,10 @@ WHERE cardinality(conflict_names) > 0
 ON CONFLICT (movement, flight_id) DO UPDATE SET
     reason = EXCLUDED.reason
 """
+
+
+_SQL = _build_sql(FLIGHT_FIELDS)
+
 
 _SQL_INSERT_OBSERVATIONS_FROM_STAGING = """
 INSERT INTO public.adsb_observations (
@@ -905,7 +835,7 @@ def build_surface_observations(
         )
         params["max_groundspeed_kt"] = max_groundspeed_kt
     con.execute(
-        _SQL_SURFACE_OBS.format(
+        _SQL.surface_obs.format(
             spatial_predicate=spatial_predicate,
             speed_predicate=speed_predicate,
         ),
@@ -952,7 +882,7 @@ def verify_dominant_month(con: duckdb.DuckDBPyConnection, expected_month: str) -
 
 
 def _copy_observations_to_staging(cur: Any, duck_con: duckdb.DuckDBPyConnection) -> None:
-    cols_sql = ", ".join(_STAGING_COLS)
+    cols_sql = _SQL.staging_columns
     obs_cursor = duck_con.execute(f"SELECT {cols_sql} FROM surface_obs")
     with cur.copy(f"COPY _staging_obs ({cols_sql}) FROM STDIN") as copy:
         while batch := obs_cursor.fetchmany(COPY_FETCH_BATCH):
@@ -1007,7 +937,7 @@ def _write_to_postgres(
     params = {"source_month": source_month}
     with psycopg.connect(pg_dsn) as pg_con:
         with pg_con.cursor() as cur:
-            cur.execute(_SQL_CREATE_STAGING)
+            cur.execute(_SQL.create_staging)
             _copy_observations_to_staging(cur, duck_con)
 
             cur.execute(
@@ -1023,9 +953,9 @@ def _write_to_postgres(
                 "DELETE FROM public.adsb_observations WHERE source_month = %(source_month)s",
                 params,
             )
-            cur.execute(_SQL_BUILD_MERGED_FLIGHTS)
-            cur.execute(_SQL_UPSERT_FLIGHTS_FROM_MERGED, params)
-            cur.execute(_SQL_UPSERT_METADATA_CONFLICT_ISSUES)
+            cur.execute(_SQL.merge_flights)
+            cur.execute(_SQL.upsert_flights, params)
+            cur.execute(_SQL.upsert_issues)
             cur.execute(_SQL_INSERT_OBSERVATIONS_FROM_STAGING, params)
             cur.execute(_SQL_ASSIGN_AFFECTED_RK)
             cur.execute(_SQL_RECOMPUTE_AFFECTED_SUMMARIES)
