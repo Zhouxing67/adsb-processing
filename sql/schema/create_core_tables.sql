@@ -240,3 +240,30 @@ CREATE TABLE IF NOT EXISTS public.flight_turnarounds (
     CHECK (arrival_flight_pk <> departure_flight_pk),
     CHECK ((tow_status = 'suspected_tow') = (tow_confidence IS NOT NULL))
 );
+
+CREATE TABLE IF NOT EXISTS public.flight_surface_timings (
+    flight_pk BIGINT PRIMARY KEY REFERENCES public.flights(flight_pk) ON DELETE CASCADE,
+    airport TEXT NOT NULL,
+    graph_id TEXT NOT NULL,
+    source_updated_at TIMESTAMPTZ NOT NULL,
+    movement TEXT NOT NULL CHECK (movement IN ('arrival','departure')),
+    aldt TIMESTAMPTZ, runway_exit TIMESTAMPTZ, aibt TIMESTAMPTZ,
+    aobt TIMESTAMPTZ, runway_entry TIMESTAMPTZ, atot TIMESTAMPTZ,
+    runway_occupancy_s DOUBLE PRECISION CHECK (runway_occupancy_s >= 0),
+    taxi_in_s DOUBLE PRECISION CHECK (taxi_in_s >= 0),
+    taxi_out_s DOUBLE PRECISION CHECK (taxi_out_s >= 0),
+    surface_taxi_s DOUBLE PRECISION CHECK (surface_taxi_s >= 0),
+    block_source_tier TEXT NOT NULL CHECK (block_source_tier IN
+        ('reported','track_observed','track_extrapolated','model_estimated','missing')),
+    sample_tier TEXT NOT NULL CHECK (sample_tier IN
+        ('priority','estimated','turnaround_check','block_check','missing_duration','shared_track')),
+    uses_post_hoc_track BOOLEAN NOT NULL,
+    uses_paired_turnaround BOOLEAN NOT NULL,
+    evidence_json JSONB NOT NULL CHECK (jsonb_typeof(evidence_json)='object'),
+    computed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (CASE WHEN movement='arrival' THEN num_nonnulls(aobt,runway_entry,atot,taxi_out_s)=0
+                ELSE num_nonnulls(aldt,runway_exit,aibt,taxi_in_s)=0 END)
+);
+
+CREATE INDEX IF NOT EXISTS idx_surface_timings_airport_tier
+ON public.flight_surface_timings (airport,sample_tier);

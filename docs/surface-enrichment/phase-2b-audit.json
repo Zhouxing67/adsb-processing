@@ -1,0 +1,290 @@
+{
+  "counts": {
+    "2024-06/arrival": {
+      "block": 4080,
+      "edge": 14194,
+      "no_track": 0,
+      "ordered_triple": 3456,
+      "total": 16398,
+      "wheel": 14256
+    },
+    "2024-06/departure": {
+      "block": 1058,
+      "edge": 4658,
+      "no_track": 0,
+      "ordered_triple": 364,
+      "total": 16578,
+      "wheel": 14620
+    },
+    "2024-06/departure_source": {
+      "all_above_30": 1558,
+      "moving_no_earlier_slow": 10386,
+      "slow_start": 2824,
+      "sparse_with_stop": 391,
+      "sparse_without_stop": 1419
+    },
+    "2024-07/arrival": {
+      "block": 3721,
+      "edge": 15146,
+      "no_track": 0,
+      "ordered_triple": 3099,
+      "total": 17571,
+      "wheel": 15455
+    },
+    "2024-07/departure": {
+      "block": 938,
+      "edge": 4529,
+      "no_track": 0,
+      "ordered_triple": 250,
+      "total": 17829,
+      "wheel": 15684
+    },
+    "2024-07/departure_source": {
+      "all_above_30": 2200,
+      "moving_no_earlier_slow": 10908,
+      "slow_start": 2622,
+      "sparse_with_stop": 412,
+      "sparse_without_stop": 1687
+    },
+    "2024-08/arrival": {
+      "block": 4112,
+      "edge": 16818,
+      "no_track": 0,
+      "ordered_triple": 3766,
+      "total": 18084,
+      "wheel": 17185
+    },
+    "2024-08/departure": {
+      "block": 974,
+      "edge": 7659,
+      "no_track": 0,
+      "ordered_triple": 488,
+      "total": 18232,
+      "wheel": 16830
+    },
+    "2024-08/departure_source": {
+      "all_above_30": 2355,
+      "moving_no_earlier_slow": 10972,
+      "slow_start": 2888,
+      "sparse_with_stop": 487,
+      "sparse_without_stop": 1530
+    },
+    "2024-09/arrival": {
+      "block": 3932,
+      "edge": 15649,
+      "no_track": 0,
+      "ordered_triple": 3657,
+      "total": 16795,
+      "wheel": 15926
+    },
+    "2024-09/departure": {
+      "block": 790,
+      "edge": 9033,
+      "no_track": 0,
+      "ordered_triple": 505,
+      "total": 16938,
+      "wheel": 15421
+    },
+    "2024-09/departure_source": {
+      "all_above_30": 2307,
+      "moving_no_earlier_slow": 10745,
+      "slow_start": 2355,
+      "sparse_with_stop": 293,
+      "sparse_without_stop": 1238
+    },
+    "2024-10/arrival": {
+      "block": 4137,
+      "edge": 15224,
+      "no_track": 0,
+      "ordered_triple": 3586,
+      "total": 17581,
+      "wheel": 15550
+    },
+    "2024-10/departure": {
+      "block": 542,
+      "edge": 6879,
+      "no_track": 0,
+      "ordered_triple": 346,
+      "total": 17672,
+      "wheel": 15372
+    },
+    "2024-10/departure_source": {
+      "all_above_30": 4884,
+      "moving_no_earlier_slow": 8639,
+      "slow_start": 1590,
+      "sparse_with_stop": 561,
+      "sparse_without_stop": 1998
+    },
+    "2024-11/arrival": {
+      "block": 3065,
+      "edge": 14500,
+      "no_track": 0,
+      "ordered_triple": 2564,
+      "total": 16720,
+      "wheel": 14463
+    },
+    "2024-11/departure": {
+      "block": 149,
+      "edge": 5534,
+      "no_track": 0,
+      "ordered_triple": 91,
+      "total": 16804,
+      "wheel": 14099
+    },
+    "2024-11/departure_source": {
+      "all_above_30": 6557,
+      "moving_no_earlier_slow": 5663,
+      "slow_start": 777,
+      "sparse_with_stop": 1001,
+      "sparse_without_stop": 2806
+    },
+    "2024-12/arrival": {
+      "block": 2620,
+      "edge": 13512,
+      "no_track": 0,
+      "ordered_triple": 2012,
+      "total": 17071,
+      "wheel": 14749
+    },
+    "2024-12/departure": {
+      "block": 37,
+      "edge": 1080,
+      "no_track": 0,
+      "ordered_triple": 18,
+      "total": 17193,
+      "wheel": 14008
+    },
+    "2024-12/departure_source": {
+      "all_above_30": 14733,
+      "moving_no_earlier_slow": 1039,
+      "slow_start": 156,
+      "sparse_with_stop": 227,
+      "sparse_without_stop": 1038
+    },
+    "arrival": {
+      "arrival_approach": 9439,
+      "arrival_braking_fit": 80920,
+      "arrival_level_roll": 17225,
+      "block": 25667,
+      "crossing": 79249,
+      "edge": 105043,
+      "height_available": 118497,
+      "low_speed_proxy": 1032,
+      "no_axis": 1380,
+      "no_track": 0,
+      "ordered_triple": 22140,
+      "total": 120220,
+      "tracks": 120220,
+      "wheel": 107584,
+      "wide_bracket": 25794,
+      "zero_speed_transition": 24635
+    },
+    "block_missing/arrival": {
+      "cluster_span_too_short": 1391,
+      "missing_stop_cluster": 19593,
+      "moving_endpoint": 25077,
+      "no_active_fixes": 743,
+      "not_near_stand": 3841,
+      "stand_unavailable": 43891,
+      "transition_gap_out_of_range": 17
+    },
+    "block_missing/departure": {
+      "cluster_span_too_short": 68,
+      "missing_stop_cluster": 3694,
+      "moving_endpoint": 58268,
+      "no_active_fixes": 49586,
+      "not_near_stand": 4946,
+      "stand_unavailable": 196
+    },
+    "departure": {
+      "block": 4488,
+      "crossing": 24601,
+      "departure_climb": 39889,
+      "departure_roll_climb": 63893,
+      "departure_single_climb": 2252,
+      "edge": 39372,
+      "height_available": 107739,
+      "no_axis": 12761,
+      "no_track": 0,
+      "ordered_triple": 2062,
+      "stop_departure_transition": 4488,
+      "total": 121246,
+      "tracks": 121246,
+      "wheel": 106034,
+      "wide_bracket": 14771
+    },
+    "departure_replay": {
+      "additional_blocks": 37
+    },
+    "departure_source": {
+      "all_above_30": 34594,
+      "moving_no_earlier_slow": 58352,
+      "slow_start": 13212,
+      "sparse_with_stop": 3372,
+      "sparse_without_stop": 11716
+    },
+    "edge/arrival": {
+      "crossing": 79249,
+      "multiple_crossings": 3,
+      "no_axis": 1380,
+      "no_connected_crossing": 13700,
+      "too_few_points": 94,
+      "wide_bracket": 25794
+    },
+    "edge/departure": {
+      "crossing": 24601,
+      "no_axis": 12761,
+      "no_connected_crossing": 68811,
+      "too_few_points": 302,
+      "wide_bracket": 14771
+    },
+    "entry/all_above_30": {
+      "no_connected_crossing": 28598,
+      "too_few_points": 194
+    },
+    "entry/moving_no_earlier_slow": {
+      "crossing": 19576,
+      "no_connected_crossing": 23412,
+      "too_few_points": 50,
+      "wide_bracket": 10645
+    },
+    "entry/slow_start": {
+      "crossing": 3783,
+      "no_connected_crossing": 6032,
+      "too_few_points": 12,
+      "wide_bracket": 2511
+    },
+    "entry/sparse_with_stop": {
+      "crossing": 261,
+      "no_connected_crossing": 2337,
+      "too_few_points": 6,
+      "wide_bracket": 476
+    },
+    "entry/sparse_without_stop": {
+      "crossing": 981,
+      "no_connected_crossing": 8432,
+      "too_few_points": 40,
+      "wide_bracket": 1139
+    },
+    "population": {
+      "flights": 241500,
+      "height_votes": 67710,
+      "paired_blocks": 1950,
+      "selected": 241466,
+      "selected_pairs": 119722,
+      "shared": 34,
+      "six_events": 858
+    }
+  },
+  "diagnostic_only": true,
+  "graph": "sha256:6b917e29ca423b61bc8cd6420b69a03cfb8489e59949e3a49cc3c472bd91988b",
+  "half_widths": {
+    "01": 30,
+    "18L": 30,
+    "18R": 25,
+    "19": 30,
+    "36L": 25,
+    "36R": 30
+  },
+  "stride": 1
+}

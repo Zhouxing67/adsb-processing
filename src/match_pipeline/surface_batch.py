@@ -1,0 +1,185 @@
+"""PEK retrospective timing batch. Scope writes only, keep the reference pool stable."""
+
+from collections import Counter
+from collections.abc import Iterator, Mapping
+from itertools import groupby
+
+from airport_surface import AirportGraph, graph_id
+from airport_surface.runway_direction import build_runway_axes
+from db import ConnectionProvider
+from flight.runway_times import estimate_edge, estimate_wheel
+from flight.time_proxies import GroundPoint, ShortTimes, missing, terminal
+from flight.time_reader import RawFix, TimeFlight, time_flights, time_tracks
+from flight.time_resolution import Estimates, Priors, classify, edge_limits
+from flight.time_store import TimingRow, previous_peers, save_times
+from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
+from flight.turnaround_reader import shared_tracks
+
+from .time_audit import DirectedAxis, HeightBaseline, height_sample
+from .turnaround_preview import stand_anchors
+
+PEK_WIDTHS = {"01": 30, "19": 30, "18L": 30, "36R": 30, "18R": 25, "36L": 25}
+
+
+def extract(
+    f: TimeFlight,
+    fixes: list[RawFix],
+    graph: AirportGraph,
+    anchors: Mapping[str, XY],
+    axes: Mapping[str, DirectedAxis],
+    widths: Mapping[str, float],
+    baseline: HeightBaseline,
+    short: ShortTimes,
+    include_fast: bool,
+) -> Estimates:
+    axis = axes.get(f.runway or "") if not f.runway_conflict else None
+    ground = []
+    track = []
+    deleted = False
+    for _, group in groupby(fixes, key=lambda p: p.timestamp):
+        same = list(group)
+        for p in same:
+            if p.deleted and not (include_fast and p.speed is not None and p.speed > 30):
+                continue
+            xy = graph.project.transform(p.longitude, p.latitude)
+            if axis:
+                track.append(axis.point(p, xy))
+                deleted |= p.deleted
+            if (
+                not p.deleted
+                and len(same) == 1
+                and p.speed is not None
+                and p.altitude is not None
+                and -30 <= p.altitude <= 65
+            ):
+                ground.append(GroundPoint(p.timestamp, xy, p.speed * 1.852))
+    e = f.event
+    block, proxy = terminal(e, ground, anchors, short)
+    if not axis:
+        return Estimates(missing("no_axis"), missing("no_axis"), block, proxy)
+    wheel = estimate_wheel(
+        track,
+        movement=e.movement,
+        event_hint=e.time,
+        runway_length_m=axis.length,
+        field_elevation_m=baseline.at(e.time),
+    )
+    edge = estimate_edge(
+        track,
+        movement=e.movement,
+        event_hint=e.time,
+        runway_length_m=axis.length,
+        half_width_m=widths[f.runway or ""],
+    )
+    result = Estimates(wheel, edge, block, proxy, deleted)
+    if not edge.time:
+        result.limits = edge_limits(
+            track, e.time, e.movement == "arrival", axis.length, widths[f.runway or ""]
+        )
+    return result
+
+
+def surface_batch(
+    database: ConnectionProvider,
+    graph: AirportGraph,
+    airport: str,
+    *,
+    half_widths: Mapping[str, float],
+    keys: set[int] | None = None,
+    write: bool = False,
+    provider: bool = False,
+    include_fast: bool = False,
+) -> dict[str, int]:
+    if not airport.strip() or keys == set():
+        raise ValueError("empty selection")
+    identity = graph_id(graph)
+    axes = {
+        ref: DirectedAxis.orient(a, ref)
+        for a in build_runway_axes(graph).values()
+        for ref in (a.forward, a.reverse)
+    }
+    anchors = stand_anchors(graph)
+    counts: Counter[str] = Counter()
+    with database.session(write=write) as session:
+        session.connection(
+            execution_options={
+                "isolation_level": "REPEATABLE READ",
+                "postgresql_readonly": not write,
+            }
+        )
+        previous = previous_peers(session, airport) if write else {}
+        flights = time_flights(session, airport)
+        if not flights or (keys and not keys.issubset(flights)):
+            raise ValueError("unknown airport or flight_pk")
+        selected = set(keys if keys is not None else flights)
+        shared = {
+            k for a, b, _ in shared_tracks(session, airport, TurnaroundConfig()) for k in (a, b)
+        }
+        eligible = flights.keys() - shared
+        pairs = screen_turnarounds(
+            (f.event for f in flights.values()), anchors, shared=dict.fromkeys(shared)
+        ).pairs
+        samples = []
+        for pk, fixes in time_tracks(session, airport, eligible, calibration=True):
+            f = flights[pk]
+            if f.runway_conflict or not f.runway or f.runway not in axes or not f.event.time:
+                continue
+            if not include_fast:
+                fixes = [p for p in fixes if not p.deleted]
+            if not fixes:
+                continue
+            sample = height_sample(graph, axes[f.runway], f, fixes)
+            if sample is not None:
+                samples.append((f.event.time, sample))
+        baseline = HeightBaseline(samples)
+        short = ShortTimes()
+        priors = Priors()
+        results: dict[int, Estimates] = {}
+        for pk, fixes in time_tracks(session, airport, eligible):
+            f = flights[pk]
+            r = extract(f, fixes, graph, anchors, axes, half_widths, baseline, short, include_fast)
+            results[pk] = r
+            priors.learn(f, r)
+        short.fit()
+        counts["enabled_bins"] = len(short.enabled)
+        for pk, f in flights.items():
+            if pk not in results:
+                blank = missing("shared_track" if pk in shared else "no_track")
+                results[pk] = Estimates(blank, blank, blank, shared=pk in shared)
+            priors.resolve(f, results[pk], short, provider=provider)
+        peers: dict[int, int] = {}
+        issues: dict[int, str] = {}
+        for pair in pairs:
+            a, b = pair.arrival_pk, pair.departure_pk
+            peers[a], peers[b] = b, a
+            left, right = results[a].block.time, results[b].block.time
+            if left and right and left > right:
+                issues[a] = issues[b] = "turnaround_inversion"
+            elif pair.event_gap_min < 25:
+                issues[a] = issues[b] = "short_pair"
+
+        if keys is not None:
+            pending = list(selected)
+            while pending:
+                pk = pending.pop()
+                for peer in (previous.get(pk), peers.get(pk)):
+                    if peer is not None and peer in flights and peer not in selected:
+                        selected.add(peer)
+                        pending.append(peer)
+
+        def rows() -> Iterator[TimingRow]:
+            for pk in sorted(selected):
+                r = results[pk]
+                row = classify(flights[pk], r, peers.get(pk), issues.get(pk))
+                counts["total"] += 1
+                counts["tier/" + row.tier] += 1
+                for name, ev in (("wheel", r.wheel), ("edge", r.edge), ("block", r.block)):
+                    counts[name + "/" + ev.method] += 1
+                yield row
+
+        if write:
+            save_times(session, airport, identity, selected, rows())
+        else:
+            for _ in rows():
+                pass
+    return dict(counts)

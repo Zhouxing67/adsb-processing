@@ -103,7 +103,8 @@ def reset_test_database(dsn: str | None = None) -> str:
         _check_test_target(connection)
         with connection.cursor() as cur:
             cur.execute(
-                "DROP TABLE IF EXISTS public.flight_turnarounds, public.flight_enrichments, "
+                "DROP TABLE IF EXISTS public.flight_surface_timings, "
+                "public.flight_turnarounds, public.flight_enrichments, "
                 "public.adsb_observations, public.flights, "
                 "public.ingest_batches, public.match_issues, public.issues, "
                 "public.flight_match_results, public.route_library, public.airports_od "
