@@ -258,6 +258,13 @@ class Path(Sequence[DirectedEdge]):
         """返回路径中连续 2 步同边折返的拐点节点序列。"""
         return find_reversals(self._edges)
 
+    def subpath(self, start: int | None = None, stop: int | None = None) -> Path:
+        """Return a contiguous edge slice preserving graph and runway interface mode."""
+        return Path(
+            self.airport_graph, self._edges[start:stop],
+            validate=False, legacy_interfaces=self._legacy_interfaces,
+        )
+
     def trim_runway_edges(
         self,
         *,
@@ -278,15 +285,12 @@ class Path(Sequence[DirectedEdge]):
             end = len(self._edges)
             while end > 0 and _is_runway(self._edges[end - 1]):
                 end -= 1
-            trimmed = self._edges[:end]
+            return self.subpath(stop=end)
         else:
             start = 0
             while start < len(self._edges) and _is_runway(self._edges[start]):
                 start += 1
-            trimmed = self._edges[start:]
-        return Path(
-            self.airport_graph, trimmed, validate=False, legacy_interfaces=self._legacy_interfaces
-        )
+            return self.subpath(start=start)
 
     def to_record(self) -> PathRecord:
         """将路径转换为绑定当前图版本的最小持久化记录。"""

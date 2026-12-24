@@ -164,6 +164,41 @@ class FlightObservationRepository:
             ).mappings()
             return _build_flight(flight_row, obs_rows)
 
+    def chronological_flights_batch(
+        self, movement: str, identifiers: Sequence[str]
+    ) -> dict[str, Flight]:
+        """Read active observations in event order, retaining repeated positions.
+
+        Like flights_batch, omit unknown flights and those with no active points.
+        Unlike the matcher feed, use real timestamps and ignore logical point ranks.
+        """
+        unique_ids = list(dict.fromkeys(identifiers))
+        if not unique_ids:
+            return {}
+        with self._database.session() as session:
+            flights = session.scalars(
+                select(FlightRow).where(
+                    FlightRow.movement == movement,
+                    FlightRow.flight_id == any_(cast(unique_ids, ARRAY(Text))),
+                )
+            )
+            by_pk = {row.flight_pk: row for row in flights}
+            if not by_pk:
+                return {}
+            query = (
+                select(_OBS.flight_pk, *_FULL_OBS_COLUMNS)
+                .where(
+                    _OBS.flight_pk == any_(cast(list(by_pk), ARRAY(BigInteger))),
+                    ~_OBS.deleted,
+                )
+                .order_by(_OBS.flight_pk, _OBS.ts, _OBS.observation_id)
+            )
+            rows = session.execute(query).mappings()
+            return {
+                by_pk[pk].flight_id: _build_flight(by_pk[pk], points)
+                for pk, points in groupby(rows, key=lambda row: row["flight_pk"])
+            }
+
     def flights_batch(
         self,
         movement: str,
