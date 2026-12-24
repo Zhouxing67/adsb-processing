@@ -9,9 +9,10 @@ import tomllib
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, LiteralString, cast
 
 import psycopg
+from psycopg.conninfo import conninfo_to_dict
 
 from flight import Flight
 from flight.database import FlightDatabase
@@ -28,7 +29,8 @@ def apply_core_schema(
     """Apply the canonical PostgreSQL DDL file to an open psycopg connection."""
     sql = schema_path.read_text(encoding="utf-8")
     with connection.cursor() as cur:
-        cur.execute(sql)
+        # The checked-in schema is trusted SQL, never interpolated test data.
+        cur.execute(cast(LiteralString, sql))
     connection.commit()
 
 
@@ -79,7 +81,7 @@ def _check_test_target(connection: psycopg.Connection) -> None:
     try:
         settings = tomllib.loads(config.read_text(encoding="utf-8"))
         live = _psycopg_dsn(settings["database"]["dsn"].strip())
-        database = psycopg.conninfo.conninfo_to_dict(live).get("dbname")
+        database = conninfo_to_dict(live).get("dbname")
         if database and database != connection.info.dbname:
             return
         # Multiple ports (e.g. SSH tunnels) can lead to the same cluster.
@@ -101,7 +103,8 @@ def reset_test_database(dsn: str | None = None) -> str:
         _check_test_target(connection)
         with connection.cursor() as cur:
             cur.execute(
-                "DROP TABLE IF EXISTS public.adsb_observations, public.flights, "
+                "DROP TABLE IF EXISTS public.flight_turnarounds, public.flight_enrichments, "
+                "public.adsb_observations, public.flights, "
                 "public.ingest_batches, public.match_issues, public.issues, "
                 "public.flight_match_results, public.route_library, public.airports_od "
                 "CASCADE"

@@ -200,3 +200,43 @@ CREATE TABLE IF NOT EXISTS public.airports_od (
     type TEXT NOT NULL CHECK (type IN ('stand', 'runway')),
     UNIQUE (type, ref)
 );
+
+-- Recomputable screening evidence only. Candidates never replace flights.stand.
+CREATE TABLE IF NOT EXISTS public.flight_enrichments (
+    flight_pk BIGINT PRIMARY KEY REFERENCES public.flights(flight_pk) ON DELETE CASCADE,
+    airport TEXT NOT NULL,
+    graph_id TEXT NOT NULL,
+    source_updated_at TIMESTAMPTZ NOT NULL,
+    track_role TEXT NOT NULL CHECK (track_role IN ('single','primary','secondary','unresolved')),
+    shared_with_flight_pk BIGINT REFERENCES public.flights(flight_pk) ON DELETE CASCADE,
+    unpaired_reason TEXT,
+    stand_candidate TEXT,
+    stand_source TEXT,
+    evidence_json JSONB NOT NULL CHECK (jsonb_typeof(evidence_json) = 'object'),
+    computed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((track_role = 'single') = (shared_with_flight_pk IS NULL)),
+    CHECK (flight_pk <> shared_with_flight_pk),
+    CHECK ((stand_candidate IS NULL) = (stand_source IS NULL)),
+    CHECK (stand_candidate IS NULL OR (track_role = 'single' AND unpaired_reason IS NULL))
+);
+
+CREATE INDEX IF NOT EXISTS idx_flight_enrichments_airport
+ON public.flight_enrichments (airport);
+
+CREATE INDEX IF NOT EXISTS idx_flight_enrichments_peer
+ON public.flight_enrichments (shared_with_flight_pk) WHERE shared_with_flight_pk IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.flight_turnarounds (
+    arrival_flight_pk BIGINT PRIMARY KEY
+        REFERENCES public.flight_enrichments(flight_pk) ON DELETE CASCADE,
+    departure_flight_pk BIGINT NOT NULL UNIQUE
+        REFERENCES public.flight_enrichments(flight_pk) ON DELETE CASCADE,
+    event_gap_min DOUBLE PRECISION NOT NULL CHECK (event_gap_min > 0),
+    dwell_min DOUBLE PRECISION CHECK (dwell_min >= 0),
+    tow_status TEXT NOT NULL CHECK (tow_status IN
+        ('same_stand','suspected_tow','mismatch_unconfirmed','insufficient')),
+    tow_confidence TEXT CHECK (tow_confidence IN ('high','medium','low')),
+    reason TEXT NOT NULL,
+    CHECK (arrival_flight_pk <> departure_flight_pk),
+    CHECK ((tow_status = 'suspected_tow') = (tow_confidence IS NOT NULL))
+);
