@@ -1,7 +1,6 @@
 """Replace derived timing rows inside the caller's repeatable-read transaction."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
 from itertools import batched
 from typing import Any
 
@@ -9,19 +8,8 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
-from .reader import TimeFlight
-from .runway import EventEstimate
-from .surface import SurfaceTimes
-
-
-@dataclass(frozen=True, slots=True)
-class TimingRow:
-    flight: TimeFlight
-    times: SurfaceTimes
-    tier: str
-    reasons: tuple[str, ...]
-    peer: int | None
-    fast_deleted: bool
+from .models import EventEstimate
+from .models import TimingRow as TimingRow
 
 
 def details(e: EventEstimate) -> dict[str, Any]:

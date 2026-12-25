@@ -67,6 +67,8 @@
 
 ## 3. 分阶段实施与验收
 
+R1、R2 已完成模块整理。过站正式写入和预览共用[过站筛选](../../src/surface_enrichment/turnaround/screening.py)，跑道恢复和审计共用[方向与连续段证据](../../src/surface_enrichment/recovery/evidence.py)。几何与高度基准统一放在 [shared](../../src/surface_enrichment/shared/)。[六时刻模块说明](phase-2b.md)列出正式与诊断实现。下一阶段为 3A 离线推断。
+
 ### 阶段 0　数据盘点与验证设计
 
 1. 按月、进离港和路网统计航班数、有效观测、注册号与 OD 缺失、匹配成功和失败、未运行匹配、匹配阶段、审核状态及路径异常。区分未计算、计算失败和历史诊断缺失。

@@ -1,8 +1,6 @@
 """Streaming inputs for read-only event-time diagnostics."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
-from datetime import datetime
 from itertools import groupby
 
 from sqlalchemy import text
@@ -10,17 +8,8 @@ from sqlalchemy.orm import Session
 
 from flight.turnaround.pairing import Event
 
+from .models import RawFix as RawFix
 from .models import TimeFlight as TimeFlight
-
-
-@dataclass(frozen=True, slots=True)
-class RawFix:
-    timestamp: datetime
-    longitude: float
-    latitude: float
-    speed: float | None
-    altitude: float | None
-    deleted: bool
 
 
 def time_flights(session: Session, airport: str) -> dict[int, TimeFlight]:

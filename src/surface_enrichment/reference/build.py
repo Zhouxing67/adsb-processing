@@ -10,14 +10,15 @@ from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
 from db.connection import TransactionConnection
 from flight.reference_quality import MatchInput, inputs, record, store_quality
-from flight.timing.reader import RawFix, time_tracks
+from flight.timing.models import RawFix
+from flight.timing.reader import time_tracks
 from path_map.decomposition import DecompositionConfig, DecompositionInput
 from path_map.quality.kinematic import TimedPoint
 from path_map.quality.recovery import assess_path_od
 from path_map.quality.window import Window, WindowConfig, assess_window
 from route_library.reference import save_parts, split_references, start_build
 from route_library.repository import RouteLibraryRepository
-from surface_enrichment.turnaround.preview import stand_anchors
+from surface_enrichment.shared.geometry import stand_anchors
 
 
 def blockers(m: MatchInput, cfg: WindowConfig) -> list[str]:

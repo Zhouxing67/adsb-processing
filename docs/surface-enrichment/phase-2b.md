@@ -2,6 +2,18 @@
 
 每个架次只产生本方向三个事件。沿用已有 OD，共轨整组隔离。2A 的候选机位、跑道和补全路径均不作为真值。
 
+## R2 后的调用关系
+
+| 用途 | 实现 |
+|---|---|
+| 起飞、落地与跑道边界 | [wheel](../../src/flight/timing/wheel.py) 和 [runway_edge](../../src/flight/timing/runway_edge.py) 共用轨迹归一化和参数校验 |
+| 正式轮挡 | [批处理](../../src/surface_enrichment/timing/batch.py) 通过 [prediction](../../src/surface_enrichment/timing/prediction.py) 调用端点判定、短时外推及可选模型 |
+| 诊断轮挡 | [audit](../../src/surface_enrichment/timing/audit.py) 调用 [block](../../src/flight/timing/block.py) 对照停稳簇证据，保留独立估计口径 |
+| 时序和时长 | [assembly](../../src/flight/timing/assembly.py) 组合事件并计算时长，[resolution](../../src/flight/timing/resolution.py) 负责回退及样本分层 |
+| 数据交换 | [models](../../src/flight/timing/models.py) 定义观测、事件和结果行。数据库读取与写入分别由 reader、store 承担 |
+
+`flight.timing.runway` 和 `flight.timing.surface` 保留公开导入入口。此次拆分未调整业务阈值或重新计算已部署数据。
+
 ## 首次业务库部署
 
 2026-12-25，首都机场，路网 `6b917e`。新增三张派生表，按下方顺序执行。启用模型及高速软删观测，关闭报送时刻直接回退。部署前后 241,500 班的 OD、修订及更新时间汇总校验值一致，377,538 条匹配的标识、状态及更新时间汇总校验值一致。

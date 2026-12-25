@@ -2,95 +2,26 @@
 
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
 from datetime import datetime
-from itertools import groupby, pairwise
-from math import hypot
-from statistics import median
+from itertools import pairwise
 
 from airport_surface import AirportGraph
-from airport_surface.runway.direction import RunwayAxis, build_runway_axes
+from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
-from flight.timing.reader import RawFix, TimeFlight, time_flights, time_tracks
-from flight.timing.runway import EventEstimate, RunwayTimePoint, estimate_edge, estimate_wheel
-from flight.timing.surface import assemble_times, estimate_block
+from flight.timing.assembly import assemble_times
+from flight.timing.block import estimate_block
+from flight.timing.models import EventEstimate, RawFix, TimeFlight
+from flight.timing.reader import time_flights, time_tracks
+from flight.timing.runway_edge import estimate_edge
+from flight.timing.wheel import estimate_wheel
 from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
 from flight.turnaround.reader import shared_tracks
 from flight.turnaround.stops import StopPoint, find_stop_clusters
+from surface_enrichment.shared.elevation import HeightBaseline, height_sample
+from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
 from surface_enrichment.turnaround.evidence import cluster_support
-from surface_enrichment.turnaround.preview import stand_anchors
-
-
-@dataclass(frozen=True, slots=True)
-class DirectedAxis:
-    start: XY
-    unit: XY
-    length: float
-
-    @classmethod
-    def orient(cls, axis: RunwayAxis, ref: str) -> DirectedAxis:
-        x, y = axis.start
-        dx, dy = axis.vector
-        length = hypot(dx, dy)
-        if ref not in (axis.forward, axis.reverse) or length <= 0:
-            raise ValueError("invalid runway direction or length")
-        if ref == axis.reverse:
-            x, y = x + dx, y + dy
-            dx, dy = -dx, -dy
-        return cls((x, y), (dx / length, dy / length), length)
-
-    def point(self, fix: RawFix, xy: XY) -> RunwayTimePoint:
-        x, y = xy[0] - self.start[0], xy[1] - self.start[1]
-        u, v = self.unit
-        return RunwayTimePoint(fix.timestamp, x * u + y * v, y * u - x * v, fix.altitude, fix.speed)
-
-
-class HeightBaseline:
-    """One vote per flight. Centred windows are only suitable for retrospective analysis."""
-
-    def __init__(self, samples: Iterable[tuple[datetime, float]]) -> None:
-        ordered = sorted((t.timestamp(), h) for t, h in samples)
-        self.seconds = [t for t, _ in ordered]
-        self.heights = [h for _, h in ordered]
-
-    def at(self, hint: datetime | None) -> float | None:
-        if hint is None:
-            return None
-        t = hint.timestamp()
-        for radius in (3600, 7200):
-            lo, hi = bisect_left(self.seconds, t - radius), bisect_right(self.seconds, t + radius)
-            if hi - lo >= 5:
-                return median(self.heights[lo:hi])
-        return None
-
-
-def height_sample(
-    graph: AirportGraph, axis: DirectedAxis, flight: TimeFlight, fixes: Sequence[RawFix]
-) -> float | None:
-    hint = flight.event.time
-    if hint is None:
-        return None
-    arrival = flight.event.movement == "arrival"
-    values = []
-    for ts, group in groupby(fixes, key=lambda p: p.timestamp):
-        unique = set(group)
-        if len(unique) != 1 or abs((ts - hint).total_seconds()) > 420:
-            continue
-        p = unique.pop()
-        if not p.altitude or not -330 <= p.altitude < 1150 or p.speed is None:
-            continue
-        speed = p.speed * 1.852
-        if not (160 < speed < 290 if arrival else 120 < speed < 220):
-            continue
-        point = axis.point(p, graph.project.transform(p.longitude, p.latitude))
-        if abs(point.lateral_m) <= 105 and (
-            550 < point.along_m < 1200 if arrival else 520 < point.along_m < 1320
-        ):
-            values.append(p.altitude)
-    return median(values) if values else None
 
 
 def block_event(

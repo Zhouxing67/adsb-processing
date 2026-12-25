@@ -9,9 +9,8 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from flight.timing.models import TimeFlight
+from flight.timing.models import EventEstimate, RunwayTimePoint, TimeFlight
 from flight.timing.resolution import Estimates
-from flight.timing.runway import EventEstimate, RunwayTimePoint
 
 
 def interp(a, b, half, length):

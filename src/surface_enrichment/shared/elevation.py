@@ -1,0 +1,58 @@
+"""Retrospective field elevation from per-flight samples."""
+
+from __future__ import annotations
+
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterable, Sequence
+from datetime import datetime
+from itertools import groupby
+from statistics import median
+
+from airport_surface import AirportGraph
+from flight.timing.models import RawFix, TimeFlight
+from surface_enrichment.shared.geometry import DirectedAxis
+
+
+class HeightBaseline:
+    """One vote per flight. Centred windows are only suitable for retrospective analysis."""
+
+    def __init__(self, samples: Iterable[tuple[datetime, float]]) -> None:
+        ordered = sorted((t.timestamp(), h) for t, h in samples)
+        self.seconds = [t for t, _ in ordered]
+        self.heights = [h for _, h in ordered]
+
+    def at(self, hint: datetime | None) -> float | None:
+        if hint is None:
+            return None
+        t = hint.timestamp()
+        for radius in (3600, 7200):
+            lo, hi = bisect_left(self.seconds, t - radius), bisect_right(self.seconds, t + radius)
+            if hi - lo >= 5:
+                return median(self.heights[lo:hi])
+        return None
+
+
+def height_sample(
+    graph: AirportGraph, axis: DirectedAxis, flight: TimeFlight, fixes: Sequence[RawFix]
+) -> float | None:
+    hint = flight.event.time
+    if hint is None:
+        return None
+    arrival = flight.event.movement == "arrival"
+    values = []
+    for ts, group in groupby(fixes, key=lambda p: p.timestamp):
+        unique = set(group)
+        if len(unique) != 1 or abs((ts - hint).total_seconds()) > 420:
+            continue
+        p = unique.pop()
+        if not p.altitude or not -330 <= p.altitude < 1150 or p.speed is None:
+            continue
+        speed = p.speed * 1.852
+        if not (160 < speed < 290 if arrival else 120 < speed < 220):
+            continue
+        point = axis.point(p, graph.project.transform(p.longitude, p.latitude))
+        if abs(point.lateral_m) <= 105 and (
+            550 < point.along_m < 1200 if arrival else 520 < point.along_m < 1320
+        ):
+            values.append(p.altitude)
+    return median(values) if values else None

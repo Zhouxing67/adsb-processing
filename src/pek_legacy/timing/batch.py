@@ -9,9 +9,8 @@ from typing import Any
 
 import pandas as pd
 
-from flight.timing.models import GroundPoint, TimeFlight
+from flight.timing.models import GroundPoint, RunwayTimePoint, TimeFlight
 from flight.timing.resolution import Estimates, model_time
-from flight.timing.runway import RunwayTimePoint
 from flight.turnaround import XY
 
 from .edge import Calibration

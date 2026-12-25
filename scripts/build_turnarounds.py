@@ -8,7 +8,7 @@ from cli.settings import load_settings
 from db import PostgresConnection
 from flight.turnaround.stops import StopConfig
 from surface_enrichment.turnaround.batch import save_screening
-from surface_enrichment.turnaround.preview import preview_turnarounds
+from surface_enrichment.turnaround.screening import preview_turnarounds
 
 
 def main() -> None:

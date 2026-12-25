@@ -2,9 +2,8 @@
 
 from collections.abc import Mapping
 
-from flight.timing.models import GroundPoint, TimeFlight
+from flight.timing.models import GroundPoint, RunwayTimePoint, TimeFlight
 from flight.timing.resolution import Estimates
-from flight.timing.runway import RunwayTimePoint
 from flight.turnaround import XY
 from pek_legacy.timing import ShortTimes, terminal
 

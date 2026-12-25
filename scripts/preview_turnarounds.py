@@ -12,11 +12,11 @@ from flight.observations import FlightObservationRepository
 from flight.turnaround import TurnaroundConfig, mask_arrival_stand
 from flight.turnaround.stops import StopConfig
 from path_map import Matcher
+from surface_enrichment.shared.geometry import stand_anchors
 from surface_enrichment.turnaround.evidence import cluster_support
 from surface_enrichment.turnaround.preview import (
     preview_turnarounds,
     replay_supported_arrivals,
-    stand_anchors,
 )
 
 

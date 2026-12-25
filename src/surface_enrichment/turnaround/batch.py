@@ -6,9 +6,10 @@ from dataclasses import asdict
 from airport_surface import AirportGraph, graph_id
 from db import ConnectionProvider
 from flight.turnaround.store import Enrichment, replace_screening
+from surface_enrichment.shared.geometry import stand_anchors
 
 from .evidence import cluster_support
-from .preview import Preview, stand_anchors
+from .screening import Preview
 
 
 def _records(preview: Preview, graph: AirportGraph) -> Iterator[Enrichment]:

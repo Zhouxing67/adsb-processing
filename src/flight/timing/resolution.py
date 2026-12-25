@@ -5,10 +5,16 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from statistics import median
 
-from .models import Proxy, ProxyPredictor, TimeFlight, missing
-from .runway import EventEstimate, RunwayTimePoint
-from .store import TimingRow
-from .surface import assemble_times
+from .assembly import assemble_times
+from .models import (
+    EventEstimate,
+    Proxy,
+    ProxyPredictor,
+    RunwayTimePoint,
+    TimeFlight,
+    TimingRow,
+    missing,
+)
 
 
 @dataclass(frozen=True, slots=True)

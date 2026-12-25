@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
+from importlib.util import resolve_name
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -140,9 +141,16 @@ def test_pipeline_and_legacy_import_boundaries():
             "db.connection": {"TransactionConnection"},
         },
         "pek_legacy": {
-            "flight.timing.runway": {"EventEstimate", "RunwayTimePoint"},
             "flight.timing.resolution": {"Estimates", "model_time"},
-            "flight.timing.models": {"Bin", "GroundPoint", "Proxy", "TimeFlight", "missing"},
+            "flight.timing.models": {
+                "Bin",
+                "GroundPoint",
+                "Proxy",
+                "TimeFlight",
+                "missing",
+                "EventEstimate",
+                "RunwayTimePoint",
+            },
             "flight.turnaround": {"Event", "XY"},
         },
     }
@@ -156,6 +164,45 @@ def test_pipeline_and_legacy_import_boundaries():
                     if node.module.split(".")[0] == root:
                         names = {n.name for n in node.names}
                         assert names <= modules.get(node.module, set()), (path, node.module, names)
+
+
+def _module_imports(path: Path) -> set[str]:
+    """Include relative imports and names imported through a package."""
+    root = SRC_DIR if path.is_relative_to(SRC_DIR) else ROOT
+    package = ".".join(path.parent.relative_to(root).parts)
+    imports: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            imports.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            module = resolve_name("." * node.level + (node.module or ""), package)
+            imports.add(module)
+            imports.update(f"{module}.{alias.name}" for alias in node.names)
+    return imports
+
+
+def test_enrichment_production_code_does_not_import_diagnostics():
+    diagnostics = {
+        "surface_enrichment.timing.audit",
+        "surface_enrichment.turnaround.preview",
+        "surface_enrichment.recovery.runway",
+        "surface_enrichment.recovery.rehearsal",
+    }
+    for path in (SRC_DIR / "surface_enrichment").rglob("*.py"):
+        module = ".".join(path.relative_to(SRC_DIR).with_suffix("").parts)
+        if module not in diagnostics:
+            assert not _module_imports(path) & diagnostics, path
+    for path in SCRIPTS_DIR.glob("*.py"):
+        if path.name.startswith(("build_", "apply_")):
+            assert not _module_imports(path) & diagnostics, path
+
+
+def test_timing_algorithms_are_independent_of_persistence():
+    for path in (SRC_DIR / "flight" / "timing").rglob("*.py"):
+        if path.name not in {"reader.py", "store.py"}:
+            imports = _module_imports(path)
+            assert not imports & {"flight.timing.store", "flight.timing.reader"}, path
+            assert not _imported_top_modules(path) & (FORBIDDEN_IN_PURE_DOMAIN | {"db"}), path
 
 
 def test_scripts_use_the_project_adapter():
