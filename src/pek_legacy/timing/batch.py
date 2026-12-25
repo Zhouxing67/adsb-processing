@@ -10,14 +10,13 @@ from typing import Any
 import pandas as pd
 
 from flight.runway_times import RunwayTimePoint
-from flight.time_proxies import GroundPoint
-from flight.time_reader import TimeFlight
 from flight.time_resolution import Estimates, model_time
+from flight.time_types import GroundPoint, TimeFlight
 from flight.turnaround import XY
 
-from .pek_edge import Calibration
-from .pek_models import duration, remaining, runway_duration, sparse
-from .pek_validation import select_remaining, single_fix
+from .edge import Calibration
+from .models import duration, remaining, runway_duration, sparse
+from .validation import select_remaining, single_fix
 
 CUTS = (25, 55, 85, 125, 170, 230, 310, 420, 560, 750, 1000, 1350, 1750, 2300, 2900, 3600, 4500)
 type Sample = tuple[float, float, float, float]
@@ -31,7 +30,7 @@ def stamp(t: datetime | None) -> float:
 class Training:
     def __init__(self, anchors: Mapping[str, XY]) -> None:
         self.anchors = anchors
-        self.calibration = Calibration()
+        self._calibration = Calibration()
         self.rows: list[dict[str, Any]] = []
         self.cuts: list[TrackCut] = []
         self.points: dict[int, list[Sample]] = {}
@@ -43,7 +42,11 @@ class Training:
         ground: list[GroundPoint],
         track: list[RunwayTimePoint],
         height: float | None,
+        *,
+        runway: tuple[float, float] | None = None,
     ) -> None:
+        if runway is not None:
+            self._calibration.collect(f, r.edge, track, *runway)
         e = f.event
         if not e.time or r.shared:
             return
@@ -164,7 +167,7 @@ class Training:
             return
         d: Any = pd.DataFrame(self.rows)
         self.rows.clear()
-        self.calibration.apply(results)
+        self._calibration.apply(results)
         d["edge_cal_epoch"] = [stamp(results[pk].edge.time) for pk in d.movement_id]
         for col in ("scheduled_arrival", "scheduled_departure"):
             d[col] = pd.to_datetime(d[col])

@@ -23,6 +23,10 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
   - `airport_surface` and `path_map` are pure domain/algorithm packages and must never import `fastapi`, `psycopg`, `duckdb`, or `airport_workbench`.
   - Keep path-intrinsic topology logic on `path_map.Path` (`od`, `trim_runway_edges`, `closed_loop`/`reversals`, `to_record`) and reuse it from `matcher`, `batch`, and `route_library`; do not duplicate runway-interface/endpoint parsing in callers, and keep `Path` decoupled from `Flight` and cross-path caches.
   - `flight` and `route_library` depend on `db` only (never import each other).
+- **PEK algorithm isolation (`pek_legacy`)**:
+  - Put directly ported implementations and their private feature engineering under `src/pek_legacy/<domain>/`. Keep project-owned contracts and independently implemented domain rules in L1. Never import the portable archive.
+  - L1 must not import `pek_legacy`. Only the designated `match_pipeline` adapter for each domain may call it (currently `timing_prediction.py`). Register new adapters in `tests/test_architecture.py`. Scripts call project entry points.
+  - Keep database access, transaction handling and persistence in project code. The algorithm package takes in-memory values only. Keep pandas frames and model imports internal. Preserve behavior with regression tests when replacing an implementation.
 - **L2 Application / Workbench (`airport_workbench`)**:
   - Organize by domain subpackages (`shared/`, `graph/`, `routes/`, `flights/`) with top-level thin wiring (`app.py`, `server.py`, `frontend.py`, `__init__.py`).
   - Preserve unidirectional subpackage boundaries (enforced by `tests/test_architecture.py`): `shared` ← `graph`, `shared` ← `routes` ← `flights`; keep `graph` isolated from `flights`/`routes`, and keep `routes` decoupled from `FlightWorkbench`.

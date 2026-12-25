@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = ROOT / "src"
 SCRIPTS_DIR = ROOT / "scripts"
 FRONTEND_SRC = ROOT / "frontend" / "workbench" / "src"
+PEK_ARCHIVE = "PEK_202407_12_portable"
 
 ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
     "utils": set(),
@@ -19,7 +20,15 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
     "flight": {"db", "utils"},
     "path_map": {"airport_surface", "flight"},
     "route_library": {"airport_surface", "db", "path_map"},
-    "match_pipeline": {"airport_surface", "flight", "path_map", "route_library"},
+    "pek_legacy": {"flight"},
+    "match_pipeline": {
+        "airport_surface",
+        "db",
+        "flight",
+        "path_map",
+        "pek_legacy",
+        "route_library",
+    },
     "airport_workbench": {
         "airport_surface",
         "db",
@@ -42,7 +51,7 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
     },
 }
 
-PURE_DOMAIN_PACKAGES = {"airport_surface", "path_map"}
+PURE_DOMAIN_PACKAGES = {"airport_surface", "path_map", "pek_legacy"}
 FORBIDDEN_IN_PURE_DOMAIN = {"fastapi", "starlette", "uvicorn", "duckdb", "psycopg", "sqlalchemy"}
 
 MAX_FRONTEND_COMPONENT_LINES = 500
@@ -65,7 +74,10 @@ def test_python_package_dependencies_are_acyclic_and_layered():
     packages = {
         path.name
         for path in SRC_DIR.iterdir()
-        if path.is_dir() and not path.name.startswith("_")
+        if path.is_dir()
+        and not path.name.startswith("_")
+        and path.name != PEK_ARCHIVE
+        and any(path.rglob("*.py"))
     }
     assert packages == set(ALLOWED_PACKAGE_DEPS), (
         f"Update ALLOWED_PACKAGE_DEPS for packages: {sorted(packages)}"
@@ -81,6 +93,11 @@ def test_python_package_dependencies_are_acyclic_and_layered():
         if owner not in packages:
             continue
         imported = _imported_top_modules(py_file)
+        if PEK_ARCHIVE in imported:
+            violations.append(f"{rel} imports the portable PEK archive")
+        if "pek_legacy" in imported and owner != "pek_legacy":
+            if rel.as_posix() != "match_pipeline/timing_prediction.py":
+                violations.append(f"{rel} bypasses the timing adapter")
         for target in imported & packages:
             if target == owner:
                 continue
@@ -111,6 +128,37 @@ def test_python_package_dependencies_are_acyclic_and_layered():
     for pkg in sorted(packages):
         if pkg not in visited:
             dfs(pkg, [pkg])
+
+
+def test_pipeline_and_legacy_import_boundaries():
+    """Orchestration uses connection abstractions. Algorithms use only in-memory types."""
+    allowed = {
+        "match_pipeline": {
+            "db": {"ConnectionProvider"},
+            "db.connection": {"TransactionConnection"},
+        },
+        "pek_legacy": {
+            "flight.runway_times": {"EventEstimate", "RunwayTimePoint"},
+            "flight.time_resolution": {"Estimates", "model_time"},
+            "flight.time_types": {"Bin", "GroundPoint", "Proxy", "TimeFlight", "missing"},
+            "flight.turnaround": {"Event", "XY"},
+        },
+    }
+    for package, modules in allowed.items():
+        root = "flight" if package == "pek_legacy" else "db"
+        for path in (SRC_DIR / package).rglob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Import):
+                    assert all(n.name.split(".")[0] != root for n in node.names), path
+                if isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                    if node.module.split(".")[0] == root:
+                        names = {n.name for n in node.names}
+                        assert names <= modules.get(node.module, set()), (path, node.module, names)
+
+
+def test_scripts_use_the_project_adapter():
+    for path in SCRIPTS_DIR.rglob("*.py"):
+        assert not _imported_top_modules(path) & {"pek_legacy", PEK_ARCHIVE}, path
 
 
 ALLOWED_WORKBENCH_SUBPACKAGE_DEPS: dict[str, set[str]] = {
@@ -148,9 +196,7 @@ def test_airport_workbench_subpackage_boundaries():
                 if node.level == 2 and node.module:
                     target = node.module.split(".")[0]
                 elif (
-                    node.level == 0
-                    and node.module
-                    and node.module.startswith("airport_workbench.")
+                    node.level == 0 and node.module and node.module.startswith("airport_workbench.")
                 ):
                     parts = node.module.split(".")
                     if len(parts) >= 2:
@@ -308,9 +354,7 @@ def test_frontend_uses_shadcn_primitives_not_raw_html():
         if bad_tags:
             offenders.append(f"{rel}: raw HTML tag(s) {bad_tags}")
         if icon_button.search(text):
-            offenders.append(
-                f"{rel}: use IconActionButton for icon-only buttons"
-            )
+            offenders.append(f"{rel}: use IconActionButton for icon-only buttons")
 
     assert not offenders, "Non-shadcn raw HTML controls found:\n" + "\n".join(offenders)
 
@@ -363,9 +407,8 @@ def test_frontend_global_keyboard_shortcuts_are_centralized():
         if global_keydown.search(ts_file.read_text(encoding="utf-8")):
             offenders.append(rel)
 
-    assert not offenders, (
-        "Direct global keydown listener outside TanStack Hotkeys:\n"
-        + "\n".join(offenders)
+    assert not offenders, "Direct global keydown listener outside TanStack Hotkeys:\n" + "\n".join(
+        offenders
     )
 
 
@@ -448,7 +491,7 @@ def test_business_code_only_uses_local_stand_and_runway():
     offenders: list[str] = []
     for py_file in SRC_DIR.rglob("*.py"):
         rel = py_file.relative_to(SRC_DIR).as_posix()
-        if rel in allowed:
+        if rel in allowed or rel.startswith(PEK_ARCHIVE + "/"):
             continue
         matches = sorted(set(forbidden.findall(py_file.read_text(encoding="utf-8"))))
         if matches:

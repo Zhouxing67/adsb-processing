@@ -52,6 +52,7 @@ module-name = [
     "cli",
     "match_pipeline",
     "path_map",
+    "pek_legacy",
     "route_library",
     "utils",
 ]

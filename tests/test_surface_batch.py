@@ -9,11 +9,13 @@ from sqlalchemy import text
 
 from airport_surface import AirportGraph
 from flight.runway_times import EventEstimate, RunwayTimePoint
-from flight.time_proxies import Cut, GroundPoint, ShortTimes, missing, terminal
 from flight.time_reader import TimeFlight
 from flight.time_resolution import Estimates, Limits, Priors, classify, edge_limits
+from flight.time_types import GroundPoint, missing
 from flight.turnaround import Event
 from match_pipeline.surface_batch import surface_batch
+from match_pipeline.timing_prediction import ShortTimes, terminal
+from pek_legacy.timing.proxies import Cut
 
 T = datetime(2024, 6, 1, 1, tzinfo=UTC)
 

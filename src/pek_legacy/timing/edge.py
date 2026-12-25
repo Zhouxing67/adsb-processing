@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 
 from flight.runway_times import EventEstimate, RunwayTimePoint
-from flight.time_reader import TimeFlight
 from flight.time_resolution import Estimates
+from flight.time_types import TimeFlight
 
 
 def interp(a, b, half, length):

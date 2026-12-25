@@ -1,11 +1,44 @@
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from flight.runway_times import EventEstimate, RunwayTimePoint
-from flight.time_proxies import GroundPoint, missing
 from flight.time_reader import TimeFlight
 from flight.time_resolution import Estimates
+from flight.time_types import GroundPoint, missing
 from flight.turnaround import Event
-from match_pipeline.pek_batch import Training
+from match_pipeline.timing_prediction import Training
+
+
+def test_without_models_does_not_load_training_stack():
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, match_pipeline.surface_batch; "
+            "assert 'pek_legacy.timing.batch' not in sys.modules; "
+            "assert 'lightgbm' not in sys.modules",
+        ],
+        check=True,
+    )
+
+
+def test_adapter_forwards_runway_geometry(monkeypatch):
+    from pek_legacy.timing.edge import Calibration
+
+    calls = []
+    monkeypatch.setattr(Calibration, "collect", lambda self, *args: calls.append(args))
+    training = Training({})
+    f = TimeFlight(Event(1, "AB", "arrival", None, "A"), "2024-06", "36", False)
+    r = Estimates(missing("wheel"), missing("edge"), missing("block"))
+    training.collect(f, r, [], [], None)
+    assert not calls
+    with pytest.raises(ValueError, match="half width"):
+        training.collect(f, r, [], [], None, runway_length=3000)
+    training.collect(f, r, [], [], None, runway_length=3000, half_width=30)
+    assert calls == [(f, r.edge, [], 3000, 30)]
 
 
 def test_fit_on_other_days_and_preserve_observations():

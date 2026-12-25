@@ -8,20 +8,8 @@ from itertools import groupby
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from .time_types import TimeFlight as TimeFlight
 from .turnaround import Event
-
-
-@dataclass(frozen=True, slots=True)
-class TimeFlight:
-    event: Event
-    month: str
-    runway: str | None
-    runway_conflict: bool
-    updated_at: datetime | None = None
-    number: str = ""
-    aircraft: str = ""
-    route: str = ""
-    scheduled: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

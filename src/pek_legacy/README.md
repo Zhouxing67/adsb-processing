@@ -1,0 +1,21 @@
+# PEK 历史算法隔离包
+
+这里仅维护实际采用的历史实现。便携包是离线参考材料，运行时不导入其模块，不读取其缓存或结果。项目自行实现的通用算法继续留在领域包。
+
+## 六时刻
+
+[批处理](../match_pipeline/surface_batch.py)负责读取航班、投影、时刻决策和保存。[适配入口](../match_pipeline/timing_prediction.py)接收项目的 [TimeFlight、GroundPoint、Proxy](../flight/time_types.py) 和 [Estimates](../flight/time_resolution.py)。模型以 `flight_pk` 关联，`apply` 会原地更新传入的时刻估计。批次间不复用训练状态。
+
+| 模块 | 职责 |
+|---|---|
+| timing/proxies.py | 端点停稳判断、分桶与短时外推 |
+| timing/batch.py | 构造临时特征、组织训练、合并预测 |
+| timing/edge.py | 校准跑道边界时刻 |
+| timing/models.py | 时长、剩余滑行与跑道占用模型 |
+| timing/validation.py | 预测筛选和单点修正 |
+
+保留算法内部的数据列名和特征计算。数据库访问、原始文件读取、工作台依赖及对外暴露 DataFrame 均不进入此包。默认流程只使用轻量的停稳和外推算法。
+
+## 替换实现
+
+优先替换单个算法并通过适配入口复测。整体迁出时切换适配入口，保留事件来源、置信度、时间上下界、缺测原因和原地更新语义。检查 [模型回归](../../tests/test_pek_models.py)、[批处理集成](../../tests/test_surface_batch.py) 和 [架构边界](../../tests/test_architecture.py)。最后一个调用方迁出后再清理对应模块和依赖。

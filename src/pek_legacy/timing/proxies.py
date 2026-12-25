@@ -8,17 +8,9 @@ from datetime import datetime, timedelta
 from math import dist
 from statistics import median, quantiles
 
-from .runway_times import EventEstimate
-from .turnaround import XY, Event
-
-type Bin = tuple[str, int, int]
-
-
-@dataclass(frozen=True, slots=True)
-class GroundPoint:
-    time: datetime
-    xy: XY
-    kmh: float
+from flight.runway_times import EventEstimate
+from flight.time_types import Bin, GroundPoint, Proxy, missing
+from flight.turnaround import XY, Event
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,23 +20,12 @@ class Cut:
     seconds: float
 
 
-@dataclass(frozen=True, slots=True)
-class Proxy:
-    key: Bin
-    time: datetime
-    elapsed: float
-
-
 def bucket(op: str, d: float, v: float) -> Bin:
     return (
         op,
         bisect_right((12, 22, 35, 50, 75, 100, 130, 165, 201), d),
         bisect_right((1, 4, 8, 13, 21, 32, 46), v),
     )
-
-
-def missing(reason: str) -> EventEstimate:
-    return EventEstimate(None, "missing", "missing", None, None, None, (reason,))
 
 
 class ShortTimes:

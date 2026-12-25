@@ -7,9 +7,8 @@ from statistics import median
 
 from .runway_times import EventEstimate, RunwayTimePoint
 from .surface_times import assemble_times
-from .time_proxies import Proxy, ShortTimes, missing
-from .time_reader import TimeFlight
 from .time_store import TimingRow
+from .time_types import Proxy, ProxyPredictor, TimeFlight, missing
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,7 +142,9 @@ class Priors:
             self.cache[k] = median(data) if len(data) >= 15 else None
         return self.cache[k]
 
-    def resolve(self, f: TimeFlight, r: Estimates, short: ShortTimes, *, provider: bool) -> None:
+    def resolve(
+        self, f: TimeFlight, r: Estimates, short: ProxyPredictor, *, provider: bool
+    ) -> None:
         if r.shared:
             return
         e = f.event

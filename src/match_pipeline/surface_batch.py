@@ -8,15 +8,15 @@ from airport_surface import AirportGraph, graph_id
 from airport_surface.runway_direction import build_runway_axes
 from db import ConnectionProvider
 from flight.runway_times import estimate_edge, estimate_wheel
-from flight.time_proxies import GroundPoint, ShortTimes, missing, terminal
 from flight.time_reader import RawFix, TimeFlight, time_flights, time_tracks
 from flight.time_resolution import Estimates, Priors, classify, edge_limits
 from flight.time_store import TimingRow, previous_peers, save_times
+from flight.time_types import GroundPoint, missing
 from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
 from flight.turnaround_reader import shared_tracks
 
-from .pek_batch import Training
 from .time_audit import DirectedAxis, HeightBaseline, height_sample
+from .timing_prediction import ShortTimes, Training, terminal
 from .turnaround_preview import stand_anchors
 
 PEK_WIDTHS = {"01": 30, "19": 30, "18L": 30, "36R": 30, "18R": 25, "36L": 25}
@@ -78,8 +78,15 @@ def extract(
     )
     result = Estimates(wheel, edge, block, proxy, deleted)
     if training:
-        training.calibration.collect(f, edge, track, axis.length, widths[f.runway or ""])
-        training.collect(f, result, ground, track, baseline.at(e.time))
+        training.collect(
+            f,
+            result,
+            ground,
+            track,
+            baseline.at(e.time),
+            runway_length=axis.length,
+            half_width=widths[f.runway or ""],
+        )
     if not edge.time:
         result.limits = edge_limits(
             track, e.time, e.movement == "arrival", axis.length, widths[f.runway or ""]

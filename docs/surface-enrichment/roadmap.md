@@ -56,6 +56,8 @@
 
 ### 2.3 模块边界
 
+直接移植的历史算法集中在 [pek_legacy](../../src/pek_legacy/README.md)。项目负责输入输出契约和持久化，按业务域通过单一适配入口调用。六时刻使用 [timing_prediction](../../src/match_pipeline/timing_prediction.py)。后续 3A 直接复用的推断算法采用相同方式隔离。自主实现的通用规则保留在现有领域包。
+
 以 [架构测试](../../tests/test_architecture.py) 为准。
 
 - `airport_surface` 提供跑道轴线、机位几何和投影查询。`path_map` 负责纯算法，路径固有逻辑复用 `Path`。两者均不得引入数据库驱动、Web 框架或工作台。

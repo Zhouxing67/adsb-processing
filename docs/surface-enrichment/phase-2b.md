@@ -29,14 +29,16 @@
 
 ## PEK 模型适配
 
+[项目适配入口](../../src/match_pipeline/timing_prediction.py)调用[隔离包](../../src/pek_legacy/timing/)。停稳判定和短程外推位于 `proxies.py`，训练相关模块仅在启用模型时加载。
+
 `--models` 在本次批处理中重新训练 LightGBM，按北京时间自然日序号对 4 取模分折。模型按方向分别拟合，只预测当前留出折。参数沿用源脚本，训练量过小跳过相应折。所有结果都是离线事后估计。按日期分折仅用于模型内部拟合，不能当作独立精度评估。
 
 | 本项目 | 对应 PEK 脚本 | 用途 |
 |---|---|---|
-| pek_batch.py | block_train、block_merge、resolve | 以 flight_pk 映射内存行，构造截断样本并合并时刻 |
-| pek_models.py | block_durations、block_sparse、block_remaining、final_model | 完整时长、稀疏离港、剩余滑行、时钟偏移与跑道占用分位数 |
-| pek_validation.py | sparse_wheel、block_merge | 单点起降回推与剩余滑行模型准入 |
-| pek_edge.py | edge_b、edge_train | 在原始越界区间内校正时间，保留区间，来源为 model_estimated |
+| batch.py | block_train、block_merge、resolve | 以 flight_pk 映射内存行，构造截断样本并合并时刻 |
+| models.py | block_durations、block_sparse、block_remaining、final_model | 完整时长、稀疏离港、剩余滑行、时钟偏移与跑道占用分位数 |
+| validation.py | sparse_wheel、block_merge | 单点起降回推与剩余滑行模型准入 |
+| edge.py | edge_b、edge_train | 在原始越界区间内校正时间，保留区间，来源为 model_estimated |
 
 坐标使用本项目机场投影，机位位置来自当前图。训练数据仅取本库，排除共轨，不读历史 pickle、人工个案或已生成的六时刻表。跑道占用特征中的纵向位置、阈值与前后点采用现有轴线观测近似。数据口径与原始模型不同，不能按历史复现包逐行对账。直接轮挡及短程外推优先；模型引入的轮挡倒挂撤回模型值。模型预测不授予 priority。
 
