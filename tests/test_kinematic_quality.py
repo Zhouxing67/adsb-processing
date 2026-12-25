@@ -6,7 +6,7 @@ from flight_builders import DEFAULT_START_UTC, make_flight
 from pyproj import Proj, Transformer
 
 from airport_surface import AirportGraph
-from path_map.kinematic_quality import (
+from path_map.quality.kinematic import (
     KinematicConfig,
     KinematicSummary,
     TimedPoint,

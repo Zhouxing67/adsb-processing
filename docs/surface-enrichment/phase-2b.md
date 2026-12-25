@@ -29,7 +29,7 @@
 
 ## PEK 模型适配
 
-[项目适配入口](../../src/match_pipeline/timing_prediction.py)调用[隔离包](../../src/pek_legacy/timing/)。停稳判定和短程外推位于 `proxies.py`，训练相关模块仅在启用模型时加载。
+[项目适配入口](../../src/surface_enrichment/timing/prediction.py)调用[隔离包](../../src/pek_legacy/timing/)。停稳判定和短程外推位于 `proxies.py`，训练相关模块仅在启用模型时加载。
 
 `--models` 在本次批处理中重新训练 LightGBM，按北京时间自然日序号对 4 取模分折。模型按方向分别拟合，只预测当前留出折。参数沿用源脚本，训练量过小跳过相应折。所有结果都是离线事后估计。按日期分折仅用于模型内部拟合，不能当作独立精度评估。
 
@@ -81,7 +81,7 @@
 
 ## 首都机场首轮全量诊断
 
-用 `.venv\Scripts\python.exe scripts/audit_surface_times.py` 复算。见[聚合结果](phase-2b-audit.json)、[时序读取](../../src/flight/time_reader.py)和[提取编排](../../src/match_pipeline/time_audit.py)。路网 `6b917e`，241,500 班中隔离 34 班共轨，保留 241,466 班。未使用 2A 补全标签、报送时刻回填或模型。两次全量执行的方向、月份和方法计数一致。
+用 `.venv\Scripts\python.exe scripts/audit_surface_times.py` 复算。见[聚合结果](phase-2b-audit.json)、[时序读取](../../src/flight/timing/reader.py)和[提取编排](../../src/surface_enrichment/timing/audit.py)。路网 `6b917e`，241,500 班中隔离 34 班共轨，保留 241,466 班。未使用 2A 补全标签、报送时刻回填或模型。两次全量执行的方向、月份和方法计数一致。
 
 | 方向 | 样本数 | 起降 | 跑道边界 | 轮挡 | 三时刻严格有序 |
 |---|---:|---:|---:|---:|---:|

@@ -6,7 +6,7 @@ import json
 from airport_surface import graph_id, load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
-from match_pipeline.time_audit import audit_times
+from surface_enrichment.timing.audit import audit_times
 
 
 def main() -> None:

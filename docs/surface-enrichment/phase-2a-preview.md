@@ -10,13 +10,13 @@
 .venv\Scripts\python.exe scripts/preview_turnarounds.py --airport 北京首都 --replay
 ```
 
-[脚本](../../scripts/preview_turnarounds.py)使用[只读查询](../../src/flight/turnaround_reader.py)和[编排层](../../src/match_pipeline/turnaround_preview.py)。机场名称匹配进港目的地、离港始发地，需与配置中的路网对应。路网标识为 `sha256:6b917e29ca423b61bc8cd6420b69a03cfb8489e59949e3a49cc3c472bd91988b`。本次为 2024 年 6—12 月全时间轴筛查，尚未做分月外推或独立人工抽检。
+[脚本](../../scripts/preview_turnarounds.py)使用[只读查询](../../src/flight/turnaround/reader.py)和[编排层](../../src/surface_enrichment/turnaround/preview.py)。机场名称匹配进港目的地、离港始发地，需与配置中的路网对应。路网标识为 `sha256:6b917e29ca423b61bc8cd6420b69a03cfb8489e59949e3a49cc3c472bd91988b`。本次为 2024 年 6—12 月全时间轴筛查，尚未做分月外推或独立人工抽检。
 
 ## 过站与共轨
 
 以未软删点的时间、经度、纬度完全相同为共享点。至少 5 个不同共享点，且数量达到较短记录有效观测总数的 60% 时，双方均暂缓配对。低于阈值、仅软删点重合或坐标轻微漂移的共轨仍可能漏检。当前不指定主记录。
 
-[配对算法](../../src/flight/turnaround.py)按标准化注册号和 UTC 时间排序，只取紧邻进港与离港。共轨或同刻事件阻断配对，不跨过歧义架次借机位。使用 actual_arr 至 actual_dep 的事件差，未计算轮挡停留时长。
+[配对算法](../../src/flight/turnaround/pairing.py)按标准化注册号和 UTC 时间排序，只取紧邻进港与离港。共轨或同刻事件阻断配对，不跨过歧义架次借机位。使用 actual_arr 至 actual_dep 的事件差，未计算轮挡停留时长。
 
 - 241,500 班形成 119,722 对，无重复配对。未配对 2,056 班，其中共轨 34 班，同刻 6 班，无相邻伙伴 2,016 班。
 - 同位 64,218 对、疑似拖拽 458 对、异位待核 9,537 对、信息不足 45,509 对。疑似拖拽仅是风险提示。两端均须有低速点，时间有序，各自距锚点不超过 20 m，机位间距至少 100 m。没有拖车单，不推导拖行路径。

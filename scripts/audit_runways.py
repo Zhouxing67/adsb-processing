@@ -6,8 +6,8 @@ import json
 from airport_surface import graph_id, load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
-from match_pipeline.runway_audit import audit_runways
 from path_map import Matcher
+from surface_enrichment.recovery.runway import audit_runways
 
 
 def main() -> None:

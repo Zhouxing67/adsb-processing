@@ -4,7 +4,7 @@
 
 ## 六时刻
 
-[批处理](../match_pipeline/surface_batch.py)负责读取航班、投影、时刻决策和保存。[适配入口](../match_pipeline/timing_prediction.py)接收项目的 [TimeFlight、GroundPoint、Proxy](../flight/time_types.py) 和 [Estimates](../flight/time_resolution.py)。模型以 `flight_pk` 关联，`apply` 会原地更新传入的时刻估计。批次间不复用训练状态。
+[批处理](../surface_enrichment/timing/batch.py)负责读取航班、投影、时刻决策和保存。[适配入口](../surface_enrichment/timing/prediction.py)接收项目的 [TimeFlight、GroundPoint、Proxy](../flight/timing/models.py) 和 [Estimates](../flight/timing/resolution.py)。模型以 `flight_pk` 关联，`apply` 会原地更新传入的时刻估计。批次间不复用训练状态。
 
 | 模块 | 职责 |
 |---|---|

@@ -67,7 +67,7 @@ def decompose_routes(
 
 ## 任务 B　航班级基础诊断
 
-交付 `src/path_map/kinematic_quality.py` 与 `tests/test_kinematic_quality.py`。纯函数仅汇总传入的有效观测，使用米制坐标。读取未软删的全部观测，按 `(ts, observation_id)` 排序，保留重复坐标与时间。不得直接使用按 `rk` 分组或位置去重后的匹配输入。阶段 1A 不推断滑行窗口，不产生正式准入布尔值。
+交付 `src/path_map/quality/kinematic.py` 与 `tests/test_kinematic_quality.py`。纯函数仅汇总传入的有效观测，使用米制坐标。读取未软删的全部观测，按 `(ts, observation_id)` 排序，保留重复坐标与时间。不得直接使用按 `rk` 分组或位置去重后的匹配输入。阶段 1A 不推断滑行窗口，不产生正式准入布尔值。
 
 ```python
 @dataclass(frozen=True, slots=True)
@@ -98,7 +98,7 @@ def summarize_motion(
 
 - 用 [project_observations](../../src/path_map/engine/recovery.py) 与同一批 Flight 观测的时间戳按序配对。拒绝无时区时间、非有限坐标及非正或非有限速度上限。保留原始顺序检查时间异常。起止为最早和最晚时刻。
 - 仅 `unique_positions` 按完全相同的坐标去重。`max_move_m` 取各点到序列首点的最大直线距离，单点为 0。跳变取所有原序相邻且时间差为正的点对中最大的 `距离 − 速度上限 × 秒差`，保留负值。无可用点对时返回 `None`。同刻、逆序分别记录 `duplicate_timestamp`、`time_reversal`，按首次出现去重，不跨过异常对补算。
-- 复用 [PathCoverage](../../src/path_map/quality.py) 的几何指标与 [MatchDiagnostics](../../src/path_map/models.py) 的阶段、冲突和首次解码证据。编排层按 `(graph_id, movement, flight_id)` 对齐这些信息与运动学摘要。阶段缺失保留未知，不由成功状态反推。此阶段不改 Matcher、数据库、路径审核或参考频次。
+- 复用 [PathCoverage](../../src/path_map/quality/coverage.py) 的几何指标与 [MatchDiagnostics](../../src/path_map/models.py) 的阶段、冲突和首次解码证据。编排层按 `(graph_id, movement, flight_id)` 对齐这些信息与运动学摘要。阶段缺失保留未知，不由成功状态反推。此阶段不改 Matcher、数据库、路径审核或参考频次。
 
 | 输入 (相对秒, x 米)，y 均为 0 | 预期 |
 |---|---|

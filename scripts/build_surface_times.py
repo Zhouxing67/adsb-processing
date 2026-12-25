@@ -6,7 +6,7 @@ import json
 from airport_surface import load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
-from match_pipeline.surface_batch import PEK_WIDTHS, surface_batch
+from surface_enrichment.timing.batch import PEK_WIDTHS, surface_batch
 
 
 def main() -> None:

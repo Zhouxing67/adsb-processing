@@ -8,8 +8,8 @@ from datetime import datetime, timedelta
 from math import dist
 from statistics import median, quantiles
 
-from flight.runway_times import EventEstimate
-from flight.time_types import Bin, GroundPoint, Proxy, missing
+from flight.timing.models import Bin, GroundPoint, Proxy, missing
+from flight.timing.runway import EventEstimate
 from flight.turnaround import XY, Event
 
 

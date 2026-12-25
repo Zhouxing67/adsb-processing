@@ -21,10 +21,12 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
     "path_map": {"airport_surface", "flight"},
     "route_library": {"airport_surface", "db", "path_map"},
     "pek_legacy": {"flight"},
-    "match_pipeline": {
+    "match_pipeline": {"airport_surface", "flight", "path_map", "route_library"},
+    "surface_enrichment": {
         "airport_surface",
         "db",
         "flight",
+        "match_pipeline",
         "path_map",
         "pek_legacy",
         "route_library",
@@ -96,7 +98,7 @@ def test_python_package_dependencies_are_acyclic_and_layered():
         if PEK_ARCHIVE in imported:
             violations.append(f"{rel} imports the portable PEK archive")
         if "pek_legacy" in imported and owner != "pek_legacy":
-            if rel.as_posix() != "match_pipeline/timing_prediction.py":
+            if rel.as_posix() != "surface_enrichment/timing/prediction.py":
                 violations.append(f"{rel} bypasses the timing adapter")
         for target in imported & packages:
             if target == owner:
@@ -133,14 +135,14 @@ def test_python_package_dependencies_are_acyclic_and_layered():
 def test_pipeline_and_legacy_import_boundaries():
     """Orchestration uses connection abstractions. Algorithms use only in-memory types."""
     allowed = {
-        "match_pipeline": {
+        "surface_enrichment": {
             "db": {"ConnectionProvider"},
             "db.connection": {"TransactionConnection"},
         },
         "pek_legacy": {
-            "flight.runway_times": {"EventEstimate", "RunwayTimePoint"},
-            "flight.time_resolution": {"Estimates", "model_time"},
-            "flight.time_types": {"Bin", "GroundPoint", "Proxy", "TimeFlight", "missing"},
+            "flight.timing.runway": {"EventEstimate", "RunwayTimePoint"},
+            "flight.timing.resolution": {"Estimates", "model_time"},
+            "flight.timing.models": {"Bin", "GroundPoint", "Proxy", "TimeFlight", "missing"},
             "flight.turnaround": {"Event", "XY"},
         },
     }

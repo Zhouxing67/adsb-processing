@@ -54,6 +54,7 @@ module-name = [
     "path_map",
     "pek_legacy",
     "route_library",
+    "surface_enrichment",
     "utils",
 ]
 

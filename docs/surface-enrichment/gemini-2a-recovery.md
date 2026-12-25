@@ -1,8 +1,8 @@
 # Gemini 任务　阶段 2A 恢复路径质检
 
-请直接完成编码与合成测试。先读根目录 AGENTS.md、[路线图](roadmap.md) 的阶段 2A 和 1B、[高速段报告](phase-2a-segments.md)，以及 `src/path_map/{path,quality,kinematic_quality,batch}.py` 和 `src/match_pipeline/runway_audit.py`。只新增两个文件。
+请直接完成编码与合成测试。先读根目录 AGENTS.md、[路线图](roadmap.md) 的阶段 2A 和 1B、[高速段报告](phase-2a-segments.md)，以及 `src/path_map/{path,quality,kinematic_quality,batch}.py` 和 `src/surface_enrichment/recovery/runway.py`。只新增两个文件。
 
-- `src/path_map/recovery_quality.py`
+- `src/path_map/quality/recovery.py`
 - `tests/test_recovery_quality.py`
 
 实现可单独调用的纯函数，供机位、跑道两种补全的重匹配结果共用。

@@ -17,7 +17,7 @@ from flight import Flight
 from path_map.batch import MatchOutcome
 from path_map.models import MapMatchingError, MapMatchingFailure, MatchDiagnostics
 from path_map.path import DirectedEdge, Path
-from path_map.recovery_quality import RecoveryConfig, RecoveryQuality, assess_recovery
+from path_map.quality.recovery import RecoveryConfig, RecoveryQuality, assess_recovery
 
 # Canonical decimal node IDs required by AirportGraph.
 RWY_S = "1"

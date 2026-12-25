@@ -8,14 +8,14 @@ from shapely.geometry import LineString
 from sqlalchemy import text
 
 from airport_surface import AirportGraph
-from flight.runway_times import EventEstimate, RunwayTimePoint
-from flight.time_reader import TimeFlight
-from flight.time_resolution import Estimates, Limits, Priors, classify, edge_limits
-from flight.time_types import GroundPoint, missing
+from flight.timing.models import GroundPoint, missing
+from flight.timing.reader import TimeFlight
+from flight.timing.resolution import Estimates, Limits, Priors, classify, edge_limits
+from flight.timing.runway import EventEstimate, RunwayTimePoint
 from flight.turnaround import Event
-from match_pipeline.surface_batch import surface_batch
-from match_pipeline.timing_prediction import ShortTimes, terminal
 from pek_legacy.timing.proxies import Cut
+from surface_enrichment.timing.batch import surface_batch
+from surface_enrichment.timing.prediction import ShortTimes, terminal
 
 T = datetime(2024, 6, 1, 1, tzinfo=UTC)
 
@@ -150,13 +150,13 @@ def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch
     assert read() == first
     with pytest.raises(ValueError):
         run(write=True, keys={-1})
-    from flight.time_store import save_times
+    from flight.timing.store import save_times
 
     def broken(*args):
         save_times(*args)
         raise RuntimeError("rollback")
 
-    monkeypatch.setattr("match_pipeline.surface_batch.save_times", broken)
+    monkeypatch.setattr("surface_enrichment.timing.batch.save_times", broken)
     with pytest.raises(RuntimeError, match="rollback"):
         run(write=True)
     assert read() == first

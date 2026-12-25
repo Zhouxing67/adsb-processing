@@ -6,8 +6,8 @@ import json
 from airport_surface import load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
-from match_pipeline.reference_build import build_references
 from path_map.decomposition import DecompositionConfig
+from surface_enrichment.reference.build import build_references
 
 
 def main() -> None:

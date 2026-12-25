@@ -6,10 +6,10 @@ from datetime import datetime
 from airport_surface import load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
-from flight.recovery_store import Approval
-from match_pipeline.recovery import review_tier
-from match_pipeline.recovery_apply import apply_review
+from flight.recovery.store import Approval
 from path_map import Matcher
+from surface_enrichment.recovery.apply import apply_review
+from surface_enrichment.recovery.assessment import review_tier
 
 
 def main() -> None:

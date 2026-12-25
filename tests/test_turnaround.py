@@ -13,13 +13,13 @@ from sqlalchemy import text
 
 from airport_surface import AirportGraph, graph_id
 from flight.observations import FlightObservationRepository
-from flight.stand_rehearsal import rehearse_stand
-from flight.stand_stops import StopCluster, StopConfig
+from flight.recovery.rehearsal import rehearse_stand
 from flight.turnaround import Event, Stop, TurnaroundConfig, mask_arrival_stand, screen_turnarounds
-from flight.turnaround_store import reviewable_stands, stand_reviews
-from match_pipeline.stand_evidence import cluster_support, terminal_cluster
-from match_pipeline.turnaround_persistence import save_screening
-from match_pipeline.turnaround_preview import (
+from flight.turnaround.stops import StopCluster, StopConfig
+from flight.turnaround.store import reviewable_stands, stand_reviews
+from surface_enrichment.turnaround.batch import save_screening
+from surface_enrichment.turnaround.evidence import cluster_support, terminal_cluster
+from surface_enrichment.turnaround.preview import (
     Preview,
     preview_turnarounds,
     replay_supported_arrivals,
@@ -122,7 +122,7 @@ def test_replay_checks_path_od_and_leaves_input_unchanged(monkeypatch, actual, e
             diagnostics=SimpleNamespace(stage="od_bounded"),
         )
 
-    monkeypatch.setattr("match_pipeline.turnaround_preview.match_batch", match)
+    monkeypatch.setattr("surface_enrichment.turnaround.preview.match_batch", match)
     matcher = Mock(airport_graph=graph)
     diagnostics: Counter[str] = Counter()
     assert replay_supported_arrivals(repo, matcher, preview, diagnostics=diagnostics) == {

@@ -1,6 +1,6 @@
 # Gemini 任务　阶段 2A 近机位停稳簇
 
-阅读根目录 AGENTS.md、[路线图](roadmap.md)、[只读试算](phase-2a-preview.md)和[规则研究](pek-business-rules.md)第 2.5 至 2.7 节。只新增 `src/flight/stand_stops.py` 和 `tests/test_stand_stops.py`。不要改过站配对、共享导出、数据库、文档或 Matcher。
+阅读根目录 AGENTS.md、[路线图](roadmap.md)、[只读试算](phase-2a-preview.md)和[规则研究](pek-business-rules.md)第 2.5 至 2.7 节。只新增 `src/flight/turnaround/stops.py` 和 `tests/test_stand_stops.py`。不要改过站配对、共享导出、数据库、文档或 Matcher。
 
 现有编排仅检查单个端点。请实现独立纯函数，候选提取不读取报送或对侧机位。输入为按时间排序的米制轨迹，按阶段 1A 的约定保留重复位置。接口如下，类型使用不可变 slots 数据类。
 

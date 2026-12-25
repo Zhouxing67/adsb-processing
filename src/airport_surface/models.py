@@ -14,6 +14,7 @@ from shapely.geometry import LineString, Point
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import transform
 
+from airport_surface.runway.direction import Directions, build_runway_axes, interface_directions
 from utils.runway import parse_runway_refs as parse_runway_refs
 
 from .geometry import (
@@ -31,7 +32,6 @@ from .identifiers import (
     validate_node_id,
 )
 from .routing_types import Movement, ProjectedEdges, RoutingConfig, TaxiwayRole
-from .runway_direction import Directions, build_runway_axes, interface_directions
 
 if TYPE_CHECKING:
     from .routing import RoutingGraph

@@ -1,10 +1,10 @@
 # Gemini 任务　阶段 2B 六时刻纯算法
 
-请直接编码并完成合成测试。先读根目录 AGENTS.md、[2B 源码核对与契约](phase-2b.md)、[路线图](roadmap.md) 第 2B 节，以及 `src/flight/stand_stops.py`。对照本地 `src/PEK_202407_12_portable/source/upstream/work/` 中的 `wheel.py`、`edge_b.py`、`boundary.py`、`align.py`、`resolve.py` 和 `export_times.py`。只阅读源码，不运行历史脚本。独立实现，不引入旧包、数据、固定机场坐标或特定航班规则。
+请直接编码并完成合成测试。先读根目录 AGENTS.md、[2B 源码核对与契约](phase-2b.md)、[路线图](roadmap.md) 第 2B 节，以及 `src/flight/turnaround/stops.py`。对照本地 `src/PEK_202407_12_portable/source/upstream/work/` 中的 `wheel.py`、`edge_b.py`、`boundary.py`、`align.py`、`resolve.py` 和 `export_times.py`。只阅读源码，不运行历史脚本。独立实现，不引入旧包、数据、固定机场坐标或特定航班规则。
 
 ## 交付范围
 
-只新增 `src/flight/surface_times.py`、`src/flight/runway_times.py`、`tests/test_surface_times.py`、`tests/test_runway_times.py`。使用标准库及同包 StopCluster，不导入 airport_surface、path_map、数据库或 Web。不要改已有文件、共享导出、配置、文档，不连接数据库，不提交 Git。
+只新增 `src/flight/timing/surface.py`、`src/flight/timing/runway.py`、`tests/test_surface_times.py`、`tests/test_runway_times.py`。使用标准库及同包 StopCluster，不导入 airport_surface、path_map、数据库或 Web。不要改已有文件、共享导出、配置、文档，不连接数据库，不提交 Git。
 
 ### 1. 跑道事件纯函数
 
@@ -34,8 +34,8 @@
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q tests/test_runway_times.py tests/test_surface_times.py tests/test_stand_stops.py
-.venv\Scripts\ruff.exe check src/flight/runway_times.py src/flight/surface_times.py tests/test_runway_times.py tests/test_surface_times.py
-.venv\Scripts\ty.exe check src/flight/runway_times.py src/flight/surface_times.py tests/test_runway_times.py tests/test_surface_times.py
+.venv\Scripts\ruff.exe check src/flight/timing/runway.py src/flight/timing/surface.py tests/test_runway_times.py tests/test_surface_times.py
+.venv\Scripts\ty.exe check src/flight/timing/runway.py src/flight/timing/surface.py tests/test_runway_times.py tests/test_surface_times.py
 ```
 
 返回文件、接口、阈值及单位、与 PEK 的差异、测试结果和未决假设。软删来源、图投影与门槛校准、机位归属、报送时间语义、过站裁决、模型估计、实库验证和写回由集成方负责。

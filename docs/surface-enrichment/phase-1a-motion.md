@@ -1,6 +1,6 @@
 # 阶段 1A 运动学基础诊断实测
 
-对本地 adsb_local 使用只读连接，图标识为 `sha256:6b917e29ca423b61bc8cd6420b69a03cfb8489e59949e3a49cc3c472bd91988b`。按 source_month 和方向取 point_count > 0 的航班，每批 500 个标识，经 [chronological_flights_batch](../../src/flight/observations.py) 读取未软删全点，调用 [summarize_flight_motion](../../src/path_map/kinematic_quality.py)。共读回 188,778 架次、5,230,121 点，未发现同刻或逆序相邻点。
+对本地 adsb_local 使用只读连接，图标识为 `sha256:6b917e29ca423b61bc8cd6420b69a03cfb8489e59949e3a49cc3c472bd91988b`。按 source_month 和方向取 point_count > 0 的航班，每批 500 个标识，经 [chronological_flights_batch](../../src/flight/observations.py) 读取未软删全点，调用 [summarize_flight_motion](../../src/path_map/quality/kinematic.py)。共读回 188,778 架次、5,230,121 点，未发现同刻或逆序相邻点。
 
 移动不足指距首点的最大距离小于 100 m。跳变为相邻点距离减去 40 m/s 乘以间隔秒数，取架次最大值，严格大于 45 m 才计入。临界指该最大值与 45 m 相差不超过 1 m。差异指对同一序列使用[基线 SQL](../../sql/analysis/phase0_data_baseline.sql)的经纬度近似公式后，架次是否跳变的判定发生变化。各列均按架次计数。
 

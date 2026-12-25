@@ -56,13 +56,13 @@
 
 ### 2.3 模块边界
 
-直接移植的历史算法集中在 [pek_legacy](../../src/pek_legacy/README.md)。项目负责输入输出契约和持久化，按业务域通过单一适配入口调用。六时刻使用 [timing_prediction](../../src/match_pipeline/timing_prediction.py)。后续 3A 直接复用的推断算法采用相同方式隔离。自主实现的通用规则保留在现有领域包。
+直接移植的历史算法集中在 [pek_legacy](../../src/pek_legacy/README.md)。项目负责输入输出契约和持久化，按业务域通过单一适配入口调用。六时刻使用 [surface_enrichment.timing.prediction](../../src/surface_enrichment/timing/prediction.py)。后续 3A 直接复用的推断算法采用相同方式隔离。自主实现的通用规则保留在现有领域包。
 
 以 [架构测试](../../tests/test_architecture.py) 为准。
 
 - `airport_surface` 提供跑道轴线、机位几何和投影查询。`path_map` 负责纯算法，路径固有逻辑复用 `Path`。两者均不得引入数据库驱动、Web 框架或工作台。
 - `flight` 仅依赖 `db`、`utils`，接收普通数据和已计算的几何特征，不导入 `AirportGraph` 或 `route_library`。`route_library` 负责路径资产与分解存取，不导入 `flight`。
-- [match_pipeline](../../src/match_pipeline/route_import.py) 协调图查询、航班读取、匹配、参考样本筛选与批量写回。工作台沿用 `shared ← graph`、`shared ← routes ← flights` 边界。
+- [match_pipeline](../../src/match_pipeline/route_import.py) 负责物理匹配与路径导入。[surface_enrichment](../../src/surface_enrichment/) 编排过站、OD 恢复、六时刻与参考库构建，可调用物理匹配流程。工作台沿用 `shared ← graph`、`shared ← routes ← flights` 边界。
 - 阈值通过不可变配置显式注入。下文源自历史包的数值用于初始试验，按实测校准，禁止写死机场、月份、机位格式或单架次例外。
 
 ## 3. 分阶段实施与验收

@@ -8,11 +8,11 @@ from reference_builders import reference_graph
 from sqlalchemy import text
 
 from airport_surface import graph_id
-from airport_surface.runway_direction import RunwayAxis
-from match_pipeline import reference_build as build
-from path_map.kinematic_quality import TimedPoint
-from path_map.window_quality import Window, assess_window
+from airport_surface.runway.direction import RunwayAxis
+from path_map.quality.kinematic import TimedPoint
+from path_map.quality.window import Window, assess_window
 from route_library.models import serialize_edges
+from surface_enrichment.reference import build
 
 
 @pytest.mark.parametrize("arrival", [True, False])

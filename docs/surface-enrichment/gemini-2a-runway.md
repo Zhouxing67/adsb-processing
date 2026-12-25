@@ -1,8 +1,8 @@
 # Gemini 任务　阶段 2A 跑道轴线与方向证据
 
-请阅读根目录 AGENTS.md、[路线图](roadmap.md)、[阶段 0 复核](phase-0-review.md)、[历史规则研究](pek-business-rules.md) 第 2.6 节及 [RunwayAxis](../../src/airport_surface/runway_direction.py)。直接完成纯算法和测试，只新增以下文件。
+请阅读根目录 AGENTS.md、[路线图](roadmap.md)、[阶段 0 复核](phase-0-review.md)、[历史规则研究](pek-business-rules.md) 第 2.6 节及 [RunwayAxis](../../src/airport_surface/runway/direction.py)。直接完成纯算法和测试，只新增以下文件。
 
-- `src/airport_surface/runway_evidence.py`
+- `src/airport_surface/runway/evidence.py`
 - `tests/test_runway_evidence.py`
 
 使用不可变 slots 数据类。实现 `assess_runways(axes: Sequence[RunwayAxis], points: Sequence[RunwayFix], config: RunwayEvidenceConfig = RunwayEvidenceConfig()) -> tuple[RunwayEvidence, ...]`。编排层负责读取及投影，传入 `build_runway_axes(graph).values()` 转成的序列。不得反推报送跑道或依赖航班模型、数据库、PEK 文件。

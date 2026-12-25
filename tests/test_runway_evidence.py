@@ -10,8 +10,8 @@ from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
-from airport_surface.runway_direction import RunwayAxis, build_runway_axes
-from airport_surface.runway_evidence import (
+from airport_surface.runway.direction import RunwayAxis, build_runway_axes
+from airport_surface.runway.evidence import (
     RunwayEvidence,
     RunwayEvidenceConfig,
     RunwayFix,

@@ -4,12 +4,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from flight.runway_times import EventEstimate, RunwayTimePoint
-from flight.time_reader import TimeFlight
-from flight.time_resolution import Estimates
-from flight.time_types import GroundPoint, missing
+from flight.timing.models import GroundPoint, missing
+from flight.timing.reader import TimeFlight
+from flight.timing.resolution import Estimates
+from flight.timing.runway import EventEstimate, RunwayTimePoint
 from flight.turnaround import Event
-from match_pipeline.timing_prediction import Training
+from surface_enrichment.timing.prediction import Training
 
 
 def test_without_models_does_not_load_training_stack():
@@ -17,7 +17,7 @@ def test_without_models_does_not_load_training_stack():
         [
             sys.executable,
             "-c",
-            "import sys, match_pipeline.surface_batch; "
+            "import sys, surface_enrichment.timing.batch; "
             "assert 'pek_legacy.timing.batch' not in sys.modules; "
             "assert 'lightgbm' not in sys.modules",
         ],

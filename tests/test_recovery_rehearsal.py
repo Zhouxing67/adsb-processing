@@ -7,16 +7,16 @@ from reference_builders import reference_graph
 from sqlalchemy import text
 
 from airport_surface import graph_id
-from flight.recovery_store import Approval
-from flight.stand_stops import StopConfig
-from flight.turnaround_store import stand_reviews
-from match_pipeline.recovery import record_quality
-from match_pipeline.recovery_apply import apply_review
-from match_pipeline.recovery_rehearsal import rehearse_recovery
-from match_pipeline.turnaround_persistence import save_screening
-from match_pipeline.turnaround_preview import preview_turnarounds
+from flight.recovery.store import Approval
+from flight.turnaround.stops import StopConfig
+from flight.turnaround.store import stand_reviews
 from path_map import Matcher, MatchOutcome
 from path_map.models import MatchDiagnostics
+from surface_enrichment.recovery.apply import apply_review
+from surface_enrichment.recovery.assessment import record_quality
+from surface_enrichment.recovery.rehearsal import rehearse_recovery
+from surface_enrichment.turnaround.batch import save_screening
+from surface_enrichment.turnaround.preview import preview_turnarounds
 
 
 @pytest.mark.parametrize("direction,blocked", [("18R", False), ("36L", True)])
@@ -71,7 +71,7 @@ def test_replacement_and_rollback(flight_database_factory, monkeypatch, directio
             diagnostics=MatchDiagnostics(phase1_result="incomplete_od", stage="od_bounded"),
         )
 
-    monkeypatch.setattr("match_pipeline.recovery_rehearsal.match_batch", rematch)
+    monkeypatch.setattr("surface_enrichment.recovery.rehearsal.match_batch", rematch)
     result = rehearse_recovery(db, matcher, review)
     counts: Counter[str] = Counter()
     record_quality(counts, result)
@@ -81,7 +81,7 @@ def test_replacement_and_rollback(flight_database_factory, monkeypatch, directio
     with db.session() as session:
         assert session.scalar(text("SELECT status FROM flight_match_results")) == "failed"
         assert session.scalar(text("SELECT count(*) FROM flight_turnarounds")) == 1
-    monkeypatch.setattr("match_pipeline.recovery_apply.match_batch", rematch)
+    monkeypatch.setattr("surface_enrichment.recovery.apply.match_batch", rematch)
     request = Approval(review.arrival_pk, "stand", "S1", review.arrival_updated, identity, "test")
     assert apply_review(db, matcher, request) == result
     if blocked:
