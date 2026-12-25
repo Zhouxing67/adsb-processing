@@ -15,6 +15,7 @@ from flight.time_store import TimingRow, previous_peers, save_times
 from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
 from flight.turnaround_reader import shared_tracks
 
+from .pek_batch import Training
 from .time_audit import DirectedAxis, HeightBaseline, height_sample
 from .turnaround_preview import stand_anchors
 
@@ -31,6 +32,7 @@ def extract(
     baseline: HeightBaseline,
     short: ShortTimes,
     include_fast: bool,
+    training: Training | None = None,
 ) -> Estimates:
     axis = axes.get(f.runway or "") if not f.runway_conflict else None
     ground = []
@@ -56,7 +58,10 @@ def extract(
     e = f.event
     block, proxy = terminal(e, ground, anchors, short)
     if not axis:
-        return Estimates(missing("no_axis"), missing("no_axis"), block, proxy)
+        result = Estimates(missing("no_axis"), missing("no_axis"), block, proxy)
+        if training:
+            training.collect(f, result, ground, [], None)
+        return result
     wheel = estimate_wheel(
         track,
         movement=e.movement,
@@ -72,6 +77,9 @@ def extract(
         half_width_m=widths[f.runway or ""],
     )
     result = Estimates(wheel, edge, block, proxy, deleted)
+    if training:
+        training.calibration.collect(f, edge, track, axis.length, widths[f.runway or ""])
+        training.collect(f, result, ground, track, baseline.at(e.time))
     if not edge.time:
         result.limits = edge_limits(
             track, e.time, e.movement == "arrival", axis.length, widths[f.runway or ""]
@@ -89,6 +97,7 @@ def surface_batch(
     write: bool = False,
     provider: bool = False,
     include_fast: bool = False,
+    models: bool = False,
 ) -> dict[str, int]:
     if not airport.strip() or keys == set():
         raise ValueError("empty selection")
@@ -134,14 +143,23 @@ def surface_batch(
         baseline = HeightBaseline(samples)
         short = ShortTimes()
         priors = Priors()
+        training = Training(anchors) if models else None
         results: dict[int, Estimates] = {}
         for pk, fixes in time_tracks(session, airport, eligible):
             f = flights[pk]
-            r = extract(f, fixes, graph, anchors, axes, half_widths, baseline, short, include_fast)
+            r = extract(
+                f, fixes, graph, anchors, axes, half_widths, baseline, short, include_fast, training
+            )
             results[pk] = r
             priors.learn(f, r)
         short.fit()
         counts["enabled_bins"] = len(short.enabled)
+        if training:
+            for r in results.values():
+                if r.proxy:
+                    r.block = short.predict(r.proxy) or missing("unsupported_proxy_bin")
+                    r.proxy = None
+            training.apply(results, provider=provider)
         for pk, f in flights.items():
             if pk not in results:
                 blank = missing("shared_track" if pk in shared else "no_track")
@@ -153,6 +171,11 @@ def surface_batch(
             a, b = pair.arrival_pk, pair.departure_pk
             peers[a], peers[b] = b, a
             left, right = results[a].block.time, results[b].block.time
+            if left and right and left >= right:
+                for pk in (a, b):
+                    if results[pk].block.source == "model_estimated":
+                        results[pk].block = missing("turnaround_model_conflict")
+                left, right = results[a].block.time, results[b].block.time
             if left and right and left > right:
                 issues[a] = issues[b] = "turnaround_inversion"
             elif pair.event_gap_min < 25:

@@ -183,7 +183,11 @@ class Priors:
                 )
         if not r.wheel.time:
             return
-        if not r.edge.time and run is not None and "multiple_crossings" not in r.edge.reasons:
+        if (
+            not r.edge.time
+            and run is not None
+            and not set(r.edge.reasons).intersection({"multiple_crossings", "disagreeing_bounds"})
+        ):
             r.edge = r.limits.estimate(r.wheel.time, ar, run, r.edge)
         if (
             not r.block.time
@@ -232,6 +236,7 @@ def classify(
         tier = "block_check"
     elif (
         r.wheel.confidence == "medium"
+        and r.edge.source == "track_observed"
         and r.edge.method == "crossing"
         and r.edge.lower
         and r.edge.upper

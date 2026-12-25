@@ -267,3 +267,111 @@ CREATE TABLE IF NOT EXISTS public.flight_surface_timings (
 
 CREATE INDEX IF NOT EXISTS idx_surface_timings_airport_tier
 ON public.flight_surface_timings (airport,sample_tier);
+
+-- Phase 1B. The internal rows are replaced in one transaction per graph.
+CREATE TABLE IF NOT EXISTS public._reference_build (
+    graph_id text PRIMARY KEY, airport text NOT NULL, config jsonb NOT NULL,
+    match_count integer NOT NULL, computed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS public._flight_match_quality (
+    graph_id text NOT NULL REFERENCES public._reference_build ON DELETE CASCADE,
+    movement text NOT NULL, flight_id text NOT NULL, flight_pk bigint NOT NULL,
+    source_month text NOT NULL, stage text NOT NULL, route_id text,
+    source_revision text NOT NULL, admitted boolean NOT NULL,
+    reasons text[] NOT NULL, metrics jsonb NOT NULL,
+    PRIMARY KEY(graph_id,movement,flight_id),
+    UNIQUE(graph_id,flight_pk),
+    CHECK (admitted = (cardinality(reasons)=0)),
+    CHECK (NOT admitted OR (route_id IS NOT NULL AND stage IN ('trajectory','od_bounded')))
+);
+CREATE INDEX IF NOT EXISTS idx_reference_admitted ON public._flight_match_quality
+    (graph_id,route_id) WHERE admitted;
+CREATE TABLE IF NOT EXISTS public._route_stems (
+    graph_id text NOT NULL REFERENCES public._reference_build ON DELETE CASCADE,
+    stem_id text NOT NULL, movement text NOT NULL, runway_ref text NOT NULL,
+    apron_group text, edges_json text NOT NULL, PRIMARY KEY(graph_id,stem_id)
+);
+CREATE TABLE IF NOT EXISTS public._route_links (
+    graph_id text NOT NULL REFERENCES public._reference_build ON DELETE CASCADE,
+    link_id text NOT NULL, movement text NOT NULL, stand_ref text NOT NULL,
+    runway_ref text NOT NULL, apron_group text, edges_json text NOT NULL,
+    PRIMARY KEY(graph_id,link_id)
+);
+CREATE TABLE IF NOT EXISTS public._route_decompositions (
+    graph_id text NOT NULL REFERENCES public._reference_build ON DELETE CASCADE,
+    route_id text NOT NULL, stem_id text NOT NULL, link_id text, junction_node text,
+    reference_count integer NOT NULL CHECK (reference_count>0),
+    PRIMARY KEY(graph_id,route_id),
+    FOREIGN KEY(graph_id,stem_id) REFERENCES public._route_stems,
+    FOREIGN KEY(graph_id,link_id) REFERENCES public._route_links,
+    CHECK (link_id IS NULL OR junction_node IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_decompositions_stem
+    ON public._route_decompositions (graph_id,stem_id);
+CREATE INDEX IF NOT EXISTS idx_decompositions_link
+    ON public._route_decompositions (graph_id,link_id);
+
+-- xmin catches replacements even where the imported business timestamp was preserved.
+-- Observation edits update flights.updated_at in the same transaction.
+CREATE OR REPLACE VIEW public._reference_inputs AS
+SELECT m.graph_id,m.movement,m.flight_id,f.flight_pk,
+       CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END AS airport,
+       concat_ws('/',m.xmin,f.xmin,coalesce(r.xmin::text,'-'),coalesce(e.xmin::text,'-'),
+                 coalesce(t.xmin::text,'-'),coalesce(pa.xmin::text,pd.xmin::text,'-')) AS source_revision,
+       coalesce(f.source_month,'unknown') AS source_month,m.status,m.route_id,
+       coalesce(m.diagnostics->>'stage','unknown') AS stage,
+       nullif(upper(trim(f.stand)),'') AS stand_ref,nullif(upper(trim(f.runway)),'') AS runway_ref,
+       f.conflict_fields <> '{}'::jsonb OR m.diagnostics->>'phase1_result'='label_conflict'
+           OR coalesce(m.diagnostics->'conflicts','[]'::jsonb)<>'[]'::jsonb AS conflict,
+       r.status AS route_status,r.anomaly_status,
+       m.edges_json=r.edges_json AND m.stand_ref=r.stand_ref AND m.runway_ref=r.runway_ref
+           AND m.movement=r.movement AS same_path,
+       m.coverage_ratio,m.max_gap_m,e.track_role,coalesce(pa.tow_status,pd.tow_status) AS tow_status,t.sample_tier,
+       e.graph_id=m.graph_id AND t.graph_id=m.graph_id AND t.movement=f.movement
+           AND e.source_updated_at=f.updated_at AND t.source_updated_at=f.updated_at
+           AND e.airport=t.airport AND e.airport=CASE WHEN f.movement='arrival'
+                THEN f.dst_name ELSE f.org_name END AS fresh,
+       CASE WHEN m.movement='arrival' THEN t.runway_exit ELSE t.runway_entry END AS boundary,
+       CASE WHEN m.movement='arrival' THEN t.aibt ELSE t.aobt END AS block_time,
+       CASE WHEN m.movement='arrival' THEN t.aldt ELSE t.atot END AS wheel,
+       t.block_source_tier,coalesce(t.evidence_json->'runway_exit',t.evidence_json->'runway_entry')
+           ->>'source' AS edge_source,
+       coalesce(t.evidence_json->'runway_exit',t.evidence_json->'runway_entry')
+           ->>'method' AS edge_method,
+       coalesce(t.evidence_json->'aibt',t.evidence_json->'aobt')->>'method' AS block_method,
+       t.evidence_json->>'includes_deleted_fast'='true' AS fast_deleted
+FROM public.flight_match_results m JOIN public.flights f USING(movement,flight_id)
+LEFT JOIN public.route_library r ON r.route_id=m.route_id AND r.graph_id=m.graph_id
+LEFT JOIN public.flight_enrichments e ON e.flight_pk=f.flight_pk
+LEFT JOIN public.flight_surface_timings t ON t.flight_pk=f.flight_pk
+LEFT JOIN public.flight_turnarounds pa ON m.movement='arrival' AND pa.arrival_flight_pk=f.flight_pk
+LEFT JOIN public.flight_turnarounds pd ON m.movement='departure' AND pd.departure_flight_pk=f.flight_pk;
+
+CREATE OR REPLACE VIEW public.current_reference_graphs AS
+-- Check once per build, independent of the number of references requested.
+WITH checked AS MATERIALIZED (
+    SELECT i.graph_id,i.airport,count(*) AS match_count
+    FROM public._reference_inputs i
+    LEFT JOIN public._flight_match_quality q USING (graph_id,flight_pk)
+    GROUP BY i.graph_id,i.airport
+    HAVING bool_and(q.source_revision IS NOT DISTINCT FROM i.source_revision)
+)
+SELECT b.* FROM public._reference_build b JOIN checked USING(graph_id,airport,match_count);
+CREATE OR REPLACE VIEW public.flight_match_quality AS
+SELECT q.* FROM public._flight_match_quality q JOIN public.current_reference_graphs USING(graph_id);
+CREATE OR REPLACE VIEW public.route_stems AS
+SELECT s.* FROM public._route_stems s JOIN public.current_reference_graphs USING(graph_id);
+CREATE OR REPLACE VIEW public.route_links AS
+SELECT l.* FROM public._route_links l JOIN public.current_reference_graphs USING(graph_id);
+CREATE OR REPLACE VIEW public.route_decompositions AS
+SELECT d.* FROM public._route_decompositions d JOIN public.current_reference_graphs USING(graph_id);
+CREATE OR REPLACE VIEW public.stem_reference_counts AS
+SELECT d.graph_id,d.stem_id,q.movement,r.stand_ref,r.runway_ref,
+       count(*) AS reference_count,
+       count(*) FILTER (WHERE q.stage='trajectory') AS trajectory_count,
+       count(*) FILTER (WHERE q.stage='od_bounded') AS od_bounded_count
+FROM public.route_decompositions d
+JOIN public._flight_match_quality q USING(graph_id,route_id)
+JOIN public.route_library r USING(graph_id,route_id)
+WHERE q.admitted
+GROUP BY d.graph_id,d.stem_id,q.movement,r.stand_ref,r.runway_ref;

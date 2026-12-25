@@ -11,6 +11,7 @@ from match_pipeline.surface_batch import PEK_WIDTHS, surface_batch
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--models", action="store_true", help="Fit PEK models using held-out dates")
     parser.add_argument(
         "--write", action="store_true", help="Replace derived rows in one transaction"
     )
@@ -40,11 +41,13 @@ def main() -> None:
             include_fast=args.include_fast,
             provider=args.provider,
             write=args.write,
+            models=args.models,
         )
         print(
             json.dumps(
                 dict(
                     write=args.write,
+                    models=args.models,
                     include_fast=args.include_fast,
                     provider=args.provider,
                     counts=result,

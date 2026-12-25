@@ -1,0 +1,106 @@
+"""Current reference decomposition. Public views hide invalidated results."""
+
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass
+from itertools import batched
+from typing import Any
+
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Session
+
+from path_map.decomposition import DecompositionConfig, DecompositionInput, decompose_routes
+
+from .models import make_route_id, serialize_edges
+
+
+@dataclass(slots=True)
+class Parts:
+    stems: list[dict[str, Any]]
+    links: list[dict[str, Any]]
+    mappings: list[dict[str, Any]]
+
+
+def split_references(
+    graph: str,
+    routes: Mapping[str, DecompositionInput],
+    counts: Counter[str],
+    cfg: DecompositionConfig,
+) -> Parts:
+    stems = {}
+    links = {}
+    mappings = []
+    for part in decompose_routes([routes[k] for k in counts], cfg):
+        r = routes[part.route_id]
+        stem = serialize_edges(part.stem.edges)
+        common = dict(graph=graph, movement=r.movement, runway=r.runway_ref, apron=r.apron_group)
+        group = r.apron_group or "*"
+        stem_id = "s-" + make_route_id(graph, r.movement, group, r.runway_ref, stem)[2:]
+        stems[stem_id] = dict(**common, stem=stem_id, edges=stem)
+        link_id = None
+        full = part.stem.edges
+        if part.link is not None:
+            link = serialize_edges(part.link.edges)
+            link_id = (
+                "l-"
+                + make_route_id(graph, r.movement, group + "|" + r.stand_ref, r.runway_ref, link)[
+                    2:
+                ]
+            )
+            links[link_id] = dict(**common, link=link_id, stand=r.stand_ref, edges=link)
+            full = full + part.link.edges if r.movement == "arrival" else part.link.edges + full
+        if full != r.path.edges:
+            raise ValueError("lossy reference decomposition")
+        mappings.append(
+            dict(
+                graph=graph,
+                route=r.route_id,
+                stem=stem_id,
+                link=link_id,
+                junction=part.junction_node,
+                n=counts[r.route_id],
+            )
+        )
+    if len(mappings) != len(counts):
+        raise ValueError("incomplete reference decomposition")
+    return Parts(list(stems.values()), list(links.values()), mappings)
+
+
+def start_build(
+    session: Session, graph: str, airport: str, config: dict[str, Any], size: int
+) -> None:
+    if not size:
+        raise ValueError("no physical match records for this airport and graph")
+    session.execute(
+        text("DELETE FROM public._reference_build WHERE graph_id=:graph"), {"graph": graph}
+    )
+    session.execute(
+        text("""INSERT INTO public._reference_build(graph_id,airport,config,match_count)
+        VALUES (:graph,:airport,:config,:size)""").bindparams(bindparam("config", type_=JSONB)),
+        dict(graph=graph, airport=airport, config=config, size=size),
+    )
+
+
+def save_parts(session: Session, parts: Parts) -> None:
+    for sql, rows in [
+        (
+            """INSERT INTO public._route_stems
+            (graph_id,stem_id,movement,runway_ref,apron_group,edges_json)
+            VALUES (:graph,:stem,:movement,:runway,:apron,:edges)""",
+            parts.stems,
+        ),
+        (
+            """INSERT INTO public._route_links(graph_id,link_id,movement,stand_ref,runway_ref,
+              apron_group,edges_json)
+            VALUES (:graph,:link,:movement,:stand,:runway,:apron,:edges)""",
+            parts.links,
+        ),
+        (
+            """INSERT INTO public._route_decompositions(graph_id,route_id,stem_id,link_id,
+             junction_node,reference_count) VALUES(:graph,:route,:stem,:link,:junction,:n)""",
+            parts.mappings,
+        ),
+    ]:
+        for batch in batched(rows, 1000):
+            session.execute(text(sql), list(batch))

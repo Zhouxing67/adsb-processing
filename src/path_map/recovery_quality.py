@@ -94,7 +94,7 @@ def _append_unique(items: list[str], code: str) -> None:
         items.append(code)
 
 
-def _assess_od(
+def assess_path_od(
     od: PathOD | None,
     *,
     movement: MovementLiteral,
@@ -214,7 +214,7 @@ def assess_recovery(
             warnings=(),
         )
 
-    direction = _assess_od(
+    direction = assess_path_od(
         path.od,
         movement=movement,
         expected_stand=stand,

@@ -1,51 +1,29 @@
 from collections import Counter
 from datetime import timedelta
 
-import networkx as nx
 import pytest
 from flight_builders import DEFAULT_START_UTC, make_flight
-from pyproj import Proj, Transformer
-from shapely.geometry import LineString
+from reference_builders import reference_graph
 from sqlalchemy import text
 
-from airport_surface import AirportGraph, graph_id
+from airport_surface import graph_id
+from flight.recovery_store import Approval
 from flight.stand_stops import StopConfig
 from flight.turnaround_store import stand_reviews
 from match_pipeline.recovery import record_quality
+from match_pipeline.recovery_apply import apply_review
 from match_pipeline.recovery_rehearsal import rehearse_recovery
 from match_pipeline.turnaround_persistence import save_screening
 from match_pipeline.turnaround_preview import preview_turnarounds
 from path_map import Matcher, MatchOutcome
 from path_map.models import MatchDiagnostics
-from path_map.path import DirectedEdge, Path
 
 
 @pytest.mark.parametrize("direction,blocked", [("18R", False), ("36L", True)])
 def test_replacement_and_rollback(flight_database_factory, monkeypatch, direction, blocked):
-    projection = Proj("EPSG:32650")
-    inverse = Transformer.from_proj(projection, "EPSG:4326", always_xy=True)
-    coords = [inverse.transform(450000 + 100 * i, 4428000) for i in range(11)]
-    graph = nx.MultiGraph()
-    for i, pos in enumerate(
-        [inverse.transform(450000, 4430000), coords[0], coords[5], coords[-1]], 1
-    ):
-        graph.add_node(str(i), pos=pos)
-    for a, b, kind, ref in [
-        ("1", "2", "runway", "18R/36L"),
-        ("2", "3", "taxiway", "T"),
-        ("3", "4", "parking_position", "S1"),
-    ]:
-        graph.add_edge(
-            a,
-            b,
-            aeroway=kind,
-            ref=ref,
-            geometry=LineString([graph.nodes[a]["pos"], graph.nodes[b]["pos"]]),
-        )
-    airport = AirportGraph(graph, projection)
+    airport, coords, path = reference_graph()
     matcher = Matcher(airport)
     identity = graph_id(airport)
-    path = Path(airport, [DirectedEdge("2", "3", 0), DirectedEdge("3", "4", 0)])
     arrival = make_flight(
         "a",
         coords + coords[-1:],
@@ -103,3 +81,21 @@ def test_replacement_and_rollback(flight_database_factory, monkeypatch, directio
     with db.session() as session:
         assert session.scalar(text("SELECT status FROM flight_match_results")) == "failed"
         assert session.scalar(text("SELECT count(*) FROM flight_turnarounds")) == 1
+    monkeypatch.setattr("match_pipeline.recovery_apply.match_batch", rematch)
+    request = Approval(review.arrival_pk, "stand", "S1", review.arrival_updated, identity, "test")
+    assert apply_review(db, matcher, request) == result
+    if blocked:
+        with pytest.raises(ValueError, match="quality review"):
+            apply_review(db, matcher, request, write=True)
+    else:
+        apply_review(db, matcher, request, write=True)
+        with pytest.raises(ValueError, match="stale"):
+            apply_review(db, matcher, request, write=True)
+    with db.session() as session:
+        assert session.scalar(text("SELECT status FROM flight_match_results")) == (
+            "failed" if blocked else "success"
+        )
+        assert session.scalar(text("SELECT stand FROM flights WHERE movement='arrival'")) == (
+            None if blocked else "S1"
+        )
+        assert session.scalar(text("SELECT count(*) FROM flight_turnarounds")) == int(blocked)

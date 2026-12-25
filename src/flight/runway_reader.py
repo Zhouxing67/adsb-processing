@@ -63,7 +63,9 @@ class RunwayRow:
     block: int = 0
 
 
-def deleted_runway_rows(session: Session, airport: str) -> Iterator[RunwayRow]:
+def deleted_runway_rows(
+    session: Session, airport: str, *, pk: int | None = None
+) -> Iterator[RunwayRow]:
     """Keep flights without observations in the denominator. Active fixes take precedence."""
     query = text("""
         SELECT f.flight_pk, f.movement, nullif(upper(trim(f.runway)), ''),
@@ -78,9 +80,11 @@ def deleted_runway_rows(session: Session, airport: str) -> Iterator[RunwayRow]:
                    count(*) FILTER (WHERE NOT deleted)
                      OVER (PARTITION BY flight_pk ORDER BY ts) AS block_id
             FROM public.adsb_observations
+            WHERE CAST(:pk AS bigint) IS NULL OR flight_pk=:pk
         ) o ON o.flight_pk=f.flight_pk AND o.only_deleted
         WHERE CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END=:airport
+          AND (CAST(:pk AS bigint) IS NULL OR f.flight_pk=:pk)
         ORDER BY f.flight_pk, o.ts, o.observation_id
     """).execution_options(yield_per=8192)
-    for row in session.execute(query, {"airport": airport}):
+    for row in session.execute(query, {"airport": airport, "pk": pk}):
         yield RunwayRow(*row)
