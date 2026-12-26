@@ -1,6 +1,12 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/flights/*/surface?**', route => route.fulfill({ json: {
+    graph_id: 'graph', timing: null, physical: null, candidate: null,
+  } }));
+});
+
 async function observations(page: Page, withConflicts = false, withMap = false) {
   let ids = ['1', '2', '3', '4'];
   const writes: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
@@ -45,6 +51,29 @@ async function observations(page: Page, withConflicts = false, withMap = false) 
   return { table, writes,
     order: () => table.locator('tbody tr').evaluateAll(rows => rows.map(row => row.getAttribute('data-observation-id'))) };
 }
+
+test('surface summary shows UTC rollover and loads a stem without borrowing a link', async ({ page }) => {
+  let expanded = 0;
+  await page.route('**/api/flights/B/surface?**', route => {
+    const paths = new URL(route.request().url()).searchParams.get('paths') === 'true';
+    if (paths) expanded++;
+    return route.fulfill({ json: {
+      graph_id: 'graph', timing: { taxi_seconds: 120, tier: 'estimated',
+        events: ['2024-07-01T23:59:00Z', '2024-07-02T00:01:00Z', null].map(time => ({ time, source: 'track_observed' })) },
+      physical: { route_id: 'r-one', stem_id: 's-one', link_id: 'l-one' },
+      candidate: paths ? { route_id: null, stem_id: 's-two', link_id: null,
+        inference_method: 'same_od_track', confidence_grade: 'high' } : null,
+    } });
+  });
+  await observations(page);
+  await expect(page.getByText('2024-07-02 00:01:00')).toBeVisible();
+  expect(expanded).toBe(0);
+  await page.getByRole('button', { name: '地面详情' }).click();
+  await expect(page.getByText(/仅主段.*s-two/)).toBeVisible();
+  await expect(page.getByText(/仅主段.*s-two/)).not.toContainText('l-one');
+  await page.getByRole('button', { name: '收起地面详情' }).click();
+  await expect(page.getByText('路径库推断')).toHaveCount(0);
+});
 
 async function preview(page: Page, position: number) {
   await page.getByRole('spinbutton', { name: '目标位置', exact: true }).fill(String(position));

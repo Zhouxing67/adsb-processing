@@ -22,6 +22,7 @@ import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter } fro
 
 import { useObservationEditor } from './useObservationEditor';
 import { ObservationMoveTarget } from './ObservationMoveTarget';
+import { SurfaceSummary } from './SurfaceSummary';
 
 interface ObservationViewProps {
   mapAnchor?: HTMLDivElement | null;
@@ -190,6 +191,8 @@ export function ObservationView({ flightKey, onClose, backLabel, mapAnchor }: Ob
       </DetailViewHeader>
 
       <FilterBar className="@container">
+        <SurfaceSummary key={flightKey} flightKey={flightKey} movement={current.summary.movement_type}
+          status={current.match.status} editing={editor.dirty || editor.pending} />
         {diagnostics && (fallback || diagnostics.conflicts.length > 0) && (
           <FilterRow className="text-xs text-muted-foreground">
             {fallback && <span>{fallback}</span>}

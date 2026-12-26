@@ -69,6 +69,8 @@ export const api = {
   geometry: (key: string, signal?: AbortSignal) => request<FlightGeometry>(`/api/flights/${encodeURIComponent(key)}/geometry`, { signal }),
   flightGeometriesBatch: (flight_keys: string[], signal?: AbortSignal) =>
     request<FlightGeometryBatchResponse>('/api/flights/geometry-batch', { ...json('POST', { flight_keys }), signal }),
+  surface: (key: string, paths: boolean, signal?: AbortSignal) =>
+    request<Api['schemas']['FlightSurfaceResponse']>(`/api/flights/${encodeURIComponent(key)}/surface?paths=${paths}`, { signal }),
   detail: (key: string, allFields = false, signal?: AbortSignal) =>
     request<FlightDetail>(`/api/flights/${encodeURIComponent(key)}?all_fields=${allFields}`, { signal }),
   moveObservation: (key: string, id: string, body: Api['schemas']['MoveObservationRequest']) =>

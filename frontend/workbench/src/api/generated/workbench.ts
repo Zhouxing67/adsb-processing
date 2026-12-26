@@ -395,6 +395,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flights/{flight_key}/surface": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Flight Surface */
+        get: operations["flight_surface_api_flights__flight_key__surface_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/graph/edge-roles": {
         parameters: {
             query?: never;
@@ -1698,6 +1715,14 @@ export interface components {
             /** Start Time */
             start_time: string;
         };
+        /** FlightSurfaceResponse */
+        FlightSurfaceResponse: {
+            candidate: components["schemas"]["SurfaceCandidate"] | null;
+            /** Graph Id */
+            graph_id: string;
+            physical: components["schemas"]["SurfacePath"] | null;
+            timing: components["schemas"]["SurfaceTiming"] | null;
+        };
         /** GeoJsonFeature */
         GeoJsonFeature: {
             /** Geometry */
@@ -2469,6 +2494,50 @@ export interface components {
         StandRecommendations: {
             /** High */
             high: components["schemas"]["SpatialStandCandidate"][];
+        };
+        /** SurfaceCandidate */
+        SurfaceCandidate: {
+            /**
+             * Confidence Grade
+             * @constant
+             */
+            confidence_grade: "high";
+            /**
+             * Inference Method
+             * @constant
+             */
+            inference_method: "same_od_track";
+            /** Link Id */
+            link_id: string | null;
+            /** Route Id */
+            route_id: string | null;
+            /** Stem Id */
+            stem_id: string | null;
+        };
+        /** SurfaceEvent */
+        SurfaceEvent: {
+            /** Source */
+            source: string | null;
+            /** Time */
+            time: string | null;
+        };
+        /** SurfacePath */
+        SurfacePath: {
+            /** Link Id */
+            link_id: string | null;
+            /** Route Id */
+            route_id: string | null;
+            /** Stem Id */
+            stem_id: string | null;
+        };
+        /** SurfaceTiming */
+        SurfaceTiming: {
+            /** Events */
+            events: components["schemas"]["SurfaceEvent"][];
+            /** Taxi Seconds */
+            taxi_seconds: number | null;
+            /** Tier */
+            tier: string;
         };
         /**
          * TaxiwayRole
@@ -3629,6 +3698,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StandRecommendations"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    flight_surface_api_flights__flight_key__surface_get: {
+        parameters: {
+            query?: {
+                paths?: boolean;
+            };
+            header?: never;
+            path: {
+                flight_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlightSurfaceResponse"];
                 };
             };
             /** @description Request validation error */

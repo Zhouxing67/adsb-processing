@@ -26,6 +26,7 @@ from .schemas import (
     FlightGeometryBatchResponse,
     FlightGeometryResponse,
     FlightSelectionResponse,
+    FlightSurfaceResponse,
     MatchStatusResponse,
     MatchSubmissionResponse,
     MoveObservationRequest,
@@ -238,6 +239,13 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
         flight_key: str, observation_id: int, item: MoveObservationRequest
     ) -> None:
         edit_observation(flight_key, observation_id, move=item)
+
+    @router.get("/api/flights/{flight_key}/surface")
+    def flight_surface(flight_key: str, paths: bool = False) -> FlightSurfaceResponse:
+        try:
+            return FlightSurfaceResponse.model_validate(flight_workbench.surface(flight_key, paths))
+        except KeyError as error:
+            raise HTTPException(404, str(error)) from error
 
     @router.get("/api/flights/{flight_key}")
     def flight_detail(

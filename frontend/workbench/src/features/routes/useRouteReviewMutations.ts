@@ -19,6 +19,7 @@ interface BatchUpdateRouteReviewVariables {
 }
 
 export async function invalidateRouteCaches(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: flightQueryKeys.surfaces() });
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
     queryClient.invalidateQueries({ queryKey: routeQueryKeys.coverage() }),

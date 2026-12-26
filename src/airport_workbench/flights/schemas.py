@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import Field, JsonValue, field_validator
@@ -200,6 +200,35 @@ class BatchUpdateRunwayRequest(ApiModel):
 class BatchUpdateRunwayResponse(ApiModel):
     updated: int
     invalidated_keys: list[str]
+
+
+class SurfaceEvent(ApiModel):
+    time: datetime | None
+    source: str | None
+
+
+class SurfaceTiming(ApiModel):
+    events: list[SurfaceEvent]
+    taxi_seconds: float | None
+    tier: str
+
+
+class SurfacePath(ApiModel):
+    route_id: str | None
+    stem_id: str | None
+    link_id: str | None
+
+
+class SurfaceCandidate(SurfacePath):
+    inference_method: Literal["same_od_track"]
+    confidence_grade: Literal["high"]
+
+
+class FlightSurfaceResponse(ApiModel):
+    graph_id: str
+    timing: SurfaceTiming | None
+    physical: SurfacePath | None
+    candidate: SurfaceCandidate | None
 
 
 class FlightDetailResponse(ApiModel):

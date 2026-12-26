@@ -36,6 +36,7 @@ from flight.match_results import FlightMatchResultRepository
 from flight.models import FlightSummary
 from flight.observations import FlightObservationRepository
 from flight.od_backfill import ODBackfill, ODBackfillOutcome, ODField
+from flight.surface_reader import SurfacePaths, read_surface
 from path_map import MapMatchingFailure, MatchConfig
 from utils.json_value import to_json_value
 
@@ -170,6 +171,7 @@ class FlightWorkbench:
         self._display_tz = ZoneInfo(display_timezone)
         self.lock = threading.RLock()
         self.flight_database = flight_database
+        self.surface_paths = SurfacePaths()
 
         try:
             stats = flight_database.catalogue.dataset_stats(display_timezone=display_timezone)
@@ -499,6 +501,15 @@ class FlightWorkbench:
         with self.lock:
             available = {k: t for k, t in tokens.items() if not self.match_tasks.is_active(k)}
             return self.od.apply(available, field)
+
+    def surface(self, flight_key: str, paths: bool) -> dict[str, Any]:
+        item = self._resolve_item(flight_key)
+        if item is None:
+            raise KeyError("未知 flight_key")
+        return read_surface(
+            self.flight_database.postgres, self.match_tasks.graph_id,
+            item.movement_type, item.flight_id, paths=paths, cache=self.surface_paths,
+        )
 
     def detail(
         self,

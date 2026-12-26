@@ -390,6 +390,10 @@ def test_real_path_and_nan_fields_serialize_through_all_endpoints(monkeypatch) -
             sleep(0.01)
         store.issues.add([("departure", item.flight_id, "review", catalogue["graph_id"])])
         detail = client.get(f"/api/flights/{key}").json()
+        surface = client.get(f"/api/flights/{key}/surface?paths=true")
+        assert surface.status_code == 200
+        assert surface.json()["graph_id"] == catalogue["graph_id"]
+        assert surface.json()["timing"] is None and surface.json()["candidate"] is None
         geometry = client.get(f"/api/flights/{key}/geometry").json()
         compact = client.post("/api/flights/geometry-batch", json={"flight_keys": [key]}).json()
         client.post("/api/matches", json={"flight_keys": [key]}).raise_for_status()

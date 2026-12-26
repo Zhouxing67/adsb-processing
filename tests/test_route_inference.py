@@ -11,6 +11,7 @@ from sqlalchemy import text
 from airport_surface.runway.direction import RunwayAxis
 from flight.inference_store import Target
 from flight.reference_quality import MatchInput
+from flight.surface_reader import SurfacePaths, read_surface
 from flight.timing.models import RawFix
 from path_map.inference.geometry import Candidate, RouteInferenceResult, compare
 from path_map.quality.kinematic import TimedPoint
@@ -185,6 +186,15 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
             dict(algorithm=batch.VERSION),
         )
         assert s.execute(candidates).scalars().all() == ["y"]
+    identity = preview["graph"]
+    quick = read_surface(db, identity, "arrival", "y", paths=False)
+    assert quick["timing"]["events"][1]["source"] == "track_observed"
+    assert quick["candidate"] is None
+    cache = SurfacePaths()
+    expanded = read_surface(db, identity, "arrival", "y", paths=True, cache=cache)
+    assert expanded["physical"]["route_id"] == "route"
+    assert expanded["candidate"]["confidence_grade"] == "high"
+    assert read_surface(db, "old", "arrival", "y", paths=True)["timing"] is None
     assert stored == [
         ("x", "route", "same_od_track", "exact_supported"),
         ("y", "route", "same_od_track", "exact_supported"),
@@ -234,6 +244,8 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
     assert not visible()
     with pytest.raises(ValueError, match="stale"):
         run()
+    stale = read_surface(db, identity, "arrival", "y", paths=True, cache=cache)
+    assert stale["physical"]["stem_id"] is None and stale["candidate"] is None
 
 
 def test_sparse_prior_only_for_same_stand(flight_database_factory):

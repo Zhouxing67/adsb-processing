@@ -80,6 +80,7 @@ export function useFlightSession(inspectedRouteId: string | null) {
   );
 
   const handleComplete = useCallback(async () => {
+    void queryClient.invalidateQueries({ queryKey: flightQueryKeys.surfaces() });
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.od() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),

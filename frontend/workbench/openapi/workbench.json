@@ -2593,6 +2593,53 @@
         "title": "FlightSummaryResponse",
         "type": "object"
       },
+      "FlightSurfaceResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurfaceCandidate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "graph_id": {
+            "title": "Graph Id",
+            "type": "string"
+          },
+          "physical": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurfacePath"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurfaceTiming"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "graph_id",
+          "timing",
+          "physical",
+          "candidate"
+        ],
+        "title": "FlightSurfaceResponse",
+        "type": "object"
+      },
       "GeoJsonFeature": {
         "additionalProperties": false,
         "properties": {
@@ -4827,6 +4874,176 @@
         "title": "StandRecommendations",
         "type": "object"
       },
+      "SurfaceCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence_grade": {
+            "const": "high",
+            "title": "Confidence Grade",
+            "type": "string"
+          },
+          "inference_method": {
+            "const": "same_od_track",
+            "title": "Inference Method",
+            "type": "string"
+          },
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
+          },
+          "route_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Id"
+          },
+          "stem_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stem Id"
+          }
+        },
+        "required": [
+          "route_id",
+          "stem_id",
+          "link_id",
+          "inference_method",
+          "confidence_grade"
+        ],
+        "title": "SurfaceCandidate",
+        "type": "object"
+      },
+      "SurfaceEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          }
+        },
+        "required": [
+          "time",
+          "source"
+        ],
+        "title": "SurfaceEvent",
+        "type": "object"
+      },
+      "SurfacePath": {
+        "additionalProperties": false,
+        "properties": {
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
+          },
+          "route_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Id"
+          },
+          "stem_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stem Id"
+          }
+        },
+        "required": [
+          "route_id",
+          "stem_id",
+          "link_id"
+        ],
+        "title": "SurfacePath",
+        "type": "object"
+      },
+      "SurfaceTiming": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/SurfaceEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "taxi_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxi Seconds"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "events",
+          "taxi_seconds",
+          "tier"
+        ],
+        "title": "SurfaceTiming",
+        "type": "object"
+      },
       "TaxiwayRole": {
         "enum": [
           "normal",
@@ -6955,6 +7172,65 @@
           }
         },
         "summary": "Stand Recommendations"
+      }
+    },
+    "/api/flights/{flight_key}/surface": {
+      "get": {
+        "operationId": "flight_surface_api_flights__flight_key__surface_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "flight_key",
+            "required": true,
+            "schema": {
+              "title": "Flight Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "paths",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Paths",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightSurfaceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Flight Surface"
       }
     },
     "/api/graph/edge-roles": {

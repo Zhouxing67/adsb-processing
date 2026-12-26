@@ -12,6 +12,9 @@ export const flightQueryKeys = {
   catalogues: () => [...flightQueryKeys.all, 'catalogue'] as const,
   catalogue: (params: FlightCatalogueQuery) => [...flightQueryKeys.catalogues(), params] as const,
   details: () => [...flightQueryKeys.all, 'detail'] as const,
+  surfaces: () => [...flightQueryKeys.all, 'surface'] as const,
+  surface: (key: string, graph: string, paths: boolean) =>
+    [...flightQueryKeys.surfaces(), key, graph, paths] as const,
   detail: (key: string, allFields: boolean) =>
     [...flightQueryKeys.details(), key, allFields] as const,
   filteredSelection: (params: FlightSelectionQuery) => [...flightQueryKeys.catalogues(), 'filtered-selection', params] as const,
@@ -21,6 +24,21 @@ export const flightQueryKeys = {
   matchStatus: (matchRun: string) =>
     [...flightQueryKeys.all, 'match-status', matchRun] as const,
 };
+
+export function flightSurfaceOptions(key: string, graph: string, paths: boolean) {
+  return queryOptions({
+    queryKey: flightQueryKeys.surface(key, graph, paths),
+    queryFn: async ({ signal }) => {
+      const result = await api.surface(key, paths, signal);
+      if (result.graph_id !== graph) throw new Error('路网已变更');
+      return result;
+    },
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
 
 export function flightCatalogueOptions(params: FlightCatalogueQuery) {
   return queryOptions({
@@ -106,6 +124,7 @@ function flightFieldQueries(flightKeys: string[]) {
 }
 
 export function invalidateStaleFlightOD(client: QueryClient, flightKeys: string[]) {
+  void client.invalidateQueries({ queryKey: flightQueryKeys.surfaces() });
   return refreshQueries(client, flightFieldQueries(flightKeys));
 }
 
@@ -118,6 +137,8 @@ export async function invalidateAfterFlightFieldUpdate(
   if (!flightKeys.length) return;
   const matchKeys = options?.invalidatedMatchKeys ?? flightKeys;
   invalidateCachedFlightMatches(queryClient, matchKeys);
+  // A graph-wide reference check must not delay or fail the observation save.
+  void queryClient.invalidateQueries({ queryKey: flightQueryKeys.surfaces() });
   await refreshQueries(queryClient, [
     ...flightFieldQueries(flightKeys),
     routeQueryKeys.libraries(),
