@@ -425,3 +425,14 @@ CREATE INDEX IF NOT EXISTS idx_inference_route
 ON public._flight_route_inferences(graph_id,route_id);
 CREATE OR REPLACE VIEW public.flight_route_inferences AS
 SELECT i.* FROM public._flight_route_inferences i JOIN public.current_reference_graphs USING(graph_id);
+
+-- Phase 3A release. Only the evaluated cohort, never a physical match replacement.
+CREATE TABLE IF NOT EXISTS public._inference_release (
+    graph_id text PRIMARY KEY REFERENCES public._reference_build ON DELETE CASCADE,
+    algorithm text NOT NULL
+);
+CREATE OR REPLACE VIEW public.flight_route_inference_candidates AS
+SELECT i.* FROM public.flight_route_inferences i JOIN public._inference_release r USING(graph_id)
+WHERE i.metrics_json->>'version'=r.algorithm
+  AND metrics_json->>'match_status'='success'
+  AND inference_method='same_od_track' AND confidence_grade='high';

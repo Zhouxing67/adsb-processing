@@ -176,6 +176,15 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
     assert preview["by_match"]["failed"]["inferred"] == 1
     assert run() == run() == preview
     stored = visible()
+    with db.session(write=True) as s:
+        candidates = text("SELECT flight_id FROM flight_route_inference_candidates")
+        assert not s.execute(candidates).all()
+        s.execute(
+            text("""INSERT INTO _inference_release(graph_id,algorithm)
+            SELECT graph_id,:algorithm FROM _reference_build"""),
+            dict(algorithm=batch.VERSION),
+        )
+        assert s.execute(candidates).scalars().all() == ["y"]
     assert stored == [
         ("x", "route", "same_od_track", "exact_supported"),
         ("y", "route", "same_od_track", "exact_supported"),
@@ -213,6 +222,8 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
     assert visible() == stored
     assert build() == base
     assert not visible()
+    with db.session() as s:
+        assert not s.scalar(text("SELECT count(*) FROM _inference_release"))
     assert run() == preview
     with db.session(write=True) as s:
         assert s.scalar(text("SELECT reference_count FROM route_decompositions")) == 3
