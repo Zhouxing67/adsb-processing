@@ -14,7 +14,7 @@ from path_map.quality.coverage import projected_path_xy
 
 type XY = tuple[float, float]
 type Grade = Literal["high", "medium", "low"]
-type Method = Literal["same_od_track", "frequency_prior"]
+type Method = Literal["same_od_track", "frequency_prior", "junction_splice", "adjacent_stand_track"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,12 +24,18 @@ class Candidate:
     link_id: str | None
     count: int
     line: LineString
+    path: Path | None = field(default=None, repr=False, compare=False)
+    shared_edges: int = 0
     samples: np.ndarray = field(init=False, repr=False, compare=False)
 
     @classmethod
-    def from_path(cls, stem: str, route: str, link: str | None, count: int, path: Path):
+    def from_path(
+        cls, stem: str, route: str, link: str | None, count: int, path: Path, shared_edges: int = 0
+    ):
         x, y = projected_path_xy(path)
-        return cls(stem, route, link, count, LineString(np.column_stack((x, y))))
+        return cls(
+            stem, route, link, count, LineString(np.column_stack((x, y))), path, shared_edges
+        )
 
     def __post_init__(self) -> None:
         if self.count < 1 or not 0 < self.line.length < float("inf"):

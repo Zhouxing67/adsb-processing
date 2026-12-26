@@ -27,14 +27,19 @@ def load_candidates(session: Session, graph: AirportGraph, identity: str, airpor
     rows = session.execute(
         text("""
         SELECT r.movement,r.stand_ref,r.runway_ref,d.stem_id,d.route_id,d.link_id,
-               d.reference_count,r.edges_json
+               d.reference_count,r.edges_json,
+               CASE WHEN d.junction_node IS NOT NULL
+                    THEN jsonb_array_length(s.edges_json::jsonb) ELSE 0 END
         FROM public._route_decompositions d JOIN public.route_library r USING(graph_id,route_id)
+        JOIN public._route_stems s USING(graph_id,stem_id)
         WHERE d.graph_id=:g
     """),
         scope,
     )
     library: Library = defaultdict(list)
-    for movement, stand, runway, stem, route, link, count, edges in rows:
+    for movement, stand, runway, stem, route, link, count, edges, shared in rows:
         path = Path(graph, deserialize_edges(edges))
-        library[movement, stand, runway].append(Candidate.from_path(stem, route, link, count, path))
+        library[movement, stand, runway].append(
+            Candidate.from_path(stem, route, link, count, path, shared)
+        )
     return dict(library)

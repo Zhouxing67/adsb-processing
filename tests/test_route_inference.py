@@ -12,7 +12,7 @@ from airport_surface.runway.direction import RunwayAxis
 from flight.inference_store import Target
 from flight.reference_quality import MatchInput
 from flight.timing.models import RawFix
-from path_map.inference.geometry import Candidate, compare
+from path_map.inference.geometry import Candidate, RouteInferenceResult, compare
 from path_map.quality.kinematic import TimedPoint
 from surface_enrichment.inference import batch
 from surface_enrichment.inference.adapter import prepare
@@ -181,6 +181,27 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
         ("y", "route", "same_od_track", "exact_supported"),
         ("z", None, None, "runway_conflict"),
     ]
+
+    # Exercise the actual writer and schema independently of synthetic topology.
+    with db.session() as s:
+        stem = s.scalar(text("SELECT stem_id FROM route_decompositions"))
+    with monkeypatch.context() as patch:
+
+        def fallback(target, *args):
+            if target.match.flight_id == "x":
+                return RouteInferenceResult(
+                    "splice_with_link", "junction_splice", "low", stem, link_id="l"
+                )
+            return RouteInferenceResult("shared_neighbor_stem", "adjacent_stand_track", "low", stem)
+
+        patch.setattr(batch, "evaluate", fallback)
+        assert run()["totals"]["junction_splice"] == 1
+        with db.session() as s:
+            assert s.execute(
+                text("""SELECT DISTINCT inference_method,route_id,link_id
+                FROM flight_route_inferences ORDER BY inference_method""")
+            ).all() == [("adjacent_stand_track", None, None), ("junction_splice", None, "l")]
+    assert run() == preview
 
     def fail(*args):
         raise RuntimeError("rollback")

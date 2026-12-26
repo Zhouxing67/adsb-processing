@@ -1,7 +1,7 @@
-"""Offline same-OD inference. Only derived inference rows are ever replaced."""
+"""Offline inference. Only derived inference rows are ever replaced."""
 
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict
 from typing import Any
 
@@ -19,8 +19,9 @@ from surface_enrichment.shared.geometry import stand_anchors
 
 from .adapter import prepare
 from .decision import decide
+from .fallback import Fallback
 
-VERSION = "same-od-3a1"
+VERSION = "route-3a2"
 
 
 def evaluate(
@@ -31,6 +32,7 @@ def evaluate(
     axes: dict[str, RunwayAxis],
     library: Library,
     metrics: dict[str, Any],
+    fallback: Fallback | None = None,
 ) -> RouteInferenceResult:
     m = target.match
     if not m.fresh:
@@ -121,6 +123,8 @@ def evaluate(
     )
     metrics["risk"] = risk
     candidates = library.get((m.movement, m.stand_ref, m.runway_ref), [])
+    if not candidates and fallback is not None:
+        return fallback.predict((m.movement, m.stand_ref, m.runway_ref), track, risk, metrics)
     return decide(
         track,
         candidates,
@@ -132,7 +136,12 @@ def evaluate(
 
 
 def build_inferences(
-    db: ConnectionProvider, graph: AirportGraph, airport: str, *, write: bool = False
+    db: ConnectionProvider,
+    graph: AirportGraph,
+    airport: str,
+    *,
+    write: bool = False,
+    stand_aprons: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     identity = graph_id(graph)
     anchors = stand_anchors(graph)
@@ -148,6 +157,7 @@ def build_inferences(
             }
         )
         library = load_candidates(session, graph, identity, airport)
+        fallback = Fallback(library, stand_aprons or {})
         pending = {t.match.flight_pk: t for t in targets(session, identity, airport)}
         expected = len(pending)
 
@@ -161,7 +171,7 @@ def build_inferences(
                 stand=m.stand_ref,
                 runway=m.runway_ref,
             )
-            result = evaluate(t, fixes, graph, anchors, axes, library, metrics)
+            result = evaluate(t, fixes, graph, anchors, axes, library, metrics, fallback)
             for counts in (totals, groups[f"{m.source_month}/{m.movement}"], by_match[m.status]):
                 counts["targets"] += 1
                 counts[result.reason] += 1
@@ -196,6 +206,7 @@ def build_inferences(
         graph=identity,
         airport=airport,
         algorithm=VERSION,
+        apron_mapping=fallback.summary,
         totals=totals,
         groups=groups,
         by_match=by_match,

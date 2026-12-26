@@ -376,11 +376,11 @@ JOIN public.route_library r USING(graph_id,route_id)
 WHERE q.admitted
 GROUP BY d.graph_id,d.stem_id,q.movement,r.stand_ref,r.runway_ref;
 
--- Phase 3A-1. Offline results only. Rebuilding references drops their dependent rows.
+-- Phase 3A. Offline results only. Rebuilding references drops their dependent rows.
 CREATE TABLE IF NOT EXISTS public._flight_route_inferences (
     graph_id text NOT NULL, movement text NOT NULL, flight_id text NOT NULL,
     stem_id text, route_id text, link_id text,
-    inference_method text CHECK (inference_method IN ('same_od_track','frequency_prior')),
+    inference_method text,
     confidence_grade text CHECK (confidence_grade IN ('high','medium','low')),
     reason_code text NOT NULL CHECK (btrim(reason_code)<>''),
     metrics_json jsonb NOT NULL CHECK (jsonb_typeof(metrics_json)='object'),
@@ -391,10 +391,34 @@ CREATE TABLE IF NOT EXISTS public._flight_route_inferences (
     FOREIGN KEY (graph_id,stem_id) REFERENCES public._route_stems ON DELETE CASCADE,
     FOREIGN KEY (graph_id,route_id) REFERENCES public._route_decompositions ON DELETE CASCADE,
     CHECK (num_nonnulls(stem_id,inference_method,confidence_grade) IN (0,3)),
-    CHECK (link_id IS NULL OR route_id IS NOT NULL),
     CHECK (route_id IS NULL OR stem_id IS NOT NULL),
     CHECK (inference_method <> 'frequency_prior' OR (route_id IS NULL AND confidence_grade='low'))
 );
+-- Upgrade 3A-1's anonymous Link/Exact check without relying on auto-numbering.
+DO $$
+DECLARE old_check text;
+BEGIN
+    SELECT conname INTO old_check FROM pg_constraint
+    WHERE conrelid='public._flight_route_inferences'::regclass AND contype='c'
+      AND pg_get_constraintdef(oid) LIKE '%link_id IS NULL%route_id IS NOT NULL%'
+      AND conname <> 'inference_output_shape';
+    IF old_check IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE public._flight_route_inferences DROP CONSTRAINT %I', old_check);
+    END IF;
+END $$;
+ALTER TABLE public._flight_route_inferences
+    DROP CONSTRAINT IF EXISTS _flight_route_inferences_inference_method_check,
+    DROP CONSTRAINT IF EXISTS inference_output_shape,
+    ADD CONSTRAINT inference_output_shape CHECK (
+        CASE
+            WHEN inference_method IS NULL THEN route_id IS NULL AND link_id IS NULL
+            WHEN inference_method='same_od_track' THEN link_id IS NULL OR route_id IS NOT NULL
+            WHEN inference_method='junction_splice' THEN route_id IS NULL AND confidence_grade='low'
+            WHEN inference_method IN ('adjacent_stand_track','frequency_prior')
+                THEN route_id IS NULL AND link_id IS NULL AND confidence_grade='low'
+            ELSE false
+        END
+    );
 CREATE INDEX IF NOT EXISTS idx_inference_stem
 ON public._flight_route_inferences(graph_id,stem_id);
 CREATE INDEX IF NOT EXISTS idx_inference_route
