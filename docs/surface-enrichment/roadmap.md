@@ -196,6 +196,8 @@ R1、R2 已完成模块整理。过站正式写入和预览共用[过站筛选](
 
 ### 阶段 3B　工作台接入
 
+按[两轮接入计划](phase-3b.md)推进，先接航班详情，再接路径支撑统计和地图对照。当前处于方案阶段。
+
 - **L2 `airport_workbench`（及按需 L3 前端）**：在航班详情/路由视图中展示“物理匹配 / 路径库推断 / 未匹配”来源徽标、置信度、主段/连接段拆解与六时刻摘要（严格遵守 `frontend/workbench/AGENTS.md` 设计规范与 OpenAPI 生成约束）。
 - 明确区分全部匹配数与参考样本数，失效结果不展示为当前结论。若改动 API/DTO，同步生成 `frontend/workbench/openapi/*.json` 和 `frontend/workbench/src/api/generated/*.ts`。
 - 按 [前端规则](../../frontend/workbench/AGENTS.md) 和 [设计规范](../workbench/workbench-design-system.md) 验收，执行前端 lint、设计契约及浏览器测试。
