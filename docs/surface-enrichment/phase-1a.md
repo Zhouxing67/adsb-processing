@@ -1,117 +1,67 @@
-# 阶段 1A 开发接口与验收样例
+# 1A 运动学与路径分解验收
 
-配合[路线图](roadmap.md)使用。以下为拟议接口，尚未实现。可以先用合成数据验证拓扑和运动学计算。实测范围及口径见[阶段 0 复核](phase-0-review.md)。两项任务互不依赖，各自只改新增模块和对应测试。
+以下为旧路网 `6b917e` 的基础诊断。正式准入见 [1B](phase-1b.md)，当前路网的重建结果见 [3A](phase-3a.md)。
 
-## 任务 A　Exact 路径分解
+## 运动学
 
-交付 `src/path_map/decomposition.py` 与 `tests/test_path_decomposition.py`。一次调用处理一个路网。输入按 Exact 去重，同一路径关联的航班数不影响聚类。
+对本地 adsb_local 使用只读连接，图标识为 `sha256:6b917e29ca423b61bc8cd6420b69a03cfb8489e59949e3a49cc3c472bd91988b`。按 source_month 和方向取 point_count > 0 的航班，每批 500 个标识，经 [chronological_flights_batch](../../src/flight/observations.py) 读取未软删全点，调用 [summarize_flight_motion](../../src/path_map/quality/kinematic.py)。共读回 188,778 架次、5,230,121 点，未发现同刻或逆序相邻点。
 
-```python
-@dataclass(frozen=True, slots=True)
-class DecompositionInput:
-    route_id: str
-    movement: Literal["arrival", "departure"]
-    runway_ref: str
-    stand_ref: str
-    path: Path
-    apron_group: str | None = None
+移动不足指距首点的最大距离小于 100 m。跳变为相邻点距离减去 40 m/s 乘以间隔秒数，取架次最大值，严格大于 45 m 才计入。临界指该最大值与 45 m 相差不超过 1 m。差异指对同一序列使用[基线 SQL](../../sql/analysis/phase0_data_baseline.sql)的经纬度近似公式后，架次是否跳变的判定发生变化。各列均按架次计数。
 
-@dataclass(frozen=True, slots=True)
-class DecompositionConfig:
-    ratio: float = 0.80
-    max_tail_edges: int | None = None
+| 2024 月份 | 方向 | 有效架次 | 移动不足 | 跳变 | 临界 | 差异 |
+|---|---|---:|---:|---:|---:|---:|
+| 06 | 进港 | 16,136 | 1 | 13 | 0 | 0 |
+| 06 | 离港 | 13,210 | 8 | 203 | 2 | 1 |
+| 07 | 进港 | 17,324 | 1 | 9 | 0 | 0 |
+| 07 | 离港 | 13,534 | 14 | 198 | 0 | 0 |
+| 08 | 进港 | 17,948 | 0 | 19 | 0 | 0 |
+| 08 | 离港 | 13,867 | 15 | 212 | 2 | 2 |
+| 09 | 进港 | 16,699 | 0 | 20 | 0 | 0 |
+| 09 | 离港 | 13,101 | 8 | 161 | 0 | 0 |
+| 10 | 进港 | 17,186 | 0 | 4 | 0 | 0 |
+| 10 | 离港 | 10,229 | 7 | 142 | 1 | 0 |
+| 11 | 进港 | 16,343 | 0 | 20 | 1 | 0 |
+| 11 | 离港 | 6,440 | 5 | 112 | 0 | 0 |
+| 12 | 进港 | 15,565 | 0 | 38 | 0 | 0 |
+| 12 | 离港 | 1,196 | 1 | 23 | 0 | 0 |
+| 合计 | 双向 | 188,778 | 60 | 1,174 | 6 | 3 |
 
-@dataclass(frozen=True, slots=True)
-class RouteParts:
-    route_id: str
-    stem: Path
-    link: Path | None
-    junction_node: NodeId | None
+机场投影得到 1,174 班跳变，基线近似公式得到 1,175 班。净差 1 班，逐班比较有 3 班判定不同。后续统一采用机场米制投影。上述指标覆盖完整有效轨迹，仅用于诊断，阶段 1B 需按滑行窗口重新计算。
 
-def decompose_routes(
-    routes: Sequence[DecompositionInput],
-    config: DecompositionConfig = DecompositionConfig(),
-) -> tuple[RouteParts, ...]: ...
-```
+## 路径分解
 
-### 适配与职责
+- 使用本次测试路网 `sha256:6b917e29ca423b61bc8cd6420b69a03cfb8489e59949e3a49cc3c472bd91988b`。通过 [RouteLibraryRepository](../../src/route_library/repository.py) 只读查询同图的 `candidate + passed`，逐个用 RouteEntry.resolve 还原路径。查询、加载、分解各 24,789 条，失败 0 条。
+- 按方向、跑道分组，未提供机坪映射，所有 apron_group 均为 None。前缀门槛 80%，无最大尾差限制。单次分解约 1.08 秒，不含查询、输入校验、独立对照和乱序重跑。
+- 每组按完整有向边序列去重 Stem，按机位与有向边序列去重非空 Link。合计为各组之和，跨跑道的相同连接段可能多次计入。共享率为进入多机位簇的 Exact 数除以该组 Exact 总数，未按航班频次加权。
 
-- 编排层按路网读取 [RouteEntry](../../src/route_library/models.py)，使用 `entry.resolve(airport_graph, actual_graph_id=identity)`。identity 从实际图计算一次，不能从待验证记录回填。所有输入共用同一图实例，机位和跑道沿用库中规范值。
-- [PathRecord.resolve 与 Path.base_validate](../../src/path_map/path.py) 校验图、边和连续性。独立调用也要拒绝空路径和未校验的非法边。直接使用 Exact 已保存的边，不再裁剪跑道，不要求局部片段能独立解析完整 OD。禁止从 `path_map` 导入 `route_library`。
-- 结果按 `route_id` 排序。片段保留原图和实际行进方向，缺少连接段时用 `None`。独立路径的接点为 `None`，多机位簇保留公共接点，即使某个成员恰好等于 Stem。阶段 1B 由路径库统一生成持久化标识，1A 按分组和完整边序列比较片段。
+| 方向 | 跑道 | Exact | Stem | Link | 多机位共享 Exact | 共享率 |
+|---|---|---:|---:|---:|---:|---:|
+| 进港 | 01 | 2751 | 985 | 990 | 2351 | 85.46% |
+| 进港 | 18L | 595 | 286 | 334 | 457 | 76.81% |
+| 进港 | 18R | 1385 | 559 | 745 | 1092 | 78.84% |
+| 进港 | 19 | 1280 | 557 | 576 | 1009 | 78.83% |
+| 进港 | 36L | 3639 | 949 | 1492 | 3251 | 89.34% |
+| 进港 | 36R | 1924 | 830 | 829 | 1520 | 79.00% |
+| 离港 | 01 | 1837 | 786 | 694 | 1410 | 76.76% |
+| 离港 | 18L | 2463 | 931 | 997 | 1993 | 80.92% |
+| 离港 | 18R | 855 | 449 | 310 | 576 | 67.37% |
+| 离港 | 19 | 1271 | 470 | 723 | 1004 | 78.99% |
+| 离港 | 36L | 1327 | 485 | 736 | 1090 | 82.14% |
+| 离港 | 36R | 5462 | 2116 | 1747 | 4380 | 80.19% |
+| 进港 | 合计 | 11574 | 4166 | 4966 | 9680 | 83.64% |
+| 离港 | 合计 | 13215 | 5237 | 5207 | 10453 | 79.10% |
+| 全部 | 合计 | 24789 | 9403 | 10173 | 20133 | 81.22% |
 
-### 确定性规则
+按 Stem 归并后，需要查看的主段数比完整路径数少 62.07%。4,656 条独立路径完整保留。这个比例不能直接解释为存储节约或推断准确率。离港 18R 共享率最低，建议在阶段 1B 重新筛选航班后按同样口径复测。
 
-1. 空输入返回空元组。重复 route_id、混用图实例、非法方向、空白标识、非有限或不在 (0, 1] 内的比例、负尾差均报 `ValueError`。缺省机坪独立成组，不能匹配任意已知机坪。
-2. 在方向、跑道、机坪相同的组内按长度降序、route_id 升序选种子。使用 [DirectedEdge.id](../../src/airport_surface/routing_types.py) 比较完整三元组。离港只反转比较顺序，不交换边的起终点，不创建逆向边。
-3. 种子长度 L，门槛为 `ceil(L × ratio)`，设置 K 时再取与 `L - K` 的最大值。按配置的十进制含义取整，避免浮点误差多取一条边。仅考虑未分配且达到门槛的同组成员。单机位时只移出种子；多机位时取整簇最长公共前缀长度 n。
-4. 进港取 `path[:n]` 为 Stem，离港取 `path[-n:]` 为 Stem，剩余为 Link。用原始切片构造 Path。接点由 Stem 的机位侧节点确定。优先使用前缀索引，避免为每对路径重复构造片段。
+### 独立核对
 
-### 独立验收样例
+1. 输出 route_id 与排序后的所有输入 ID 逐项一致。进港按 Stem + Link、离港按 Link + Stem 拼接，含平行边键的有向边逐条相等。检查每个接点都位于主段机位端。
+2. 以随机种子 735 洗牌重跑，逐条比较 route_id、Stem、Link、接点，差异 0 条。
+3. 另用排序与二分查找替代前缀树。按跑道侧有向边序列排序，种子门槛取整数 (4L + 4) // 5。查找相同前缀范围，排除已分配成员。单机位仅移出种子，多机位用范围内首尾活跃序列求最长公共前缀。逐条比较主段长度及是否属于多机位簇，差异 0 条。
 
-下表用节点序列表示路径，默认边键为 0、同组、不同机位。每例检查实际有向边、接点、每个 route_id 恰好出现一次及反序输入结果一致。
+### 代码复核
 
-| 用例 | 输入 | 期望 |
-|---|---|---|
-| 进港临界值 | R-A-B-C-J-X 与 R-A-B-C-J-Y | 4/5，Stem 为 R-A-B-C-J，接点 J，Link 为 J-X 和 J-Y |
-| 离港 | X-J-C-B-A-R 与 Y-J-C-B-A-R | Stem 为 J-C-B-A-R，Link 为 X-J 和 Y-J，逐条拼接后方向不变 |
-| 取整 | R-A-B-C-J-P-X 与 R-A-B-C-J-Q-Y | 4/6 小于 5/6 门槛，各自独立 |
-| 尾差 | 进港临界值样例，K=0 | 需共享全部 5 条边，各自独立 |
-| 平行边 | 进港临界值样例，第二条 C-J 的键为 1 | 仅共享 3 条边，不能合并 |
-| 最长公共段 | R-A-B-C-D-E-F-G-H-J-X 与 R-A-B-C-D-E-F-G-H-J-Y | 门槛 8 条，实际 Stem 9 条，接点 J |
-| 完整前缀 | R-A-B-C-J 与 R-A-B-C-J-Y | 短路径无 Link，长路径 Link 为 J-Y，共用 J |
-| 单机位再入 | 同机位 R-A-B-C-D-E-X、R-A-B-C-D-E，另一个机位 R-A-B-C-D-Y | 首次门槛 5，仅移出最长种子。后两条在门槛 4 时合并 |
-| 分组隔离 | 临界值样例分别改变跑道或机坪 | 不合并 |
-
-对每条结果断言进港 `stem.edges + link.edges == exact.edges`，离港交换拼接顺序。无 Link 时直接比较 Stem 与 Exact。不得用节点集、总长度或输出数量代替边序列断言。
-
-## 任务 B　航班级基础诊断
-
-交付 `src/path_map/quality/kinematic.py` 与 `tests/test_kinematic_quality.py`。纯函数仅汇总传入的有效观测，使用米制坐标。读取未软删的全部观测，按 `(ts, observation_id)` 排序，保留重复坐标与时间。不得直接使用按 `rk` 分组或位置去重后的匹配输入。阶段 1A 不推断滑行窗口，不产生正式准入布尔值。
-
-```python
-@dataclass(frozen=True, slots=True)
-class TimedPoint:
-    timestamp: datetime
-    x_m: float
-    y_m: float
-
-@dataclass(frozen=True, slots=True)
-class KinematicConfig:
-    speed_limit_mps: float = 40.0
-
-@dataclass(frozen=True, slots=True)
-class KinematicSummary:
-    observation_count: int
-    unique_positions: int
-    start_time: datetime | None
-    end_time: datetime | None
-    max_move_m: float | None
-    max_jump_excess_m: float | None
-    reason_codes: tuple[str, ...]
-
-def summarize_motion(
-    points: Sequence[TimedPoint],
-    config: KinematicConfig = KinematicConfig(),
-) -> KinematicSummary: ...
-```
-
-- 用 [project_observations](../../src/path_map/engine/recovery.py) 与同一批 Flight 观测的时间戳按序配对。拒绝无时区时间、非有限坐标及非正或非有限速度上限。保留原始顺序检查时间异常。起止为最早和最晚时刻。
-- 仅 `unique_positions` 按完全相同的坐标去重。`max_move_m` 取各点到序列首点的最大直线距离，单点为 0。跳变取所有原序相邻且时间差为正的点对中最大的 `距离 − 速度上限 × 秒差`，保留负值。无可用点对时返回 `None`。同刻、逆序分别记录 `duplicate_timestamp`、`time_reversal`，按首次出现去重，不跨过异常对补算。
-- 复用 [PathCoverage](../../src/path_map/quality/coverage.py) 的几何指标与 [MatchDiagnostics](../../src/path_map/models.py) 的阶段、冲突和首次解码证据。编排层按 `(graph_id, movement, flight_id)` 对齐这些信息与运动学摘要。阶段缺失保留未知，不由成功状态反推。此阶段不改 Matcher、数据库、路径审核或参考频次。
-
-| 输入 (相对秒, x 米)，y 均为 0 | 预期 |
-|---|---|
-| 空 | 两个计数为 0，时间和距离指标为空 |
-| (0, 5) | 唯一位置 1，范围 0，跳变为空 |
-| (0, 0), (1, 85), (2, 0) | 唯一位置 2，范围 85，最大超额 45，未超过 45 |
-| (0, 0), (2, 60), (6, −60) | 最大移动 60 m，点集直径 120 m，不能按直径通过 100 m 门槛 |
-| (0, 0), (1, 86) | 最大超额 46 |
-| (0, 0), (1, 0) | 范围 0，最大超额 −40 |
-| (1, 0), (1, 100), (0, 200) | 同刻与逆序各一次，跳变为空 |
-
-## 实测与交付
-
-- 用 `6b917e` 路网的 `candidate + passed` 作为试算集合，复核时有 24,789 条。运行时记录完整图标识、实际输入与失败数，禁止硬编码数量。
-- 分月、方向报告运动学指标。对照 SQL 使用的近似距离与项目米制投影时，单列阈值附近差异。观测顺序由读取层保证，纯函数仍须覆盖乱序输入。
-- 完成实现后用虚拟环境运行新增测试、架构测试及项目静态检查。独立审查时核对拼接、分组、证据缺失和输入不变性，再回写路线图。
+- [分解模块](../../src/path_map/decomposition.py) 通过 [Path.subpath](../../src/path_map/path.py) 复制连续片段并保留跑道接口模式，避免跨模块读取私有状态。
+- 阈值使用配置十进制文本表示的精确分数，避免外部 decimal 上下文精度影响向上取整。[回归测试](../../tests/test_path_decomposition.py) 覆盖低精度环境和旧接口模式。
+- 路径、分解、运动学、覆盖率四个测试文件在独立临时库下 102 项通过。

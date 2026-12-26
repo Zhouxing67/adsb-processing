@@ -89,8 +89,6 @@
 
 时长统一为秒，跨日按 UTC 绝对时刻计算。字段缺失只影响相应差值，倒挂不进入可用样本。过站对另查 AIBT ≤ AOBT。只读试算分月份、方向、方法和来源报告覆盖、缺失、冲突，单列 10—12 月稀疏样本。没有独立标签时不报告准确率。
 
-首轮开发见 [Gemini 任务书](gemini-2b.md)。
-
 ## 首都机场首轮全量诊断
 
 用 `.venv\Scripts\python.exe scripts/audit_surface_times.py` 复算。见[聚合结果](phase-2b-audit.json)、[时序读取](../../src/flight/timing/reader.py)和[提取编排](../../src/surface_enrichment/timing/audit.py)。路网 `6b917e`，241,500 班中隔离 34 班共轨，保留 241,466 班。未使用 2A 补全标签、报送时刻回填或模型。两次全量执行的方向、月份和方法计数一致。

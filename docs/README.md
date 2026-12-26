@@ -1,6 +1,10 @@
 # 项目文档索引
 
-docs 目录按主题分为五个子目录，统一使用基础 Markdown 格式编写。
+## surface-enrichment（地面数据补全与路径推断）
+
+- [路线图与数据契约](surface-enrichment/roadmap.md)
+- [参考库与推断发布](surface-enrichment/phase-3a.md)
+- [工作台使用与部署](surface-enrichment/phase-3b.md)
 
 ## guides（快速上手与运维）
 
