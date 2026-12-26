@@ -167,52 +167,30 @@ def assess_recovery(
     blockers: list[str] = []
     warnings: list[str] = []
 
-    if outcome.status != "success":
-        _append_unique(blockers, "match_failed")
+    def _reject(code: str) -> RecoveryQuality:
         return RecoveryQuality(
             direction="unknown",
             coverage=None,
             motion=None,
             stage=stage,
-            blockers=tuple(blockers),
+            blockers=(code,),
             warnings=(),
         )
+
+    if outcome.status != "success":
+        return _reject("match_failed")
 
     path = outcome.path
     if path is None:
-        _append_unique(blockers, "missing_path")
-        return RecoveryQuality(
-            direction="unknown",
-            coverage=None,
-            motion=None,
-            stage=stage,
-            blockers=tuple(blockers),
-            warnings=(),
-        )
+        return _reject("missing_path")
 
     if len(path) == 0:
-        _append_unique(blockers, "empty_path")
-        return RecoveryQuality(
-            direction="unknown",
-            coverage=None,
-            motion=None,
-            stage=stage,
-            blockers=tuple(blockers),
-            warnings=(),
-        )
+        return _reject("empty_path")
 
     try:
         path.base_validate()
     except ValueError:
-        _append_unique(blockers, "invalid_path_topology")
-        return RecoveryQuality(
-            direction="unknown",
-            coverage=None,
-            motion=None,
-            stage=stage,
-            blockers=tuple(blockers),
-            warnings=(),
-        )
+        return _reject("invalid_path_topology")
 
     direction = assess_path_od(
         path.od,
