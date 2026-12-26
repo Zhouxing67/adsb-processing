@@ -89,6 +89,17 @@ def assess_window(
         or not 0 < w.length_m <= c.speed_limit_mps * duration + c.max_jump_excess_m
     ):
         reasons.append("length_duration")
+    endpoint_flags, distances = assess_endpoints(w, local, cfg)
+    metrics.update(distances)
+    return reasons + endpoint_flags, metrics
+
+
+def assess_endpoints(
+    w: Window, local: Sequence[TimedPoint], cfg: WindowConfig = WindowConfig()
+) -> tuple[list[str], Metrics]:
+    """Check observed ends only, including sparse tracks used for inference."""
+    reasons: list[str] = []
+    metrics: Metrics = {}
     if w.stand is None or w.runway is None:
         reasons.append("missing_geometry")
     elif local:

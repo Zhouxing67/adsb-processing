@@ -375,3 +375,29 @@ JOIN public._flight_match_quality q USING(graph_id,route_id)
 JOIN public.route_library r USING(graph_id,route_id)
 WHERE q.admitted
 GROUP BY d.graph_id,d.stem_id,q.movement,r.stand_ref,r.runway_ref;
+
+-- Phase 3A-1. Offline results only. Rebuilding references drops their dependent rows.
+CREATE TABLE IF NOT EXISTS public._flight_route_inferences (
+    graph_id text NOT NULL, movement text NOT NULL, flight_id text NOT NULL,
+    stem_id text, route_id text, link_id text,
+    inference_method text CHECK (inference_method IN ('same_od_track','frequency_prior')),
+    confidence_grade text CHECK (confidence_grade IN ('high','medium','low')),
+    reason_code text NOT NULL CHECK (btrim(reason_code)<>''),
+    metrics_json jsonb NOT NULL CHECK (jsonb_typeof(metrics_json)='object'),
+    computed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (graph_id,movement,flight_id),
+    FOREIGN KEY (graph_id,movement,flight_id)
+        REFERENCES public._flight_match_quality ON DELETE CASCADE,
+    FOREIGN KEY (graph_id,stem_id) REFERENCES public._route_stems ON DELETE CASCADE,
+    FOREIGN KEY (graph_id,route_id) REFERENCES public._route_decompositions ON DELETE CASCADE,
+    CHECK (num_nonnulls(stem_id,inference_method,confidence_grade) IN (0,3)),
+    CHECK (link_id IS NULL OR route_id IS NOT NULL),
+    CHECK (route_id IS NULL OR stem_id IS NOT NULL),
+    CHECK (inference_method <> 'frequency_prior' OR (route_id IS NULL AND confidence_grade='low'))
+);
+CREATE INDEX IF NOT EXISTS idx_inference_stem
+ON public._flight_route_inferences(graph_id,stem_id);
+CREATE INDEX IF NOT EXISTS idx_inference_route
+ON public._flight_route_inferences(graph_id,route_id);
+CREATE OR REPLACE VIEW public.flight_route_inferences AS
+SELECT i.* FROM public._flight_route_inferences i JOIN public.current_reference_graphs USING(graph_id);

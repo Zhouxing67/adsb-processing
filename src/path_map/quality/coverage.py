@@ -41,7 +41,7 @@ def _projected_observation_xy(
     return np.asarray(xs, dtype=np.float64), np.asarray(ys, dtype=np.float64)
 
 
-def _projected_path_xy(
+def projected_path_xy(
     path: Path,
     edge_xy_lookup: EdgeXYLookup | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -105,7 +105,7 @@ def evaluate_path_coverage(
             total_points=total_points,
         )
 
-    path_x, path_y = _projected_path_xy(path, edge_xy_lookup)
+    path_x, path_y = projected_path_xy(path, edge_xy_lookup)
     if path_x.size < 2:
         return PathCoverage(
             coverage_ratio=0.0,
@@ -186,9 +186,7 @@ def evaluate_path_coverage(
             total_points=total_points,
         )
 
-    stations_arr = (
-        station_chunks[0] if len(station_chunks) == 1 else np.concatenate(station_chunks)
-    )
+    stations_arr = station_chunks[0] if len(station_chunks) == 1 else np.concatenate(station_chunks)
     stations_arr.sort()
     stations = stations_arr.tolist()
 

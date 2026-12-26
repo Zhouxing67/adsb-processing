@@ -29,7 +29,7 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
   - Production builds and writeback must not import diagnostics or rehearsals. Share geometry and elevation via `surface_enrichment.shared`, turnaround screening via `turnaround.screening` and runway checks via `recovery.evidence`.
 - **PEK algorithm isolation (`pek_legacy`)**:
   - Put directly ported implementations and their private feature engineering under `src/pek_legacy/<domain>/`. Keep project-owned contracts and independently implemented domain rules in L1. Never import the portable archive.
-  - L1 must not import `pek_legacy`. Only the designated `surface_enrichment` adapter for each domain may call it (currently `timing/prediction.py`). Register new adapters in `tests/test_architecture.py`. Scripts call project entry points.
+  - L1 must not import `pek_legacy`. Only the designated `surface_enrichment` adapters may call it (`timing/prediction.py` and `inference/adapter.py`). Register new adapters in `tests/test_architecture.py`. Scripts call project entry points.
   - Keep database access, transaction handling and persistence in project code. The algorithm package takes in-memory values only. Keep pandas frames and model imports internal. Preserve behavior with regression tests when replacing an implementation.
 - **L2 Application / Workbench (`airport_workbench`)**:
   - Organize by domain subpackages (`shared/`, `graph/`, `routes/`, `flights/`) with top-level thin wiring (`app.py`, `server.py`, `frontend.py`, `__init__.py`).

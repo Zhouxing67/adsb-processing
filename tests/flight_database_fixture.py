@@ -103,7 +103,8 @@ def reset_test_database(dsn: str | None = None) -> str:
         _check_test_target(connection)
         with connection.cursor() as cur:
             cur.execute(
-                "DROP TABLE IF EXISTS public._route_decompositions, public._route_links, "
+                "DROP TABLE IF EXISTS public._flight_route_inferences, "
+                "public._route_decompositions, public._route_links, "
                 "public._route_stems, public._flight_match_quality, public._reference_build, "
                 "public.flight_surface_timings, "
                 "public.flight_turnarounds, public.flight_enrichments, "
@@ -130,9 +131,7 @@ def create_flight_database(
         with connection.cursor() as cur:
             for index, flight in enumerate(flights):
                 movement = (
-                    movements[index]
-                    if index < len(movements)
-                    else (flight.movement or "departure")
+                    movements[index] if index < len(movements) else (flight.movement or "departure")
                 )
                 if movement not in ("arrival", "departure"):
                     raise ValueError(f"Unsupported fixture movement: {movement}")

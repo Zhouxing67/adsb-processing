@@ -99,8 +99,11 @@ def test_python_package_dependencies_are_acyclic_and_layered():
         if PEK_ARCHIVE in imported:
             violations.append(f"{rel} imports the portable PEK archive")
         if "pek_legacy" in imported and owner != "pek_legacy":
-            if rel.as_posix() != "surface_enrichment/timing/prediction.py":
-                violations.append(f"{rel} bypasses the timing adapter")
+            if rel.as_posix() not in {
+                "surface_enrichment/timing/prediction.py",
+                "surface_enrichment/inference/adapter.py",
+            }:
+                violations.append(f"{rel} bypasses the PEK adapters")
         for target in imported & packages:
             if target == owner:
                 continue

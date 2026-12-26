@@ -15,7 +15,7 @@
 | 2A 过站、共轨与 OD | 0，可与 1A 并行 | 配对唯一，OD 纠正及重匹配流程通过验证 | 已完成[配对](phase-2a-preview.md)、[停稳簇](phase-2a-clusters.md)、[共轨隔离与存储](phase-2a-storage.md)、[跑道方向](phase-2a-runways.md)、[高速段](phase-2a-segments.md)和[恢复路径统一质检](phase-2a-recovery.md)。待独立抽检与持久写回验收 |
 | 2B 六时刻 | 2A | 产出可用滑行窗口、来源与样本分层 | [批处理、分层和结果表](phase-2b.md)已在业务库启用 LightGBM 全量写入，219,156 班归为 estimated，独立精度评估后置 |
 | 1B 增强质检与正式参考库 | 1A、2A、2B | 准入口径统一，重建与失效测试通过 | [首次构建](phase-1b.md)产出 2,645 条 Exact，人工误判率待评估 |
-| 3A 离线推断 | 1B | 独立留出评估通过，明确允许发布的等级 | 待开始 |
+| 3A 离线推断 | 1B | 独立留出评估通过，明确允许发布的等级 | [第一轮](phase-3a1.md)已实现同 OD 轨迹和频次推断，接点拼接、邻位回退与集中验收待完成 |
 | 3B 工作台 | 3A，按需实施 | 展示结果来源、置信度与未补原因 | 待开始 |
 
 沿用原阶段编号便于追踪。1A 验证拓扑算法，1B 使用 2B 产出的轮挡和跑道边界时刻完成正式质检。**实际依赖以表格为准。**
@@ -56,7 +56,7 @@
 
 ### 2.3 模块边界
 
-直接移植的历史算法集中在 [pek_legacy](../../src/pek_legacy/README.md)。项目负责输入输出契约和持久化，按业务域通过单一适配入口调用。六时刻使用 [surface_enrichment.timing.prediction](../../src/surface_enrichment/timing/prediction.py)。后续 3A 直接复用的推断算法采用相同方式隔离。自主实现的通用规则保留在现有领域包。
+直接移植的历史算法集中在 [pek_legacy](../../src/pek_legacy/README.md)。项目负责输入输出契约和持久化，按业务域通过单一适配入口调用。六时刻使用 [timing.prediction](../../src/surface_enrichment/timing/prediction.py)，路径推断使用 [inference.adapter](../../src/surface_enrichment/inference/adapter.py)。自主实现的通用规则保留在现有领域包。
 
 以 [架构测试](../../tests/test_architecture.py) 为准。
 
@@ -185,7 +185,7 @@ R1、R2 已完成模块整理。过站正式写入和预览共用[过站筛选](
 3. **可解释的未补原因枚举**：
    - 明确区分：滑行窗内无地面点 / 有效位置或移动范围不足 / 无同机位同跑道样本且邻位不足 / 轨迹与参考路径偏差较大 / 候选主路径难以区分 / 风险拦截待核。
 
-- **L1 `path_map`**：新增纯算法模块 `route_inference.py`（输入稀疏化轨迹 + 候选 `Stem`/`Exact`/`Link` 几何与频次分布 + 航班风险标记，输出 `RouteInferenceResult`）；
+- **L1 `path_map.inference`** 定义几何评分及 `RouteInferenceResult`。风险与回退顺序由 `surface_enrichment.inference` 统一编排。
 - **L1 `flight` / `sql/schema/`**：使用 `public.flight_route_inferences` 表（与 `public.flight_match_results` 解耦，按 `(graph_id, movement, flight_id)` 主键存储 `stem_id`, `route_id`, `link_id`, `inference_method`, `confidence_grade`, `reason_code`, `metrics_json`）；
 
 **验收**　先划分参考集、验证集和独立测试集，再仅用参考集完成路径筛选、分解、先验拟合和频次统计。共轨及关联过站样本不能跨集合泄漏。离线评估与当前正式库隔离，不覆盖正式结果。
