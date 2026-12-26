@@ -10,7 +10,10 @@ from db import PostgresConnection
 from surface_enrichment.inference.aprons import load_aprons
 from surface_enrichment.inference.batch import build_inferences
 
-ZBAA_GRAPH = "sha256:6b917e29ca423b61bc8cd6420b69a03cfb8489e59949e3a49cc3c472bd91988b"
+ZBAA_GRAPHS = {
+    "sha256:6b917e29ca423b61bc8cd6420b69a03cfb8489e59949e3a49cc3c472bd91988b",
+    "sha256:29b8af051995943c7048925adcbbb0159cb494dea9c4220fe967a445ad9889e2",
+}
 DEFAULT_MAPPING = (
     Path(__file__).resolve().parents[1] / "data/airports/ZBAA/aip_2026_12/stand_apron.csv"
 )
@@ -33,7 +36,7 @@ def main() -> None:
         not path
         and not args.no_stand_aprons
         and args.airport == "北京首都"
-        and graph_id(graph) == ZBAA_GRAPH
+        and graph_id(graph) in ZBAA_GRAPHS
         and DEFAULT_MAPPING.is_file()
     ):
         path = DEFAULT_MAPPING

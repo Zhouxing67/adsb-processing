@@ -14,8 +14,8 @@ from surface_enrichment.inference.fallback import Fallback
 
 def test_mapping(tmp_path):
     path = tmp_path / "mapping.csv"
-    path.write_text("stand_ref,apron_group\n001L(W),W\nN214,N\n", encoding="utf-8-sig")
-    assert load_aprons(path) == {"001L(W)": "W", "N214": "N"}
+    path.write_text("stand_ref,apron_group\n001L(W),W\nN214,Apron N2\n", encoding="utf-8-sig")
+    assert load_aprons(path) == {"001L(W)": "W", "N214": "Apron N2"}
     for rows in ("", "X,\n", "X,A\nX,B\n", " X,A\n", "X,A,B\n"):
         path.write_text("stand_ref,apron_group\n" + rows)
         with pytest.raises(ValueError):
@@ -29,12 +29,12 @@ def sample(arrival=True):
 
 @pytest.mark.parametrize("movement", ["arrival", "departure"])
 def test_adjacent(movement):
-    key = movement, "M214", "18R"
+    key = movement, "N214", "18R"
     t = sample(movement == "arrival")
     a = Candidate("s", "r1", "l", 8, LineString(t.points), shared_edges=4)
     b = replace(a, route_id="r2")
     refs = {(movement, "A", "18R"): [a], (movement, "B", "18R"): [b]}
-    groups = {"A": "W", "B": "W", "M214": "W"}
+    groups = dict.fromkeys(("A", "B", "N214"), "Apron N2")
 
     def run(mapping=groups, risk=False):
         return Fallback(refs, mapping).predict(key, t, risk, dict(stand_m=95, runway_m=240))
@@ -44,7 +44,7 @@ def test_adjacent(movement):
     assert result.grade == "low" and result.link_id is result.route_id is None
     assert run(risk=True).reason == "adjacent_risk"
     assert run({}).reason == "unknown_apron"
-    assert run({"N214": "W", "A": "W", "B": "W"}).reason == "unknown_apron"
+    assert run(dict.fromkeys(("A", "B", "M214"), "Apron N2")).reason == "unknown_apron"
     assert run(dict(groups, B="E")).reason == "no_shared_neighbor"
     refs[movement, "A", "18R"].append(replace(a, stem_id="other"))
     refs[movement, "B", "18R"].append(replace(b, stem_id="other"))
