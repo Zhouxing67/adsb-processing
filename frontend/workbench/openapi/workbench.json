@@ -7661,16 +7661,6 @@
               "title": "Flight Key",
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "paths",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Paths",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {

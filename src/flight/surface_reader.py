@@ -1,4 +1,4 @@
-"""Read one flight's current timing and optionally its published path evidence."""
+"""Read one flight's current timing, relationships and published path evidence."""
 
 from typing import Any
 
@@ -57,8 +57,6 @@ def read_surface(
     graph: str,
     movement: str,
     flight_id: str,
-    *,
-    paths: bool,
 ) -> dict[str, Any]:
     scope = dict(g=graph, m=movement, f=flight_id)
     result: dict[str, Any] = dict(
@@ -72,13 +70,15 @@ def read_surface(
             session.execute(
                 text("""
             SELECT t.aldt,t.runway_exit,t.aibt,t.aobt,t.runway_entry,t.atot,
-                   t.runway_occupancy_s,t.surface_taxi_s,t.sample_tier,t.evidence_json,m.route_id
+                   t.runway_occupancy_s,t.surface_taxi_s,t.sample_tier,t.evidence_json,
+                   m.route_id,d.stem_id,d.link_id
             FROM flights f LEFT JOIN flight_surface_timings t
               ON t.flight_pk=f.flight_pk AND t.graph_id=:g AND t.movement=f.movement
              AND t.source_updated_at=f.updated_at
              AND t.airport=CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END
             LEFT JOIN flight_match_results m ON m.graph_id=:g AND m.movement=f.movement
              AND m.flight_id=f.flight_id AND m.status='success'
+            LEFT JOIN route_decompositions d ON d.graph_id=m.graph_id AND d.route_id=m.route_id
             WHERE f.movement=:m AND f.flight_id=:f
         """),
                 scope,
@@ -101,38 +101,25 @@ def read_surface(
                 taxi_seconds=row["surface_taxi_s"],
                 tier=row["sample_tier"],
             )
-        if paths:
-            relations = session.execute(_RELATIONS, scope).mappings().one_or_none()
-            if relations:
-                result["relations"] = dict(relations)
+        relations = session.execute(_RELATIONS, scope).mappings().one_or_none()
+        if relations:
+            result["relations"] = dict(relations)
         if row["route_id"]:
-            result["physical"] = dict(route_id=row["route_id"], stem_id=None, link_id=None)
-            if paths:
-                parts = (
-                    session.execute(
-                        text("""
-                    SELECT stem_id,link_id FROM route_decompositions
-                    WHERE graph_id=:g AND route_id=:r
-                """),
-                        dict(g=graph, r=row["route_id"]),
-                    )
-                    .mappings()
-                    .one_or_none()
+            result["physical"] = dict(
+                route_id=row["route_id"], stem_id=row["stem_id"], link_id=row["link_id"]
+            )
+            candidate = (
+                session.execute(
+                    text("""
+                SELECT route_id,stem_id,link_id,inference_method,confidence_grade
+                FROM flight_route_inference_candidates
+                WHERE graph_id=:g AND movement=:m AND flight_id=:f
+            """),
+                    scope,
                 )
-                if parts:
-                    result["physical"].update(parts)
-                candidate = (
-                    session.execute(
-                        text("""
-                    SELECT route_id,stem_id,link_id,inference_method,confidence_grade
-                    FROM flight_route_inference_candidates
-                    WHERE graph_id=:g AND movement=:m AND flight_id=:f
-                """),
-                        scope,
-                    )
-                    .mappings()
-                    .one_or_none()
-                )
-                if candidate:
-                    result["candidate"] = dict(candidate)
+                .mappings()
+                .one_or_none()
+            )
+            if candidate:
+                result["candidate"] = dict(candidate)
     return result

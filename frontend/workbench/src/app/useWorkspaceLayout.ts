@@ -50,9 +50,9 @@ export function useRailLayout({ headerHidden, leftOpen }: ReturnType<typeof useW
   const showRightRail = context !== null && context !== collapsed;
   const toggleRight = () => setCollapsed(showRightRail ? context : null);
   const gridTemplateColumns = leftOpen && showRightRail
-    ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))'
-    : leftOpen ? 'var(--left-sidebar-width, var(--sidebar-width)) minmax(0, 1fr)'
-      : showRightRail ? 'minmax(0, 1fr) var(--right-sidebar-width, var(--sidebar-width))' : 'minmax(0, 1fr)';
+    ? 'var(--left-sidebar-width) minmax(0, 1fr) var(--right-sidebar-width)'
+    : leftOpen ? 'var(--left-sidebar-width) minmax(0, 1fr)'
+      : showRightRail ? 'minmax(0, 1fr) var(--right-sidebar-width)' : 'minmax(0, 1fr)';
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     return () => window.cancelAnimationFrame(frame);

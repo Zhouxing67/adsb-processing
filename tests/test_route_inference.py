@@ -187,13 +187,11 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
         )
         assert s.execute(candidates).scalars().all() == ["y"]
     identity = preview["graph"]
-    quick = read_surface(db, identity, "arrival", "y", paths=False)
-    assert quick["timing"]["events"][1]["source"] == "track_observed"
-    assert quick["candidate"] is None
-    expanded = read_surface(db, identity, "arrival", "y", paths=True)
-    assert expanded["physical"]["route_id"] == "route"
-    assert expanded["candidate"]["confidence_grade"] == "high"
-    assert read_surface(db, "old", "arrival", "y", paths=True)["timing"] is None
+    surface = read_surface(db, identity, "arrival", "y")
+    assert surface["timing"]["events"][1]["source"] == "track_observed"
+    assert surface["physical"]["route_id"] == "route"
+    assert surface["candidate"]["confidence_grade"] == "high"
+    assert read_surface(db, "old", "arrival", "y")["timing"] is None
     assert stored == [
         ("x", "route", "same_od_track", "exact_supported"),
         ("y", "route", "same_od_track", "exact_supported"),
@@ -243,7 +241,7 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
     assert not visible()
     with pytest.raises(ValueError, match="stale"):
         run()
-    stale = read_surface(db, identity, "arrival", "y", paths=True)
+    stale = read_surface(db, identity, "arrival", "y")
     assert stale["physical"]["stem_id"] is None and stale["candidate"] is None
 
 

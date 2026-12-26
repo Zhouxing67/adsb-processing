@@ -69,7 +69,7 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   const rail = page.getByTestId('inspection-rail');
   const tableRow = (key: string) => page.locator(`tr[data-flight-key="${key}"]`);
   const current = page.getByTestId('inspection-current');
-  await page.route('**/api/flights/K2/surface?**', route => route.fulfill({ json: {
+  await page.route('**/api/flights/K2/surface', route => route.fulfill({ json: {
     graph_id: 'graph', timing: null, physical: null, candidate: null,
     relations: { track_role: 'secondary', shared_flight: 'CA1234', paired_flight: null },
   } }));

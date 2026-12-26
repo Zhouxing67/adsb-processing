@@ -75,8 +75,8 @@ export function RailResizer({ side }: { side: Side }) {
       className="group fixed top-[var(--workspace-header-height)] bottom-[34px] z-[2000] hidden h-auto w-2.5 rounded-none cursor-col-resize touch-none border-0 bg-transparent p-0 outline-none md:block"
       style={
         side !== 'right'
-          ? { left: 'calc(var(--left-sidebar-width, var(--sidebar-width)) - 5px)' }
-          : { right: 'calc(var(--right-sidebar-width, var(--sidebar-width)) - 5px)' }
+          ? { left: 'calc(var(--left-sidebar-width) - 5px)' }
+          : { right: 'calc(var(--right-sidebar-width) - 5px)' }
       }
       role="separator"
       aria-label={side !== 'right' ? '调整左侧栏宽度' : '调整右侧栏宽度'}

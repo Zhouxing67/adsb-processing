@@ -13,8 +13,8 @@ export const flightQueryKeys = {
   catalogue: (params: FlightCatalogueQuery) => [...flightQueryKeys.catalogues(), params] as const,
   details: () => [...flightQueryKeys.all, 'detail'] as const,
   surfaces: () => [...flightQueryKeys.all, 'surface'] as const,
-  surface: (key: string, graph: string, paths: boolean) =>
-    [...flightQueryKeys.surfaces(), key, graph, paths] as const,
+  surface: (key: string, graph: string) =>
+    [...flightQueryKeys.surfaces(), key, graph] as const,
   detail: (key: string, allFields: boolean) =>
     [...flightQueryKeys.details(), key, allFields] as const,
   filteredSelection: (params: FlightSelectionQuery) => [...flightQueryKeys.catalogues(), 'filtered-selection', params] as const,
@@ -25,11 +25,11 @@ export const flightQueryKeys = {
     [...flightQueryKeys.all, 'match-status', matchRun] as const,
 };
 
-export function flightSurfaceOptions(key: string, graph: string, paths: boolean) {
+export function flightSurfaceOptions(key: string, graph: string) {
   return queryOptions({
-    queryKey: flightQueryKeys.surface(key, graph, paths),
+    queryKey: flightQueryKeys.surface(key, graph),
     queryFn: async ({ signal }) => {
-      const result = await api.surface(key, paths, signal);
+      const result = await api.surface(key, signal);
       if (result.graph_id !== graph) throw new Error('路网已变更');
       return result;
     },

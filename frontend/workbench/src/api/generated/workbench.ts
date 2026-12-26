@@ -3866,9 +3866,7 @@ export interface operations {
     };
     flight_surface_api_flights__flight_key__surface_get: {
         parameters: {
-            query?: {
-                paths?: boolean;
-            };
+            query?: never;
             header?: never;
             path: {
                 flight_key: string;

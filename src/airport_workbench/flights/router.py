@@ -243,9 +243,9 @@ def build_flights_router(flight_workbench: FlightWorkbench) -> APIRouter:
         edit_observation(flight_key, observation_id, move=item)
 
     @router.get("/api/flights/{flight_key}/surface")
-    def flight_surface(flight_key: str, paths: bool = False) -> FlightSurfaceResponse:
+    def flight_surface(flight_key: str) -> FlightSurfaceResponse:
         try:
-            return FlightSurfaceResponse.model_validate(flight_workbench.surface(flight_key, paths))
+            return FlightSurfaceResponse.model_validate(flight_workbench.surface(flight_key))
         except KeyError as error:
             raise HTTPException(404, str(error)) from error
 

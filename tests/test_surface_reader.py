@@ -10,7 +10,7 @@ def test_surface_relationships_require_current_evidence(flight_database_factory)
     identity = graph_id(graph)
 
     def details(key, movement="arrival"):
-        return read_surface(db, identity, movement, key, paths=True)["relations"]
+        return read_surface(db, identity, movement, key)["relations"]
 
     with db.session(write=True) as session:
         session.execute(
@@ -30,8 +30,7 @@ def test_surface_relationships_require_current_evidence(flight_database_factory)
               AND f.flight_id IN ('b','c') AND p.flight_id IN ('b','c') AND f.flight_pk<>p.flight_pk
         """)
         )
-    assert read_surface(db, identity, "arrival", "a", paths=False)["relations"] is None
-    assert read_surface(db, "other", "arrival", "a", paths=True)["relations"] is None
+    assert read_surface(db, "other", "arrival", "a")["relations"] is None
     arrival = details("a")
     departure = details("peer", "departure")
     assert arrival["paired_flight"] and departure["paired_flight"]

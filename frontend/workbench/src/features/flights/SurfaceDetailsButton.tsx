@@ -82,7 +82,7 @@ function PathFields({ path }: { path: { route_id: string | null; stem_id: string
 
 function SurfaceDetails({ flightKey, movement, status }: Props) {
   const { graphId, error } = useWorkbenchGraph();
-  const query = useQuery({ ...flightSurfaceOptions(flightKey, graphId ?? '', true), enabled: !!graphId });
+  const query = useQuery({ ...flightSurfaceOptions(flightKey, graphId ?? ''), enabled: !!graphId });
   if (error || query.isError) return <p role="alert" className="py-4">地面详情加载失败</p>;
   if (!query.data) return <p role="status" className="py-4">加载地面详情…</p>;
   const { timing, physical, candidate, relations } = query.data;

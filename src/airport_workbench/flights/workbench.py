@@ -519,13 +519,13 @@ class FlightWorkbench:
             available = {k: t for k, t in tokens.items() if not self.match_tasks.is_active(k)}
             return self.od.apply(available, field)
 
-    def surface(self, flight_key: str, paths: bool) -> dict[str, Any]:
+    def surface(self, flight_key: str) -> dict[str, Any]:
         item = self._resolve_item(flight_key)
         if item is None:
             raise KeyError("未知 flight_key")
         return read_surface(
             self.flight_database.postgres, self.match_tasks.graph_id,
-            item.movement_type, item.flight_id, paths=paths,
+            item.movement_type, item.flight_id,
         )
 
     def detail(

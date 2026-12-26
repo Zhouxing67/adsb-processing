@@ -1,12 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-test.beforeEach(async ({ page }) => {
-  await page.route('**/api/flights/*/surface?**', route => route.fulfill({ json: {
-    graph_id: 'graph', timing: null, physical: null, candidate: null,
-  } }));
-});
-
 async function observations(page: Page, withConflicts = false, withMap = false, matched = false) {
   let ids = ['1', '2', '3', '4'];
   const writes: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
@@ -54,31 +48,30 @@ async function observations(page: Page, withConflicts = false, withMap = false, 
 
 test('surface dialog shows UTC rollover and loads a stem without borrowing a link', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1080 });
-  let expanded = 0;
+  let completedRequests = 0;
   // StrictMode cancels the initial mount. Count completed detail requests.
   page.on('requestfinished', request => {
-    if (request.url().endsWith('/api/flights/B/surface?paths=true')) expanded++;
+    if (request.url().endsWith('/api/flights/B/surface')) completedRequests++;
   });
-  await page.route('**/api/flights/B/surface?**', route => {
-    const paths = new URL(route.request().url()).searchParams.get('paths') === 'true';
+  await page.route('**/api/flights/B/surface', route => {
     return route.fulfill({ json: {
       graph_id: 'graph', relations: { track_role: 'single', paired_flight: 'CA123',
         arrival_stand: '501', departure_stand: '503', dwell_min: 83, tow_status: 'suspected_tow', tow_confidence: 'high' },
       timing: { runway_seconds: 120, taxi_seconds: 240, tier: 'estimated',
         events: ['2024-07-01T23:59:00Z', '2024-07-02T00:01:00Z', '2024-07-02T00:05:00Z'].map((time, index) => ({ time, source: index === 0 ? 'track_fit' : 'track_observed' })) },
       physical: { route_id: 'r-one', stem_id: 's-one', link_id: 'l-one' },
-      candidate: paths ? { route_id: null, stem_id: 's-two', link_id: null,
-        inference_method: 'same_od_track', confidence_grade: 'high' } : null,
+      candidate: { route_id: null, stem_id: 's-two', link_id: null,
+        inference_method: 'same_od_track', confidence_grade: 'high' },
     } });
   });
   await observations(page, false, false, true);
   await expect(page.getByText('2024-07-02 00:01:00')).toHaveCount(0);
-  expect(expanded).toBe(0);
+  expect(completedRequests).toBe(0);
   const button = page.getByRole('button', { name: '地面详情', exact: true });
   await button.click();
   const dialog = page.getByRole('dialog', { name: '地面详情' });
   await expect(dialog.getByText('2024-07-02 00:01:00')).toBeVisible();
-  expect(expanded).toBe(1);
+  expect(completedRequests).toBe(1);
   await expect(dialog.getByText('疑似拖拽')).toBeVisible();
   await expect(dialog.getByText('501 → 503')).toBeVisible();
   const candidate = dialog.getByRole('region', { name: '路径库推断' });
