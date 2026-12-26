@@ -1,3 +1,4 @@
+import { useStems } from '@/features/routes/StemWorkspace';
 import { useFlightMapProjection } from '@/features/flights/FlightWorkspace';
 import { useRouteMapProjection } from '@/features/routes/RouteWorkspace';
 import { mapCategoryVisibility, useMapViewStore } from '@/state/flights/useMapViewStore';
@@ -10,6 +11,7 @@ const EMPTY_COMPARISONS = new Map<string, RouteComparisonTrajectory>();
 
 /** Final map projection and command sources are shared by the canvas and browser probes. */
 export function useWorkspaceMapProjection() {
+  const stems = useStems();
   const flight = useFlightMapProjection();
   const route = useRouteMapProjection();
   const comparison = useRouteComparison();
@@ -18,8 +20,9 @@ export function useWorkspaceMapProjection() {
   const visible = mapCategoryVisibility(category, onlyCurrentCategory);
   return {
     flights: visible.flights ? (flight?.visibleEntries ?? EMPTY_FLIGHTS) : EMPTY_FLIGHTS,
-    routes: visible.routes ? (route?.visibleEntries ?? EMPTY_ROUTES) : EMPTY_ROUTES,
-    comparisonTrajectories: visible.routes && (route?.visible ?? true) ? comparison.trajectories : EMPTY_COMPARISONS,
+    stemOverlays: visible.routes ? stems?.overlays : undefined,
+    routes: visible.routes && !stems ? (route?.visibleEntries ?? EMPTY_ROUTES) : EMPTY_ROUTES,
+    comparisonTrajectories: !stems && visible.routes && (route?.visible ?? true) ? comparison.trajectories : EMPTY_COMPARISONS,
     flightFocusEntries: flight?.entries ?? EMPTY_FLIGHTS,
     routeFocusEntries: route?.entries ?? EMPTY_ROUTES,
     focusFlightRequest: flight?.focusRequest,
@@ -27,6 +30,6 @@ export function useWorkspaceMapProjection() {
     fitMapVersion: flight?.fitVersion ?? 0,
     fitRoutesVersion: route?.fitVersion ?? 0,
     flightFocusEnabled: visible.flights && (flight?.visible ?? true),
-    routeFocusEnabled: visible.routes && (route?.visible ?? true),
+    routeFocusEnabled: !stems && visible.routes && (route?.visible ?? true),
   };
 }

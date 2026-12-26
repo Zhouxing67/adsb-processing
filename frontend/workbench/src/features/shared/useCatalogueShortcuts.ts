@@ -9,7 +9,7 @@ interface Catalogue {
   loading: boolean;
 }
 
-export function useCatalogueShortcuts(table: 'flights' | 'routes',
+export function useCatalogueShortcuts(table: 'flights' | 'routes' | 'stems',
   { canAppendPage, appendPageToMap, page, setPage, loading }: Catalogue, pages = 0) {
   useHotkeys([
     shortcut('search', () => {

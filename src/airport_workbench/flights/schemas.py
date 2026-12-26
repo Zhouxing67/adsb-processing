@@ -51,6 +51,7 @@ class ODBackfillResult(ApiModel):
 class FlightFilterRequest(ApiModel):
     q: str = ""
     route_id: str | None = None
+    stem_id: str | None = None
     reference_only: bool = False
     movement_type: str | None = None
     match_status: str | None = None
@@ -72,7 +73,7 @@ class FlightFilterRequest(ApiModel):
     def _clean_query(cls, value: str) -> str:
         return value.strip()
 
-    @field_validator("route_id")
+    @field_validator("route_id", "stem_id")
     @classmethod
     def _clean_route_id(cls, value: str | None) -> str | None:
         return normalize_optional_text(value)
@@ -211,6 +212,7 @@ class SurfaceEvent(ApiModel):
 
 class SurfaceTiming(ApiModel):
     events: list[SurfaceEvent]
+    runway_seconds: float | None
     taxi_seconds: float | None
     tier: str
 
@@ -226,7 +228,21 @@ class SurfaceCandidate(SurfacePath):
     confidence_grade: Literal["high"]
 
 
+class SurfaceRelations(ApiModel):
+    track_role: Literal["single", "primary", "secondary", "unresolved"]
+    shared_flight: str | None
+    paired_flight: str | None
+    arrival_stand: str | None
+    departure_stand: str | None
+    dwell_min: float | None
+    tow_status: (
+        Literal["same_stand", "suspected_tow", "mismatch_unconfirmed", "insufficient"] | None
+    )
+    tow_confidence: Literal["high", "medium", "low"] | None
+
+
 class FlightSurfaceResponse(ApiModel):
+    relations: SurfaceRelations | None
     graph_id: str
     timing: SurfaceTiming | None
     physical: SurfacePath | None

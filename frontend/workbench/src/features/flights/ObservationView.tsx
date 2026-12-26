@@ -22,7 +22,7 @@ import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter } fro
 
 import { useObservationEditor } from './useObservationEditor';
 import { ObservationMoveTarget } from './ObservationMoveTarget';
-import { SurfaceSummary } from './SurfaceSummary';
+import { SurfaceDetailsButton } from './SurfaceDetailsButton';
 
 interface ObservationViewProps {
   mapAnchor?: HTMLDivElement | null;
@@ -188,11 +188,11 @@ export function ObservationView({ flightKey, onClose, backLabel, mapAnchor }: Ob
         </strong>
         {diagnostics?.stage && <StatusBadge dot={false}>{MATCH_STAGE_LABELS[diagnostics.stage]}</StatusBadge>}
         {date && <time dateTime={date} className="tabular-nums">{date}</time>}
+        <SurfaceDetailsButton flightKey={flightKey} label={formatFlightLabel(current.summary)}
+          movement={current.summary.movement_type} status={current.match.status} disabled={editor.dirty || editor.pending} />
       </DetailViewHeader>
 
       <FilterBar className="@container">
-        <SurfaceSummary key={flightKey} flightKey={flightKey} movement={current.summary.movement_type}
-          status={current.match.status} editing={editor.dirty || editor.pending} />
         {diagnostics && (fallback || diagnostics.conflicts.length > 0) && (
           <FilterRow className="text-xs text-muted-foreground">
             {fallback && <span>{fallback}</span>}

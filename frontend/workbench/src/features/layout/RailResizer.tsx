@@ -1,27 +1,26 @@
 import { Button } from '@/components/ui/button';
 import { useEffect, useRef } from 'react';
 
-type Side = 'left' | 'right';
-const defaultWidth = 304;
+type Side = 'left' | 'right' | 'traffic';
 
 function cssVar(side: Side): string {
-  return side === 'left' ? '--left-sidebar-width' : '--right-sidebar-width';
+  return `--${side}-sidebar-width`;
 }
 
 function storageKeyFor(side: Side): string {
   return `airport-workbench.${side}-sidebar-width`;
 }
 
-function limits() {
+function limits(side: Side) {
   const styles = getComputedStyle(document.documentElement);
   return {
-    minimum: Number.parseFloat(styles.getPropertyValue('--sidebar-min-width')) || 240,
+    minimum: Number.parseFloat(styles.getPropertyValue(side === 'traffic' ? '--traffic-sidebar-min-width' : '--sidebar-min-width')) || 240,
     maximum: Number.parseFloat(styles.getPropertyValue('--sidebar-max-width')) || 480,
   };
 }
 
 function setWidth(side: Side, value: number) {
-  const { minimum, maximum } = limits();
+  const { minimum, maximum } = limits(side);
   const width = Math.round(Math.max(minimum, Math.min(maximum, value)));
   document.documentElement.style.setProperty(cssVar(side), `${width}px`);
   try {
@@ -46,6 +45,7 @@ export function RestoreRailWidth() {
     };
     restore('left');
     restore('right');
+    restore('traffic');
   }, []);
   return null;
 }
@@ -53,10 +53,11 @@ export function RestoreRailWidth() {
 export function RailResizer({ side }: { side: Side }) {
   const handle = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ x: number; width: number } | null>(null);
-  const direction = side === 'left' ? 1 : -1;
+  const defaultWidth = side === 'traffic' ? 336 : 304;
+  const direction = side !== 'right' ? 1 : -1;
 
   const updateAria = (width: number) => {
-    const { minimum, maximum } = limits();
+    const { minimum, maximum } = limits(side);
     handle.current?.setAttribute('aria-valuemin', String(minimum));
     handle.current?.setAttribute('aria-valuemax', String(maximum));
     handle.current?.setAttribute('aria-valuenow', String(width));
@@ -73,12 +74,12 @@ export function RailResizer({ side }: { side: Side }) {
       type="button"
       className="group fixed top-[var(--workspace-header-height)] bottom-[34px] z-[2000] hidden h-auto w-2.5 rounded-none cursor-col-resize touch-none border-0 bg-transparent p-0 outline-none md:block"
       style={
-        side === 'left'
+        side !== 'right'
           ? { left: 'calc(var(--left-sidebar-width, var(--sidebar-width)) - 5px)' }
           : { right: 'calc(var(--right-sidebar-width, var(--sidebar-width)) - 5px)' }
       }
       role="separator"
-      aria-label={side === 'left' ? '调整左侧栏宽度' : '调整右侧栏宽度'}
+      aria-label={side !== 'right' ? '调整左侧栏宽度' : '调整右侧栏宽度'}
       aria-orientation="vertical"
       title="调整宽度 (双击恢复)"
       onPointerDown={event => {

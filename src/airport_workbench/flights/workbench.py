@@ -74,6 +74,7 @@ class FlightCatalogItem:
 class FlightFilter:
     query: str = ""
     route_id: str | None = None
+    stem_id: str | None = None
     reference_only: bool = False
     movement_type: str | None = None
     status: str | None = None
@@ -96,7 +97,9 @@ class FlightFilter:
     ) -> FlightFilter:
         if self.status and self.status not in MATCH_STATUSES:
             raise ValueError("unknown match status")
-        if self.reference_only and not self.route_id:
+        if self.stem_id and self.route_id:
+            raise ValueError("完整路径与主路径不能同时指定")
+        if self.reference_only and not (self.route_id or self.stem_id):
             raise ValueError("筛选参考样本需要指定路径")
         if self.failure_type and self.failure_type not in MATCH_FAILURE_TYPES:
             raise ValueError("unknown match failure_type")
@@ -107,7 +110,7 @@ class FlightFilter:
             and self.route_library_status not in ROUTE_LIBRARY_FILTER_STATUSES
         ):
             raise ValueError("unknown route_library_status")
-        if (self.route_library_status or self.route_id) and (
+        if (self.route_library_status or self.route_id or self.stem_id) and (
             self.status not in (None, "success") or self.failure_type
         ):
             raise ValueError("关联路径筛选只能与匹配成功组合")
@@ -394,6 +397,7 @@ class FlightWorkbench:
             movement=filters.movement_type,
             query=filters.query,
             route_id=filters.route_id,
+            stem_id=filters.stem_id,
             reference_only=filters.reference_only,
             min_points=filters.min_points,
             max_points=filters.max_points,

@@ -31,6 +31,7 @@ import { RouteNoteCell, RouteStatusCell } from './RouteReviewCells';
 import type { useRouteLibraryController } from './useRouteLibraryController';
 
 interface RouteLibraryPanelProps {
+  modes?: React.ReactNode;
   scrollTop?: MutableRefObject<number>;
   inspection?: RouteTableInspection;
   controller: ReturnType<typeof useRouteLibraryController>;
@@ -98,7 +99,7 @@ function FilterSameOdPopover({
   );
 }
 
-export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: ctrl, inspection, scrollTop }: RouteLibraryPanelProps) {
+export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: ctrl, inspection, scrollTop, modes }: RouteLibraryPanelProps) {
   const coverageOpen = useRouteInspectionStore(store => store.coverageOpen);
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
   const { mapRoutes, data, loading, batch, sort } = ctrl;
@@ -122,7 +123,10 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
       className="main-view route-library-panel absolute inset-0 flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
     >
       <ViewHeader>
-        <h2 className="m-0 text-[15px] font-semibold text-foreground">路径库</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="m-0 text-[15px] font-semibold text-foreground">路径库</h2>
+          {modes}
+        </div>
         {data && (
           <div className="flex items-center gap-1.5">
             <ClearGraphRoutesButton key={data.current_graph_id} graphId={data.current_graph_id}

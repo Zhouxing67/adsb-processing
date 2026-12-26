@@ -19,7 +19,7 @@ from route_library.models import (
     normalize_movement,
 )
 from route_library.repository import RouteLibraryRepository
-from route_library.surface import counts_for_routes, path_parts
+from route_library.surface import counts_for_routes, path_parts, stem_catalogue
 
 from ..shared.errors import CataloguePageOutOfRange
 from ..shared.serializers import path_geojson
@@ -312,6 +312,9 @@ class RouteLibraryService:
         if not entries:
             raise KeyError(f"Unknown route_id: {route_id!r}")
         return entries[0]
+
+    def stems(self) -> dict[str, Any]:
+        return stem_catalogue(self.flight_database.postgres, self.airport_graph, self.graph_id)
 
     def path_parts(self, route_id: str | None, flight_key: str | None) -> dict[str, Any]:
         flight = parse_flight_key(flight_key) if flight_key else None

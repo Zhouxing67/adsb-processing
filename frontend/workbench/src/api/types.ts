@@ -28,6 +28,7 @@ export interface MapFlightEntry {
 }
 export type FlightDetail = Api['schemas']['FlightDetailResponse'];
 export type MatchStatus = Api['schemas']['MatchStatusResponse'];
+export type StemItem = Api['schemas']['StemItem'];
 export type RouteItem = Api['schemas']['RouteItemResponse'];
 export type RouteList = Api['schemas']['RouteListResponse'];
 export type RouteCoverage = Api['schemas']['RouteCoverageResponse'];

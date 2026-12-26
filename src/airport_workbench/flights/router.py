@@ -65,6 +65,7 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
     return FlightFilter(
         query=item.q,
         route_id=item.route_id,
+        stem_id=item.stem_id,
         reference_only=item.reference_only,
         movement_type=item.movement_type,
         status=item.match_status,

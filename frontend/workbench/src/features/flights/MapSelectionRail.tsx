@@ -1,3 +1,5 @@
+import { useStems } from '@/features/routes/StemWorkspace';
+import { StemRail } from '@/features/routes/StemRail';
 import { useMapViewStore, selectMapCategory as setTab } from '@/state/flights/useMapViewStore';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -57,8 +59,11 @@ export function MapSelectionRail({
   onFocusCluster,
 }: MapSelectionRailProps) {
   const inspectionFlightsVisible = useFlightInspectionStore(store => store.visible);
-  const inspectionRoutesVisible = useRouteTableInspectionStore(store => store.visible);
+  const stems = useStems();
+  const exactVisible = useRouteTableInspectionStore(store => store.visible);
+  const inspectionRoutesVisible = stems?.visible ?? exactVisible;
   const routeInspection = useRouteWorkspaceInspection();
+  const routeCount = stems?.mapped.length ?? routeInspection?.keys.length ?? 0;
   const { issueKeys } = useMatchIssues();
   const { pinFlight } = useMapEntries();
   const { updateIssues } = useMatchIssueMutation();
@@ -146,7 +151,7 @@ export function MapSelectionRail({
     highlighted: flightsLayer.highlighted,
   });
 
-  const tabTitle = tab === 'flights' ? '地图航班' : tab === 'routes' ? '地图路径' : '机场网络与图层';
+  const tabTitle = tab === 'flights' ? '地图航班' : tab === 'routes' ? (stems ? '地图主路径' : '地图路径') : '机场网络与图层';
 
   return (
     <aside data-shortcut-context="map" className="map-selection relative z-[900] col-start-1 row-start-2 flex h-full min-h-0 min-w-0 flex-col border-r border-border bg-muted">
@@ -180,7 +185,7 @@ export function MapSelectionRail({
         )}
         {tab === 'routes' && (
           <div className="flex items-center gap-1">
-            <span className="text-[11px] text-muted-foreground tabular-nums">{routeInspection?.keys.length ?? 0}</span>
+            <span className="text-[11px] text-muted-foreground tabular-nums">{routeCount}</span>
             <IconActionButton
               size="icon-xs"
               className="text-muted-foreground hover:text-foreground"
@@ -188,7 +193,7 @@ export function MapSelectionRail({
               tooltip={inspectionRoutesVisible ? '隐藏路径图层' : '显示路径图层'}
               active={inspectionRoutesVisible}
               aria-pressed={inspectionRoutesVisible}
-              onClick={() => useRouteTableInspectionStore.getState().toggleVisible()}
+              onClick={() => stems ? stems.setVisible(!inspectionRoutesVisible) : useRouteTableInspectionStore.getState().toggleVisible()}
             >
               {inspectionRoutesVisible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
             </IconActionButton>
@@ -196,11 +201,11 @@ export function MapSelectionRail({
         )}
       </div>
 
-      {tab === 'routes' && state.graph_id && routeInspection?.isolatedKey && <PathOverlayControls
+      {tab === 'routes' && !stems && state.graph_id && routeInspection?.isolatedKey && <PathOverlayControls
         graph={state.graph_id} id={routeInspection.isolatedKey} />}
       {tab === 'flights' && state.graph_id && isolatedKey && inspection.keys.includes(isolatedKey) &&
         <PathOverlayControls graph={state.graph_id} id={isolatedKey} flight />}
-      {tab !== 'layers' && <div className="shrink-0 border-b border-border px-3 py-2">
+      {(tab === 'flights' || (tab === 'routes' && !stems)) && <div className="shrink-0 border-b border-border px-3 py-2">
         {tab === 'flights'
           ? <InspectionSourceSwitch source={inspection.source} label="航班地图来源" onTable={() => inspection.start()} onManual={inspection.stop} />
           : routeInspection && <InspectionSourceSwitch source={routeInspection.source} label="路径地图来源" onTable={() => routeInspection.start()} onManual={routeInspection.stop} />}
@@ -275,7 +280,8 @@ export function MapSelectionRail({
         </>
       )}
 
-      {tab === 'routes' && routeInspection && <MapRouteList splitView={splitView} tableInspection={routeInspection} />}
+      {tab === 'routes' && stems && <StemRail stems={stems} />}
+      {tab === 'routes' && !stems && routeInspection && <MapRouteList splitView={splitView} tableInspection={routeInspection} />}
 
       {tab === 'layers' && (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background/60">
@@ -318,7 +324,7 @@ export function MapSelectionRail({
         {(
           [
             { key: 'flights' as const, label: '航班', count: flightInspection.keys.length, icon: Plane },
-            { key: 'routes' as const, label: '路径', count: routeInspection?.keys.length ?? 0, icon: Route },
+            { key: 'routes' as const, label: '路径', count: routeCount, icon: Route },
             { key: 'layers' as const, label: '图层', count: null, icon: Layers },
           ] as const
         ).map(item => {

@@ -5,6 +5,7 @@ import { queryOptions } from '@tanstack/react-query';
 export const routeQueryKeys = {
   all: ['routes'] as const,
   libraries: () => [...routeQueryKeys.all, 'library'] as const,
+  stems: (graph: string) => [...routeQueryKeys.libraries(), 'stems', graph] as const,
   parts: (graph: string, kind: string, id: string) =>
     [...routeQueryKeys.libraries(), 'parts', graph, kind, id] as const,
   libraryLists: () => [...routeQueryKeys.libraries(), 'list'] as const,
@@ -15,6 +16,19 @@ export const routeQueryKeys = {
   geometry: (id: string) => [...routeQueryKeys.geometries(), id] as const,
   coverage: () => [...routeQueryKeys.all, 'coverage'] as const,
 };
+
+export function stemOptions(graph: string) {
+  return queryOptions({
+    queryKey: routeQueryKeys.stems(graph),
+    queryFn: async ({ signal }) => {
+      const data = await api.stems(signal);
+      if (data.graph_id !== graph) throw new Error('路网已变更');
+      return data;
+    },
+    retry: false,
+    gcTime: 0,
+  });
+}
 
 export function partsOptions(graph: string, kind: 'route_id' | 'flight_key', id: string) {
   return queryOptions({

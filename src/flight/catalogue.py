@@ -9,6 +9,7 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
+    BigInteger,
     ColumnElement,
     Date,
     Select,
@@ -277,6 +278,7 @@ class FlightQuery:
     movement: str | None = None
     query: str = ""
     route_id: str | None = None
+    stem_id: str | None = None
     reference_only: bool = False
     min_points: int = 0
     max_points: int | None = None
@@ -362,6 +364,39 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
             criteria.end_date + timedelta(days=1), time.min, ZoneInfo(criteria.display_timezone)
         )
         clauses.append(FlightRow.start_time < end_ts.astimezone(timezone.utc))
+
+    if criteria.stem_id:
+        # A stem is supported only by admitted samples on the active graph.
+        if not criteria.route_graph_id:
+            raise ValueError("stem filter requires a graph")
+        # route_decompositions gates both sides of this same-graph join, just as
+        # stem_reference_counts does. Avoid evaluating graph validity twice.
+        parts = table(
+            "route_decompositions",
+            sql_column("graph_id"),
+            sql_column("route_id"),
+            sql_column("stem_id"),
+        )
+        quality = table(
+            "_flight_match_quality",
+            sql_column("graph_id"),
+            sql_column("route_id"),
+            sql_column("flight_pk"),
+            sql_column("admitted"),
+        )
+        # Resolve a small set of route IDs first so PostgreSQL can use
+        # idx_reference_admitted instead of merging every admitted sample.
+        routes = select(func.array_agg(parts.c.route_id)).where(
+            parts.c.graph_id == criteria.route_graph_id,
+            parts.c.stem_id == criteria.stem_id,
+        )
+        samples = select(func.array_agg(quality.c.flight_pk)).where(
+            quality.c.graph_id == criteria.route_graph_id,
+            quality.c.admitted.is_(True),
+            quality.c.route_id == any_(cast(routes.scalar_subquery(), ARRAY(Text))),
+        )
+        keys = cast(samples.scalar_subquery(), ARRAY(BigInteger))
+        clauses.append(FlightRow.flight_pk == any_(keys))
 
     if criteria.route_id:
         route_match = select(literal(1)).where(

@@ -7,6 +7,7 @@ import { useRailLayout, type useWorkspaceLayout } from './useWorkspaceLayout';
 
 interface WorkspaceShellProps {
   layout: ReturnType<typeof useWorkspaceLayout>;
+  trafficRail?: boolean;
   splitterResizing?: boolean;
   dropSide?: 'left' | 'right' | null;
   mainInteractions?: Pick<HTMLAttributes<HTMLElement>, 'onDragOver' | 'onDragLeave' | 'onDrop'>;
@@ -19,10 +20,11 @@ interface WorkspaceShellProps {
   overlay?: ReactNode;
 }
 export function WorkspaceShell({ layout, headerActions, hasUnsavedChanges,
-  left, right, footer, children, overlay, splitterResizing = false, dropSide, mainInteractions }: WorkspaceShellProps) {
+  left, right, footer, children, overlay, trafficRail, splitterResizing = false, dropSide, mainInteractions }: WorkspaceShellProps) {
   const { headerHidden, leftOpen: shellLeft } = layout;
   const { showRightRail, gridTemplateColumns, toggleRight } = useRailLayout(layout, right?.id ?? null);
   return <div className={cn('grid h-full w-full grid-rows-[var(--workspace-header-height)_minmax(0,1fr)_34px] overflow-hidden bg-[var(--canvas)]',
+    trafficRail && '[--left-sidebar-width:var(--traffic-sidebar-width)]',
     headerHidden ? '[--workspace-header-height:0px]' : '[--workspace-header-height:56px]')}
     style={{ gridTemplateColumns }}>
     <RestoreRailWidth />
@@ -45,7 +47,7 @@ export function WorkspaceShell({ layout, headerActions, hasUnsavedChanges,
       'max-md:fixed max-md:bottom-[34px] max-md:right-0 max-md:top-[var(--workspace-header-height)] max-md:z-[1250] max-md:w-[min(320px,85vw)] max-md:shadow-xl')}>
       <HotkeysProvider enabled={showRightRail} scope={right.exclusive ? 'confirmation' : undefined} exclusive={right.exclusive}>{right.content}</HotkeysProvider>
     </div>}
-    {shellLeft && <RailResizer side="left" />}
+    {shellLeft && <RailResizer side={trafficRail ? "traffic" : "left"} />}
     {showRightRail && <RailResizer side="right" />}
     {footer}{overlay}
   </div>;

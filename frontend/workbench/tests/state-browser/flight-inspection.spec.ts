@@ -69,10 +69,27 @@ test('flight inspection shares table order and cursor, supports all 100 rows and
   const rail = page.getByTestId('inspection-rail');
   const tableRow = (key: string) => page.locator(`tr[data-flight-key="${key}"]`);
   const current = page.getByTestId('inspection-current');
-  for (const width of [240, 304, 480]) {
+  await page.route('**/api/flights/K2/surface?**', route => route.fulfill({ json: {
+    graph_id: 'graph', timing: null, physical: null, candidate: null,
+    relations: { track_role: 'secondary', shared_flight: 'CA1234', paired_flight: null },
+  } }));
+  await tableRow('K2').getByRole('button', { name: '地面详情' }).click();
+  const dialog = page.getByRole('dialog', { name: '地面详情' });
+  await expect(dialog.getByText('共轨从记录')).toBeVisible();
+  await expect(dialog.getByText('CA1234')).toBeVisible();
+  await dialog.getByRole('button', { name: '关闭地面详情' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(rail.locator('[data-flight-key="K2"]').getByRole('button', { name: '地面详情' })).toBeVisible();
+  await expect(tableRow('K2')).toHaveAttribute('data-current', 'false');
+  for (const width of [240, 304, 320, 336, 480]) {
     await rail.evaluate((element, value) => { element.style.width = `${value}px`; }, width);
     const card = rail.locator('[data-flight-key="K1"]');
     await expect(card).toBeVisible();
+    if (width >= 320) {
+      const path = await card.getByRole('switch', { name: /路径/ }).boundingBox();
+      const details = await card.getByRole('button', { name: '地面详情' }).boundingBox();
+      expect(Math.abs(path!.y - details!.y)).toBeLessThan(6);
+    }
     const bounds = (await rail.boundingBox())!;
     for (const button of await card.getByRole('button').all()) {
       const box = (await button.boundingBox())!;

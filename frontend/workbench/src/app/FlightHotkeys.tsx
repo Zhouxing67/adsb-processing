@@ -1,3 +1,4 @@
+import { useStemMode } from '@/state/routes/useStemMode';
 import { flightScopes } from '@/domain/shortcuts';
 import { getHotkeyManager } from '@tanstack/react-hotkeys';
 import { useLayoutEffect, useState } from 'react';
@@ -7,6 +8,7 @@ import { useSurfaceBrowseStore } from '@/state/map/useSurfaceBrowseStore';
 
 // Split panes stay mounted. Only the focused pane contributes a task and local commands.
 export function FlightHotkeys({ view, flightCatalogue, routeCatalogue }: { view: string; flightCatalogue: boolean; routeCatalogue: boolean }) {
+  const stems = useStemMode(state => state.active);
   const [pane, setPane] = useState(view);
   const category = useMapViewStore(state => state.category);
   const support = useObservationStore(state => !!state.supportKey);
@@ -30,9 +32,12 @@ export function FlightHotkeys({ view, flightCatalogue, routeCatalogue }: { view:
     if (topology) return;
     const manager = getHotkeyManager();
     const catalogue = category === 'flights' ? flightCatalogue : routeCatalogue;
-    const scopes = flightScopes(pane, category, support, editing, catalogue);
+    const task = stems && pane === 'routes' ? 'stems' : !stems && pane === 'stems' ? 'routes' : pane;
+    const scopes = flightScopes(task, category, support, editing, catalogue)
+      .filter(scope => !stems || !scope.startsWith('routes'));
+    if (stems && pane === 'map' && category === 'routes' && !editing) scopes.push('stems');
     const release = scopes.map(scope => manager.activateScope(scope));
     return () => release.forEach(dispose => dispose());
-  }, [pane, category, support, topology, editing, flightCatalogue, routeCatalogue]);
+  }, [pane, category, support, topology, editing, flightCatalogue, routeCatalogue, stems]);
   return null;
 }

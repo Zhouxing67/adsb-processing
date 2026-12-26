@@ -23,6 +23,35 @@ def support_reasons(
         }
 
 
+# Only expose a relationship when both ends still match the screening snapshot.
+_RELATIONS = text("""
+    SELECT e.track_role,
+           CASE WHEN e.track_role <> 'single' THEN coalesce(nullif(p.number,''),p.flight_id)
+           END AS shared_flight,
+           CASE WHEN t.arrival_flight_pk IS NOT NULL THEN coalesce(nullif(p.number,''),p.flight_id)
+           END AS paired_flight,
+           CASE WHEN t.arrival_flight_pk=f.flight_pk THEN f.stand
+                WHEN t.departure_flight_pk=f.flight_pk THEN p.stand END AS arrival_stand,
+           CASE WHEN t.departure_flight_pk=f.flight_pk THEN f.stand
+                WHEN t.arrival_flight_pk=f.flight_pk THEN p.stand END AS departure_stand,
+           t.dwell_min,t.tow_status,t.tow_confidence
+    FROM flights f
+    JOIN flight_enrichments e ON e.flight_pk=f.flight_pk AND e.graph_id=:g
+      AND e.source_updated_at=f.updated_at
+      AND e.airport=CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END
+    LEFT JOIN flight_turnarounds t ON
+      (f.movement='arrival' AND t.arrival_flight_pk=f.flight_pk) OR
+      (f.movement='departure' AND t.departure_flight_pk=f.flight_pk)
+    LEFT JOIN flight_enrichments peer ON peer.graph_id=e.graph_id AND peer.airport=e.airport
+      AND peer.flight_pk=coalesce(e.shared_with_flight_pk,
+          CASE WHEN f.movement='arrival' THEN t.departure_flight_pk ELSE t.arrival_flight_pk END)
+    LEFT JOIN flights p ON p.flight_pk=peer.flight_pk AND p.updated_at=peer.source_updated_at
+      AND peer.airport=CASE WHEN p.movement='arrival' THEN p.dst_name ELSE p.org_name END
+    WHERE f.movement=:m AND f.flight_id=:f
+      AND (p.flight_pk IS NOT NULL OR (e.track_role='single' AND e.unpaired_reason IS NOT NULL))
+""")
+
+
 def read_surface(
     db: ConnectionProvider,
     graph: str,
@@ -32,7 +61,9 @@ def read_surface(
     paths: bool,
 ) -> dict[str, Any]:
     scope = dict(g=graph, m=movement, f=flight_id)
-    result: dict[str, Any] = dict(graph_id=graph, timing=None, physical=None, candidate=None)
+    result: dict[str, Any] = dict(
+        graph_id=graph, timing=None, physical=None, candidate=None, relations=None
+    )
     with db.session() as session:
         session.connection(
             execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True}
@@ -41,7 +72,7 @@ def read_surface(
             session.execute(
                 text("""
             SELECT t.aldt,t.runway_exit,t.aibt,t.aobt,t.runway_entry,t.atot,
-                   t.surface_taxi_s,t.sample_tier,t.evidence_json,m.route_id
+                   t.runway_occupancy_s,t.surface_taxi_s,t.sample_tier,t.evidence_json,m.route_id
             FROM flights f LEFT JOIN flight_surface_timings t
               ON t.flight_pk=f.flight_pk AND t.graph_id=:g AND t.movement=f.movement
              AND t.source_updated_at=f.updated_at
@@ -66,9 +97,14 @@ def read_surface(
             evidence = row["evidence_json"]
             result["timing"] = dict(
                 events=[dict(time=row[k], source=evidence.get(k, {}).get("source")) for k in names],
+                runway_seconds=row["runway_occupancy_s"],
                 taxi_seconds=row["surface_taxi_s"],
                 tier=row["sample_tier"],
             )
+        if paths:
+            relations = session.execute(_RELATIONS, scope).mappings().one_or_none()
+            if relations:
+                result["relations"] = dict(relations)
         if row["route_id"]:
             result["physical"] = dict(route_id=row["route_id"], stem_id=None, link_id=None)
             if paths:

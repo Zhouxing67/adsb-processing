@@ -24,11 +24,17 @@ export const timingTiers: Record<string, string> = {
   block_check: '轮挡待核', missing_duration: '时长缺失', shared_track: '共轨',
 };
 export const timingSources: Record<string, string> = {
-  track_observed: '轨迹观测', track_extrapolated: '轨迹外推', reported: '报送',
+  track_fit: '轨迹拟合', track_observed: '轨迹观测', track_extrapolated: '轨迹外推', reported: '报送',
   model_estimated: '模型估算', missing: '缺失',
 };
+export const trackRoles = {
+  single: '未发现共轨', primary: '共轨主记录', secondary: '共轨从记录', unresolved: '共轨待核',
+};
+export const towStatuses = {
+  same_stand: '未见换位', suspected_tow: '疑似拖拽', mismatch_unconfirmed: '异位待核', insufficient: '信息不足',
+};
 export const inferencePresentation = {
-  same_od_track: '同 OD 轨迹', high: '高置信度',
+  same_od_track: '同 OD 轨迹', high: '高置信度', medium: '中置信度', low: '低置信度',
 };
 
 export function matchStatusPresentation(status: string): StatusPresentation {

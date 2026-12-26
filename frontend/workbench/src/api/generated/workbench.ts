@@ -686,6 +686,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/routes/stems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Route Stems */
+        get: operations["route_stems_api_routes_stems_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/routes/{route_id}": {
         parameters: {
             query?: never;
@@ -1740,6 +1757,7 @@ export interface components {
             /** Graph Id */
             graph_id: string;
             physical: components["schemas"]["SurfacePath"] | null;
+            relations: components["schemas"]["SurfaceRelations"] | null;
             timing: components["schemas"]["SurfaceTiming"] | null;
         };
         /** GeoJsonFeature */
@@ -2544,6 +2562,55 @@ export interface components {
             /** High */
             high: components["schemas"]["SpatialStandCandidate"][];
         };
+        /** StemCatalogue */
+        StemCatalogue: {
+            /** Available */
+            available: boolean;
+            /** Graph Id */
+            graph_id: string;
+            /** Items */
+            items: components["schemas"]["StemItem"][];
+            /** Links */
+            links: {
+                [key: string]: [
+                    number,
+                    number
+                ][];
+            };
+        };
+        /** StemItem */
+        StemItem: {
+            /** Coordinates */
+            coordinates: [
+                number,
+                number
+            ][];
+            /** Movement */
+            movement: string;
+            /** Reference Count */
+            reference_count: number;
+            /** Routes */
+            routes: components["schemas"]["StemRoute"][];
+            /** Runway Ref */
+            runway_ref: string;
+            /** Stem Id */
+            stem_id: string;
+            /** Total Length M */
+            total_length_m: number;
+        };
+        /** StemRoute */
+        StemRoute: {
+            /** Link Id */
+            link_id: string | null;
+            /** Reference Count */
+            reference_count: number;
+            /** Route Id */
+            route_id: string;
+            /** Stand Ref */
+            stand_ref: string;
+            /** Total Length M */
+            total_length_m: number;
+        };
         /** SurfaceCandidate */
         SurfaceCandidate: {
             /**
@@ -2579,10 +2646,34 @@ export interface components {
             /** Stem Id */
             stem_id: string | null;
         };
+        /** SurfaceRelations */
+        SurfaceRelations: {
+            /** Arrival Stand */
+            arrival_stand: string | null;
+            /** Departure Stand */
+            departure_stand: string | null;
+            /** Dwell Min */
+            dwell_min: number | null;
+            /** Paired Flight */
+            paired_flight: string | null;
+            /** Shared Flight */
+            shared_flight: string | null;
+            /** Tow Confidence */
+            tow_confidence: ("high" | "medium" | "low") | null;
+            /** Tow Status */
+            tow_status: ("same_stand" | "suspected_tow" | "mismatch_unconfirmed" | "insufficient") | null;
+            /**
+             * Track Role
+             * @enum {string}
+             */
+            track_role: "single" | "primary" | "secondary" | "unresolved";
+        };
         /** SurfaceTiming */
         SurfaceTiming: {
             /** Events */
             events: components["schemas"]["SurfaceEvent"][];
+            /** Runway Seconds */
+            runway_seconds: number | null;
             /** Taxi Seconds */
             taxi_seconds: number | null;
             /** Tier */
@@ -3191,6 +3282,7 @@ export interface operations {
             query?: {
                 q?: string;
                 route_id?: string | null;
+                stem_id?: string | null;
                 reference_only?: boolean;
                 movement_type?: string | null;
                 match_status?: string | null;
@@ -3247,6 +3339,7 @@ export interface operations {
             query?: {
                 q?: string;
                 route_id?: string | null;
+                stem_id?: string | null;
                 reference_only?: boolean;
                 movement_type?: string | null;
                 match_status?: string | null;
@@ -4546,6 +4639,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportRoutesSummaryResponse"];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    route_stems_api_routes_stems_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StemCatalogue"];
                 };
             };
             /** @description Request validation error */

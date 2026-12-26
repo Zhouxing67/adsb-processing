@@ -11,6 +11,12 @@ export const FLIGHT_COLORS = [
   '#806538',
 ] as const;
 
+// Reserve the shared overlay's amber for connecting segments.
+const stemColors = FLIGHT_COLORS.filter(color => color !== FLIGHT_COLORS[2]);
+export function stemColor(slot: number) {
+  return stemColors[slot % stemColors.length];
+}
+
 export const MOVEMENT_LABELS: Record<string, string> = {
   arrival: '进港',
   departure: '离港',

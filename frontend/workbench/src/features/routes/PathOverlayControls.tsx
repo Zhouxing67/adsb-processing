@@ -17,7 +17,7 @@ export function PathOverlayControls({ graph, id, flight = false }: { graph: stri
     <ControlGroup>
       {flight ? <Button variant="outline" size="sm" aria-pressed={!!active}
         onClick={() => choose(active ? 'full' : 'candidate')}>{active ? '退出对照' : '对照推断路径'}</Button>
-        : <SegmentedFilter role="group" aria-label="路径分段">
+        : <SegmentedFilter className="max-w-full flex-nowrap overflow-x-auto" role="group" aria-label="路径分段">
           {modes.map(([mode, label]) => {
             const selected = (active?.mode ?? 'full') === mode;
             return <SegmentedFilterItem key={mode} pressed={selected} aria-pressed={selected}

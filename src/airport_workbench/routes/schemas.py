@@ -143,6 +143,31 @@ class RouteCoverageResponse(ApiModel):
     uncovered_runways: list[str]
 
 
+class StemRoute(ApiModel):
+    route_id: str
+    stand_ref: str
+    reference_count: int
+    total_length_m: float
+    link_id: str | None
+
+
+class StemItem(ApiModel):
+    stem_id: str
+    movement: str
+    runway_ref: str
+    total_length_m: float
+    reference_count: int
+    coordinates: list[tuple[float, float]]
+    routes: list[StemRoute]
+
+
+class StemCatalogue(ApiModel):
+    graph_id: str
+    available: bool
+    items: list[StemItem]
+    links: dict[str, list[tuple[float, float]]]
+
+
 class PathPartsResponse(ApiModel):
     graph_id: str
     stem_id: str | None

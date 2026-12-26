@@ -94,6 +94,10 @@ def test_route_library_endpoints_list_geometry_review_and_import():
         assert listed["items"][0]["route_id"] == entry.route_id
         assert listed["items"][0]["matches_current_graph"] is True
         assert listed["items"][0]["reference_count"] is None
+        stems = client.get("/api/routes/stems")
+        assert stems.status_code == 200 and not stems.json()["available"]
+        assert client.get("/api/flights?stem_id=missing&reference_only=true").json()["total"] == 0
+        assert client.get("/api/flights?stem_id=s&route_id=r").status_code == 400
         parts = client.get("/api/path-parts", params={"route_id": entry.route_id})
         assert parts.status_code == 200 and parts.json()["stem"] == []
         assert client.get("/api/path-parts").status_code == 400

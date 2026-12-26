@@ -2634,6 +2634,16 @@
               }
             ]
           },
+          "relations": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurfaceRelations"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "timing": {
             "anyOf": [
               {
@@ -2646,6 +2656,7 @@
           }
         },
         "required": [
+          "relations",
           "graph_id",
           "timing",
           "physical",
@@ -5010,6 +5021,155 @@
         "title": "StandRecommendations",
         "type": "object"
       },
+      "StemCatalogue": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "graph_id": {
+            "title": "Graph Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StemItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "links": {
+            "additionalProperties": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "title": "Links",
+            "type": "object"
+          }
+        },
+        "required": [
+          "graph_id",
+          "available",
+          "items",
+          "links"
+        ],
+        "title": "StemCatalogue",
+        "type": "object"
+      },
+      "StemItem": {
+        "additionalProperties": false,
+        "properties": {
+          "coordinates": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Coordinates",
+            "type": "array"
+          },
+          "movement": {
+            "title": "Movement",
+            "type": "string"
+          },
+          "reference_count": {
+            "title": "Reference Count",
+            "type": "integer"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/StemRoute"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "runway_ref": {
+            "title": "Runway Ref",
+            "type": "string"
+          },
+          "stem_id": {
+            "title": "Stem Id",
+            "type": "string"
+          },
+          "total_length_m": {
+            "title": "Total Length M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "stem_id",
+          "movement",
+          "runway_ref",
+          "total_length_m",
+          "reference_count",
+          "coordinates",
+          "routes"
+        ],
+        "title": "StemItem",
+        "type": "object"
+      },
+      "StemRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
+          },
+          "reference_count": {
+            "title": "Reference Count",
+            "type": "integer"
+          },
+          "route_id": {
+            "title": "Route Id",
+            "type": "string"
+          },
+          "stand_ref": {
+            "title": "Stand Ref",
+            "type": "string"
+          },
+          "total_length_m": {
+            "title": "Total Length M",
+            "type": "number"
+          }
+        },
+        "required": [
+          "route_id",
+          "stand_ref",
+          "reference_count",
+          "total_length_m",
+          "link_id"
+        ],
+        "title": "StemRoute",
+        "type": "object"
+      },
       "SurfaceCandidate": {
         "additionalProperties": false,
         "properties": {
@@ -5146,6 +5306,121 @@
         "title": "SurfacePath",
         "type": "object"
       },
+      "SurfaceRelations": {
+        "additionalProperties": false,
+        "properties": {
+          "arrival_stand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Stand"
+          },
+          "departure_stand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Stand"
+          },
+          "dwell_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dwell Min"
+          },
+          "paired_flight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Flight"
+          },
+          "shared_flight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Flight"
+          },
+          "tow_confidence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tow Confidence"
+          },
+          "tow_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "same_stand",
+                  "suspected_tow",
+                  "mismatch_unconfirmed",
+                  "insufficient"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tow Status"
+          },
+          "track_role": {
+            "enum": [
+              "single",
+              "primary",
+              "secondary",
+              "unresolved"
+            ],
+            "title": "Track Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_role",
+          "shared_flight",
+          "paired_flight",
+          "arrival_stand",
+          "departure_stand",
+          "dwell_min",
+          "tow_status",
+          "tow_confidence"
+        ],
+        "title": "SurfaceRelations",
+        "type": "object"
+      },
       "SurfaceTiming": {
         "additionalProperties": false,
         "properties": {
@@ -5155,6 +5430,17 @@
             },
             "title": "Events",
             "type": "array"
+          },
+          "runway_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runway Seconds"
           },
           "taxi_seconds": {
             "anyOf": [
@@ -5174,6 +5460,7 @@
         },
         "required": [
           "events",
+          "runway_seconds",
           "taxi_seconds",
           "tier"
         ],
@@ -6119,6 +6406,22 @@
           },
           {
             "in": "query",
+            "name": "stem_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stem Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "reference_only",
             "required": false,
             "schema": {
@@ -6414,6 +6717,22 @@
                 }
               ],
               "title": "Route Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stem_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stem Id"
             }
           },
           {
@@ -8491,6 +8810,44 @@
           }
         },
         "summary": "Import Matched Routes"
+      }
+    },
+    "/api/routes/stems": {
+      "get": {
+        "operationId": "route_stems_api_routes_stems_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StemCatalogue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Route Stems"
       }
     },
     "/api/routes/{route_id}": {

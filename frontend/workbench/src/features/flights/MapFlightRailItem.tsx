@@ -1,3 +1,4 @@
+import { SurfaceDetailsButton } from './SurfaceDetailsButton';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { matchActionLabel, matchStatusPresentation, SUPPLEMENTARY_STATUS } from '@/domain/statusPresentation';
 import { shortcutHint } from '@/domain/shortcuts';
@@ -96,7 +97,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
         }
       }}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         {standAssignActive && (
           <Checkbox
             aria-label={`标记 ${entry.label} 待改机位`}
@@ -131,7 +132,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
             >
               <span className="truncate">{primaryLabel}</span>
               {shortSuffix && (
-                <span className="shrink-0 text-[11px] font-normal text-muted-foreground/75 tabular-nums">
+                <span className="max-w-[50%] truncate text-[11px] font-normal text-muted-foreground/75 tabular-nums">
                   {shortSuffix}
                 </span>
               )}
@@ -244,6 +245,7 @@ export const MapFlightRailItem = memo(function MapFlightRailItem({
         </div>
 
         <div className="flex items-center gap-0.5">
+          <SurfaceDetailsButton flightKey={flightKey} label={entry.label} movement={flightKey.split(':', 1)[0]} status={match.status} />
           <RailFlightStandPopover
             flightKey={flightKey}
             label={entry.label}

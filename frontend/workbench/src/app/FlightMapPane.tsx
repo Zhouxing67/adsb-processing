@@ -59,7 +59,7 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
   const railHoveredTarget = useMapLayerStore(store => store.hoveredTarget);
   const selected = useMemo(() => [...(selectedFeature ? [selectedFeature] : []), ...topology.angleEdges], [selectedFeature, topology.angleEdges]);
   return <MapWorkspacePane active={active} view={{
-    ...projection, routes, previewOverlays: drawParts ? overlays : undefined,
+    ...projection, routes, previewOverlays: drawParts ? overlays.concat(projection.stemOverlays ?? []) : projection.stemOverlays,
     state, baseLayer: layers.base, mapId: 'map', selected, focusFeatureRequest,
     showTaxiways: layers.taxiways, showRunways: layers.runways,
     showRunwayInterfaces: (layers.runways && layers.runwayInterfaces) || topologyOpen,

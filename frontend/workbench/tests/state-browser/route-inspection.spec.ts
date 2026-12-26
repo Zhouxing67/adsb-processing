@@ -165,6 +165,7 @@ test('supporting flights filter requests admitted rows before paging', async ({ 
   await panel.getByText('参考样本', { exact: true }).click();
   await expect(panel.locator('tbody tr')).toHaveCount(1);
   await expect(panel.getByText('已准入')).toBeVisible();
+  await expect(panel.getByRole('button', { name: '地面详情' })).toBeVisible();
   await panel.getByText('全部匹配', { exact: true }).click();
   await expect(panel.locator('tbody tr')).toHaveCount(2);
 });
@@ -179,6 +180,12 @@ test('shared stem overlay, junction and return to the physical route preserve se
   await chooseMapSource(page, '路径', '跟随表格');
   const rail = page.getByTestId('route-rail');
   const overlay = page.getByTestId('route-parts');
+  await rail.evaluate(element => { element.style.width = 'var(--traffic-sidebar-min-width)'; });
+  await expect(rail).toHaveCSS('width', '320px');
+  const modes = rail.getByRole('group', { name: '路径分段' });
+  await expect(modes).toBeVisible();
+  expect(await modes.evaluate(element => element.scrollWidth <= element.clientWidth &&
+    new Set(Array.from(element.children, item => item.getBoundingClientRect().top)).size === 1)).toBe(true);
   await rail.getByText('共享主段', { exact: true }).click();
   await expect(overlay).toHaveText('LineString,LineString,LineString,Point');
   await rail.getByRole('button', { name: '隐藏接点 42' }).click();
@@ -1219,4 +1226,73 @@ test('overview stepper and keyboard both enter at the first or last route', asyn
   await all.click();
   await page.keyboard.press('ArrowDown');
   await expect(visible).toHaveText('R1');
+});
+
+test('stem catalogue shares the reference graph, filters, maps and drills down without editing exact routes', async ({ page }) => {
+  test.setTimeout(45000);
+  const { flight, statuses } = await setup(page);
+  const table = page.getByTestId('route-table');
+  const rail = page.getByTestId('route-rail');
+  const lines = page.getByTestId('stem-overlays');
+  let available = true;
+  const coordinates = [[116, 40], [116.002, 40]];
+  const route = { route_id: 'r-A', stand_ref: '012', link_id: 'l-A', reference_count: 2, total_length_m: 245 };
+  const item = { stem_id: 's-A', movement: 'arrival', runway_ref: '36R', total_length_m: 180,
+    coordinates, reference_count: 4, routes: [route, { ...route, route_id: 'r-B', stand_ref: '013' }] };
+  await page.route('**/api/routes/stems', handler => handler.fulfill({ json: { graph_id: 'graph', available,
+    links: { 'l-A': [[116.002, 40], [116.003, 40]] }, items: available ? [
+      { ...item, stem_id: 's-B', runway_ref: '01', movement: 'departure', reference_count: 1,
+        routes: [{ ...route, route_id: 'r-C', link_id: null, reference_count: 1 }] }, item,
+    ] : [] } }));
+  await page.route('**/api/flights?**', handler => {
+    const params = new URL(handler.request().url()).searchParams;
+    if (params.get('stem_id') !== 's-A' || params.get('reference_only') !== 'true') return handler.fallback();
+    return handler.fulfill({ json: { items: [{ ...flight, flight_number: 'TEST123' }], page: 1, total_pages: 1, total: 1 } });
+  });
+  const snapshot = await page.getByTestId('route-canvas-snapshot').textContent();
+  await table.getByText('主路径', { exact: true }).click();
+  const rows = table.locator('tr[data-stem-id]');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute('data-stem-id', 's-A');
+  const sort = table.getByRole('button', { name: '按参考架次排序' });
+  await sort.click();
+  await expect(rows.first()).toHaveAttribute('data-stem-id', 's-B');
+  await sort.click();
+  await expect(rows.first()).toHaveAttribute('data-stem-id', 's-A');
+  await table.getByLabel('搜索主路径').fill('013');
+  await expect(rows).toHaveCount(1);
+  await table.getByLabel('搜索主路径').fill('');
+  await table.getByRole('button', { name: '巡检筛选结果' }).click();
+  await expect(lines).toHaveText('1');
+  await rail.getByRole('button', { name: '清空主路径' }).click();
+  await expect(lines).toHaveText('0');
+  await table.getByRole('checkbox', { name: '全选本页主路径' }).click();
+  await table.getByRole('button', { name: /加入地图 2/ }).click();
+  await expect(lines).toHaveText('2');
+  await expect(page.getByTestId('category-routes')).toHaveText('');
+  await rail.getByText('含连接段').click();
+  await expect(lines).toHaveText('3');
+  await rail.getByRole('button', { name: '下一条', exact: true }).click();
+  await expect(lines).toHaveText('2');
+  await rail.getByRole('button', { name: '下一条', exact: true }).click();
+  await expect(lines).toHaveText('1');
+  await table.getByTitle('关联完整路径').first().click();
+  await expect(table.getByText('r-B', { exact: true })).toBeVisible();
+  await table.getByRole('button', { name: '定位完整路径' }).first().click();
+  await expect(lines).toHaveText('2');
+  await table.getByRole('button', { name: '主路径', exact: true }).click();
+  await table.getByTitle('参考航班').first().click();
+  await expect(table.getByText('TEST123')).toBeVisible();
+  await table.getByRole('button', { name: '主路径', exact: true }).click();
+  await table.getByText('离港', { exact: true }).first().click();
+  await table.getByRole('button', { name: /显示全部筛选结果 1/ }).click();
+  await expect(lines).toHaveText('1');
+  available = false;
+  await table.getByRole('button', { name: '刷新主路径' }).click();
+  await expect(table.getByText('参考库不可用')).toBeVisible();
+  await expect(lines).toHaveText('0');
+  await table.getByText('完整路径', { exact: true }).first().click();
+  await expect(table.locator('tr[data-route-id]')).toHaveCount(4);
+  await expect(page.getByTestId('route-canvas-snapshot')).toHaveText(snapshot!);
+  expect(statuses.size).toBe(0);
 });

@@ -27,6 +27,7 @@ from .schemas import (
     RouteListResponse,
     RouteSelectionRequest,
     RouteSelectionResponse,
+    StemCatalogue,
     UpdateRouteReviewRequest,
 )
 from .service import RouteLibraryService
@@ -87,6 +88,10 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
             return RouteSelectionResponse.model_validate(value)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
+
+    @router.get("/api/routes/stems")
+    def route_stems() -> StemCatalogue:
+        return StemCatalogue.model_validate(routes_service.stems())
 
     @router.get("/api/routes/coverage")
     def route_coverage() -> RouteCoverageResponse:

@@ -1,3 +1,5 @@
+import { formatFlightLabel } from '@/domain/features';
+import { SurfaceDetailsButton } from '@/features/flights/SurfaceDetailsButton';
 import { SubviewCountCell } from '@/features/shared/TableSubview';
 import { FlightIdentifierCell, FlightStartTimeCell } from './FlightCatalogueCells';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -98,6 +100,7 @@ export const FlightRow = memo(function FlightRow({
       <FlightStartTimeCell item={item} />
       <TableActionCell>
         <TableActions>
+          <SurfaceDetailsButton flightKey={item.flight_key} movement={item.movement_type} label={formatFlightLabel(item)} status={item.match.status} />
           {onInspect && <IconActionButton inline label="巡检此航班" reveal="table" onClick={() => onInspect(item.flight_key)}><Scan className="h-3.5 w-3.5" /></IconActionButton>}
           <IconActionButton inline
             active={onMap}

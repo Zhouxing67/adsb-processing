@@ -1,3 +1,4 @@
+import { SurfaceDetailsButton } from '@/features/flights/SurfaceDetailsButton';
 import { DetailViewHeader, SubviewCountCell } from '@/features/shared/TableSubview';
 import { formatFlightLabel } from '@/domain/features';
 import { ControlGroup, MetricGrid, PanelSection, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
@@ -276,7 +277,7 @@ function RouteFlightsCatalogue({
 
       <DataTableContainer loading={loading || routeQuery.isFetching} className="scroll-pt-(--table-header-height)">
         {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-          <Table actionSlots={2} className="support-flights-table">
+          <Table actionSlots={3} className="support-flights-table">
             <TableHeader>
               <TableRow>
                 <TableHead kind="identifier">航班</TableHead>
@@ -316,6 +317,7 @@ function RouteFlightsCatalogue({
                     <TableCell kind="note">{referenceReason(item.reference_reasons)}</TableCell>
                     <TableActionCell>
                       <TableActions>
+                        <SurfaceDetailsButton flightKey={item.flight_key} movement={item.movement_type} label={formatFlightLabel(item)} status={item.match.status} />
                         <IconActionButton inline active={overlaid} disabled={batchLoading} busy={pending}
                           label={overlaid ? '取消比对' : '参与比对'} onClick={() => void handleToggleFlight(item)}>
                           {overlaid ? <Eye /> : <EyeSlash />}

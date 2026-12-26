@@ -1,3 +1,4 @@
+import { useStemMode } from '@/state/routes/useStemMode';
 import { TableSubview } from '@/features/shared/TableSubview';
 import { useFlightWorkspaceLayout } from './useWorkspaceLayout';
 import { selectObservation, useObservationStore } from '@/state/map/useObservationStore';
@@ -27,7 +28,8 @@ import { useSurfaceInspector } from './SurfaceInspector';
 
 export function FlightWorkspace() {
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
-  const session = useFlightSession(inspectedRouteId);
+  const stemSupport = useStemMode(state => state.active && state.detail?.view === 'flights' ? state.detail.id : null);
+  const session = useFlightSession(stemSupport ?? inspectedRouteId);
   const surface = useSurfaceWorkspace();
   const { state, topology } = surface;
   const currentView = useNavigationStore(store => store.view);
@@ -44,7 +46,7 @@ export function FlightWorkspace() {
     useObservationStore.setState({ supportKey });
     return () => { useObservationStore.setState({ supportKey: null }); };
   }, [supportKey]);
-  const shortcutContext = currentView === 'routes' && inspectedRouteId
+  const shortcutContext = currentView === 'routes' && (inspectedRouteId || stemSupport)
     ? supportKey ? 'observations' : 'route-flights'
     : currentView === 'flights' && flightKey ? 'observations' : currentView;
   const [mapAnchor, setMapAnchor] = useState<HTMLDivElement | null>(null);
@@ -103,7 +105,7 @@ export function FlightWorkspace() {
     <FlightWorkspaceProvider runwayOptions={runwayOptions} active={inspectingFlights || flightsVisible}
       splitView={splitView} onOpenDetail={session.openFlightDetail} tracking={session.tracking} submitMatches={session.submitMatches} openLayout={layout.openFlightInspection}>
       <FlightHotkeys view={shortcutContext} flightCatalogue={inspectingFlights && !flightKey} routeCatalogue={inspectingRoutes && !inspectedRouteId} />
-      <WorkspaceShell layout={layout}
+      <WorkspaceShell layout={layout} trafficRail={layout.flightLeft}
         splitterResizing={layout.splitterResizing} dropSide={layout.dropSide}
         mainInteractions={{ onDragOver: layout.handleWorkspaceDragOver, onDragLeave: layout.handleWorkspaceDragLeave, onDrop: layout.dropIntoWorkspace }}
         left={layout.topologyLeft ? <TopologyPanel angleMeasureActive={topology.angleMeasureActive} angleEdges={topology.angleEdges}
