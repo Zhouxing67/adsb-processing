@@ -1,4 +1,5 @@
 import { useWorkspaceMapProjection } from '@/app/useWorkspaceMapProjection';
+import { usePathOverlayData } from '@/features/routes/usePathOverlayData';
 import { routeQueryKeys } from '@/api/routeQueries';
 import { flightGeometryOptions, flightQueryKeys } from '@/api/flightQueries';
 import { useQueryClient } from '@tanstack/react-query';
@@ -23,6 +24,7 @@ import { DEFAULT_CAMERA } from '@/features/map/deckViewport';
 const noop = async () => {};
 const viewport = () => ({ width: 800, height: 600 });
 const Camera = memo(function Camera() {
+  const { overlays } = usePathOverlayData('graph');
   const projection = useWorkspaceMapProjection();
   const renders = useRef(0); renders.current++;
   const routesRef = useRef(projection.routes); routesRef.current = projection.routes;
@@ -33,6 +35,7 @@ const Camera = memo(function Camera() {
   useMapFocus({ ...projection, history, routesRef, flightsRef, zoomLockedRef, getViewportSize: viewport, updateCamera });
   return <><output data-testid="route-camera">{JSON.stringify(camera)}</output>
     <output data-testid="route-map-renders">{renders.current}</output>
+    <output hidden data-testid="route-parts">{overlays.map(x => x.geometry.type).join(',')}</output>
     <output data-testid="map-focus-flight">{projection.focusFlightRequest?.seq ?? 0}</output>
     <output data-testid="map-focus-route">{projection.focusRouteRequest?.seq ?? 0}</output>
     <button onClick={() => updateCamera(current => ({ ...current, longitude: 110, zoom: 12 }))}>pan route camera</button></>;

@@ -1,6 +1,24 @@
 import type { StatusPresentation } from '@/components/ui/status-badge';
 import { MATCH_STATUS_LABELS, ROUTE_STATUS_LABELS } from './palette';
 
+const referenceReasons: Record<string,string> = {
+  unsupported_edge: '跑道边界证据不足', coverage_gap: '轨迹断档', bounded_evidence: '端点证据不足',
+  low_coverage: '覆盖率不足', bounded_endpoint_support: '端点支撑不足', unsupported_block: '轮挡证据不足',
+  od_unresolved: '起终点待核', label_mismatch: '标签不符', tow_review: '拖拽待核',
+  timing_review: '时刻待核', missing_window: '缺滑行窗口', runway_direction_conflict: '跑道方向冲突',
+  few_points: '观测点不足', kinematic_jump: '轨迹跳点', missing_geometry: '缺少几何',
+  few_positions: '位置不足', stand_distance: '偏离机位', little_movement: '移动不足',
+  route_not_passed: '路径未通过', no_eligible_geometry: '无可用路径', window_jump: '窗口内跳点',
+  shared_or_unchecked: '共轨或未检查', runway_distance: '偏离跑道', length_duration: '长度与时长不符',
+  route_unbound: '未绑定路径', stale_evidence: '证据过期', unknown_stage: '匹配阶段未知',
+  invalid_order: '时序异常', closed_loop: '路径闭环',
+};
+
+export function referenceReason(reasons?: string[] | null) {
+  if (!reasons) return '—';
+  return reasons.length ? reasons.map(code => referenceReasons[code] ?? code).join('、') : '已准入';
+}
+
 export const timingTiers: Record<string, string> = {
   estimated: '估算', priority: '优先样本', turnaround_check: '过站待核',
   block_check: '轮挡待核', missing_duration: '时长缺失', shared_track: '共轨',

@@ -24,6 +24,10 @@ from sqlalchemy import (
     not_,
     or_,
     select,
+    table,
+)
+from sqlalchemy import (
+    column as sql_column,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session, aliased
@@ -273,6 +277,7 @@ class FlightQuery:
     movement: str | None = None
     query: str = ""
     route_id: str | None = None
+    reference_only: bool = False
     min_points: int = 0
     max_points: int | None = None
     stands: tuple[str, ...] = ()
@@ -369,6 +374,20 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
             route_match = route_match.where(
                 FlightMatchResultRow.graph_id == criteria.route_graph_id
             )
+        if criteria.reference_only:
+            q = table(
+                "flight_match_quality",
+                sql_column("graph_id"),
+                sql_column("flight_pk"),
+                sql_column("route_id"),
+                sql_column("admitted"),
+            )
+            eligible = select(q.c.flight_pk).where(
+                q.c.route_id == criteria.route_id, q.c.admitted.is_(True)
+            )
+            if criteria.route_graph_id is not None:
+                eligible = eligible.where(q.c.graph_id == criteria.route_graph_id)
+            clauses.append(FlightRow.flight_pk.in_(eligible))
         clauses.append(exists(route_match))
 
     if criteria.od_field:

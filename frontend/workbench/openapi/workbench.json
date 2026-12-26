@@ -2146,6 +2146,20 @@
             "title": "Point Count",
             "type": "integer"
           },
+          "reference_reasons": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Reasons"
+          },
           "runway": {
             "anyOf": [
               {
@@ -3747,6 +3761,117 @@
         "title": "ODTarget",
         "type": "object"
       },
+      "PathPartsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "graph_id": {
+            "title": "Graph Id",
+            "type": "string"
+          },
+          "junction": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Junction"
+          },
+          "junction_node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Junction Node"
+          },
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
+          },
+          "links": {
+            "additionalProperties": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "title": "Links",
+            "type": "object"
+          },
+          "stem": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Stem",
+            "type": "array"
+          },
+          "stem_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stem Id"
+          }
+        },
+        "required": [
+          "graph_id",
+          "stem_id",
+          "junction_node",
+          "junction",
+          "stem",
+          "links",
+          "link_id"
+        ],
+        "title": "PathPartsResponse",
+        "type": "object"
+      },
       "PointGeometry": {
         "additionalProperties": false,
         "properties": {
@@ -4174,6 +4299,17 @@
               }
             ],
             "title": "Note"
+          },
+          "reference_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Count"
           },
           "route_id": {
             "title": "Route Id",
@@ -5983,6 +6119,16 @@
           },
           {
             "in": "query",
+            "name": "reference_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Reference Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "movement_type",
             "required": false,
             "schema": {
@@ -6268,6 +6414,16 @@
                 }
               ],
               "title": "Route Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reference_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Reference Only",
+              "type": "boolean"
             }
           },
           {
@@ -7643,6 +7799,78 @@
           }
         },
         "summary": "Preview"
+      }
+    },
+    "/api/path-parts": {
+      "get": {
+        "operationId": "path_parts_api_path_parts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "route_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Route Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "flight_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flight Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PathPartsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Path Parts"
       }
     },
     "/api/route-selection": {

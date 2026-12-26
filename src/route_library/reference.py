@@ -67,6 +67,21 @@ def split_references(
     return Parts(list(stems.values()), list(links.values()), mappings)
 
 
+def validate_builds(session: Session) -> None:
+    """Run in a fresh READ COMMITTED transaction after committing a build."""
+    session.execute(text("""
+        LOCK TABLE flights, flight_match_results, route_library, flight_enrichments,
+            flight_surface_timings, flight_turnarounds, _reference_build, _flight_match_quality
+        IN SHARE MODE
+    """))
+    session.execute(text("""
+        INSERT INTO _reference_validity(graph_id,valid)
+        SELECT b.graph_id,c.graph_id IS NOT NULL
+        FROM _reference_build b LEFT JOIN _checked_reference_graphs c USING(graph_id)
+        ON CONFLICT(graph_id) DO UPDATE SET valid=excluded.valid
+    """))
+
+
 def start_build(
     session: Session, graph: str, airport: str, config: dict[str, Any], size: int
 ) -> None:

@@ -93,6 +93,11 @@ def test_route_library_endpoints_list_geometry_review_and_import():
         assert listed["status_counts"]["candidate"] == 1
         assert listed["items"][0]["route_id"] == entry.route_id
         assert listed["items"][0]["matches_current_graph"] is True
+        assert listed["items"][0]["reference_count"] is None
+        parts = client.get("/api/path-parts", params={"route_id": entry.route_id})
+        assert parts.status_code == 200 and parts.json()["stem"] == []
+        assert client.get("/api/path-parts").status_code == 400
+        assert client.get("/api/flights?reference_only=true").status_code == 400
 
         geom = client.get(f"/api/routes/{entry.route_id}/geometry").json()
         assert geom["route"]["route_id"] == entry.route_id
@@ -492,6 +497,7 @@ def test_route_anomaly_detection_flags_obvious_anomalies_without_false_positives
         assert rejected.status_code == 200
         assert rejected.json()["updated_count"] == 1
         saved = routes.get(loop_anomaly.route_id)
+        assert saved is not None
         assert saved.status == RouteStatus.REJECTED
         assert saved.anomaly_status == "anomalous"
         assert client.get("/api/routes", params=filters).json()["total"] == 0

@@ -36,7 +36,7 @@ from flight.match_results import FlightMatchResultRepository
 from flight.models import FlightSummary
 from flight.observations import FlightObservationRepository
 from flight.od_backfill import ODBackfill, ODBackfillOutcome, ODField
-from flight.surface_reader import SurfacePaths, read_surface
+from flight.surface_reader import read_surface, support_reasons
 from path_map import MapMatchingFailure, MatchConfig
 from utils.json_value import to_json_value
 
@@ -74,6 +74,7 @@ class FlightCatalogItem:
 class FlightFilter:
     query: str = ""
     route_id: str | None = None
+    reference_only: bool = False
     movement_type: str | None = None
     status: str | None = None
     failure_type: str | None = None
@@ -95,6 +96,8 @@ class FlightFilter:
     ) -> FlightFilter:
         if self.status and self.status not in MATCH_STATUSES:
             raise ValueError("unknown match status")
+        if self.reference_only and not self.route_id:
+            raise ValueError("筛选参考样本需要指定路径")
         if self.failure_type and self.failure_type not in MATCH_FAILURE_TYPES:
             raise ValueError("unknown match failure_type")
         if self.failure_type and self.status not in (None, "failed"):
@@ -171,7 +174,6 @@ class FlightWorkbench:
         self._display_tz = ZoneInfo(display_timezone)
         self.lock = threading.RLock()
         self.flight_database = flight_database
-        self.surface_paths = SurfacePaths()
 
         try:
             stats = flight_database.catalogue.dataset_stats(display_timezone=display_timezone)
@@ -392,6 +394,7 @@ class FlightWorkbench:
             movement=filters.movement_type,
             query=filters.query,
             route_id=filters.route_id,
+            reference_only=filters.reference_only,
             min_points=filters.min_points,
             max_points=filters.max_points,
             stands=filters.stands,
@@ -428,7 +431,8 @@ class FlightWorkbench:
         start = (page - 1) * page_size
         stored_options: dict[str, list[str]] = {}
         page_rows, total, issue_count = self.flight_database.catalogue.query_catalogue_page(
-            criteria, result_graph_id=self.match_tasks.graph_id,
+            criteria,
+            result_graph_id=self.match_tasks.graph_id,
             sort_by=sort_by,
             sort_dir=sort_dir,
             offset=start,
@@ -442,6 +446,15 @@ class FlightWorkbench:
             raise CataloguePageOutOfRange(page, 0)
 
         rows = self._catalogue_rows(page_rows)
+        if filters.route_id and rows:
+            reasons = support_reasons(
+                self.flight_database.postgres,
+                self.match_tasks.graph_id,
+                filters.route_id,
+                [r["flight_id"] for r in rows],
+            )
+            for row in rows:
+                row["reference_reasons"]=reasons.get((row["movement_type"],row["flight_id"]))
         stand_options = stored_options["stand_options"]
         runway_options = stored_options["runway_options"]
 
@@ -508,7 +521,7 @@ class FlightWorkbench:
             raise KeyError("未知 flight_key")
         return read_surface(
             self.flight_database.postgres, self.match_tasks.graph_id,
-            item.movement_type, item.flight_id, paths=paths, cache=self.surface_paths,
+            item.movement_type, item.flight_id, paths=paths,
         )
 
     def detail(

@@ -19,6 +19,7 @@ from .schemas import (
     DetectRouteAnomaliesResponse,
     ImportMatchesToRouteLibraryRequest,
     ImportRoutesSummaryResponse,
+    PathPartsResponse,
     RouteCoverageResponse,
     RouteGeometryResponse,
     RouteItemResponse,
@@ -96,6 +97,15 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
         item: CompactRouteBatchRequest,
     ) -> JSONResponse:
         return JSONResponse(content=routes_service.compact_geometries_batch(item.route_ids))
+
+    @router.get("/api/path-parts")
+    def path_parts(route_id: str | None = None, flight_key: str | None = None) -> PathPartsResponse:
+        if bool(route_id)==bool(flight_key):
+            raise HTTPException(400,"请选择一条路径或一个航班")
+        try:
+            return PathPartsResponse.model_validate(routes_service.path_parts(route_id,flight_key))
+        except ValueError as error:
+            raise HTTPException(400,str(error)) from error
 
     @router.get("/api/routes/{route_id}/geometry")
     def route_geometry(route_id: str) -> RouteGeometryResponse:

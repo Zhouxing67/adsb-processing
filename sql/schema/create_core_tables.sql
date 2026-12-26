@@ -347,8 +347,14 @@ LEFT JOIN public.flight_surface_timings t ON t.flight_pk=f.flight_pk
 LEFT JOIN public.flight_turnarounds pa ON m.movement='arrival' AND pa.arrival_flight_pk=f.flight_pk
 LEFT JOIN public.flight_turnarounds pd ON m.movement='departure' AND pd.departure_flight_pk=f.flight_pk;
 
-CREATE OR REPLACE VIEW public.current_reference_graphs AS
--- Check once per build, independent of the number of references requested.
+-- Phase 3B. Validate once under a write barrier. A fresh build without a
+-- certificate uses the full check until the post-build verification runs.
+CREATE TABLE IF NOT EXISTS public._reference_validity (
+    graph_id text PRIMARY KEY REFERENCES public._reference_build ON DELETE CASCADE,
+    valid boolean NOT NULL
+);
+
+CREATE OR REPLACE VIEW public._checked_reference_graphs AS
 WITH checked AS MATERIALIZED (
     SELECT i.graph_id,i.airport,count(*) AS match_count
     FROM public._reference_inputs i
@@ -357,6 +363,64 @@ WITH checked AS MATERIALIZED (
     HAVING bool_and(q.source_revision IS NOT DISTINCT FROM i.source_revision)
 )
 SELECT b.* FROM public._reference_build b JOIN checked USING(graph_id,airport,match_count);
+
+CREATE OR REPLACE FUNCTION public.invalidate_reference_input() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM public._reference_validity WHERE valid) THEN RETURN NULL; END IF;
+    IF TG_OP = 'TRUNCATE' THEN
+        UPDATE public._reference_validity SET valid=false WHERE valid;
+    ELSIF TG_TABLE_NAME IN ('flight_match_results','_flight_match_quality') THEN
+        UPDATE public._reference_validity SET valid=false WHERE valid
+          AND graph_id IN (SELECT graph_id FROM affected);
+    ELSIF TG_TABLE_NAME = 'route_library' THEN
+        UPDATE public._reference_validity v SET valid=false WHERE valid AND EXISTS (
+            SELECT FROM affected a JOIN public.flight_match_results m USING(graph_id,route_id)
+            WHERE m.graph_id=v.graph_id);
+    ELSIF TG_TABLE_NAME = 'flight_turnarounds' THEN
+        UPDATE public._reference_validity v SET valid=false WHERE valid AND EXISTS (
+            SELECT FROM affected a JOIN public._flight_match_quality q
+            ON q.flight_pk IN (a.arrival_flight_pk,a.departure_flight_pk)
+            WHERE q.graph_id=v.graph_id);
+    ELSE
+        UPDATE public._reference_validity v SET valid=false WHERE valid AND EXISTS (
+            SELECT FROM affected a JOIN public._flight_match_quality q USING(flight_pk)
+            WHERE q.graph_id=v.graph_id);
+    END IF;
+    RETURN NULL;
+END $$;
+
+DO $$
+DECLARE rel text;
+BEGIN
+    FOREACH rel IN ARRAY ARRAY['flights','flight_match_results','route_library',
+        'flight_enrichments','flight_surface_timings','flight_turnarounds','_flight_match_quality']
+    LOOP
+        EXECUTE format('CREATE OR REPLACE TRIGGER ref_delete_old AFTER delete ON public.%I
+            REFERENCING old TABLE AS affected FOR EACH STATEMENT
+            EXECUTE FUNCTION public.invalidate_reference_input()',rel);
+        EXECUTE format('CREATE OR REPLACE TRIGGER ref_update_old AFTER update ON public.%I
+            REFERENCING old TABLE AS affected FOR EACH STATEMENT
+            EXECUTE FUNCTION public.invalidate_reference_input()',rel);
+        EXECUTE format('CREATE OR REPLACE TRIGGER ref_update_new AFTER update ON public.%I
+            REFERENCING new TABLE AS affected FOR EACH STATEMENT
+            EXECUTE FUNCTION public.invalidate_reference_input()',rel);
+        EXECUTE format('CREATE OR REPLACE TRIGGER ref_insert_new AFTER insert ON public.%I
+            REFERENCING new TABLE AS affected FOR EACH STATEMENT
+            EXECUTE FUNCTION public.invalidate_reference_input()',rel);
+        EXECUTE format('CREATE OR REPLACE TRIGGER ref_truncate AFTER TRUNCATE ON public.%I
+            FOR EACH STATEMENT EXECUTE FUNCTION public.invalidate_reference_input()',rel);
+    END LOOP;
+END $$;
+
+CREATE OR REPLACE VIEW public.current_reference_graphs AS
+SELECT b.* FROM public._reference_build b JOIN public._reference_validity v USING(graph_id)
+WHERE v.valid
+UNION ALL
+SELECT c.* FROM public._checked_reference_graphs c
+WHERE EXISTS (SELECT FROM public._reference_build b LEFT JOIN public._reference_validity v
+              USING(graph_id) WHERE v.graph_id IS NULL)
+  AND NOT EXISTS (SELECT FROM public._reference_validity v WHERE v.graph_id=c.graph_id);
 CREATE OR REPLACE VIEW public.flight_match_quality AS
 SELECT q.* FROM public._flight_match_quality q JOIN public.current_reference_graphs USING(graph_id);
 CREATE OR REPLACE VIEW public.route_stems AS

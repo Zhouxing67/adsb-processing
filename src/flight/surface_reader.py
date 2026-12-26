@@ -1,62 +1,26 @@
 """Read one flight's current timing and optionally its published path evidence."""
 
-from threading import Lock
 from typing import Any
 
 from sqlalchemy import text
-from sqlalchemy.orm import Session
 
 from db import ConnectionProvider
 
-type Parts = dict[str, dict[str, str | None]]
-type Candidates = dict[tuple[str, str], dict[str, str | None]]
 
-
-class SurfacePaths:
-    """One workbench, one graph and one committed visibility snapshot at a time."""
-
-    def __init__(self) -> None:
-        self.lock = Lock()
-        self.key: tuple[str, str] | None = None
-        self.parts: Parts = {}
-        self.candidates: Candidates = {}
-
-    def load(self, session: Session, graph: str) -> tuple[Parts, Candidates]:
-        # REPEATABLE READ pins the snapshot for both views and the flight lookup.
-        snapshot = session.scalar(text("SELECT pg_current_snapshot()::text"))
-        assert isinstance(snapshot, str)
-        with self.lock:
-            if self.key != (graph, snapshot):
-                scope = dict(g=graph)
-                parts = {
-                    r.route_id: dict(stem_id=r.stem_id, link_id=r.link_id)
-                    for r in session.execute(
-                        text("""
-                        SELECT route_id,stem_id,link_id FROM route_decompositions WHERE graph_id=:g
-                    """),
-                        scope,
-                    )
-                }
-                candidates = {
-                    (r.movement, r.flight_id): dict(
-                        route_id=r.route_id,
-                        stem_id=r.stem_id,
-                        link_id=r.link_id,
-                        inference_method=r.inference_method,
-                        confidence_grade=r.confidence_grade,
-                    )
-                    for r in session.execute(
-                        text("""
-                        SELECT movement,flight_id,route_id,stem_id,link_id,
-                               inference_method,confidence_grade
-                        FROM flight_route_inference_candidates WHERE graph_id=:g
-                    """),
-                        scope,
-                    )
-                }
-                self.parts, self.candidates = parts, candidates
-                self.key = graph, snapshot
-            return self.parts, self.candidates
+def support_reasons(
+    db: ConnectionProvider, graph: str, route: str, ids: list[str]
+) -> dict[tuple[str, str], list[str]]:
+    with db.session() as s:
+        return {
+            (m, f): reasons
+            for m, f, reasons in s.execute(
+                text("""
+            SELECT movement,flight_id,reasons FROM flight_match_quality
+            WHERE graph_id=:g AND route_id=:r AND flight_id=ANY(:ids)
+        """),
+                dict(g=graph, r=route, ids=ids),
+            )
+        }
 
 
 def read_surface(
@@ -66,7 +30,6 @@ def read_surface(
     flight_id: str,
     *,
     paths: bool,
-    cache: SurfacePaths | None = None,
 ) -> dict[str, Any]:
     scope = dict(g=graph, m=movement, f=flight_id)
     result: dict[str, Any] = dict(graph_id=graph, timing=None, physical=None, candidate=None)
@@ -109,9 +72,31 @@ def read_surface(
         if row["route_id"]:
             result["physical"] = dict(route_id=row["route_id"], stem_id=None, link_id=None)
             if paths:
-                parts, candidates = (cache or SurfacePaths()).load(session, graph)
-                if pair := parts.get(row["route_id"]):
-                    result["physical"].update(pair)
-                if candidate := candidates.get((movement, flight_id)):
-                    result["candidate"] = candidate.copy()
+                parts = (
+                    session.execute(
+                        text("""
+                    SELECT stem_id,link_id FROM route_decompositions
+                    WHERE graph_id=:g AND route_id=:r
+                """),
+                        dict(g=graph, r=row["route_id"]),
+                    )
+                    .mappings()
+                    .one_or_none()
+                )
+                if parts:
+                    result["physical"].update(parts)
+                candidate = (
+                    session.execute(
+                        text("""
+                    SELECT route_id,stem_id,link_id,inference_method,confidence_grade
+                    FROM flight_route_inference_candidates
+                    WHERE graph_id=:g AND movement=:m AND flight_id=:f
+                """),
+                        scope,
+                    )
+                    .mappings()
+                    .one_or_none()
+                )
+                if candidate:
+                    result["candidate"] = dict(candidate)
     return result

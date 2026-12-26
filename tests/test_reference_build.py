@@ -38,8 +38,14 @@ def test_window(arrival):
 def test_references(flight_database_factory, monkeypatch):
     graph, db = seeded_references(flight_database_factory)
 
+    from route_library.reference import validate_builds
+
     def run(write=True):
-        return build.build_references(db, graph, "test", write=write)
+        result = build.build_references(db, graph, "test", write=write)
+        if write:
+            with db.session(write=True) as s:
+                validate_builds(s)
+        return result
 
     def current():
         with db.session() as s:
@@ -54,6 +60,23 @@ def test_references(flight_database_factory, monkeypatch):
     assert preview["totals"]["unknown_stage"] == preview["totals"]["unsupported_block"] == 1
     assert run() == preview
     original = current()
+    from airport_surface import graph_id
+    from flight.catalogue import FlightCatalogueRepository, FlightQuery
+    from flight.surface_reader import support_reasons
+    from route_library.surface import counts_for_routes, path_parts
+
+    identity = graph_id(graph)
+    assert counts_for_routes(db, identity, ["route", "other"]) == {"route": 2, "other": 0}
+    parts = path_parts(db, graph, identity, "route", None)
+    assert parts["stem"] and parts["links"] == {} and parts["junction"] is None
+    reasons = support_reasons(db, identity, "route", ["a", "c"])
+    assert reasons["arrival", "a"] == [] and "unknown_stage" in reasons["arrival", "c"]
+    page, total, _ = FlightCatalogueRepository(db).query_catalogue_page(
+        FlightQuery(route_id="route", route_graph_id=identity, reference_only=True),
+        result_graph_id=identity,
+        limit=1,
+    )
+    assert total == 2 and len(page) == 1
     assert len(original) == 1 and tuple(original[0][1:]) == (2, 1, 1)
     assert run() == preview and current() == original
 
@@ -73,6 +96,7 @@ def test_references(flight_database_factory, monkeypatch):
         with db.session(write=True) as s:
             s.execute(text(statement))
         assert not current()
+        assert counts_for_routes(db, identity, ["route"]) == {}
         report = run()
         if "rejected" in statement:
             assert report["exact"] == report["stems"] == report["links"] == 0

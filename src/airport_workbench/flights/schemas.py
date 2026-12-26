@@ -51,6 +51,7 @@ class ODBackfillResult(ApiModel):
 class FlightFilterRequest(ApiModel):
     q: str = ""
     route_id: str | None = None
+    reference_only: bool = False
     movement_type: str | None = None
     match_status: str | None = None
     conflict_type: Literal["none", "any", "stand", "runway", "both"] | None = None
@@ -135,6 +136,7 @@ class FlightSummaryResponse(ApiModel):
 
 
 class FlightCatalogueItemResponse(FlightSummaryResponse):
+    reference_reasons: list[str] | None = None
     match: MatchResultResponse
 
 

@@ -105,7 +105,8 @@ def reset_test_database(dsn: str | None = None) -> str:
             cur.execute(
                 "DROP TABLE IF EXISTS public._inference_release, public._flight_route_inferences, "
                 "public._route_decompositions, public._route_links, "
-                "public._route_stems, public._flight_match_quality, public._reference_build, "
+                "public._route_stems, public._flight_match_quality, public._reference_validity, "
+                "public._reference_build, "
                 "public.flight_surface_timings, "
                 "public.flight_turnarounds, public.flight_enrichments, "
                 "public.adsb_observations, public.flights, "

@@ -533,6 +533,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/path-parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Path Parts */
+        get: operations["path_parts_api_path_parts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/route-selection": {
         parameters: {
             query?: never;
@@ -1579,6 +1596,8 @@ export interface components {
             movement_type: string;
             /** Point Count */
             point_count: number;
+            /** Reference Reasons */
+            reference_reasons?: string[] | null;
             /** Runway */
             runway?: string | null;
             /** Source */
@@ -2124,6 +2143,34 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** PathPartsResponse */
+        PathPartsResponse: {
+            /** Graph Id */
+            graph_id: string;
+            /** Junction */
+            junction: [
+                number,
+                number
+            ] | null;
+            /** Junction Node */
+            junction_node: string | null;
+            /** Link Id */
+            link_id: string | null;
+            /** Links */
+            links: {
+                [key: string]: [
+                    number,
+                    number
+                ][];
+            };
+            /** Stem */
+            stem: [
+                number,
+                number
+            ][];
+            /** Stem Id */
+            stem_id: string | null;
+        };
         /** PointGeometry */
         PointGeometry: {
             /** Coordinates */
@@ -2271,6 +2318,8 @@ export interface components {
             movement: string;
             /** Note */
             note: string | null;
+            /** Reference Count */
+            reference_count?: number | null;
             /** Route Id */
             route_id: string;
             /** Runway Interface Node */
@@ -3142,6 +3191,7 @@ export interface operations {
             query?: {
                 q?: string;
                 route_id?: string | null;
+                reference_only?: boolean;
                 movement_type?: string | null;
                 match_status?: string | null;
                 conflict_type?: ("none" | "any" | "stand" | "runway" | "both") | null;
@@ -3197,6 +3247,7 @@ export interface operations {
             query?: {
                 q?: string;
                 route_id?: string | null;
+                reference_only?: boolean;
                 movement_type?: string | null;
                 match_status?: string | null;
                 conflict_type?: ("none" | "any" | "stand" | "runway" | "both") | null;
@@ -4110,6 +4161,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ODSnapshot"][];
+                };
+            };
+            /** @description Request validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    path_parts_api_path_parts_get: {
+        parameters: {
+            query?: {
+                route_id?: string | null;
+                flight_key?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathPartsResponse"];
                 };
             };
             /** @description Request validation error */

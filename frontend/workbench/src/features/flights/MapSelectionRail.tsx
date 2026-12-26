@@ -32,6 +32,7 @@ import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { MapFlightRailItem } from './MapFlightRailItem';
 import { MapRouteList } from './MapRouteList';
+import { PathOverlayControls } from '@/features/routes/PathOverlayControls';
 import { RailStandAssignPanel } from './RailStandAssignPanel';
 
 interface MapSelectionRailProps {
@@ -195,6 +196,10 @@ export function MapSelectionRail({
         )}
       </div>
 
+      {tab === 'routes' && state.graph_id && routeInspection?.isolatedKey && <PathOverlayControls
+        graph={state.graph_id} id={routeInspection.isolatedKey} />}
+      {tab === 'flights' && state.graph_id && isolatedKey && inspection.keys.includes(isolatedKey) &&
+        <PathOverlayControls graph={state.graph_id} id={isolatedKey} flight />}
       {tab !== 'layers' && <div className="shrink-0 border-b border-border px-3 py-2">
         {tab === 'flights'
           ? <InspectionSourceSwitch source={inspection.source} label="航班地图来源" onTable={() => inspection.start()} onManual={inspection.stop} />

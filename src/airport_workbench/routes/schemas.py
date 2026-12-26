@@ -83,6 +83,7 @@ class RouteItemResponse(ApiModel):
     edge_count: int
     total_length_m: float
     flight_count: int = 0
+    reference_count: int | None = None
     status: str
     anomaly_status: AnomalyStatus
     anomaly_reasons: list[RouteAnomalyReasonResponse]
@@ -140,6 +141,16 @@ class RouteCoverageResponse(ApiModel):
     uncovered_stands: list[str]
     unclustered_stands: list[str]
     uncovered_runways: list[str]
+
+
+class PathPartsResponse(ApiModel):
+    graph_id: str
+    stem_id: str | None
+    junction_node: str | None
+    junction: tuple[float, float] | None
+    stem: list[tuple[float, float]]
+    links: dict[str, list[tuple[float, float]]]
+    link_id: str | None
 
 
 class RouteGeometryResponse(ApiModel):

@@ -7,6 +7,7 @@ import { shortcut } from '@/features/shared/inspectionShortcuts';
 import { api } from '@/api/client';
 import { useMapEntries } from '@/features/map/useMapEntries';
 import { flightDetailOptions, flightQueryKeys } from '@/api/flightQueries';
+import { routeQueryKeys } from '@/api/routeQueries';
 import type { MatchStatus } from '@/api/types';
 import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { showError } from '@/state/notifications/useStatusStore';
@@ -85,6 +86,7 @@ export function useFlightSession(inspectedRouteId: string | null) {
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.od() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
+      queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
       refreshMatches(task?.queued ?? []),
     ]);
   }, [queryClient, refreshMatches, task]);

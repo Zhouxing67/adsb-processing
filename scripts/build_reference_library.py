@@ -7,6 +7,7 @@ from airport_surface import load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
 from path_map.decomposition import DecompositionConfig
+from route_library.reference import validate_builds
 from surface_enrichment.reference.build import build_references
 
 
@@ -27,6 +28,9 @@ def main() -> None:
             config=DecompositionConfig(args.ratio, args.max_tail_edges),
             write=args.write,
         )
+        if args.write:
+            with db.session(write=True) as session:
+                validate_builds(session)
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     finally:
         db.close()

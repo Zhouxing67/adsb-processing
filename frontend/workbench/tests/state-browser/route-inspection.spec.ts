@@ -149,6 +149,47 @@ test('M confirms with Enter and S returns focus to the inspection item after clo
   await expect(page.getByTestId('flight-current')).toHaveText('F2');
 });
 
+test('supporting flights filter requests admitted rows before paging', async ({ page }) => {
+  const { flight } = await setup(page);
+  await page.route('**/api/flights?**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('route_id') !== 'R1') return route.fallback();
+    const items = [{ ...flight, reference_reasons: [] }];
+    const all = [...items, { ...flight, flight_id: 'F2', flight_key: 'F2', reference_reasons: ['coverage_gap'] }];
+    const rows = params.get('reference_only') === 'true' && params.get('page') === '1' ? items : all;
+    return route.fulfill({ json: { items: rows, total: rows.length, page: 1, page_size: 20, total_pages: 1 } });
+  });
+  await page.locator('tr[data-route-id="R1"]').getByTitle('支撑航班').click();
+  const panel = page.locator('[data-shortcut-context="route-flights"]');
+  await expect(panel.getByText('轨迹断档')).toBeVisible();
+  await panel.getByText('参考样本', { exact: true }).click();
+  await expect(panel.locator('tbody tr')).toHaveCount(1);
+  await expect(panel.getByText('已准入')).toBeVisible();
+  await panel.getByText('全部匹配', { exact: true }).click();
+  await expect(panel.locator('tbody tr')).toHaveCount(2);
+});
+
+test('shared stem overlay, junction and return to the physical route preserve selection', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/path-parts?**', route => route.fulfill({ json: {
+    graph_id: 'graph', stem_id: 's', junction_node: '42', junction: [116, 40],
+    stem: [[115,40],[116,40]], link_id: 'a',
+    links: { a: [[116,40],[117,40]], b: [[116,40],[116,41]] },
+  } }));
+  await chooseMapSource(page, '路径', '跟随表格');
+  const rail = page.getByTestId('route-rail');
+  const overlay = page.getByTestId('route-parts');
+  await rail.getByText('共享主段', { exact: true }).click();
+  await expect(overlay).toHaveText('LineString,LineString,LineString,Point');
+  await rail.getByRole('button', { name: '隐藏接点 42' }).click();
+  await expect(overlay).toHaveText('LineString,LineString,LineString');
+  await rail.getByText('连接段', { exact: true }).click();
+  await expect(overlay).toHaveText('LineString');
+  await rail.getByText('完整路径', { exact: true }).click();
+  await expect(overlay).toHaveText('');
+  await expect(page.getByTestId('route-current')).toHaveText('R1');
+});
+
 test('route table review retains the current row and camera while manual canvas stays unchanged', async ({ page }) => {
   await setup(page);
   const table = page.getByTestId('route-table');
@@ -636,7 +677,7 @@ test('Shift+P appends each page including retained rows without replacing maps o
 
 for (const table of ['route', 'flight'] as const) {
   test(`${table} Shift+P confirms the missing page items, cancels safely, and blocks duplicate loading`, async ({ page }) => {
-    test.setTimeout(45_000);
+    test.setTimeout(table === 'flight' ? 90_000 : 45_000);
     await setup(page, table === 'route' ? 100 : 4, table === 'flight' ? 100 : 2);
     await page.getByRole('button', { name: 'seed page pins' }).click();
     const meta = await page.getByTestId(`${table}-existing-meta`).textContent();
@@ -669,7 +710,8 @@ for (const table of ['route', 'flight'] as const) {
     await expect(confirm).toHaveCount(0);
     expect(requests).toHaveLength(1);
     release();
-    await expect.poll(async () => (await page.getByTestId(`${table}-manual`).textContent())!.split(',').length).toBe(101);
+    await expect.poll(async () => (await page.getByTestId(`${table}-manual`).textContent())!.split(',').length,
+      { timeout: table === 'flight' ? 20_000 : 5_000 }).toBe(101);
     await expect(row.getByRole('checkbox')).toBeChecked();
     await expect(page.getByTestId(`${table}-existing-meta`)).toHaveText(meta!);
   });

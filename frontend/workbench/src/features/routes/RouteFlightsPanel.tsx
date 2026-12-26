@@ -1,6 +1,7 @@
 import { DetailViewHeader, SubviewCountCell } from '@/features/shared/TableSubview';
 import { formatFlightLabel } from '@/domain/features';
-import { ControlGroup, MetricGrid, PanelSection } from '@/components/ui/control-layout';
+import { ControlGroup, MetricGrid, PanelSection, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
+import { referenceReason } from '@/domain/statusPresentation';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { routeStatusPresentation } from '@/domain/statusPresentation';
 import type { RouteTableInspection } from './useRouteTableInspection';
@@ -25,7 +26,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { IconActionButton, DataTableContainer, PaginationFooter, TablePagination,
   cycleTableSort, type TableSortState } from '@/components/ui/workbench-shell';
-import { Table, TableBody, TableHeader, TableRow, TableHead, TableActionHead,
+import { Table, TableBody, TableHeader, TableRow, TableHead, TableCell, TableActionHead,
   TableActionCell, TableActions } from '@/components/ui/table';
 import { FlightCatalogueSortHead, FlightIdentifierCell,
   FlightStartTimeCell, type FlightCatalogueSortColumn } from '@/features/flights/FlightCatalogueCells';
@@ -40,6 +41,7 @@ import { ROUTE_COMPARISON_LIMIT, useRouteComparison } from '@/state/routes/useRo
 import { isAborted } from '@/features/map/mapEntries';
 
 export interface SupportPage {
+  referenceOnly?: boolean;
   routeId: string;
   page: number;
   pageSize: number;
@@ -87,6 +89,7 @@ function RouteFlightsCatalogue({
   const mapFlights = useMapLayerStore(store => store.flightsLayer.entries);
   const { pinFlight, ensureRoute } = useMapEntries(routeId);
   const [page, setPage] = useState(saved?.page ?? 1);
+  const [referenceOnly, setReferenceOnly] = useState(saved?.referenceOnly ?? false);
   const [pageSize, setPageSize] = useState(saved?.pageSize ?? 20);
   const [sort, setSort] = useState<TableSortState<FlightCatalogueSortColumn>>(saved?.sort ?? {
     sortBy: 'start_time', sortDir: 'desc',
@@ -95,15 +98,15 @@ function RouteFlightsCatalogue({
     const container = panel.current?.querySelector('.workbench-table-container');
     if (!container) return;
     const previous = memory.current;
-    if (previous?.routeId === routeId && previous.page === page && previous.pageSize === pageSize && previous.sort === sort) {
+    if (previous?.routeId === routeId && previous.referenceOnly === referenceOnly && previous.page === page && previous.pageSize === pageSize && previous.sort === sort) {
       container.scrollTop = previous.scrollTop;
     } else container.scrollTop = 0;
     return () => {
-      memory.current = { routeId, page, pageSize, sort, scrollTop: container.scrollTop };
+      memory.current = { routeId, page, pageSize, sort, referenceOnly, scrollTop: container.scrollTop };
     };
-  }, [memory, routeId, page, pageSize, sort]);
+  }, [memory, routeId, page, pageSize, sort, referenceOnly]);
   const flightsQuery = useFlightCatalogue({
-    route_id: routeId, page, page_size: pageSize,
+    route_id: routeId, reference_only: referenceOnly || undefined, page, page_size: pageSize,
     sort_by: sort.sortBy, sort_dir: sort.sortDir,
   }, setPage);
   const routeQuery = useQuery(routeGeometryOptions(routeId));
@@ -202,6 +205,15 @@ function RouteFlightsCatalogue({
           <StatusBadge tone={routeStatusPresentation(route.status).tone}>{routeStatusPresentation(route.status).label}</StatusBadge>
         </>}
       </DetailViewHeader>
+      <PanelSection>
+        <SegmentedFilter role="group" aria-label="支撑范围">
+          {[false,true].map(value => <SegmentedFilterItem key={String(value)}
+            pressed={referenceOnly === value} aria-pressed={referenceOnly === value}
+            onClick={() => { setReferenceOnly(value); setPage(1); }}>
+            {value ? '参考样本' : '全部匹配'}
+          </SegmentedFilterItem>)}
+        </SegmentedFilter>
+      </PanelSection>
 
       {route && (
         <PanelSection className="text-xs">
@@ -274,6 +286,7 @@ function RouteFlightsCatalogue({
                   direction={sort.sortDir} disabled={loading} onToggle={() => toggleSort('point_count')} />
                 <FlightCatalogueSortHead column="effective_point_count" active={sort.sortBy === 'effective_point_count'}
                   direction={sort.sortDir} disabled={loading} onToggle={() => toggleSort('effective_point_count')} />
+                <TableHead kind="note">参考资格</TableHead>
                 <TableActionHead>操作</TableActionHead>
               </TableRow>
             </TableHeader>
@@ -300,6 +313,7 @@ function RouteFlightsCatalogue({
                     <FlightStartTimeCell item={item} />
                     <SubviewCountCell count={item.point_count} label="查看观测记录" onOpen={() => onOpenDetail(item.flight_key)} />
                     <SubviewCountCell count={item.effective_point_count} label="查看观测记录" onOpen={() => onOpenDetail(item.flight_key)} />
+                    <TableCell kind="note">{referenceReason(item.reference_reasons)}</TableCell>
                     <TableActionCell>
                       <TableActions>
                         <IconActionButton inline active={overlaid} disabled={batchLoading} busy={pending}

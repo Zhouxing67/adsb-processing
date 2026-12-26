@@ -9,6 +9,7 @@ from typing import Any
 
 from airport_surface import AirportGraph, parse_runway_refs
 from flight.database import FlightDatabase
+from flight.keys import parse_flight_key
 from match_pipeline import import_routes_from_match_results
 from path_map import PathGraphMismatch
 from route_library.anomalies import detect_route_anomalies
@@ -18,6 +19,7 @@ from route_library.models import (
     normalize_movement,
 )
 from route_library.repository import RouteLibraryRepository
+from route_library.surface import counts_for_routes, path_parts
 
 from ..shared.errors import CataloguePageOutOfRange
 from ..shared.serializers import path_geojson
@@ -141,6 +143,10 @@ class RouteLibraryService:
         if not total_pages and page != 1:
             raise CataloguePageOutOfRange(page, 0)
         page_items = [self._serialize_metadata(entry) for entry in result["items"]]
+        counts = counts_for_routes(self.flight_database.postgres,self.graph_id,
+                                   [r["route_id"] for r in page_items])
+        for row in page_items:
+            row["reference_count"] = counts.get(row["route_id"])
         return {
             "items": page_items,
             "current_graph_id": self.graph_id,
@@ -306,6 +312,14 @@ class RouteLibraryService:
         if not entries:
             raise KeyError(f"Unknown route_id: {route_id!r}")
         return entries[0]
+
+    def path_parts(self, route_id: str | None, flight_key: str | None) -> dict[str, Any]:
+        flight = parse_flight_key(flight_key) if flight_key else None
+        if flight_key and not flight:
+            raise ValueError("未知航班")
+        return path_parts(
+            self.flight_database.postgres, self.airport_graph, self.graph_id, route_id, flight
+        )
 
     def geometry(self, route_id: str) -> dict[str, Any]:
         entry = self.current_entry(route_id)

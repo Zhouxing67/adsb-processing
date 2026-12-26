@@ -20,6 +20,7 @@ import type { MapPreviewLine } from '@/features/map/types';
 import { MapWorkspacePane } from './MapWorkspacePane';
 import { useRouteWorkspaceInspection } from '@/features/routes/RouteWorkspace';
 import { useWorkspaceMapProjection } from './useWorkspaceMapProjection';
+import { usePathOverlayData } from '@/features/routes/usePathOverlayData';
 
 interface FlightMapPaneProps {
   active: boolean;
@@ -43,13 +44,23 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
   const boxSelectActive = useStandAssignStore(store => store.boxSelectActive);
   const routeInspection = useRouteWorkspaceInspection();
   const projection = useWorkspaceMapProjection();
+  const { target, overlays } = usePathOverlayData(state.graph_id ?? '');
+  const drawParts = target && (target.mode === 'candidate'
+    ? projection.flights.has(target.id) : projection.routes.get(target.id)?.visible);
+  const routes = useMemo(() => {
+    if (!drawParts || !target || target.mode === 'candidate' || !overlays.length) return projection.routes;
+    const visible = new Map(projection.routes);
+    visible.delete(target.id);
+    return visible;
+  }, [drawParts, target, projection.routes, overlays]);
   const editingOnMap = useObservationStore(store => !store.raw && store.focusRequest?.source === 'map');
   const observation = useObservationLayers(projection.flights);
   const selectedComparisonKey = useRouteInspectionStore(store => store.selectedComparisonKey);
   const railHoveredTarget = useMapLayerStore(store => store.hoveredTarget);
   const selected = useMemo(() => [...(selectedFeature ? [selectedFeature] : []), ...topology.angleEdges], [selectedFeature, topology.angleEdges]);
   return <MapWorkspacePane active={active} view={{
-    ...projection, state, baseLayer: layers.base, mapId: 'map', selected, focusFeatureRequest,
+    ...projection, routes, previewOverlays: drawParts ? overlays : undefined,
+    state, baseLayer: layers.base, mapId: 'map', selected, focusFeatureRequest,
     showTaxiways: layers.taxiways, showRunways: layers.runways,
     showRunwayInterfaces: (layers.runways && layers.runwayInterfaces) || topologyOpen,
     showRunwayLabels: layers.runways && layers.runwayLabels,

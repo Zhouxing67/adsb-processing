@@ -226,6 +226,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                   disabled={loading}
                   onToggle={() => ctrl.toggleSort('flight_count')}
                 />
+                <TableHead kind="numeric">参考样本</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead>异常检测</TableHead>
                 <TableHead kind="note">备注</TableHead>
@@ -293,6 +294,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                     <TableCell kind="numeric">{item.edge_count}</TableCell>
                     <SubviewCountCell count={item.flight_count} label="支撑航班"
                       onOpen={() => inspection?.openSupport(item.route_id, true)} />
+                    <TableCell kind="numeric">{item.reference_count ?? '—'}</TableCell>
                     <TableCell>
                       <RouteStatusCell
                         item={item}
