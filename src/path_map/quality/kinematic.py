@@ -44,7 +44,7 @@ class KinematicSummary:
     max_jump_excess_m: float | None
     reason_codes: tuple[str, ...]
 
-
+# 分析轨迹的运动学性质
 def summarize_motion(
     points: Sequence[TimedPoint],
     config: KinematicConfig = KinematicConfig(),
