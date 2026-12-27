@@ -1,8 +1,16 @@
 """Translate project timing evidence to the replaceable prediction backend."""
 
 from collections.abc import Mapping
+from math import isfinite
 
-from flight.timing.models import GroundPoint, RunwayTimePoint, TimeFlight
+from flight.timing.models import (
+    BlockPrediction,
+    GroundPoint,
+    OccupancyQuantiles,
+    RunwayTimePoint,
+    TimeFlight,
+    TimingPrediction,
+)
 from flight.timing.resolution import Estimates
 from flight.turnaround import XY
 from pek_legacy.timing import ShortTimes, terminal
@@ -10,8 +18,12 @@ from pek_legacy.timing import ShortTimes, terminal
 __all__ = ["ShortTimes", "Training", "terminal"]
 
 
+def _finite(value: float | None) -> float | None:
+    return value if value is not None and isfinite(value) else None
+
+
 class Training:
-    """One batch, keyed by flight_pk. Predictions update the supplied estimates in place."""
+    """One batch, with read-only evidence and predictions keyed by flight_pk."""
 
     def __init__(self, anchors: Mapping[str, XY]) -> None:
         from pek_legacy.timing.batch import Training as Backend
@@ -36,5 +48,25 @@ class Training:
             runway = (runway_length, half_width)
         self._backend.collect(flight, estimates, ground, track, height, runway=runway)
 
-    def apply(self, results: dict[int, Estimates], *, provider: bool = False) -> None:
-        self._backend.apply(results, provider=provider)
+    def calibrate_edges(self) -> dict[int, float]:
+        return {
+            pk: offset for pk, offset in self._backend.calibrate_edges().items() if isfinite(offset)
+        }
+
+    def predict_batch(self, results: Mapping[int, Estimates]) -> dict[int, TimingPrediction]:
+        predictions = {}
+        for row in self._backend.predict_batch(results):
+            quantiles = None
+            if isfinite(row.p10) and isfinite(row.p50) and isfinite(row.p90):
+                quantiles = OccupancyQuantiles(row.p10, row.p50, row.p90)
+            block = None
+            if isfinite(row.total):
+                block = BlockPrediction(row.method, row.total, _finite(row.end_elapsed))
+            predictions[row.pk] = TimingPrediction(
+                wheel_shift_s=_finite(row.shift),
+                occupancy_baseline_s=_finite(row.baseline),
+                occupancy_quantiles=quantiles,
+                provider_correction_s=_finite(row.correction),
+                block=block,
+            )
+        return predictions

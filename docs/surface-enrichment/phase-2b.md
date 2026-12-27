@@ -2,13 +2,16 @@
 
 每个架次只产生本方向三个事件。沿用已有 OD，共轨整组隔离。2A 的候选机位、跑道和补全路径均不作为真值。
 
-## R2 后的调用关系
+## R3.3 后的调用关系
+
+查看[单班规则追踪示例](timing-rule-pipeline.md#41-只读追踪指定航班)。追踪默认关闭，仅在输出 JSON 中提供指定航班的决策记录。
 
 | 用途 | 实现 |
 |---|---|
 | 起飞、落地与跑道边界 | [wheel](../../src/flight/timing/wheel.py) 和 [runway_edge](../../src/flight/timing/runway_edge.py) 共用轨迹归一化和参数校验 |
 | 正式轮挡 | [批处理](../../src/surface_enrichment/timing/batch.py) 通过 [prediction](../../src/surface_enrichment/timing/prediction.py) 调用端点判定、短时外推及可选模型 |
 | 诊断轮挡 | [audit](../../src/surface_enrichment/timing/audit.py) 调用 [block](../../src/flight/timing/block.py) 对照停稳簇证据，保留独立估计口径 |
+| 模型与时刻决策 | [prediction](../../src/surface_enrichment/timing/prediction.py) 按航班返回越界偏移和预测候选。[rules](../../src/flight/timing/rules.py) 声明优先级，[pipeline](../../src/flight/timing/pipeline.py) 执行规则并按需追踪 |
 | 时序和时长 | [assembly](../../src/flight/timing/assembly.py) 组合事件并计算时长，[resolution](../../src/flight/timing/resolution.py) 负责回退及样本分层 |
 | 数据交换 | [models](../../src/flight/timing/models.py) 定义观测、事件和结果行。数据库读取与写入分别由 reader、store 承担 |
 
@@ -47,7 +50,7 @@
 
 | 本项目 | 对应 PEK 脚本 | 用途 |
 |---|---|---|
-| batch.py | block_train、block_merge、resolve | 以 flight_pk 映射内存行，构造截断样本并合并时刻 |
+| batch.py | block_train、block_merge、resolve | 以 flight_pk 映射内存行，构造截断样本并输出预测候选 |
 | models.py | block_durations、block_sparse、block_remaining、final_model | 完整时长、稀疏离港、剩余滑行、时钟偏移与跑道占用分位数 |
 | validation.py | sparse_wheel、block_merge | 单点起降回推与剩余滑行模型准入 |
 | edge.py | edge_b、edge_train | 在原始越界区间内校正时间，保留区间，来源为 model_estimated |

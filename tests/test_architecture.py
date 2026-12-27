@@ -144,7 +144,7 @@ def test_pipeline_and_legacy_import_boundaries():
             "db.connection": {"TransactionConnection"},
         },
         "pek_legacy": {
-            "flight.timing.resolution": {"Estimates", "model_time"},
+            "flight.timing.resolution": {"Estimates"},
             "flight.timing.models": {
                 "Bin",
                 "GroundPoint",

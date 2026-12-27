@@ -1,4 +1,6 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 
 import networkx as nx
 import pytest
@@ -8,12 +10,30 @@ from shapely.geometry import LineString
 from sqlalchemy import text
 
 from airport_surface import AirportGraph
-from flight.timing.models import GroundPoint, missing
+from flight.timing.models import (
+    BlockPrediction,
+    GroundPoint,
+    OccupancyQuantiles,
+    Proxy,
+    TimingPrediction,
+    missing,
+)
+from flight.timing.pipeline import Context, Phase
 from flight.timing.reader import TimeFlight
-from flight.timing.resolution import Estimates, Limits, Priors, classify, edge_limits
+from flight.timing.resolution import (
+    Estimates,
+    Limits,
+    Priors,
+    calibrate_edge,
+    classify,
+    edge_limits,
+    reconcile_turnaround,
+)
+from flight.timing.rules import resolve_phase
 from flight.timing.runway import EventEstimate, RunwayTimePoint
 from flight.turnaround import Event
 from pek_legacy.timing.proxies import Cut
+from surface_enrichment.timing import batch
 from surface_enrichment.timing.batch import surface_batch
 from surface_enrichment.timing.prediction import ShortTimes, terminal
 
@@ -92,20 +112,167 @@ def test_priors_and_checks():
     assert classify(f, direct, 2, "turnaround_inversion").times.taxi_in_s is None
     blank = missing("no_track")
     r = Estimates(obs(0, "fit"), blank, blank)
-    pool.resolve(f, r, ShortTimes(), provider=False)
+    resolve_phase(Phase.PRIOR, Context(f, r, provider=False, priors=pool))
     assert r.edge.time == at(60) and r.block.time == at(600)
     assert classify(f, r).tier == "estimated"
     reverse = Estimates(blank, obs(60, "crossing"), blank)
-    pool.resolve(f, reverse, ShortTimes(), provider=False)
+    resolve_phase(Phase.PRIOR, Context(f, reverse, provider=False, priors=pool))
     assert reverse.wheel.method == "edge_backcast" and reverse.wheel.time == T
     r = Estimates(blank, blank, blank)
-    pool.resolve(f, r, ShortTimes(), provider=False)
+    resolve_phase(Phase.PRIOR, Context(f, r, provider=False, priors=pool))
     assert classify(f, r).tier == "missing_duration"
-    pool.resolve(f, r, ShortTimes(), provider=True)
+    resolve_phase(Phase.PRIOR, Context(f, r, provider=True, priors=pool))
     assert r.wheel.method == "provider_calibrated"
     bad = Estimates(obs(0, "fit"), obs(60, "crossing"), obs(20, "transition"))
     assert classify(f, bad).tier == "block_check"
     assert classify(f, bad).times.surface_taxi_s is None
+
+
+@pytest.mark.parametrize("movement,s", [("arrival", 1), ("departure", -1)])
+@pytest.mark.parametrize("provider", [False, True])
+def test_prior_backcast_and_block_protection(movement, s, provider):
+    f = TimeFlight(Event(1, "ABC", movement, at(1), "A"), "2024-06", "36", False)
+    pool = Priors()
+    pool.occupancy[movement, "36", ""] = [60.5] * 15
+    pool.taxi[movement, "36", "A"] = [600] * 15
+    edge = obs(s * 65, "crossing")
+    low = EventEstimate(at(s * 500), "slow_near_stand", "track_observed", "low", None, None)
+    for block in (low, missing("position_jump"), missing("time_inconsistent")):
+        r = Estimates(missing("no_fit"), edge, block)
+        resolve_phase(Phase.PRIOR, Context(f, r, provider=provider, priors=pool))
+        assert r.wheel == EventEstimate(
+            at(1) if provider else at(s * 5),
+            "provider_only" if provider else "edge_backcast",
+            "reported" if provider else "model_estimated",
+            "low",
+            None,
+            None,
+            ("no_fit",),
+        )
+        assert r.block == block
+
+
+@pytest.mark.parametrize("models", [False, True])
+@pytest.mark.parametrize("provider", [False, True])
+def test_batch_extrapolates_once_before_models(monkeypatch, models, provider):
+    f = TimeFlight(Event(1, "ABC", "arrival", T, "A"), "2024-06", "36", False)
+    proxy = Proxy(("arrival", 1, 1), at(570), 570)
+    r = Estimates(missing("no_fit"), obs(60, "crossing"), missing("pending_proxy"), proxy)
+    extrapolated = EventEstimate(
+        at(600), "short_extrapolation", "track_extrapolated", "low", at(590), at(610)
+    )
+    short = MagicMock()
+    short.predict.return_value = extrapolated
+    training = MagicMock()
+
+    def predict(results):
+        assert results[1].block == extrapolated
+        assert results[1].edge.time == at(58)
+        assert "edge_calibrated" in results[1].edge.reasons
+        return {1: TimingPrediction(provider_correction_s=7)}
+
+    training.calibrate_edges.return_value = {1: 3}
+    training.predict_batch.side_effect = predict
+    monkeypatch.setattr(batch, "Training", lambda anchors: training)
+    monkeypatch.setattr(batch, "ShortTimes", lambda: short)
+    monkeypatch.setattr(batch, "time_flights", lambda *args: {1: f})
+    monkeypatch.setattr(batch, "shared_tracks", lambda *args: [])
+    monkeypatch.setattr(batch, "time_tracks", lambda *args, **kw: [(1, [])])
+    monkeypatch.setattr(batch, "extract", lambda *args: r)
+    graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
+    counts = surface_batch(
+        MagicMock(), graph, "test", half_widths={}, models=models, provider=provider
+    )
+    assert counts["block/short_extrapolation"] == 1
+    assert r.block == extrapolated
+    short.predict.assert_called_once_with(proxy)
+    assert training.calibrate_edges.call_count == training.predict_batch.call_count == int(models)
+    assert r.wheel.time == (at(7 if models else 0) if provider else None)
+
+
+@pytest.mark.parametrize("movement,s", [("arrival", 1), ("departure", -1)])
+def test_model_event_dependencies_and_clock_origin(movement, s):
+    f = TimeFlight(Event(47, "AB", movement, T, "A"), "2024-06", "36", False)
+    blank = missing("no_fit")
+    r = Estimates(blank, blank, blank)
+    prediction = TimingPrediction(
+        wheel_shift_s=5,
+        occupancy_quantiles=OccupancyQuantiles(40, 60, 80),
+        provider_correction_s=12,
+        block=BlockPrediction("duration_model", 600, 590),
+    )
+    resolve_phase(Phase.MODEL, Context(f, r, provider=True, prediction=prediction))
+    assert r.wheel.time == at(5) and r.wheel.method == "sparse_fix_model"
+    assert r.edge.time == at(5 + s * 60)
+    assert (r.edge.lower, r.edge.upper) == tuple(sorted((at(5 + s * 40), at(5 + s * 80))))
+    assert r.block.time == at(s * 600)
+
+    edge = obs(s * 60, "crossing")
+    calibrated = calibrate_edge(edge, 3, arrival=s == 1)
+    assert calibrated == replace(
+        edge,
+        time=at(s * 58),
+        source="model_estimated",
+        confidence="low",
+        reasons=("support_roll", "edge_calibrated"),
+    )
+    assert calibrate_edge(edge, 11, arrival=s == 1) == edge
+
+
+def test_model_rejection_allows_only_later_prior_and_keeps_zero_offsets():
+    f = TimeFlight(Event(47, "AB", "arrival", T, "A"), "2024-06", "36", False)
+    blank = missing("no_fit")
+    r = Estimates(blank, obs(60, "crossing"), blank)
+    prediction = TimingPrediction(
+        wheel_shift_s=0,
+        occupancy_baseline_s=55,
+        provider_correction_s=0,
+        block=BlockPrediction("taxi_remaining_stand", 500, 501),
+    )
+    resolve_phase(Phase.MODEL, Context(f, r, provider=True, prediction=prediction))
+    assert r.wheel.time == T and r.wheel.method == "sparse_fix_model"
+    assert r.block == blank
+    pool = Priors()
+    pool.taxi["arrival", "36", "A"] = [600] * 15
+    resolve_phase(Phase.PRIOR, Context(f, r, provider=True, priors=pool))
+    assert r.block.method == "matched_taxi_median" and r.block.time == at(600)
+
+    r = Estimates(blank, missing("multiple_crossings"), blank)
+    resolve_phase(
+        Phase.MODEL,
+        Context(
+            f,
+            r,
+            prediction=TimingPrediction(
+                provider_correction_s=0, occupancy_quantiles=OccupancyQuantiles(40, 60, 80)
+            ),
+            provider=True,
+        ),
+    )
+    assert r.wheel.method == "provider_only" and r.wheel.source == "reported"
+    assert r.edge == missing("multiple_crossings")
+
+
+@pytest.mark.parametrize(
+    "left,right,gap,minutes,issue",
+    [
+        ("model_estimated", "track_observed", 0, 25, None),
+        ("track_observed", "model_estimated", -1, 24, "short_pair"),
+        ("model_estimated", "model_estimated", -1, 60, None),
+        ("track_extrapolated", "track_observed", -1, 24, "turnaround_inversion"),
+        ("track_observed", "track_observed", 0, 25, None),
+        ("model_estimated", "model_estimated", 1, 24, "short_pair"),
+    ],
+)
+def test_turnaround_conflicts(left, right, gap, minutes, issue):
+    aibt = replace(obs(600, "arrival"), source=left)
+    aobt = replace(obs(600 + gap, "departure"), source=right)
+    arrival = Estimates(obs(0, "fit"), obs(60, "crossing"), aibt)
+    departure = Estimates(obs(minutes * 60, "fit"), obs(minutes * 60 - 60, "crossing"), aobt)
+    assert reconcile_turnaround(arrival, departure, minutes) == issue
+    for result, original in ((arrival, aibt), (departure, aobt)):
+        withdrawn = gap <= 0 and original.source == "model_estimated"
+        assert result.block == (missing("turnaround_model_conflict") if withdrawn else original)
 
 
 def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch):
@@ -146,7 +313,13 @@ def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch
     first = read()
     assert len(first) == 2 and all(row[3] for row in first)
     assert {row[1] or row[2] for row in first} == {T, at(3600)}
-    assert run(write=True, provider=True, keys={first[0][0]})["total"] == 2
+    pk = first[0][0]
+    traces = {pk: []}
+    assert run(write=True, provider=True, keys={pk}, traces=traces)["total"] == 2
+    assert {t.flight_pk for t in traces[pk]} == {pk}
+    assert traces[pk][0].phase == Phase.OBSERVE
+    assert traces[pk][-1].phase == Phase.TURNAROUND
+    assert any(t.rule == "historical_provider" and t.outcome == "accept" for t in traces[pk])
     assert read() == first
     with pytest.raises(ValueError):
         run(write=True, keys={-1})

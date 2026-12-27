@@ -8,11 +8,17 @@ from airport_surface import AirportGraph, graph_id
 from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
 from flight.timing.models import GroundPoint, RawFix, TimeFlight, TimingRow, missing
+from flight.timing.pipeline import Context, Observations, Phase, RuleTrace, trace_turnaround
 from flight.timing.reader import time_flights, time_tracks
-from flight.timing.resolution import Estimates, Priors, classify, edge_limits
-from flight.timing.runway_edge import estimate_edge
+from flight.timing.resolution import (
+    Estimates,
+    Priors,
+    classify,
+    edge_limits,
+    reconcile_turnaround,
+)
+from flight.timing.rules import resolve_phase
 from flight.timing.store import previous_peers, save_times
-from flight.timing.wheel import estimate_wheel
 from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
 from flight.turnaround.reader import shared_tracks
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
@@ -34,6 +40,7 @@ def extract(
     short: ShortTimes,
     include_fast: bool,
     training: Training | None = None,
+    trace: list[RuleTrace] | None = None,
 ) -> Estimates:
     axis = axes.get(f.runway or "") if not f.runway_conflict else None
     ground = []
@@ -58,37 +65,27 @@ def extract(
                 ground.append(GroundPoint(p.timestamp, xy, p.speed * 1.852))
     e = f.event
     block, proxy = terminal(e, ground, anchors, short)
-    if not axis:
-        result = Estimates(missing("no_axis"), missing("no_axis"), block, proxy)
-        if training:
-            training.collect(f, result, ground, [], None)
-        return result
-    wheel = estimate_wheel(
+    obs = Observations(
         track,
-        movement=e.movement,
-        event_hint=e.time,
-        runway_length_m=axis.length,
-        field_elevation_m=baseline.at(e.time),
+        axis.length if axis else None,
+        widths[f.runway or ""] if axis else None,
+        baseline.at(e.time) if axis else None,
+        block,
     )
-    edge = estimate_edge(
-        track,
-        movement=e.movement,
-        event_hint=e.time,
-        runway_length_m=axis.length,
-        half_width_m=widths[f.runway or ""],
-    )
-    result = Estimates(wheel, edge, block, proxy, deleted)
+    blank = missing("unresolved")
+    result = Estimates(blank, blank, blank, proxy, deleted)
+    resolve_phase(Phase.OBSERVE, Context(f, result, observations=obs), trace)
     if training:
         training.collect(
             f,
             result,
             ground,
             track,
-            baseline.at(e.time),
-            runway_length=axis.length,
-            half_width=widths[f.runway or ""],
+            obs.elevation,
+            runway_length=obs.length,
+            half_width=obs.half_width,
         )
-    if not edge.time:
+    if axis and not result.edge.time:
         result.limits = edge_limits(
             track, e.time, e.movement == "arrival", axis.length, widths[f.runway or ""]
         )
@@ -106,7 +103,9 @@ def surface_batch(
     provider: bool = False,
     include_fast: bool = False,
     models: bool = False,
+    traces: dict[int, list[RuleTrace]] | None = None,
 ) -> dict[str, int]:
+    """Append optional rule decisions only to the explicitly supplied flight_pk buckets."""
     if not airport.strip() or keys == set():
         raise ValueError("empty selection")
     identity = graph_id(graph)
@@ -128,7 +127,10 @@ def surface_batch(
         flights = time_flights(session, airport)
         if not flights or (keys and not keys.issubset(flights)):
             raise ValueError("unknown airport or flight_pk")
+        if traces and not traces.keys() <= flights.keys():
+            raise ValueError("unknown trace flight_pk")
         selected = set(keys if keys is not None else flights)
+        trace_by_pk = traces if traces is not None else {}
         shared = {
             k for a, b, _ in shared_tracks(session, airport, TurnaroundConfig()) for k in (a, b)
         }
@@ -156,38 +158,75 @@ def surface_batch(
         for pk, fixes in time_tracks(session, airport, eligible):
             f = flights[pk]
             r = extract(
-                f, fixes, graph, anchors, axes, half_widths, baseline, short, include_fast, training
+                f,
+                fixes,
+                graph,
+                anchors,
+                axes,
+                half_widths,
+                baseline,
+                short,
+                include_fast,
+                training,
+                trace_by_pk.get(pk),
             )
             results[pk] = r
             priors.learn(f, r)
         short.fit()
         counts["enabled_bins"] = len(short.enabled)
+        # Extrapolations support model features but must not enter direct-sample priors.
+        for pk, r in results.items():
+            if r.proxy is not None or pk in trace_by_pk:
+                resolve_phase(
+                    Phase.EXTRAPOLATE, Context(flights[pk], r, short=short), trace_by_pk.get(pk)
+                )
         if training:
-            for r in results.values():
-                if r.proxy:
-                    r.block = short.predict(r.proxy) or missing("unsupported_proxy_bin")
-                    r.proxy = None
-            training.apply(results, provider=provider)
+            offsets = training.calibrate_edges()
+            for pk, r in results.items():
+                if pk in offsets or pk in trace_by_pk:
+                    ctx = Context(flights[pk], r, offset=offsets.get(pk))
+                    resolve_phase(Phase.CALIBRATE, ctx, trace_by_pk.get(pk))
+            predictions = training.predict_batch(results)
+            for pk, r in results.items():
+                if pk in predictions or pk in trace_by_pk:
+                    ctx = Context(flights[pk], r, provider, prediction=predictions.get(pk))
+                    resolve_phase(Phase.MODEL, ctx, trace_by_pk.get(pk))
+            del predictions, offsets
         for pk, f in flights.items():
             if pk not in results:
                 blank = missing("shared_track" if pk in shared else "no_track")
                 results[pk] = Estimates(blank, blank, blank, shared=pk in shared)
-            priors.resolve(f, results[pk], short, provider=provider)
+                if pk in trace_by_pk:
+                    for event in ("wheel", "edge", "block"):
+                        trace_by_pk[pk].append(
+                            RuleTrace(
+                                pk,
+                                Phase.OBSERVE,
+                                event,
+                                "track_selection",
+                                "skip",
+                                blank.reasons[0],
+                                None,
+                                None,
+                                blank.method,
+                            )
+                        )
+            resolve_phase(
+                Phase.PRIOR, Context(f, results[pk], provider, priors=priors), trace_by_pk.get(pk)
+            )
         peers: dict[int, int] = {}
         issues: dict[int, str] = {}
         for pair in pairs:
             a, b = pair.arrival_pk, pair.departure_pk
             peers[a], peers[b] = b, a
-            left, right = results[a].block.time, results[b].block.time
-            if left and right and left >= right:
-                for pk in (a, b):
-                    if results[pk].block.source == "model_estimated":
-                        results[pk].block = missing("turnaround_model_conflict")
-                left, right = results[a].block.time, results[b].block.time
-            if left and right and left > right:
-                issues[a] = issues[b] = "turnaround_inversion"
-            elif pair.event_gap_min < 25:
-                issues[a] = issues[b] = "short_pair"
+            left, right = results[a].block, results[b].block
+            issue = reconcile_turnaround(results[a], results[b], pair.event_gap_min)
+            if trace_by_pk:
+                for pk, old in ((a, left), (b, right)):
+                    if pk in trace_by_pk:
+                        trace_turnaround(trace_by_pk[pk], pk, old, results[pk].block, issue)
+            if issue:
+                issues[a] = issues[b] = issue
 
         if keys is not None:
             pending = list(selected)

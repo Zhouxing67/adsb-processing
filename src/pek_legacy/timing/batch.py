@@ -1,16 +1,15 @@
 """Map local timing evidence to PEK training frames, indexed by flight_pk at both boundaries."""
 
 from bisect import bisect_right
-from collections.abc import Mapping
-from dataclasses import replace
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime, timedelta
-from math import dist, isfinite, nan
-from typing import Any
+from math import dist, nan
+from typing import Any, NamedTuple
 
 import pandas as pd
 
 from flight.timing.models import GroundPoint, RunwayTimePoint, TimeFlight
-from flight.timing.resolution import Estimates, model_time
+from flight.timing.resolution import Estimates
 from flight.turnaround import XY
 
 from .edge import Calibration
@@ -24,6 +23,21 @@ type TrackCut = tuple[int, float, float, float, float, float, float, float, floa
 
 def stamp(t: datetime | None) -> float:
     return t.timestamp() if t else nan
+
+
+class PredictionRow(NamedTuple):
+    """Raw model output. Missing numeric predictions may be NaN."""
+
+    pk: int
+    shift: float | None
+    baseline: float
+    p10: float
+    p50: float
+    p90: float
+    correction: float
+    method: str
+    total: float
+    end_elapsed: float
 
 
 class Training:
@@ -161,12 +175,14 @@ class Training:
             )
         )
 
-    def apply(self, results: dict[int, Estimates], *, provider: bool = False) -> None:
+    def calibrate_edges(self) -> dict[int, float]:
+        return self._calibration.predict() if self.rows else {}
+
+    def predict_batch(self, results: Mapping[int, Estimates]) -> Iterator[PredictionRow]:
         if not self.rows:
             return
         d: Any = pd.DataFrame(self.rows)
         self.rows.clear()
-        self._calibration.apply(results)
         d["edge_cal_epoch"] = [stamp(results[pk].edge.time) for pk in d.movement_id]
         for col in ("scheduled_arrival", "scheduled_departure"):
             d[col] = pd.to_datetime(d[col])
@@ -190,56 +206,7 @@ class Training:
         base["schedule"] = fe.schedule_gap.notna()
         base["peers"] = fe.dnum40.ge(3)
         for row, pred in zip(d.itertuples(), base.itertuples(), strict=True):
-            r = results[row.movement_id]
             ar = row.operation == "arrival"
-            s = 1 if ar else -1
-            hint = datetime.fromtimestamp(row.event_epoch, UTC)
-            if row.Index in shifts and not r.wheel.time:
-                r.wheel = model_time(
-                    hint + timedelta(seconds=shifts[row.Index]), "sparse_fix_model", r.wheel
-                )
-            if not r.wheel.time and r.edge.time and isfinite(row.baseline):
-                r.wheel = model_time(
-                    r.edge.time - timedelta(seconds=s * round(row.baseline)),
-                    "edge_backcast",
-                    r.wheel,
-                )
-            if provider and not r.wheel.time:
-                if row.correction:
-                    r.wheel = model_time(
-                        hint + timedelta(seconds=row.correction), "provider_calibrated", r.wheel
-                    )
-                else:
-                    r.wheel = replace(
-                        r.wheel,
-                        time=hint,
-                        method="provider_only",
-                        source="reported",
-                        confidence="low",
-                    )
-            if (
-                not r.edge.time
-                and r.wheel.time
-                and isfinite(row.p50)
-                and row.runway
-                and "multiple_crossings" not in r.edge.reasons
-            ):
-                edge = r.limits.estimate(r.wheel.time, ar, row.p50, r.edge)
-                if edge.time:
-                    delta = timedelta(seconds=s * row.p10), timedelta(seconds=s * row.p90)
-                    r.edge = replace(
-                        edge,
-                        method="runway_quantile"
-                        if edge.method == "runway_median"
-                        else "bounded_quantile",
-                        lower=min(edge.time, r.wheel.time + min(delta)),
-                        upper=max(edge.time, r.wheel.time + max(delta)),
-                        reasons=(*edge.reasons, "model_p10_p90"),
-                    )
-                else:
-                    r.edge = edge
-            if r.block.time or set(r.block.reasons) & {"position_jump", "time_inconsistent"}:
-                continue
             if row.Index in extra:
                 method, total = extra[row.Index]
             elif not ar and not pred.peers and pred.schedule:
@@ -249,15 +216,15 @@ class Training:
                     "duration_model" if ar or not pred.schedule else "departure_schedule_peers",
                     pred.new if ar or pred.schedule else pred.base,
                 )
-            if not isfinite(total) or not 100 <= total <= (
-                5400 if method.startswith("taxi_remaining") and not ar else 3600
-            ):
-                continue
-            if row.end_elapsed > round(total):
-                continue
-            candidate = hint + timedelta(seconds=s * round(total))
-            if all(
-                not t or (candidate - t).total_seconds() * s > 0
-                for t in (r.wheel.time, r.edge.time)
-            ):
-                r.block = model_time(candidate, method, r.block)
+            yield PredictionRow(
+                row.movement_id,
+                shifts.get(row.Index),
+                row.baseline,
+                row.p10,
+                row.p50,
+                row.p90,
+                row.correction,
+                method,
+                total,
+                row.end_elapsed,
+            )

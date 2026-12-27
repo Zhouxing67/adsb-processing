@@ -65,6 +65,31 @@ class EventEstimate:
 
 
 @dataclass(frozen=True, slots=True)
+class OccupancyQuantiles:
+    p10: float
+    p50: float
+    p90: float
+
+
+@dataclass(frozen=True, slots=True)
+class BlockPrediction:
+    """Total seconds relative to the reported event, not the fitted wheel time."""
+
+    method: str
+    duration_s: float
+    end_elapsed_s: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class TimingPrediction:
+    wheel_shift_s: float | None = None
+    occupancy_baseline_s: float | None = None
+    occupancy_quantiles: OccupancyQuantiles | None = None
+    provider_correction_s: float | None = None
+    block: BlockPrediction | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SurfaceTimes:
     """Direction-specific surface event estimates and derived taxi/occupancy durations."""
 

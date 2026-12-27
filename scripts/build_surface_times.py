@@ -2,10 +2,12 @@
 
 import argparse
 import json
+from dataclasses import asdict
 
 from airport_surface import load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
+from flight.timing.pipeline import RuleTrace
 from surface_enrichment.timing.batch import PEK_WIDTHS, surface_batch
 
 
@@ -28,7 +30,15 @@ def main() -> None:
         action="store_true",
         help="Allow actual_arr/actual_dep as wheel fallback after confirming their semantics",
     )
+    parser.add_argument(
+        "--trace", action="store_true", help="Include decisions for each explicit --flight-pk"
+    )
     args = parser.parse_args()
+    if args.trace and not args.flight_pk:
+        parser.error("--trace requires --flight-pk")
+    traces: dict[int, list[RuleTrace]] | None = (
+        {pk: [] for pk in args.flight_pk} if args.trace else None
+    )
     settings = load_settings()
     db = PostgresConnection(settings.database.dsn)
     try:
@@ -42,6 +52,7 @@ def main() -> None:
             provider=args.provider,
             write=args.write,
             models=args.models,
+            traces=traces,
         )
         print(
             json.dumps(
@@ -51,9 +62,15 @@ def main() -> None:
                     include_fast=args.include_fast,
                     provider=args.provider,
                     counts=result,
+                    **(
+                        {"traces": {pk: [asdict(t) for t in rows] for pk, rows in traces.items()}}
+                        if traces is not None
+                        else {}
+                    ),
                 ),
                 indent=2,
                 sort_keys=True,
+                default=lambda time: time.isoformat(),
             )
         )
     finally:

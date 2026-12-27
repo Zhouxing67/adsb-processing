@@ -1,8 +1,6 @@
 """PEK edge_b and edge_train. Learn timing offsets inside observed brackets."""
 
 import math
-from dataclasses import replace
-from datetime import timedelta
 from typing import Any
 
 import lightgbm as lgb
@@ -10,7 +8,6 @@ import numpy as np
 import pandas as pd
 
 from flight.timing.models import EventEstimate, RunwayTimePoint, TimeFlight
-from flight.timing.resolution import Estimates
 
 
 def interp(a, b, half, length):
@@ -176,9 +173,11 @@ class Calibration:
                         )
             break
 
-    def apply(self, results: dict[int, Estimates]) -> None:
+    def predict(self) -> dict[int, float]:
+        """Seconds from the runway-side observation towards the apron, by flight_pk."""
         if not self.rows:
-            return
+            return {}
+        predictions: dict[int, float] = {}
         d: Any = pd.DataFrame(
             self.rows,
             columns=pd.Index(
@@ -209,14 +208,5 @@ class Calibration:
                 offsets = (d.linear[use] + reg.predict(features[use])).clip(
                     lower=0.1, upper=d.gap_s[use] - 0.1
                 )
-                for pk, v in zip(d.id[use], offsets, strict=True):
-                    r = results[pk]
-                    start = r.edge.lower if op == "arrival" else r.edge.upper
-                    assert start
-                    r.edge = replace(
-                        r.edge,
-                        time=start + timedelta(seconds=v if op == "arrival" else -v),
-                        reasons=(*r.edge.reasons, "edge_calibrated"),
-                        source="model_estimated",
-                        confidence="low",
-                    )
+                predictions.update(zip(d.id[use], offsets, strict=True))
+        return predictions

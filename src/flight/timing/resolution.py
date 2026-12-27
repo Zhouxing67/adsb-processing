@@ -8,8 +8,8 @@ from statistics import median
 from .assembly import assemble_times
 from .models import (
     EventEstimate,
+    OccupancyQuantiles,
     Proxy,
-    ProxyPredictor,
     RunwayTimePoint,
     TimeFlight,
     TimingRow,
@@ -95,8 +95,49 @@ class Estimates:
     limits: Limits = Limits()
 
 
+def backcast_wheel(r: Estimates, occupancy_s: float, *, arrival: bool) -> EventEstimate:
+    assert r.edge.time is not None
+    duration = timedelta(seconds=round(occupancy_s))
+    time = r.edge.time - duration if arrival else r.edge.time + duration
+    return model_time(time, "edge_backcast", r.wheel)
+
+
 def model_time(t: datetime, method: str, prior: EventEstimate) -> EventEstimate:
     return EventEstimate(t, method, "model_estimated", "low", None, None, prior.reasons)
+
+
+def calibrate_edge(edge: EventEstimate, offset_s: float, *, arrival: bool) -> EventEstimate:
+    """Apply an offset from the runway side, retaining the observed bracket."""
+    if edge.time is None or edge.lower is None or edge.upper is None:
+        return edge
+    delta = timedelta(seconds=offset_s)
+    time = edge.lower + delta if arrival else edge.upper - delta
+    if not edge.lower <= time <= edge.upper:
+        return edge
+    return replace(
+        edge,
+        time=time,
+        reasons=(*edge.reasons, "edge_calibrated"),
+        source="model_estimated",
+        confidence="low",
+    )
+
+
+def quantile_edge(r: Estimates, q: OccupancyQuantiles, *, arrival: bool) -> EventEstimate:
+    wheel = r.wheel.time
+    assert wheel is not None
+    edge = r.limits.estimate(wheel, arrival, q.p50, r.edge)
+    if not edge.time:
+        return edge
+    sign = 1 if arrival else -1
+    delta = timedelta(seconds=sign * q.p10), timedelta(seconds=sign * q.p90)
+    return replace(
+        edge,
+        method="runway_quantile" if edge.method == "runway_median" else "bounded_quantile",
+        lower=min(edge.time, wheel + min(delta)),
+        upper=max(edge.time, wheel + max(delta)),
+        reasons=(*edge.reasons, "model_p10_p90"),
+    )
 
 
 type Group = tuple[str, str, str]
@@ -148,65 +189,20 @@ class Priors:
             self.cache[k] = median(data) if len(data) >= 15 else None
         return self.cache[k]
 
-    def resolve(
-        self, f: TimeFlight, r: Estimates, short: ProxyPredictor, *, provider: bool
-    ) -> None:
-        if r.shared:
-            return
-        e = f.event
-        ar = e.movement == "arrival"
-        s = 1 if ar else -1
-        if r.proxy:
-            r.block = short.predict(r.proxy) or missing("unsupported_proxy_bin")
-        if f.runway_conflict or not f.runway:
-            if provider and e.time and not r.wheel.time:
-                r.wheel = EventEstimate(
-                    e.time, "provider_only", "reported", "low", None, None, r.wheel.reasons
-                )
-            return
-        key = (e.movement, f.runway, "")
-        run = self.lookup("occupancy", key)
-        if not r.wheel.time and r.edge.time and run is not None:
-            gap = (r.edge.time - e.time).total_seconds() * s if e.time else None
-            if (
-                not provider
-                or not e.time
-                or e.time.timestamp() % 60 == 0
-                or gap is None
-                or not (23 <= gap <= 97 if ar else 40 <= gap <= 215)
-            ):
-                r.wheel = model_time(
-                    r.edge.time - timedelta(seconds=s * round(run)), "edge_backcast", r.wheel
-                )
-        if not r.wheel.time and provider and e.time:
-            delta = self.lookup("clock", (e.movement, f.runway, f.month))
-            if delta is not None:
-                r.wheel = model_time(
-                    e.time + timedelta(seconds=round(delta)), "provider_calibrated", r.wheel
-                )
-            else:
-                r.wheel = EventEstimate(
-                    e.time, "provider_only", "reported", "low", None, None, r.wheel.reasons
-                )
-        if not r.wheel.time:
-            return
-        if (
-            not r.edge.time
-            and run is not None
-            and not set(r.edge.reasons).intersection({"multiple_crossings", "disagreeing_bounds"})
-        ):
-            r.edge = r.limits.estimate(r.wheel.time, ar, run, r.edge)
-        if (
-            not r.block.time
-            and e.stand
-            and r.edge.time
-            and not set(r.block.reasons).intersection({"position_jump", "time_inconsistent"})
-        ):
-            taxi = self.lookup("taxi", (e.movement, f.runway, e.stand))
-            if taxi is not None:
-                candidate = r.wheel.time + timedelta(seconds=s * round(taxi))
-                if (candidate - r.edge.time).total_seconds() * s >= 70:
-                    r.block = model_time(candidate, "matched_taxi_median", r.block)
+
+def reconcile_turnaround(
+    arrival: Estimates, departure: Estimates, event_gap_min: float
+) -> str | None:
+    """Withdraw model blocks even on equality, then flag only strict inversions."""
+    left, right = arrival.block.time, departure.block.time
+    if left and right and left >= right:
+        for result in (arrival, departure):
+            if result.block.source == "model_estimated":
+                result.block = missing("turnaround_model_conflict")
+        left, right = arrival.block.time, departure.block.time
+        if left and right and left > right:
+            return "turnaround_inversion"
+    return "short_pair" if event_gap_min < 25 else None
 
 
 def classify(
