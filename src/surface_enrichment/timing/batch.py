@@ -13,7 +13,6 @@ from flight.timing.reader import time_flights, time_tracks
 from flight.timing.resolution import (
     Estimates,
     Priors,
-    classify,
     edge_limits,
     reconcile_turnaround,
 )
@@ -26,7 +25,14 @@ from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
 from surface_enrichment.shared.ground import ground_points
 from surface_enrichment.turnaround.adapter import StandChanges
 
-from .prediction import ShortTimes, Training, overlapping_blocks, roll_evidence, terminal
+from .prediction import (
+    ShortTimes,
+    Training,
+    classify,
+    overlapping_blocks,
+    roll_evidence,
+    terminal_observation,
+)
 
 PEK_WIDTHS = {"01": 30, "19": 30, "18L": 30, "36R": 30, "18R": 25, "36L": 25}
 
@@ -64,7 +70,7 @@ def extract(
         projected,
         e.movement == "arrival",
     )
-    block, proxy = terminal(e, ground, anchors, short)
+    block, proxy, endpoint = terminal_observation(e, ground, anchors, short)
     if offset is not None and block.time and e.time:
         delta = (block.time - e.time).total_seconds()
         sign = 1 if e.movement == "arrival" else -1
@@ -81,6 +87,9 @@ def extract(
     result = Estimates(
         blank, blank, blank, proxy, deleted, geo_method=method, runway_offset_s=offset
     )
+    if endpoint:
+        result.nearest_stand_m = endpoint.nearest
+        result.assigned_stand_m = endpoint.assigned
     resolve_phase(Phase.OBSERVE, Context(f, result, observations=obs), trace)
     if training:
         training.collect(

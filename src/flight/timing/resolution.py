@@ -96,6 +96,8 @@ class Estimates:
     limits: Limits = Limits()
     geo_method: str = "no_evidence"
     runway_offset_s: int | None = None
+    nearest_stand_m: float | None = None
+    assigned_stand_m: float | None = None
 
 
 def backcast_wheel(r: Estimates, occupancy_s: float, *, arrival: bool) -> EventEstimate:
@@ -113,7 +115,8 @@ def calibrate_edge(edge: EventEstimate, offset_s: float, *, arrival: bool) -> Ev
     """Apply an offset from the runway side, retaining the observed bracket."""
     if edge.time is None or edge.lower is None or edge.upper is None:
         return edge
-    delta = timedelta(seconds=offset_s)
+    # final_cal.py:61 rounds the offset before applying the operation sign.
+    delta = timedelta(seconds=round(offset_s))
     time = edge.lower + delta if arrival else edge.upper - delta
     if not edge.lower <= time <= edge.upper:
         return edge
@@ -209,7 +212,7 @@ def reconcile_turnaround(
 
 
 def classify(
-    f: TimeFlight, r: Estimates, peer: int | None = None, pair_issue: str | None = None
+    f: TimeFlight, r: Estimates, peer: int | None, pair_issue: str | None, *, preferred: bool
 ) -> TimingRow:
     e = f.event
     t = assemble_times(movement=e.movement, wheel=r.wheel, edge=r.edge, block=r.block)
@@ -218,6 +221,8 @@ def classify(
         if reason in r.edge.reasons:
             flags.append(reason)
     ar = e.movement == "arrival"
+    if f.stand_conflict:
+        flags.append("stand_review")
     if r.shared:
         flags.append("shared_track")
     if f.runway_conflict or not f.runway:
@@ -243,18 +248,7 @@ def classify(
         tier = "missing_duration"
     elif flags:
         tier = "block_check"
-    elif (
-        r.wheel.confidence == "medium"
-        and r.edge.source == "track_observed"
-        and r.edge.method == "crossing"
-        and r.edge.lower
-        and r.edge.upper
-        and (r.edge.upper - r.edge.lower).total_seconds() <= 20
-        and "support_roll" in r.edge.reasons
-        and r.block.method == "transition"
-        and e.stand
-        and not r.fast_deleted
-    ):
+    elif preferred:
         tier = "priority"
     else:
         tier = "estimated"

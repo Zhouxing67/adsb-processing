@@ -25,7 +25,6 @@ from flight.timing.resolution import (
     Limits,
     Priors,
     calibrate_edge,
-    classify,
     edge_limits,
     reconcile_turnaround,
 )
@@ -35,7 +34,7 @@ from flight.turnaround import Event
 from pek_legacy.timing.proxies import Cut
 from surface_enrichment.timing import batch
 from surface_enrichment.timing.batch import surface_batch
-from surface_enrichment.timing.prediction import ShortTimes, terminal
+from surface_enrichment.timing.prediction import ShortTimes, classify, terminal
 
 T = datetime(2024, 6, 1, 1, tzinfo=UTC)
 
@@ -105,7 +104,13 @@ def test_duration_is_constrained_by_observed_ground_points(ar, s):
 def test_priors_and_checks():
     f = TimeFlight(Event(1, "ABC", "arrival", T, "A"), "2024-06", "36", False)
     pool = Priors()
-    direct = Estimates(obs(0, "fit"), obs(60, "crossing"), obs(600, "transition"))
+    direct = Estimates(
+        obs(0, "fit"),
+        obs(60, "crossing"),
+        obs(600, "transition"),
+        nearest_stand_m=0,
+        assigned_stand_m=0,
+    )
     for _ in range(15):
         pool.learn(f, direct)
     assert classify(f, direct).tier == "priority"
@@ -220,6 +225,7 @@ def test_model_event_dependencies_and_clock_origin(movement, s):
         confidence="low",
         reasons=("support_roll", "edge_calibrated"),
     )
+    assert calibrate_edge(edge, 3.5, arrival=s == 1).time == at(s * 59)
     assert calibrate_edge(edge, 11, arrival=s == 1) == edge
 
 

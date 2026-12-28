@@ -120,6 +120,7 @@ class TimeFlight:
     route: str = ""
     scheduled: datetime | None = None
     stand_revision: dict[str, Any] | None = None
+    stand_conflict: bool = False
 
 
 type Bin = tuple[str, int, int]

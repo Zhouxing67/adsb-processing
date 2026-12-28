@@ -21,7 +21,8 @@ def time_flights(session: Session, airport: str) -> dict[int, TimeFlight]:
                coalesce(source_month,'unknown'),nullif(upper(trim(runway)),''),
                conflict_fields ? 'runway',updated_at,coalesce(number,''),coalesce(r_type,''),
                coalesce(CASE WHEN movement='arrival' THEN org_name ELSE dst_name END,''),
-               CASE WHEN movement='arrival' THEN sche_arr ELSE sche_dep END, od_review->'stand'
+               CASE WHEN movement='arrival' THEN sche_arr ELSE sche_dep END, od_review->'stand',
+               conflict_fields ? 'stand'
         FROM public.flights
         WHERE CASE WHEN movement='arrival' THEN dst_name ELSE org_name END=:airport
     """),
@@ -39,6 +40,7 @@ def time_flights(session: Session, airport: str) -> dict[int, TimeFlight]:
             route,
             scheduled,
             stand_revision,
+            stand_conflict,
         )
         for (
             pk,
@@ -55,6 +57,7 @@ def time_flights(session: Session, airport: str) -> dict[int, TimeFlight]:
             route,
             scheduled,
             stand_revision,
+            stand_conflict,
         ) in rows
     }
 

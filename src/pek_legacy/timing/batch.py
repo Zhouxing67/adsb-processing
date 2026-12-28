@@ -160,6 +160,7 @@ class Training:
                 flight_id=f.number,
                 aircraft_type=f.aircraft,
                 stand=e.stand or "",
+                stand_review=f.stand_conflict,
                 runway="" if f.runway_conflict else f.runway or "",
                 origin=f.route,
                 destination=f.route,
@@ -240,9 +241,11 @@ class Training:
         if self.cuts:
             z = pd.DataFrame(self.cuts, columns=pd.Index("ix gap t x y v qt qx qy".split()))
             self.cuts.clear()
-            eligible = d.eligible & d.bound.notna() & ~d.timing_issue.eq("stand_conflict")
+            # block_remaining.py:9-15 filters actual endpoints, never withheld cuts.
+            eligible = d.eligible & d.bound.notna() & ~d.stand_review
             z = z[
-                (z.gap.notna() & z.ix.map(base.fit)) | (z.gap.isna() & z.ix.map(eligible))
+                (z.gap.notna() & z.ix.map(base.fit))
+                | (z.gap.isna() & z.ix.map(eligible) & z.v.between(1, 70))
             ].reset_index(drop=True)
             if not z.empty:
                 z = remaining(d, base, fe, z)
