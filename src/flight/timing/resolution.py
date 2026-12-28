@@ -33,7 +33,8 @@ class Limits:
         if hi is not None and not (20 <= hi <= 280 if ar else 37 <= hi <= 360):
             hi = None
         if lo is not None and hi is not None and lo >= hi:
-            return replace(prior, reasons=(*prior.reasons, "disagreeing_bounds"))
+            prior = replace(prior, reasons=(*prior.reasons, "disagreeing_bounds"))
+            lo = hi = None
         run = round(seconds)
         if lo is not None:
             run = max(run, lo + 1)
@@ -93,6 +94,8 @@ class Estimates:
     fast_deleted: bool = False
     shared: bool = False
     limits: Limits = Limits()
+    geo_method: str = "no_evidence"
+    runway_offset_s: int | None = None
 
 
 def backcast_wheel(r: Estimates, occupancy_s: float, *, arrival: bool) -> EventEstimate:
@@ -211,6 +214,9 @@ def classify(
     e = f.event
     t = assemble_times(movement=e.movement, wheel=r.wheel, edge=r.edge, block=r.block)
     flags = list(t.reasons)
+    for reason in ("multiple_crossings", "disagreeing_bounds"):
+        if reason in r.edge.reasons:
+            flags.append(reason)
     ar = e.movement == "arrival"
     if r.shared:
         flags.append("shared_track")

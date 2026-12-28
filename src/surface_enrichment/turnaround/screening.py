@@ -8,12 +8,21 @@ from airport_surface import AirportGraph, graph_id
 from db import ConnectionProvider
 from db.connection import TransactionConnection
 from flight.observations import FlightObservationRepository
-from flight.turnaround import Event, Screening, Stop, TurnaroundConfig, screen_turnarounds
+from flight.timing.reader import time_tracks
+from flight.turnaround import (
+    BlockEvidence,
+    Event,
+    Screening,
+    Stop,
+    TurnaroundConfig,
+    screen_turnarounds,
+)
 from flight.turnaround.reader import EventRow, read_events, shared_tracks
 from flight.turnaround.shared import TrackRole, classify_tracks
 from flight.turnaround.stops import StopConfig
 from surface_enrichment.shared.geometry import stand_anchors
 
+from .adapter import observed_block, stand_rule
 from .evidence import terminal_cluster
 
 
@@ -28,6 +37,7 @@ class Preview:
     airport: str = ""
     config: TurnaroundConfig = TurnaroundConfig()
     stop_config: StopConfig | None = None
+    masked_blocks: dict[int, BlockEvidence] = field(default_factory=dict)
 
 
 def _event(row: EventRow, graph: AirportGraph, config: TurnaroundConfig) -> Event:
@@ -85,6 +95,7 @@ def preview_turnarounds(
     config: TurnaroundConfig = TurnaroundConfig(),
     *,
     stop_config: StopConfig | None = None,
+    mask_arrivals: bool = False,
 ) -> Preview:
     if not airport.strip():
         raise ValueError("airport name is required")
@@ -106,6 +117,19 @@ def preview_turnarounds(
             flight_ids[row.pk] = row.flight_id
             source_times[row.pk] = row.updated_at
         shared = classify_tracks(events, shared_tracks(session, airport, config), config)
+        anchors = stand_anchors(graph)
+        masked_blocks: dict[int, BlockEvidence] = {}
+        eligible = events.keys() - shared.keys()
+        for pk, fixes in time_tracks(session, airport, eligible):
+            event = events[pk]
+            if mask_arrivals and event.movement == "arrival" and event.stand:
+                masked_blocks[pk] = observed_block(
+                    replace(event, stand=None), fixes, graph, anchors
+                )
+            events[pk] = replace(event, block=observed_block(event, fixes, graph, anchors))
+        for pk in eligible:
+            if events[pk].block is None:
+                events[pk] = replace(events[pk], block=BlockEvidence(None, "missing", None, None))
         if stop_config is not None:
             _attach_clusters(
                 FlightObservationRepository(TransactionConnection(session)),
@@ -117,8 +141,17 @@ def preview_turnarounds(
     if not events:
         raise ValueError(f"No events for airport {airport!r}")
     screening = screen_turnarounds(
-        events.values(), stand_anchors(graph), shared=shared, config=config
+        events.values(), anchors, shared=shared, config=config, stand_rule=stand_rule
     )
     return Preview(
-        identity, events, flight_ids, shared, screening, source_times, airport, config, stop_config
+        identity,
+        events,
+        flight_ids,
+        shared,
+        screening,
+        source_times,
+        airport,
+        config,
+        stop_config,
+        masked_blocks,
     )

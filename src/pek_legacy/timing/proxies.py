@@ -9,7 +9,7 @@ from math import dist
 from statistics import median, quantiles
 
 from flight.timing.models import Bin, EventEstimate, GroundPoint, Proxy, missing
-from flight.turnaround import XY, Event
+from flight.turnaround import XY, BlockEvidence, Event
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,22 +90,8 @@ class ShortTimes:
         )
 
 
-def terminal(
-    e: Event, points: Sequence[GroundPoint], anchors: Mapping[str, XY], model: ShortTimes
-) -> tuple[EventEstimate, Proxy | None]:
-    """Input in time order, after altitude and duplicate filtering."""
-    if not e.time or not anchors:
-        return missing("no_hint_or_anchors"), None
-    ar = e.movement == "arrival"
-    s = 1 if ar else -1
-    limit = 5400 if ar else 7200
-    g = [
-        p for p in points if 0 < (p.time - e.time).total_seconds() * s < limit and 0 <= p.kmh <= 120
-    ]
-    if ar:
-        g.reverse()
-    if not g:
-        return missing("no_surface_track"), None
+def terminal_center(g: Sequence[GroundPoint]) -> tuple[list[GroundPoint], XY]:
+    """boundary.py:13-23, in runway-facing scan order."""
     a = g[0]
     cluster: list[GroundPoint] = []
     for p in g:
@@ -118,6 +104,49 @@ def terminal(
         cluster.append(p)
     group = cluster or [a]
     center = (median(p.xy[0] for p in group), median(p.xy[1] for p in group))
+    return cluster, center
+
+
+def terminal(
+    e: Event, points: Sequence[GroundPoint], anchors: Mapping[str, XY], model: ShortTimes
+) -> tuple[EventEstimate, Proxy | None]:
+    observed, proxy, _ = _terminal(e, points, anchors, model)
+    return observed, proxy
+
+
+def block_evidence(
+    e: Event, points: Sequence[GroundPoint], anchors: Mapping[str, XY]
+) -> BlockEvidence:
+    """Pre-model evidence only. Never use a later inferred stand or paired estimate."""
+    observed, _, endpoint = _terminal(e, points, anchors, None)
+    if endpoint is None:
+        return BlockEvidence(None, "missing", None, None)
+    center, speed = endpoint
+    return BlockEvidence(observed.time, observed.method, center, speed)
+
+
+def _terminal(
+    e: Event,
+    points: Sequence[GroundPoint],
+    anchors: Mapping[str, XY],
+    model: ShortTimes | None,
+) -> tuple[EventEstimate, Proxy | None, tuple[XY, float] | None]:
+    if not e.time or not anchors:
+        return missing("no_hint_or_anchors"), None, None
+    ar = e.movement == "arrival"
+    s = 1 if ar else -1
+    limit = 5400 if ar else 7200
+    g = [
+        p for p in points if 0 < (p.time - e.time).total_seconds() * s < limit and 0 <= p.kmh <= 120
+    ]
+    if ar:
+        g.reverse()
+    if not g:
+        return missing("no_surface_track"), None, None
+    a = g[0]
+    cluster, center = terminal_center(g)
+    endpoint = (center, a.kmh)
+    group = cluster or [a]
     span = abs((a.time - group[-1].time).total_seconds())
     zero = next((p for p in reversed(cluster) if p.kmh <= 0.1), None)
     slow = next((p for p in reversed(cluster) if p.kmh <= 3.705), None)
@@ -128,15 +157,15 @@ def terminal(
 
     move = next((p for p in g if dt(p) > 0 and (p.kmh > 3.705 or dist(p.xy, center) > 20)), None)
     if move and dist(move.xy, boundary.xy) > max(60, dt(move) * 22):
-        return missing("position_jump"), None
+        return missing("position_jump"), None, endpoint
     if not any(0 < dt(p) <= 480 and p.kmh >= 7.4 and dist(p.xy, center) >= 80 for p in g):
-        return missing("short_or_disconnected"), None
+        return missing("short_or_disconnected"), None, endpoint
     stand = anchors.get(e.stand or "")
     assigned = dist(center, stand) if stand else None
     nearest = min(dist(center, x) for x in anchors.values())
     near = nearest <= 38 or (assigned is not None and assigned <= 48)
     result = None
-    if assigned is None or assigned <= 65:
+    if (assigned is None or assigned <= 65) and nearest <= 70:
         if zero and move and 1 <= dt(move) <= 90:
             full = len(cluster) >= 2 and span >= 5 and (near or span >= 10)
             if full or near:
@@ -154,15 +183,33 @@ def terminal(
             )
     if result and result.time:
         if not 90 <= (result.time - e.time).total_seconds() * s <= limit:
-            return missing("time_inconsistent"), None
-        if stand and assigned is not None and assigned <= 22 and result.lower:
+            return missing("time_inconsistent"), None, endpoint
+        if model and stand and assigned is not None and assigned <= 22 and result.lower:
             model.learn(e, stand, g, result.time)
-        return result, None
+        return result, None, endpoint
     if stand and 1 <= a.kmh <= 32:
         d = dist(a.xy, stand)
         other = next((p for p in g if dist(p.xy, center) > 40), g[-1])
         if d <= (140 if ar else 150) and dist(other.xy, stand) > d + 8:
-            return missing("pending_proxy"), Proxy(
-                bucket(e.movement, d, a.kmh), a.time, (a.time - e.time).total_seconds() * s
+            return (
+                missing("pending_proxy"),
+                Proxy(bucket(e.movement, d, a.kmh), a.time, (a.time - e.time).total_seconds() * s),
+                endpoint,
             )
-    return missing("insufficient_stop_evidence"), None
+    return missing("insufficient_stop_evidence"), None, endpoint
+
+
+def overlapping_blocks(
+    arrival: datetime | None,
+    departure: datetime | None,
+    arrival_event: datetime | None,
+    departure_event: datetime | None,
+) -> tuple[bool, bool]:
+    """proxies.py:49-55. Evaluate both sides against the same original timestamps."""
+    cross = arrival is not None and departure is not None and arrival >= departure
+    return (
+        cross
+        or (arrival is not None and departure_event is not None and arrival >= departure_event),
+        cross
+        or (departure is not None and arrival_event is not None and departure <= arrival_event),
+    )

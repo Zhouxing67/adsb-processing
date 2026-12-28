@@ -5,6 +5,7 @@ from math import isfinite
 
 from flight.timing.models import (
     BlockPrediction,
+    EventEstimate,
     GroundPoint,
     OccupancyQuantiles,
     RunwayTimePoint,
@@ -14,8 +15,10 @@ from flight.timing.models import (
 from flight.timing.resolution import Estimates
 from flight.turnaround import XY
 from pek_legacy.timing import ShortTimes, terminal
+from pek_legacy.timing.proxies import overlapping_blocks
+from pek_legacy.timing.roll import roll_evidence as roll_evidence
 
-__all__ = ["ShortTimes", "Training", "terminal"]
+__all__ = ["ShortTimes", "Training", "overlapping_blocks", "terminal"]
 
 
 def _finite(value: float | None) -> float | None:
@@ -48,14 +51,21 @@ class Training:
             runway = (runway_length, half_width)
         self._backend.collect(flight, estimates, ground, track, height, runway=runway)
 
+    def review_blocks(
+        self, results: Mapping[int, Estimates], peers: Mapping[int, int]
+    ) -> dict[int, EventEstimate]:
+        return self._backend.review_blocks(results, peers)
+
     def calibrate_edges(self) -> dict[int, float]:
         return {
             pk: offset for pk, offset in self._backend.calibrate_edges().items() if isfinite(offset)
         }
 
-    def predict_batch(self, results: Mapping[int, Estimates]) -> dict[int, TimingPrediction]:
+    def predict_batch(
+        self, results: Mapping[int, Estimates], *, peers: Mapping[int, int] | None = None
+    ) -> dict[int, TimingPrediction]:
         predictions = {}
-        for row in self._backend.predict_batch(results):
+        for row in self._backend.predict_batch(results, peers or {}):
             quantiles = None
             if isfinite(row.p10) and isfinite(row.p50) and isfinite(row.p90):
                 quantiles = OccupancyQuantiles(row.p10, row.p50, row.p90)
@@ -68,5 +78,6 @@ class Training:
                 occupancy_quantiles=quantiles,
                 provider_correction_s=_finite(row.correction),
                 block=block,
+                block_withdrawn=row.withdrawn,
             )
         return predictions

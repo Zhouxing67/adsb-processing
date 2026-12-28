@@ -81,11 +81,12 @@ def test_phase_protects_observations_and_retains_blocking_reasons():
     trace = []
     resolve_phase(Phase.MODEL, ctx, trace)
     resolve_phase(Phase.PRIOR, ctx, trace)
-    assert r.wheel == wheel and r.block == block
-    assert r.edge.reasons == ("no_fit", "disagreeing_bounds")
+    assert r.wheel == wheel and r.block.time == T + timedelta(seconds=600)
+    assert "position_jump" in r.block.reasons
+    assert r.edge.time == T + timedelta(seconds=60)
+    assert "disagreeing_bounds" in r.edge.reasons
     assert all(t.reason == "already_resolved" for t in trace if t.event == "wheel")
-    assert [t.reason for t in trace if t.event == "block"] == ["position_jump"] * 2
-    assert [t.reason for t in trace if t.event == "edge"] == ["disagreeing_bounds"] * 2
+    assert [t.rule for t in trace if t.outcome == "accept"] == ["runway_quantile", "taxi_model"]
 
 
 def test_trace_refinement_and_final_withdrawal():
@@ -122,9 +123,12 @@ def test_cli_trace_requires_explicit_selection(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_cli_trace_is_opt_in_and_json_serializable(monkeypatch, capsys, enabled):
+@pytest.mark.parametrize(
+    "extra,provider", [([], True), (["--no-provider"], False), (["--provider"], True)]
+)
+def test_cli_trace_is_opt_in_and_json_serializable(monkeypatch, capsys, enabled, extra, provider):
     args = ["build_surface_times.py", "--flight-pk", "57"]
-    monkeypatch.setattr(sys, "argv", args + (["--trace"] if enabled else []))
+    monkeypatch.setattr(sys, "argv", args + extra + (["--trace"] if enabled else []))
     settings = SimpleNamespace(database=SimpleNamespace(dsn="unused"), graph_path="unused")
     monkeypatch.setattr(cli, "load_settings", lambda: settings)
     monkeypatch.setattr(cli, "PostgresConnection", MagicMock())
@@ -132,6 +136,7 @@ def test_cli_trace_is_opt_in_and_json_serializable(monkeypatch, capsys, enabled)
 
     def preview(*args, traces, keys, write, **kwargs):
         assert keys == {57} and not write
+        assert kwargs["provider"] is provider
         if enabled:
             assert traces == {57: []}
             r = Estimates(EMPTY, observed(60), EMPTY)

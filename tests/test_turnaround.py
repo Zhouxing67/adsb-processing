@@ -17,6 +17,7 @@ from flight.recovery.rehearsal import rehearse_stand
 from flight.turnaround import Event, Stop, TurnaroundConfig, mask_arrival_stand, screen_turnarounds
 from flight.turnaround.stops import StopCluster, StopConfig
 from flight.turnaround.store import reviewable_stands, stand_reviews
+from surface_enrichment.turnaround.adapter import stand_rule
 from surface_enrichment.turnaround.batch import save_screening
 from surface_enrichment.turnaround.evidence import cluster_support, terminal_cluster
 from surface_enrichment.turnaround.preview import (
@@ -33,7 +34,7 @@ DEP = Event(2, "B-123", "departure", START + timedelta(hours=1), "A")
 
 
 def screen(*events):
-    return screen_turnarounds(events, ANCHORS, shared={})
+    return screen_turnarounds(events, ANCHORS, shared={}, stand_rule=stand_rule)
 
 
 def test_cross_month_candidate_does_not_certify_itself():
@@ -80,7 +81,7 @@ def test_review_in_either_direction_blocks_proposal():
         (pair,) = screen(*events).pairs
         assert pair.reason == "review_or_conflict"
         assert pair.stand_candidate is None
-    assert screen(ARR, replace(DEP, stand="unknown")).pairs[0].reason == "no_unique_anchor"
+    assert screen(ARR, replace(DEP, stand="unknown")).pairs[0].stand_candidate == "unknown"
 
 
 def test_overnight_tow_requires_independent_endpoints():
@@ -90,9 +91,8 @@ def test_overnight_tow_requires_independent_endpoints():
     assert screen(arrival, departure).pairs[0].tow_status == "suspected_tow"
     assert screen(arrival, DEP).pairs[0].tow_status == "mismatch_unconfirmed"
     assert screen(replace(ARR, stand="A"), DEP).pairs[0].tow_status == "same_stand"
-    masked = mask_arrival_stand(arrival, DEP, ANCHORS, TurnaroundConfig())
-    assert masked.reason == "endpoint_conflict"
-    assert masked.stand_candidate is None
+    masked = mask_arrival_stand(arrival, DEP, ANCHORS, TurnaroundConfig(), stand_rule=stand_rule)
+    assert masked.stand_candidate == "A"  # A low-speed fix alone cannot veto a candidate.
 
 
 @pytest.mark.parametrize("actual,expected", [("A", "od_bounded"), ("B", "different_stand")])

@@ -127,7 +127,8 @@ def test_fit_on_other_days_and_preserve_observations():
     assert reverse.wheel.method == "edge_backcast"
     assert reverse.wheel.time == reverse.edge.time - timedelta(seconds=60)
     assert reverse.wheel.reasons == ("no_fit",)
-    assert results[5000 - 196].block == missing("position_jump")
+    assert results[5000 - 196].block.method == "duration_model"
+    assert "position_jump" in results[5000 - 196].block.reasons
     assert results[5000 - 197].block == missing("time_inconsistent")
     last = results[5000 - 199]
     assert last.block.method == "duration_model"

@@ -27,8 +27,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--provider",
-        action="store_true",
-        help="Allow actual_arr/actual_dep as wheel fallback after confirming their semantics",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Use reported arrival/departure as the PEK wheel fallback (default: enabled)",
     )
     parser.add_argument(
         "--trace", action="store_true", help="Include decisions for each explicit --flight-pk"

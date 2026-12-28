@@ -1,5 +1,15 @@
 # Project Agent Rules
 
+## PEK Business Logic Fidelity
+
+These rules apply to all work that ports, adapts, refactors or optimizes PEK behavior, including upstream data selection and downstream use of algorithm results.
+
+- **Use the original PEK execution path as the business baseline.** Trace the relevant entry point, callers, preprocessing and final decision in `src/PEK_202407_12_portable/`. Cite the original file and function or line range for each rule changed. Existing project code, tests, roadmaps and audit findings do not authorize deviations. If original workflows differ, identify the applicable workflow and keep their rules separate.
+- **Prefer direct ports with thin adapters.** Preserve the original decision code and private feature engineering in `src/pek_legacy/<domain>/`. Isolate file I/O, global state and environment dependencies. Keep project data access, geometry conversion, orchestration and persistence outside the port. If a direct port is infeasible, document why and verify equivalent behavior. Follow the isolation rules below. The portable archive is a read-only reference and must never become a runtime or test dependency.
+- **Preserve decision semantics end to end.** Keep inputs, units, missing-value handling, comparison operators, thresholds, weights, candidate pools, grouping, ordering, tie-breaking, fallback order and confidence grades faithful to PEK. Keep sample tiers, diagnostic flags, admission, rejection and publication decisions distinct. Never turn a quality flag into a veto or add a filter in SQL, adapters or callers that changes the eligible population without explicit user approval.
+- **Require explicit user approval for business deviations.** This includes stricter safeguards, relaxed criteria and fixes for suspected PEK defects. Record the original source and behavior, proposed change, reason, expected impact and user decision in the relevant domain documentation. If the source is ambiguous or unavailable, flag the unresolved decision and continue independent work. Do not invent a default or silently adopt an existing project deviation.
+- **Verify against PEK behavior on equivalent inputs.** Use focused regression cases with expected results derived from the original implementation or frozen evidence. Check individual decisions, rejection reasons and boundary cases where applicable. Aggregate counts alone cannot establish equivalence. Distinguish differences in input data or graph geometry from algorithm changes. Report any unverified behavior.
+
 ## Running Tests (Windows / Sandbox)
 
 - Do **not** run `uv run pytest` inside the sandbox. `uv run` may attempt network checks, environment syncing, or external cache access that can stall in a restricted sandbox.
@@ -29,7 +39,7 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
   - Production builds and writeback must not import diagnostics or rehearsals. Share geometry and elevation via `surface_enrichment.shared`, turnaround screening via `turnaround.screening` and runway checks via `recovery.evidence`.
 - **PEK algorithm isolation (`pek_legacy`)**:
   - Put directly ported implementations and their private feature engineering under `src/pek_legacy/<domain>/`. Keep project-owned contracts and independently implemented domain rules in L1. Never import the portable archive.
-  - L1 must not import `pek_legacy`. Only the designated `surface_enrichment` adapters may call it (`timing/prediction.py` and `inference/adapter.py`). Register new adapters in `tests/test_architecture.py`. Scripts call project entry points.
+  - L1 must not import `pek_legacy`. Only the designated `surface_enrichment` adapters may call it (`timing/prediction.py`, `turnaround/adapter.py` and `inference/adapter.py`). Register new adapters in `tests/test_architecture.py`. Scripts call project entry points.
   - Keep database access, transaction handling and persistence in project code. The algorithm package takes in-memory values only. Keep pandas frames and model imports internal. Preserve behavior with regression tests when replacing an implementation.
 - **L2 Application / Workbench (`airport_workbench`)**:
   - Organize by domain subpackages (`shared/`, `graph/`, `routes/`, `flights/`) with top-level thin wiring (`app.py`, `server.py`, `frontend.py`, `__init__.py`).

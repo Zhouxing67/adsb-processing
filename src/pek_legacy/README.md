@@ -4,17 +4,24 @@
 
 ## 六时刻
 
-[批处理](../surface_enrichment/timing/batch.py)负责读取航班、投影、时刻决策和保存。[适配入口](../surface_enrichment/timing/prediction.py)接收项目的 [TimeFlight、GroundPoint、Proxy](../flight/timing/models.py) 和 [Estimates](../flight/timing/resolution.py)。模型以 `flight_pk` 关联，`apply` 会原地更新传入的时刻估计。批次间不复用训练状态。
+[批处理](../surface_enrichment/timing/batch.py)负责读取航班、投影、时刻决策和保存。[适配入口](../surface_enrichment/timing/prediction.py)接收项目的 [TimeFlight、GroundPoint、Proxy](../flight/timing/models.py) 和 [Estimates](../flight/timing/resolution.py)。模型以 `flight_pk` 关联，`predict_batch` 与 `review_blocks` 返回候选，由项目侧应用。批次间不复用训练状态。
 
 | 模块 | 职责 |
 |---|---|
 | timing/proxies.py | 端点停稳判断、分桶与短时外推 |
 | timing/batch.py | 构造临时特征、组织训练、合并预测 |
+| timing/roll.py | 按有向跑道轴线提取滑跑段起止证据 |
 | timing/edge.py | 校准跑道边界时刻 |
 | timing/models.py | 时长、剩余滑行与跑道占用模型 |
 | timing/validation.py | 预测筛选和单点修正 |
+| timing/merge.py | 基础时长、端点下界与过站冲突回退 |
+| turnaround.py | 单侧缺机位的过站间隔及可靠停点否决，见[适配器](../surface_enrichment/turnaround/adapter.py) |
 
 保留算法内部的数据列名和特征计算。数据库访问、原始文件读取、工作台依赖及对外暴露 DataFrame 均不进入此包。默认流程只使用轻量的停稳和外推算法。
+
+## 机位变更
+
+[stand_change.py](stand_change.py) 移植 PEK 地面端点、V3 入选和 V4 置信度。仅[过站适配器](../surface_enrichment/turnaround/adapter.py)接收本地机位和轨迹，六时刻批处理在轮挡复核后调用。[O2 记录](../../docs/surface-enrichment/phase-c1.md#o2-机位变更与置信度)列出输入与历史个案差异。
 
 ## 路径推断
 

@@ -190,7 +190,7 @@ class Calibration:
             for fold in range(4):
                 tr = d.op.eq(op) & d.fold.ne(fold) & d.truth.notna()
                 use = d.op.eq(op) & d.fold.eq(fold) & d.truth.isna()
-                if tr.sum() < 90 or not use.any():
+                if not tr.any() or not use.any():
                     continue
                 reg = lgb.LGBMRegressor(
                     objective="regression_l1",

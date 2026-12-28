@@ -8,6 +8,8 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
+from flight.turnaround.refresh import refresh_turnarounds
+
 from .models import EventEstimate
 from .models import TimingRow as TimingRow
 
@@ -36,6 +38,8 @@ def values(row: TimingRow, airport: str, graph: str) -> dict[str, Any]:
         stand=event.stand,
         runway=row.flight.runway,
     )
+    if row.stand_change is not None:
+        evidence["stand_change"] = row.stand_change
     data: dict[str, Any] = dict(
         pk=event.pk,
         airport=airport,
@@ -122,19 +126,4 @@ def save_times(
         session.execute(_INSERT, data)
     if seen != keys:
         raise ValueError("incomplete timing batch")
-    session.execute(
-        text("""
-        UPDATE public.flight_turnarounds t
-        SET dwell_min=CASE WHEN a.aibt<=d.aobt
-            AND (a.evidence_json->>'peer')::bigint=d.flight_pk
-            AND (d.evidence_json->>'peer')::bigint=a.flight_pk
-            AND a.graph_id=:graph AND d.graph_id=:graph
-            AND a.source_updated_at=fa.updated_at AND d.source_updated_at=fd.updated_at
-            THEN extract(epoch FROM d.aobt-a.aibt)/60 END
-        FROM public.flight_surface_timings a JOIN public.flights fa USING(flight_pk),
-             public.flight_surface_timings d JOIN public.flights fd USING(flight_pk)
-        WHERE t.arrival_flight_pk=a.flight_pk AND t.departure_flight_pk=d.flight_pk
-          AND (a.flight_pk=ANY(:keys) OR d.flight_pk=ANY(:keys))
-    """),
-        {"keys": sorted(keys), "graph": graph},
-    )
+    refresh_turnarounds(session, airport, graph, keys)

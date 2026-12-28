@@ -99,7 +99,7 @@ def test_duration_is_constrained_by_observed_ground_points(ar, s):
     assert limits.estimate(T, ar, 90, prior).time == at(s * 74)
     assert limits.estimate(T, ar, 55, prior).method == "runway_median"
     conflict = Limits(at(s * 75), at(s * 45)).estimate(T, ar, 40, prior)
-    assert not conflict.time and "disagreeing_bounds" in conflict.reasons
+    assert conflict.time == at(s * 40) and "disagreeing_bounds" in conflict.reasons
 
 
 def test_priors_and_checks():
@@ -149,7 +149,10 @@ def test_prior_backcast_and_block_protection(movement, s, provider):
             None,
             ("no_fit",),
         )
-        assert r.block == block
+        if "position_jump" in block.reasons:
+            assert r.block.method == "matched_taxi_median"
+        else:
+            assert r.block == block
 
 
 @pytest.mark.parametrize("models", [False, True])
@@ -165,7 +168,8 @@ def test_batch_extrapolates_once_before_models(monkeypatch, models, provider):
     short.predict.return_value = extrapolated
     training = MagicMock()
 
-    def predict(results):
+    def predict(results, *, peers):
+        assert not peers
         assert results[1].block == extrapolated
         assert results[1].edge.time == at(58)
         assert "edge_calibrated" in results[1].edge.reasons
@@ -250,7 +254,7 @@ def test_model_rejection_allows_only_later_prior_and_keeps_zero_offsets():
         ),
     )
     assert r.wheel.method == "provider_only" and r.wheel.source == "reported"
-    assert r.edge == missing("multiple_crossings")
+    assert r.edge.time == at(60) and "multiple_crossings" in r.edge.reasons
 
 
 @pytest.mark.parametrize(

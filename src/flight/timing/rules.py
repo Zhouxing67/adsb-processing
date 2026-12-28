@@ -1,7 +1,7 @@
 """Ordered event decisions. Each phase reads only evidence available at that point."""
 
 from dataclasses import replace
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 
 from .models import EventEstimate, missing
 from .pipeline import Context, EventPipeline, Phase, Rejected, RuleTrace, estimate, fallback, refine
@@ -72,11 +72,16 @@ def sparse_wheel(c: Context) -> EventEstimate | None:
     return model_time(time, "sparse_fix_model", c.result.wheel)
 
 
-def model_backcast(c: Context) -> EventEstimate | None:
+def model_backcast(c: Context) -> EventEstimate | Rejected | None:
     assert c.prediction is not None
     seconds = c.prediction.occupancy_baseline_s
     if seconds is None or not c.result.edge.time:
         return None
+    if c.provider and c.flight.event.time:
+        corrected = model_provider(c).time
+        assert corrected is not None
+        if prefer_provider(c, corrected):
+            return Rejected("prefer_provider")
     return backcast_wheel(c.result, seconds, arrival=c.arrival)
 
 
@@ -99,11 +104,7 @@ def model_provider(c: Context) -> EventEstimate:
     )
 
 
-def edge_risk(c: Context) -> str | None:
-    if "multiple_crossings" in c.result.edge.reasons:
-        return "multiple_crossings"
-    if not c.runway:
-        return "no_valid_runway"
+def missing_wheel(c: Context) -> str | None:
     return None if c.result.wheel.time else "missing_wheel"
 
 
@@ -114,7 +115,12 @@ def runway_quantile(c: Context) -> EventEstimate | None:
 
 
 def block_risk(c: Context) -> str | None:
-    for reason in ("position_jump", "time_inconsistent"):
+    for reason in (
+        "time_inconsistent",
+        "turnaround_time_conflict",
+        "runway_time_conflict",
+        "turnaround_model_conflict",
+    ):
         if reason in c.result.block.reasons:
             return reason
     return None
@@ -124,19 +130,32 @@ def taxi_model(c: Context) -> EventEstimate | Rejected | None:
     assert c.prediction is not None and c.flight.event.time is not None
     block = c.prediction.block
     if block is None:
+        if c.prediction.block_withdrawn:
+            return missing("turnaround_model_conflict")
         return None
     limit = 5400 if block.method.startswith("taxi_remaining") and not c.arrival else 3600
-    if not 100 <= block.duration_s <= limit:
+    if (
+        block.method not in ("duration_model", "censored_by_track")
+        and not 100 <= block.duration_s <= limit
+    ):
         return Rejected("duration_out_of_range")
-    total = round(block.duration_s)
-    if block.end_elapsed_s is not None and block.end_elapsed_s > total:
-        return Rejected("before_track_end")
+    total = block.duration_s if block.method == "censored_by_track" else round(block.duration_s)
+    method = block.method
+    if (
+        block.end_elapsed_s is not None
+        and block.end_elapsed_s > total
+        and "position_jump" not in c.result.block.reasons
+    ):
+        if method != "duration_model":
+            return Rejected("before_track_end")
+        total = block.end_elapsed_s
+        method = "censored_by_track"
     sign = 1 if c.arrival else -1
     candidate = c.flight.event.time.astimezone(UTC) + timedelta(seconds=sign * total)
     for time in (c.result.wheel.time, c.result.edge.time):
         if time and (candidate - time).total_seconds() * sign <= 0:
             return Rejected("event_order")
-    return model_time(candidate, block.method, c.result.block)
+    return model_time(candidate, method, c.result.block)
 
 
 def occupancy(c: Context) -> float | None:
@@ -146,6 +165,15 @@ def occupancy(c: Context) -> float | None:
     return c.priors.lookup("occupancy", (c.flight.event.movement, c.runway, ""))
 
 
+def prefer_provider(c: Context, corrected: datetime) -> bool:
+    # resolve.py:46 uses the raw timestamp for minute alignment, corrected time for duration.
+    hint, edge = c.flight.event.time, c.result.edge.time
+    if not hint or not edge or hint.timestamp() % 60 == 0:
+        return False
+    gap = (edge - corrected).total_seconds() * (1 if c.arrival else -1)
+    return 23 <= gap <= 97 if c.arrival else 40 <= gap <= 215
+
+
 def historical_backcast(c: Context) -> EventEstimate | Rejected | None:
     edge = c.result.edge.time
     if edge is None:
@@ -153,10 +181,10 @@ def historical_backcast(c: Context) -> EventEstimate | Rejected | None:
     run = occupancy(c)
     if run is None:
         return None
-    hint = c.flight.event.time
-    if c.provider and hint and hint.timestamp() % 60 != 0:
-        gap = (edge - hint).total_seconds() * (1 if c.arrival else -1)
-        if 23 <= gap <= 97 if c.arrival else 40 <= gap <= 215:
+    if c.provider and c.flight.event.time:
+        corrected = historical_provider(c).time
+        assert corrected is not None
+        if prefer_provider(c, corrected):
             return Rejected("prefer_provider")
     return backcast_wheel(c.result, run, arrival=c.arrival)
 
@@ -175,8 +203,6 @@ def historical_provider(c: Context) -> EventEstimate:
 
 
 def runway_median(c: Context) -> EventEstimate | Rejected | None:
-    if "disagreeing_bounds" in c.result.edge.reasons:
-        return Rejected("disagreeing_bounds")
     run = occupancy(c)
     if run is None:
         return None
@@ -215,8 +241,8 @@ EDGE = EventPipeline(
     (
         estimate(geometric_crossing),
         refine(calibrated_crossing),
-        fallback(Phase.MODEL, runway_quantile, blocked_by=edge_risk),
-        fallback(Phase.PRIOR, runway_median, blocked_by=edge_risk),
+        fallback(Phase.MODEL, runway_quantile, blocked_by=missing_wheel),
+        fallback(Phase.PRIOR, runway_median, blocked_by=missing_wheel),
     ),
 )
 BLOCK = EventPipeline(

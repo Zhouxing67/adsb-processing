@@ -8,12 +8,14 @@ from typing import Any, NamedTuple
 
 import pandas as pd
 
-from flight.timing.models import GroundPoint, RunwayTimePoint, TimeFlight
+from flight.timing.models import EventEstimate, GroundPoint, RunwayTimePoint, TimeFlight
 from flight.timing.resolution import Estimates
 from flight.turnaround import XY
 
 from .edge import Calibration
+from .merge import baseline_blocks, merge_blocks
 from .models import duration, remaining, runway_duration, sparse
+from .proxies import terminal_center
 from .validation import select_remaining, single_fix
 
 CUTS = (25, 55, 85, 125, 170, 230, 310, 420, 560, 750, 1000, 1350, 1750, 2300, 2900, 3600, 4500)
@@ -38,6 +40,7 @@ class PredictionRow(NamedTuple):
     method: str
     total: float
     end_elapsed: float
+    withdrawn: bool
 
 
 class Training:
@@ -47,6 +50,8 @@ class Training:
         self.rows: list[dict[str, Any]] = []
         self.cuts: list[TrackCut] = []
         self.points: dict[int, list[Sample]] = {}
+        self.arrival_review: dict[int, tuple[datetime, datetime]] = {}
+        self.departure_review: dict[int, tuple[float, float]] = {}
 
     def collect(
         self,
@@ -75,8 +80,23 @@ class Training:
         ]
         if ar:
             g.reverse()
-        assigned = dist(g[0].xy, stand) if g and stand else nan
-        near = min((dist(g[0].xy, v) for v in self.anchors.values()), default=nan) if g else nan
+        cluster, center = terminal_center(g) if g else ([], None)
+        assigned = dist(center, stand) if center and stand else nan
+        near = min((dist(center, v) for v in self.anchors.values()), default=nan) if center else nan
+        if ar and "time_inconsistent" in r.block.reasons and center and assigned < 40:
+            if len(cluster) >= 2 and (cluster[0].time - cluster[-1].time).total_seconds() >= 5:
+                zero = next((p for p in reversed(cluster) if p.kmh <= 0.1), None)
+                if zero:
+                    move = next(
+                        (
+                            p
+                            for p in g
+                            if p.time < zero.time and (p.kmh > 3.705 or dist(p.xy, center) > 20)
+                        ),
+                        None,
+                    )
+                    if move and 1 <= (zero.time - move.time).total_seconds() <= 90:
+                        self.arrival_review[e.pk] = move.time, zero.time
         target = (stamp(r.block.time) - ev) * s
         fit = (
             r.block.method in ("transition", "stop_near_stand")
@@ -99,7 +119,8 @@ class Training:
                 if band in seen:
                     continue
                 q = next((v for v in g[j + 1 :] if dist(v.xy, p.xy) > 40), g[-1])
-                if not 0 < abs((q.time - p.time).total_seconds()) <= 180:
+                dt = abs((q.time - p.time).total_seconds())
+                if not 0 < dt <= 180 or (not fit and dt < 1):
                     continue
                 seen.add(band)
                 self.cuts.append(
@@ -149,8 +170,21 @@ class Training:
                 sy=stand[1] if stand else nan,
                 assigned_distance=assigned,
                 near_m=near,
-                has_transition=fit,
+                has_transition=r.block.method in ("transition", "stop_near_stand"),
                 month=f.month,
+                geo_method=r.geo_method,
+                runway_offset=r.runway_offset_s if r.runway_offset_s is not None else nan,
+                ground_n=len(g),
+                jump="position_jump" in r.block.reasons,
+                timing_issue=next(
+                    (
+                        x
+                        for x in r.block.reasons
+                        if x
+                        in {"time_inconsistent", "turnaround_time_conflict", "runway_time_conflict"}
+                    ),
+                    "",
+                ),
                 end_elapsed=(g[0].time.timestamp() - ev) * s if g else nan,
                 block_supported=stamp(r.block.time),
                 segment_class="slow_endpoint"
@@ -178,7 +212,9 @@ class Training:
     def calibrate_edges(self) -> dict[int, float]:
         return self._calibration.predict() if self.rows else {}
 
-    def predict_batch(self, results: Mapping[int, Estimates]) -> Iterator[PredictionRow]:
+    def predict_batch(
+        self, results: Mapping[int, Estimates], peers: Mapping[int, int]
+    ) -> Iterator[PredictionRow]:
         if not self.rows:
             return
         d: Any = pd.DataFrame(self.rows)
@@ -188,34 +224,46 @@ class Training:
             d[col] = pd.to_datetime(d[col])
         for ix, pk in enumerate(d.movement_id):
             b = results[pk].block
-            if b.method == "short_extrapolation":
+            if "turnaround_time_conflict" in b.reasons:
+                d.at[ix, "block_supported"] = nan
+                d.at[ix, "segment_class"] = "no_supported_time"
+                d.at[ix, "timing_issue"] = "turnaround_time_conflict"
+                d.at[ix, "has_transition"] = False
+            elif b.method == "short_extrapolation":
                 d.at[ix, "block_supported"] = stamp(b.time)
                 d.at[ix, "segment_class"] = b.method
         base, fe = duration(d)
         sparse(d, base, fe)
+        d["peer"] = d.movement_id.map(dict(peers))
+        baseline_blocks(d, base)
         extra = {}
         if self.cuts:
             z = pd.DataFrame(self.cuts, columns=pd.Index("ix gap t x y v qt qx qy".split()))
             self.cuts.clear()
-            z = z[z.gap.notna() | z.ix.map(d.block_supported).isna()].reset_index(drop=True)
+            eligible = d.eligible & d.bound.notna() & ~d.timing_issue.eq("stand_conflict")
+            z = z[
+                (z.gap.notna() & z.ix.map(base.fit)) | (z.gap.isna() & z.ix.map(eligible))
+            ].reset_index(drop=True)
             if not z.empty:
-                extra = select_remaining(remaining(d, base, fe, z))
+                z = remaining(d, base, fe, z)
+                z["corrected"] = z.ix.map(d.model_corrected)
+                extra = select_remaining(z)
+        merge_blocks(d, base, fe, extra)
         runway_duration(d)
+        d["merged_block"] = d.block_supported.fillna(
+            d.event_epoch + d.total.where(d.operation.eq("arrival"), -d.total)
+        )
         shifts = single_fix(d, self.points)
         self.points.clear()
-        base["schedule"] = fe.schedule_gap.notna()
-        base["peers"] = fe.dnum40.ge(3)
-        for row, pred in zip(d.itertuples(), base.itertuples(), strict=True):
-            ar = row.operation == "arrival"
-            if row.Index in extra:
-                method, total = extra[row.Index]
-            elif not ar and not pred.peers and pred.schedule:
-                method, total = "departure_schedule_sparse", pred.sparse
-            else:
-                method, total = (
-                    "duration_model" if ar or not pred.schedule else "departure_schedule_peers",
-                    pred.new if ar or pred.schedule else pred.base,
-                )
+        for row in d.itertuples():
+            if (
+                row.operation == "departure"
+                and row.timing_issue == "time_inconsistent"
+                and (pd.isna(row.assigned_distance) or row.assigned_distance > 100)
+                and row.near_m > 100
+                and row.review_duration - row.end_elapsed > 60
+            ):
+                self.departure_review[row.movement_id] = row.event_epoch, row.review_duration
             yield PredictionRow(
                 row.movement_id,
                 shifts.get(row.Index),
@@ -224,7 +272,53 @@ class Training:
                 row.p50,
                 row.p90,
                 row.correction,
-                method,
-                total,
-                row.end_elapsed,
+                row.method,
+                row.total,
+                row.bound,
+                row.withdrawn,
             )
+
+    def review_blocks(
+        self, results: Mapping[int, Estimates], peers: Mapping[int, int]
+    ) -> dict[int, EventEstimate]:
+        """resolve.py:72-82, after edge resolution, before paired chronology checks."""
+        recovered: dict[int, EventEstimate] = {}
+        for pk, (move, zero) in self.arrival_review.items():
+            r = results[pk]
+            if (
+                not r.block.time
+                and r.edge.time
+                and r.wheel.source in ("track_fit", "track_observed")
+                and 90 <= (zero - r.edge.time).total_seconds() <= 3600
+            ):
+                recovered[pk] = EventEstimate(
+                    zero,
+                    "rechecked_transition",
+                    "track_observed",
+                    "medium",
+                    move,
+                    zero,
+                    r.block.reasons,
+                )
+        for pk, (event, seconds) in self.departure_review.items():
+            peer = peers.get(pk)
+            r = results[pk]
+            if peer is None or peer not in results or r.block.time or not r.edge.time:
+                continue
+            other = recovered.get(peer, results[peer].block).time
+            aobt = datetime.fromtimestamp(event - seconds, UTC)
+            if (
+                other
+                and (aobt - other).total_seconds() > 300
+                and 180 <= (r.edge.time - aobt).total_seconds() <= 3600
+            ):
+                recovered[pk] = EventEstimate(
+                    aobt,
+                    "duration_after_review",
+                    "model_estimated",
+                    "low",
+                    None,
+                    None,
+                    r.block.reasons,
+                )
+        return recovered

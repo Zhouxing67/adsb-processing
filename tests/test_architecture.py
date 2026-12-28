@@ -101,6 +101,7 @@ def test_python_package_dependencies_are_acyclic_and_layered():
         if "pek_legacy" in imported and owner != "pek_legacy":
             if rel.as_posix() not in {
                 "surface_enrichment/timing/prediction.py",
+                "surface_enrichment/turnaround/adapter.py",
                 "surface_enrichment/inference/adapter.py",
             }:
                 violations.append(f"{rel} bypasses the PEK adapters")
@@ -154,7 +155,7 @@ def test_pipeline_and_legacy_import_boundaries():
                 "EventEstimate",
                 "RunwayTimePoint",
             },
-            "flight.turnaround": {"Event", "XY"},
+            "flight.turnaround": {"BlockEvidence", "Event", "XY"},
         },
     }
     for package, modules in allowed.items():

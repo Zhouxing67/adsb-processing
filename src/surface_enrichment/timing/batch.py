@@ -2,12 +2,12 @@
 
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from itertools import groupby
+from dataclasses import replace
 
 from airport_surface import AirportGraph, graph_id
 from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
-from flight.timing.models import GroundPoint, RawFix, TimeFlight, TimingRow, missing
+from flight.timing.models import RawFix, TimeFlight, TimingRow, missing
 from flight.timing.pipeline import Context, Observations, Phase, RuleTrace, trace_turnaround
 from flight.timing.reader import time_flights, time_tracks
 from flight.timing.resolution import (
@@ -23,8 +23,10 @@ from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
 from flight.turnaround.reader import shared_tracks
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
 from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
+from surface_enrichment.shared.ground import ground_points
+from surface_enrichment.turnaround.adapter import StandChanges
 
-from .prediction import ShortTimes, Training, terminal
+from .prediction import ShortTimes, Training, overlapping_blocks, roll_evidence, terminal
 
 PEK_WIDTHS = {"01": 30, "19": 30, "18L": 30, "36R": 30, "18R": 25, "36L": 25}
 
@@ -43,28 +45,31 @@ def extract(
     trace: list[RuleTrace] | None = None,
 ) -> Estimates:
     axis = axes.get(f.runway or "") if not f.runway_conflict else None
-    ground = []
+    ground = ground_points(fixes, graph)
     track = []
     deleted = False
-    for _, group in groupby(fixes, key=lambda p: p.timestamp):
-        same = list(group)
-        for p in same:
-            if p.deleted and not (include_fast and p.speed is not None and p.speed > 30):
-                continue
-            xy = graph.project.transform(p.longitude, p.latitude)
-            if axis:
-                track.append(axis.point(p, xy))
-                deleted |= p.deleted
-            if (
-                not p.deleted
-                and len(same) == 1
-                and p.speed is not None
-                and p.altitude is not None
-                and -30 <= p.altitude <= 65
-            ):
-                ground.append(GroundPoint(p.timestamp, xy, p.speed * 1.852))
+    projected = []
     e = f.event
+    for p in fixes:
+        if p.deleted and not (include_fast and p.speed is not None and p.speed > 30):
+            continue
+        xy = graph.project.transform(p.longitude, p.latitude)
+        if axis:
+            track.append(axis.point(p, xy))
+            deleted |= p.deleted
+        if e.time and p.altitude is not None:
+            projected.append(((p.timestamp - e.time).total_seconds(), *xy, p.altitude))
+    method, offset = roll_evidence(
+        {ref: (a.start, a.unit, a.length) for ref, a in axes.items()},
+        projected,
+        e.movement == "arrival",
+    )
     block, proxy = terminal(e, ground, anchors, short)
+    if offset is not None and block.time and e.time:
+        delta = (block.time - e.time).total_seconds()
+        sign = 1 if e.movement == "arrival" else -1
+        if (delta - offset) * sign <= 0:
+            block = missing("runway_time_conflict")
     obs = Observations(
         track,
         axis.length if axis else None,
@@ -73,7 +78,9 @@ def extract(
         block,
     )
     blank = missing("unresolved")
-    result = Estimates(blank, blank, blank, proxy, deleted)
+    result = Estimates(
+        blank, blank, blank, proxy, deleted, geo_method=method, runway_offset_s=offset
+    )
     resolve_phase(Phase.OBSERVE, Context(f, result, observations=obs), trace)
     if training:
         training.collect(
@@ -100,7 +107,7 @@ def surface_batch(
     half_widths: Mapping[str, float],
     keys: set[int] | None = None,
     write: bool = False,
-    provider: bool = False,
+    provider: bool = True,
     include_fast: bool = False,
     models: bool = False,
     traces: dict[int, list[RuleTrace]] | None = None,
@@ -138,6 +145,7 @@ def surface_batch(
         pairs = screen_turnarounds(
             (f.event for f in flights.values()), anchors, shared=dict.fromkeys(shared)
         ).pairs
+        changes = StandChanges(graph, flights, pairs, shared) if airport == "北京首都" else None
         samples = []
         for pk, fixes in time_tracks(session, airport, eligible, calibration=True):
             f = flights[pk]
@@ -157,6 +165,8 @@ def surface_batch(
         results: dict[int, Estimates] = {}
         for pk, fixes in time_tracks(session, airport, eligible):
             f = flights[pk]
+            if changes:
+                changes.observe(f, fixes)
             r = extract(
                 f,
                 fixes,
@@ -171,27 +181,89 @@ def surface_batch(
                 trace_by_pk.get(pk),
             )
             results[pk] = r
-            priors.learn(f, r)
+        # Include no-track flights in clock calibration and PEK model fallbacks.
+        for pk in sorted(eligible - results.keys()):
+            f = flights[pk]
+            results[pk] = extract(
+                f,
+                [],
+                graph,
+                anchors,
+                axes,
+                half_widths,
+                baseline,
+                short,
+                include_fast,
+                training,
+                trace_by_pk.get(pk),
+            )
         short.fit()
         counts["enabled_bins"] = len(short.enabled)
-        # Extrapolations support model features but must not enter direct-sample priors.
         for pk, r in results.items():
             if r.proxy is not None or pk in trace_by_pk:
                 resolve_phase(
                     Phase.EXTRAPOLATE, Context(flights[pk], r, short=short), trace_by_pk.get(pk)
                 )
+        peers: dict[int, int] = {}
+        for pair in pairs:
+            peers[pair.arrival_pk] = pair.departure_pk
+            peers[pair.departure_pk] = pair.arrival_pk
+            a, b = pair.arrival_pk, pair.departure_pk
+            conflicts = overlapping_blocks(
+                results[a].block.time,
+                results[b].block.time,
+                flights[a].event.time,
+                flights[b].event.time,
+            )
+            for pk, conflict in zip((a, b), conflicts, strict=True):
+                if conflict:
+                    before = results[pk].block.time
+                    results[pk].block = missing("turnaround_time_conflict")
+                    if pk in trace_by_pk:
+                        trace_by_pk[pk].append(
+                            RuleTrace(
+                                pk,
+                                Phase.EXTRAPOLATE,
+                                "block",
+                                "overlapping_blocks",
+                                "withdraw",
+                                "turnaround_time_conflict",
+                                before,
+                                None,
+                                "missing",
+                            )
+                        )
+        # Only direct transitions surviving the paired check may train taxi priors.
+        for pk, r in results.items():
+            priors.learn(flights[pk], r)
         if training:
             offsets = training.calibrate_edges()
             for pk, r in results.items():
                 if pk in offsets or pk in trace_by_pk:
                     ctx = Context(flights[pk], r, offset=offsets.get(pk))
                     resolve_phase(Phase.CALIBRATE, ctx, trace_by_pk.get(pk))
-            predictions = training.predict_batch(results)
+            predictions = training.predict_batch(results, peers=peers)
             for pk, r in results.items():
                 if pk in predictions or pk in trace_by_pk:
                     ctx = Context(flights[pk], r, provider, prediction=predictions.get(pk))
                     resolve_phase(Phase.MODEL, ctx, trace_by_pk.get(pk))
             del predictions, offsets
+            for pk, recovered in training.review_blocks(results, peers).items():
+                results[pk].block = recovered
+                if pk in trace_by_pk:
+                    trace_by_pk[pk].append(
+                        RuleTrace(
+                            pk,
+                            Phase.MODEL,
+                            "block",
+                            "review_blocks",
+                            "accept",
+                            "time_inconsistent",
+                            None,
+                            recovered.time,
+                            recovered.method,
+                        )
+                    )
         for pk, f in flights.items():
             if pk not in results:
                 blank = missing("shared_track" if pk in shared else "no_track")
@@ -214,11 +286,9 @@ def surface_batch(
             resolve_phase(
                 Phase.PRIOR, Context(f, results[pk], provider, priors=priors), trace_by_pk.get(pk)
             )
-        peers: dict[int, int] = {}
         issues: dict[int, str] = {}
         for pair in pairs:
             a, b = pair.arrival_pk, pair.departure_pk
-            peers[a], peers[b] = b, a
             left, right = results[a].block, results[b].block
             issue = reconcile_turnaround(results[a], results[b], pair.event_gap_min)
             if trace_by_pk:
@@ -241,6 +311,18 @@ def surface_batch(
             for pk in sorted(selected):
                 r = results[pk]
                 row = classify(flights[pk], r, peers.get(pk), issues.get(pk))
+                if changes and row.peer is not None and row.flight.event.movement == "arrival":
+                    change = changes.evaluate(
+                        row.flight.event,
+                        flights[row.peer].event,
+                        r.block.time,
+                        results[row.peer].block.time,
+                    )
+                    if change:
+                        row = replace(row, stand_change=change)
+                        counts["stand_change/" + (change["confidence"] or change["reason"])] += 1
+                        if change.get("alternate_stop"):
+                            counts["stand_change/alternate_stop"] += 1
                 counts["total"] += 1
                 counts["tier/" + row.tier] += 1
                 for name, ev in (("wheel", r.wheel), ("edge", r.edge), ("block", r.block)):

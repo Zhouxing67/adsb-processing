@@ -2,6 +2,7 @@
 
 from .pairing import (
     XY,
+    BlockEvidence,
     Event,
     Screening,
     Stop,
@@ -14,6 +15,7 @@ from .pairing import (
 
 __all__ = [
     "XY",
+    "BlockEvidence",
     "TowStatus",
     "TurnaroundConfig",
     "Stop",

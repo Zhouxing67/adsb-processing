@@ -35,7 +35,7 @@ class DirectedAxis:
         return RunwayTimePoint(fix.timestamp, x * u + y * v, y * u - x * v, fix.altitude, fix.speed)
 
 
-def stand_anchors(graph: AirportGraph) -> dict[str, XY]:
+def stand_anchors(graph: AirportGraph, *, geographic: bool = False) -> dict[str, XY]:
     """Use only stands with a single unambiguous dead end in the graph."""
     anchors: dict[str, XY] = {}
     for ref, edges in graph.stand_to_edges.items():
@@ -44,7 +44,7 @@ def stand_anchors(graph: AirportGraph) -> dict[str, XY]:
             continue
         pos = graph.graph.nodes[ends.pop()].get("pos")
         if pos is not None:
-            xy = graph.project.transform(*pos[:2])
+            xy = (pos[0], pos[1]) if geographic else graph.project.transform(*pos[:2])
             if all(map(isfinite, xy)):
                 anchors[ref] = xy
     return anchors

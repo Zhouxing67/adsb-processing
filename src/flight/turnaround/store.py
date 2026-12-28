@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from db import ConnectionProvider
 
 from .pairing import Turnaround
+from .refresh import refresh_turnarounds
 from .shared import TrackRole
 
 
@@ -115,6 +116,8 @@ def replace_screening(
             session.execute(_PAIR, [asdict(p) for p in group])
         if paired:
             raise ValueError("missing turnaround records")
+        if airport == "北京首都":
+            refresh_turnarounds(session, airport, graph_id, seen)
 
 
 @dataclass(frozen=True, slots=True)

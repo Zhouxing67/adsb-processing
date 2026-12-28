@@ -15,15 +15,25 @@ from .screening import Preview
 def _records(preview: Preview, graph: AirportGraph) -> Iterator[Enrichment]:
     anchors = stand_anchors(graph)
     candidates = {
-        p.candidate_for: p.stand_candidate
-        for p in preview.screening.pairs
-        if p.candidate_for is not None
+        p.candidate_for: p for p in preview.screening.pairs if p.candidate_for is not None
     }
     for pk, event in preview.events.items():
         track = preview.shared.get(pk)
-        stand = candidates.get(pk)
+        pair = candidates.get(pk)
+        stand = pair.stand_candidate if pair else None
         cluster = event.stop.cluster if event.stop else None
         evidence = {}
+        if pair:
+            evidence["interval_rule"] = pair.interval_rule
+            evidence["block_available"] = bool(event.block and event.block.time)
+        if event.block is not None:
+            block = event.block
+            evidence["pre_pair_block"] = {
+                "method": block.method,
+                "time": block.time.isoformat() if block.time else None,
+                "anchor": block.anchor,
+                "end_kmh": block.end_kmh,
+            }
         if track:
             evidence["overlap"] = asdict(track)
         if cluster:
@@ -39,6 +49,7 @@ def _records(preview: Preview, graph: AirportGraph) -> Iterator[Enrichment]:
         if stand:
             if track or event.protected or event.stand:
                 raise ValueError("invalid candidate target")
+            evidence["candidate_anchor_available"] = stand in anchors
             evidence["support"] = cluster_support(
                 cluster,
                 stand,

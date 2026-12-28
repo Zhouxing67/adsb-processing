@@ -51,6 +51,7 @@ def duration(d: Any) -> tuple[Any, Any]:
         & d.assigned_distance.fillna(0).lt(55)
         & d.near_m.le(50)
     )
+    # time_model.py:20-28 sorts the three quantiles before taking the median.
     new = features.copy()
     sch = pd.to_datetime(d.scheduled_arrival.where(ar, d.scheduled_departure), errors="coerce")
     new["schedule_gap"] = (utc8 - sch).dt.total_seconds().div(60).clip(-130, 180)
@@ -79,12 +80,17 @@ def duration(d: Any) -> tuple[Any, Any]:
         for fold in range(4):
             train = sel & fit & (day % 4 != fold)
             test = sel & (day % 4 == fold)
-            if train.sum() < 70 or not test.any():
+            if not train.any() or not test.any():
                 continue
-            for key, f in [("base", features), ("new", new)]:
+            for key, f, alpha in [
+                ("q10", features, 0.1),
+                ("base", features, 0.5),
+                ("q90", features, 0.9),
+                ("new", new, 0.5),
+            ]:
                 reg = lgb.LGBMRegressor(
                     objective="quantile",
-                    alpha=0.5,
+                    alpha=alpha,
                     n_estimators=95,
                     learning_rate=0.055,
                     num_leaves=20,
@@ -97,7 +103,9 @@ def duration(d: Any) -> tuple[Any, Any]:
                 )
                 reg.fit(f[train], target[train])
                 pred.loc[test, key] = reg.predict(f[test])
-    return pred.reindex(columns=["fit", "target", "fold", "base", "new"]), new
+    pred = pred.reindex(columns=["fit", "target", "fold", "base", "new", "q10", "q90"])
+    pred["median"] = pred[["q10", "base", "q90"]].median(axis=1, skipna=False)
+    return pred, new
 
 
 def sparse(d: Any, base: Any, f: Any) -> Any:
@@ -125,7 +133,7 @@ def sparse(d: Any, base: Any, f: Any) -> Any:
     for k in range(4):
         train = sel & base.fit & base.fold.ne(k)
         test = sel & base.fold.eq(k)
-        if train.sum() < 70 or not test.any():
+        if not train.any() or not test.any():
             continue
         for name, f0 in [("sparse", x), ("peer", f.join(x[[c for c in x.columns if c not in f]]))]:
             reg = lgb.LGBMRegressor(
@@ -200,7 +208,7 @@ def remaining(d: Any, base: Any, fe: Any, z: Any) -> Any:
                     & (z.gap.notna() | (z.dist.notna() if mode == "known" else z.dist.isna()))
                 )
                 # Validate one-sided estimates on complete dates excluded from each fit.
-                if tr.sum() < 100 or not te.any():
+                if not tr.any() or not te.any():
                     continue
                 reg = lgb.LGBMRegressor(
                     objective="regression_l1",
@@ -235,7 +243,7 @@ def remaining(d: Any, base: Any, fe: Any, z: Any) -> Any:
                         deterministic=True,
                         force_col_wise=True,
                     )
-                    if train.sum() < 70:
+                    if not train.any():
                         continue
                     old.fit(b[train], base.target[train])
                     test = sel & base.fit & base.fold.eq(k)
@@ -253,14 +261,13 @@ def runway_duration(d: Any) -> Any:
     actual = d.wheel_epoch
     ar = d.operation.eq("arrival")
     sg = np.where(ar, 1, -1)
-    correction = d.correction
-    train = d.quality.eq("medium")
+    train = d.quality.ne("raw") & d.physical_primary
     hour = ((ev + 28800) % 86400) / 3600
     d["op"] = d.operation
     # PEK final_model: apply a clock shift only if the held-out residuals improve.
     for _, group in d.groupby(["month", "op", ev % 60 == 0]):
         ix = group.index[train[group.index]]
-        if len(ix) < 15 or d.fold[ix].nunique() < 2:
+        if d.fold[ix].nunique() < 2:
             continue
         delta = d.delta_s[ix]
         held = delta.copy()
@@ -333,7 +340,7 @@ def runway_duration(d: Any) -> Any:
         for k in range(4):
             tr = a & mask & d.fold.ne(k)
             te = a & d.fold.eq(k)
-            if tr.sum() < 110 or not te.any():
+            if not tr.any() or not te.any():
                 continue
             d.loc[te, "baseline"] = (
                 d.loc[te, "runway"]

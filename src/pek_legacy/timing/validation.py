@@ -92,7 +92,7 @@ def single_fix(d: Any, t: dict) -> dict[int, float]:
         for k in range(4):
             te = group.fold == k
             tr = group.quality.eq("medium") & ~te & group.label.abs().le(90)
-            if tr.sum() < 90 or not te.any():
+            if not tr.any() or not te.any():
                 continue
             model = lgb.LGBMRegressor(
                 objective="regression_l1",
@@ -149,9 +149,15 @@ def single_fix(d: Any, t: dict) -> dict[int, float]:
         elapsed = (r.edge_cal_epoch - r.event_epoch - shift) * (1 if ar else -1)
         if pd.notna(elapsed) and not (18 <= elapsed <= 140 if ar else 32 <= elapsed <= 255):
             continue
-        if (r.block_supported - r.event_epoch - shift) * (1 if ar else -1) <= 120:
+        if (r.merged_block - r.event_epoch - shift) * (1 if ar else -1) <= 120:
             continue
-        if abs(shift) <= 175 or pd.notna(elapsed) or len(delta) > 1:
+        if (
+            abs(delta.median()) <= 175
+            or pd.notna(elapsed)
+            or len(delta) > 1
+            or r.geo_method
+            in ("delayed_centerline", "centerline_roll", "approach_extension", "climb_extension")
+        ):
             result[int(ix)] = shift
     return result
 
@@ -177,7 +183,7 @@ def select_remaining(z: Any) -> dict[int, tuple[str, float]]:
                     if mode == "known"
                     else np.digitize(tab.duration, [180, 420, 720, 1200])
                 )
-                tab["bounded"] = tab[old if tab is a else "base"].eq(0)
+                tab["bounded"] = tab[old].eq(0) if tab is a else tab.corrected
             cols = ["range", "speed", "bounded"]
             enabled = []
             for key, r in a.groupby(cols):

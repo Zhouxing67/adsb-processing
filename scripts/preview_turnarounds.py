@@ -13,6 +13,7 @@ from flight.turnaround import TurnaroundConfig, mask_arrival_stand
 from flight.turnaround.stops import StopConfig
 from path_map import Matcher
 from surface_enrichment.shared.geometry import stand_anchors
+from surface_enrichment.turnaround.adapter import stand_rule
 from surface_enrichment.turnaround.evidence import cluster_support
 from surface_enrichment.turnaround.preview import (
     preview_turnarounds,
@@ -51,6 +52,7 @@ def main() -> None:
                 graph,
                 args.airport,
                 config,
+                mask_arrivals=True,
                 stop_config=StopConfig(max_speed_kt=config.slow_kt) if args.clusters else None,
             )
             replay = (
@@ -99,8 +101,15 @@ def main() -> None:
             audit["tow_near_ends_" + str(sum(x.startswith("near_") for x in levels))] += 1
             if levels == ["near_transition", "near_transition"]:
                 audit["tow_both_transitions"] += 1
-        if arr.stand and dep.stand and pair.event_gap_min <= config.short_min:
-            result = mask_arrival_stand(arr, dep, anchors, config)
+        if arr.stand and dep.stand:
+            result = mask_arrival_stand(
+                arr,
+                dep,
+                anchors,
+                config,
+                stand_rule=stand_rule,
+                masked_block=preview.masked_blocks.get(arr.pk),
+            )
             masked[result.reason] += 1
             if args.clusters and result.reason == "target_supported" and result.stand_candidate:
                 level = support(arr.pk, result.stand_candidate)

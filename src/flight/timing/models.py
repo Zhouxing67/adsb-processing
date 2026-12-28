@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from flight.turnaround.pairing import XY, Event
 
@@ -87,6 +87,7 @@ class TimingPrediction:
     occupancy_quantiles: OccupancyQuantiles | None = None
     provider_correction_s: float | None = None
     block: BlockPrediction | None = None
+    block_withdrawn: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +119,7 @@ class TimeFlight:
     aircraft: str = ""
     route: str = ""
     scheduled: datetime | None = None
+    stand_revision: dict[str, Any] | None = None
 
 
 type Bin = tuple[str, int, int]
@@ -163,3 +165,4 @@ class TimingRow:
     reasons: tuple[str, ...]
     peer: int | None
     fast_deleted: bool
+    stand_change: dict[str, Any] | None = None
