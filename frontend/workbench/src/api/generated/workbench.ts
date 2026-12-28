@@ -1758,6 +1758,11 @@ export interface components {
             graph_id: string;
             physical: components["schemas"]["SurfacePath"] | null;
             relations: components["schemas"]["SurfaceRelations"] | null;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
             timing: components["schemas"]["SurfaceTiming"] | null;
         };
         /** GeoJsonFeature */
@@ -2181,6 +2186,11 @@ export interface components {
                     number
                 ][];
             };
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
             /** Stem */
             stem: [
                 number,
@@ -2587,6 +2597,11 @@ export interface components {
                     number
                 ][];
             };
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
         };
         /** StemItem */
         StemItem: {

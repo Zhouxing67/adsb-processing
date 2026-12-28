@@ -2644,6 +2644,11 @@
               }
             ]
           },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
           "timing": {
             "anyOf": [
               {
@@ -3841,6 +3846,11 @@
             },
             "title": "Links",
             "type": "object"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
           },
           "stem": {
             "items": {
@@ -5099,6 +5109,11 @@
             },
             "title": "Links",
             "type": "object"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
           }
         },
         "required": [

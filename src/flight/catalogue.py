@@ -378,14 +378,14 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
             sql_column("stem_id"),
         )
         quality = table(
-            "_flight_match_quality",
+            "flight_surface_routes",
             sql_column("graph_id"),
-            sql_column("route_id"),
+            sql_column("physical_route_id"),
             sql_column("flight_pk"),
             sql_column("admitted"),
         )
         # Resolve a small set of route IDs first so PostgreSQL can use
-        # idx_reference_admitted instead of merging every admitted sample.
+        # idx_surface_routes_admitted instead of merging every admitted sample.
         routes = select(func.array_agg(parts.c.route_id)).where(
             parts.c.graph_id == criteria.route_graph_id,
             parts.c.stem_id == criteria.stem_id,
@@ -393,7 +393,7 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
         samples = select(func.array_agg(quality.c.flight_pk)).where(
             quality.c.graph_id == criteria.route_graph_id,
             quality.c.admitted.is_(True),
-            quality.c.route_id == any_(cast(routes.scalar_subquery(), ARRAY(Text))),
+            quality.c.physical_route_id == any_(cast(routes.scalar_subquery(), ARRAY(Text))),
         )
         keys = cast(samples.scalar_subquery(), ARRAY(BigInteger))
         clauses.append(FlightRow.flight_pk == any_(keys))
@@ -411,14 +411,14 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
             )
         if criteria.reference_only:
             q = table(
-                "flight_match_quality",
+                "flight_surface_routes",
                 sql_column("graph_id"),
                 sql_column("flight_pk"),
-                sql_column("route_id"),
+                sql_column("physical_route_id"),
                 sql_column("admitted"),
             )
             eligible = select(q.c.flight_pk).where(
-                q.c.route_id == criteria.route_id, q.c.admitted.is_(True)
+                q.c.physical_route_id == criteria.route_id, q.c.admitted.is_(True)
             )
             if criteria.route_graph_id is not None:
                 eligible = eligible.where(q.c.graph_id == criteria.route_graph_id)

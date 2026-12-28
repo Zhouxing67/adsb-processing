@@ -10,6 +10,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 
 from db import ConnectionProvider
+from flight.surface_builds import mark_surface_stale
 
 from .pairing import Turnaround
 from .refresh import refresh_turnarounds
@@ -26,11 +27,25 @@ class Enrichment:
     evidence: dict[str, Any]
 
 
-_INSERT = text("""
-    INSERT INTO public.flight_enrichments
-        (flight_pk, airport, graph_id, source_updated_at, track_role, shared_with_flight_pk,
-         unpaired_reason, stand_candidate, stand_source, evidence_json)
-    VALUES (:pk, :airport, :graph, :updated, :role, :peer, :reason, :stand, :source, :evidence)
+_UPSERT_SCREENING = text("""
+    INSERT INTO public.flight_surface_profiles
+        (flight_pk, airport, movement, screening_graph_id, screening_updated_at,
+         track_role, shared_with_flight_pk, unpaired_reason,
+         stand_candidate, stand_source, screening_evidence, screening_computed_at)
+    VALUES (:pk, :airport, :movement, :graph, :updated,
+            :role, :peer, :reason, :stand, :source, :evidence, now())
+    ON CONFLICT (flight_pk) DO UPDATE SET
+        airport = EXCLUDED.airport,
+        movement = EXCLUDED.movement,
+        screening_graph_id = EXCLUDED.screening_graph_id,
+        screening_updated_at = EXCLUDED.screening_updated_at,
+        track_role = EXCLUDED.track_role,
+        shared_with_flight_pk = EXCLUDED.shared_with_flight_pk,
+        unpaired_reason = EXCLUDED.unpaired_reason,
+        stand_candidate = EXCLUDED.stand_candidate,
+        stand_source = EXCLUDED.stand_source,
+        screening_evidence = EXCLUDED.screening_evidence,
+        screening_computed_at = now()
 """).bindparams(bindparam("evidence", type_=JSONB))
 
 _PAIR = text("""
@@ -69,7 +84,11 @@ def replace_screening(
         if movements.keys() != source_times.keys():
             raise ValueError("incomplete screening")
         session.execute(
-            text("DELETE FROM public.flight_enrichments WHERE airport=:airport"),
+            text("""
+            DELETE FROM public.flight_turnarounds t
+            USING public.flight_surface_profiles p
+            WHERE t.arrival_flight_pk = p.flight_pk AND p.airport = :airport
+        """),
             {"airport": airport},
         )
         seen: set[int] = set()
@@ -89,6 +108,7 @@ def replace_screening(
                     dict(
                         pk=pk,
                         airport=airport,
+                        movement=movements[pk],
                         graph=graph_id,
                         updated=source_times[pk],
                         role=r.track.role if r.track else "single",
@@ -99,7 +119,7 @@ def replace_screening(
                         evidence=r.evidence,
                     )
                 )
-            session.execute(_INSERT, values)
+            session.execute(_UPSERT_SCREENING, values)
         if seen != movements.keys():
             raise ValueError("missing enrichment records")
         for group in batched(pairs, 1000):
@@ -118,6 +138,7 @@ def replace_screening(
             raise ValueError("missing turnaround records")
         if airport == "北京首都":
             refresh_turnarounds(session, airport, graph_id, seen)
+        mark_surface_stale(session, graph_id=graph_id, reason="screening_updated")
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,20 +161,20 @@ def stand_reviews(
     """Return arrival candidates for review only. Never authorize an OD update."""
     query = text("""
         SELECT a.flight_pk, d.flight_pk, ea.stand_candidate,
-               a.updated_at, d.updated_at, ea.computed_at, m.updated_at, a.flight_id
+               a.updated_at, d.updated_at, ea.screening_computed_at, m.updated_at, a.flight_id
         FROM public.flight_turnarounds t
-        JOIN public.flight_enrichments ea ON ea.flight_pk=t.arrival_flight_pk
-        JOIN public.flight_enrichments ed ON ed.flight_pk=t.departure_flight_pk
-        JOIN public.flights a ON a.flight_pk=ea.flight_pk AND a.updated_at=ea.source_updated_at
-        JOIN public.flights d ON d.flight_pk=ed.flight_pk AND d.updated_at=ed.source_updated_at
+        JOIN public.flight_surface_profiles ea ON ea.flight_pk=t.arrival_flight_pk
+        JOIN public.flight_surface_profiles ed ON ed.flight_pk=t.departure_flight_pk
+        JOIN public.flights a ON a.flight_pk=ea.flight_pk AND a.updated_at=ea.screening_updated_at
+        JOIN public.flights d ON d.flight_pk=ed.flight_pk AND d.updated_at=ed.screening_updated_at
         JOIN public.flight_match_results m ON m.movement=a.movement AND m.flight_id=a.flight_id
-            AND m.graph_id=ea.graph_id
-        WHERE ea.airport=:airport AND ed.airport=:airport AND ea.graph_id=:graph
-            AND ed.graph_id=:graph AND a.dst_name=:airport AND d.org_name=:airport
+            AND m.graph_id=ea.screening_graph_id
+        WHERE ea.airport=:airport AND ed.airport=:airport AND ea.screening_graph_id=:graph
+            AND ed.screening_graph_id=:graph AND a.dst_name=:airport AND d.org_name=:airport
             AND a.movement='arrival' AND d.movement='departure'
             AND ea.track_role='single' AND ed.track_role='single'
             AND t.reason='target_supported' AND ea.stand_source='paired_turnaround'
-            AND ea.evidence_json->>'support'='near_transition'
+            AND ea.screening_evidence->>'support'='near_transition'
             AND a.od_review IS NULL AND d.od_review IS NULL
             AND a.conflict_fields='{}'::jsonb AND d.conflict_fields='{}'::jsonb
             AND nullif(trim(a.stand),'') IS NULL AND upper(trim(d.stand))=ea.stand_candidate

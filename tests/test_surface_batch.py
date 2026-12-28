@@ -348,7 +348,7 @@ def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch
         with db.session() as session:
             return session.execute(
                 text("""SELECT flight_pk,aldt,atot,uses_paired_turnaround,
-                evidence_json FROM flight_surface_timings ORDER BY flight_pk""")
+                timing_evidence FROM flight_surface_profiles ORDER BY flight_pk""")
             ).all()
 
     with pytest.raises(ValueError, match="missing_edge"):
@@ -449,3 +449,29 @@ def test_final_paired_models_must_be_strictly_ordered(monkeypatch, seconds):
         with pytest.raises(ValueError, match="turnaround_order") as failure:
             run()
         assert str(failure.value).count("turnaround_order") == 2
+
+
+def test_only_empty_quarantined_tracks_are_exempt(monkeypatch):
+    flights = {
+        1: TimeFlight(Event(1, "AB", "arrival", T, "A"), "2024-06", "36", False),
+        2: TimeFlight(Event(2, "CD", "arrival", T, "A"), "2024-06", "36", False),
+    }
+    monkeypatch.setattr(batch, "time_flights", lambda *args: flights)
+    monkeypatch.setattr(batch, "shared_tracks", lambda *args: [(1, 2, 8)])
+    monkeypatch.setattr(batch, "time_tracks", lambda *args, **kw: [])
+
+    def run():
+        return surface_batch(
+            MagicMock(), AirportGraph(nx.MultiGraph(), Proj("EPSG:32650")), "test", half_widths={}
+        )
+
+    counts = run()
+    assert counts["total"] == counts["tier/shared_track"] == counts["isolated_shared"] == 2
+
+    def partial(phase, ctx, trace):
+        if ctx.flight.event.pk == 1:
+            ctx.result.wheel = obs(0, "fit")
+
+    monkeypatch.setattr(batch, "resolve_phase", partial)
+    with pytest.raises(ValueError, match="missing_edge"):
+        run()

@@ -20,9 +20,9 @@ def counts_for_routes(db: ConnectionProvider, graph: str, ids: list[str]) -> dic
             for r, n in s.execute(
                 text("""
             SELECT i.id, coalesce(d.reference_count,0)
-            FROM current_reference_graphs b CROSS JOIN unnest(cast(:ids as text[])) AS i(id)
-            LEFT JOIN route_decompositions d ON d.graph_id=:g AND d.route_id=i.id
-            WHERE b.graph_id=:g
+            FROM public.surface_builds b CROSS JOIN unnest(cast(:ids as text[])) AS i(id)
+            LEFT JOIN public.route_decompositions d ON d.graph_id=:g AND d.route_id=i.id
+            WHERE b.graph_id=:g AND b.reference_built_at IS NOT NULL
         """),
                 dict(g=graph, ids=ids),
             )
@@ -38,6 +38,7 @@ def path_parts(
 ) -> dict[str, Any]:
     result: dict[str, Any] = dict(
         graph_id=identity,
+        stale=False,
         stem_id=None,
         junction_node=None,
         junction=None,
@@ -53,18 +54,24 @@ def path_parts(
         s.connection(
             execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True}
         )
+        stale = s.scalar(
+            text("SELECT stale FROM public.surface_builds WHERE graph_id=:g"),
+            dict(g=identity),
+        )
+        result["stale"] = bool(stale)
         if flight:
             selected = s.execute(
                 text("""
-                SELECT stem_id,link_id FROM flight_route_inference_candidates
-                WHERE graph_id=:g AND movement=:m AND flight_id=:f
+                SELECT inferred_stem_id,inferred_link_id FROM public.flight_surface_routes
+                WHERE graph_id=:g AND movement=:m AND flight_id=:f AND is_released_candidate
             """),
                 dict(g=identity, m=flight[0], f=flight[1]),
             ).first()
         else:
             selected = s.execute(
                 text("""
-                SELECT stem_id,link_id FROM route_decompositions WHERE graph_id=:g AND route_id=:r
+                SELECT stem_id,link_id FROM public.route_decompositions
+                WHERE graph_id=:g AND route_id=:r
             """),
                 dict(g=identity, r=route_id),
             ).first()
@@ -74,8 +81,8 @@ def path_parts(
         params = dict(g=identity, stem=stem)
         edges, node = s.execute(
             text("""
-            SELECT s.edges_json,d.junction_node FROM route_stems s
-            JOIN route_decompositions d USING(graph_id,stem_id)
+            SELECT s.edges_json,d.junction_node FROM public.route_stems s
+            JOIN public.route_decompositions d USING(graph_id,stem_id)
             WHERE s.graph_id=:g AND s.stem_id=:stem LIMIT 1
         """),
             params,
@@ -88,8 +95,8 @@ def path_parts(
                 k: line(e)
                 for k, e in s.execute(
                     text("""
-                SELECT DISTINCT l.link_id,l.edges_json FROM route_decompositions d
-                JOIN route_links l USING(graph_id,link_id)
+                SELECT DISTINCT l.link_id,l.edges_json FROM public.route_decompositions d
+                JOIN public.route_links l USING(graph_id,link_id)
                 WHERE d.graph_id=:g AND d.stem_id=:stem ORDER BY l.link_id
             """),
                     params,
@@ -100,21 +107,25 @@ def path_parts(
 
 
 def stem_catalogue(db: ConnectionProvider, graph: AirportGraph, identity: str) -> dict[str, Any]:
-    """Read the current reference catalogue in one snapshot, sharing geometry across rows."""
+    """Read the reference catalogue in one snapshot, preserving stale snapshots with a flag."""
     params = {"g": identity}
     with db.session() as session:
         session.connection(
             execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True}
         )
-        if not session.scalar(
-            text("SELECT 1 FROM current_reference_graphs WHERE graph_id=:g"), params
-        ):
-            return dict(graph_id=identity, available=False, items=[], links={})
-        # The snapshot above already passed the current-graph check. Avoid expanding
-        # the historical validation view again for every asset in the same transaction.
+        build = session.execute(
+            text("""
+            SELECT stale FROM public.surface_builds
+            WHERE graph_id=:g AND reference_built_at IS NOT NULL
+        """),
+            params,
+        ).first()
+        if build is None:
+            return dict(graph_id=identity, available=False, stale=False, items=[], links={})
+        is_stale = bool(build[0])
         stems = session.execute(
             text("""
-            SELECT stem_id,movement,runway_ref,edges_json FROM _route_stems
+            SELECT stem_id,movement,runway_ref,edges_json FROM public.route_stems
             WHERE graph_id=:g ORDER BY stem_id
         """),
             params,
@@ -122,14 +133,14 @@ def stem_catalogue(db: ConnectionProvider, graph: AirportGraph, identity: str) -
         routes = session.execute(
             text("""
             SELECT d.stem_id,d.route_id,d.link_id,d.reference_count,r.stand_ref,r.total_length_m
-            FROM _route_decompositions d JOIN route_library r USING(graph_id,route_id)
+            FROM public.route_decompositions d JOIN public.route_library r USING(graph_id,route_id)
             WHERE d.graph_id=:g ORDER BY d.reference_count DESC,d.route_id
         """),
             params,
         ).all()
         links = session.execute(
             text("""
-            SELECT link_id,edges_json FROM _route_links WHERE graph_id=:g
+            SELECT link_id,edges_json FROM public.route_links WHERE graph_id=:g
         """),
             params,
         ).all()
@@ -161,6 +172,7 @@ def stem_catalogue(db: ConnectionProvider, graph: AirportGraph, identity: str) -
     return dict(
         graph_id=identity,
         available=True,
+        stale=is_stale,
         items=list(items.values()),
         links={
             key: list(Path(graph, deserialize_edges(edges)).geometry.coords) for key, edges in links

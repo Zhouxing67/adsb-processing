@@ -85,12 +85,15 @@ function SurfaceDetails({ flightKey, movement, status }: Props) {
   const query = useQuery({ ...flightSurfaceOptions(flightKey, graphId ?? ''), enabled: !!graphId });
   if (error || query.isError) return <p role="alert" className="py-4">地面详情加载失败</p>;
   if (!query.data) return <p role="status" className="py-4">加载地面详情…</p>;
-  const { timing, physical, candidate, relations } = query.data;
+  const { stale, timing, physical, candidate, relations } = query.data;
   const labels = movement === 'arrival' ? ['落地', '脱离跑道', '上轮挡'] : ['撤轮挡', '进入跑道', '起飞'];
   const times = timing?.events.map(event => event.time ? new Date(event.time).toISOString() : null) ?? [];
   const crossDay = new Set(times.filter(Boolean).map(time => time?.slice(0, 10))).size > 1;
   const match = matchStatusPresentation(status);
   return <>
+    {stale && <div className="flex justify-end pt-3">
+      <StatusBadge tone="warning" dot={false}>待重算</StatusBadge>
+    </div>}
     <Group title="地面时刻" meta={timing ? [!crossDay && times.find(Boolean)?.slice(0, 10), 'UTC'].filter(Boolean).join(' ') : undefined}>
       {timing ? <>
         {timing.events.map((event, index) => (

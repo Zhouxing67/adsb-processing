@@ -15,6 +15,7 @@ from sqlalchemy.engine import RowMapping
 from db import ConnectionProvider
 
 from .models import Flight, FlightObservation
+from .surface_builds import mark_surface_stale
 from .tables import FlightMatchResultRow, FlightRow, adsb_observations_table
 
 FLIGHT_READ_BATCH_SIZE = 1000
@@ -414,6 +415,9 @@ class FlightObservationRepository:
                     FlightMatchResultRow.flight_id == identifier,
                 )
             )
+            airport = flight.dst_name if flight.movement == "arrival" else flight.org_name
+            if airport:
+                mark_surface_stale(session, airport=airport, reason="observations_edited")
 
     def iterate(
         self,

@@ -29,6 +29,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from db import ConnectionProvider
 
 from .keys import database_flight_key, split_flight_keys
+from .surface_builds import mark_surface_stale
 from .tables import FlightMatchResultRow
 
 BATCH_UPSERT_SIZE = 1000
@@ -272,6 +273,8 @@ class FlightMatchResultRepository:
                     },
                 )
                 session.execute(upsert_stmt)
+            for graph_id in sorted({item.graph_id for item in deduped}):
+                mark_surface_stale(session, graph_id=graph_id, reason="matches_updated")
         return len(deduped)
 
     def iter_route_import(
@@ -408,4 +411,6 @@ class FlightMatchResultRepository:
                     .returning(FlightMatchResultRow.flight_id)
                 )
                 deleted += len(session.scalars(stmt).all())
+            if deleted:
+                mark_surface_stale(session, graph_id=graph_id, reason="matches_deleted")
         return deleted

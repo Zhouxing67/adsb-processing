@@ -19,7 +19,8 @@ def load_candidates(session: Session, graph: AirportGraph, identity: str, airpor
     scope = dict(g=identity, airport=airport)
     if not session.scalar(
         text("""
-        SELECT 1 FROM public.current_reference_graphs WHERE graph_id=:g AND airport=:airport
+        SELECT 1 FROM public.surface_builds
+        WHERE graph_id=:g AND airport=:airport AND reference_built_at IS NOT NULL AND NOT stale
     """),
         scope,
     ):
@@ -30,8 +31,8 @@ def load_candidates(session: Session, graph: AirportGraph, identity: str, airpor
                d.reference_count,r.edges_json,
                CASE WHEN d.junction_node IS NOT NULL
                     THEN jsonb_array_length(s.edges_json::jsonb) ELSE 0 END
-        FROM public._route_decompositions d JOIN public.route_library r USING(graph_id,route_id)
-        JOIN public._route_stems s USING(graph_id,stem_id)
+        FROM public.route_decompositions d JOIN public.route_library r USING(graph_id,route_id)
+        JOIN public.route_stems s USING(graph_id,stem_id)
         WHERE d.graph_id=:g
     """),
         scope,
@@ -48,8 +49,9 @@ def load_candidates(session: Session, graph: AirportGraph, identity: str, airpor
 def require_c2(session: Session, identity: str, airport: str) -> None:
     scope = dict(g=identity, airport=airport)
     if not session.scalar(
-        text("""SELECT 1 FROM public.current_reference_graphs WHERE graph_id=:g
-                AND airport=:airport AND config->>'algorithm'='pek-july-route15'"""),
+        text("""SELECT 1 FROM public.surface_builds WHERE graph_id=:g
+                AND airport=:airport AND reference_algorithm='pek-july-route15'
+                AND reference_built_at IS NOT NULL AND NOT stale"""),
         scope,
     ):
         raise ValueError("missing or stale reference build for this graph and airport")
@@ -64,8 +66,8 @@ def physical_routes(session: Session, identity: str, airport: str):
         SELECT r.movement,r.stand_ref,r.runway_ref,s.apron_group,d.stem_id,d.route_id,
                d.link_id,r.edges_json,s.edges_json AS stem_edges,
                d.junction_node IS NOT NULL AS shared
-        FROM public._route_decompositions d JOIN public.route_library r USING(graph_id,route_id)
-        JOIN public._route_stems s USING(graph_id,stem_id)
+        FROM public.route_decompositions d JOIN public.route_library r USING(graph_id,route_id)
+        JOIN public.route_stems s USING(graph_id,stem_id)
         WHERE d.graph_id=:g
     """),
             dict(g=identity),

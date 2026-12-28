@@ -228,10 +228,12 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
     for _ in range(2):
         save_screening(db.postgres, graph, audit)
     with db.postgres.session() as session:
-        assert session.execute(text("SELECT count(*) FROM flight_enrichments")).scalar_one() == 4
+        assert (
+            session.execute(text("SELECT count(*) FROM flight_surface_profiles")).scalar_one() == 4
+        )
         assert (
             session.execute(
-                text("SELECT count(*) FROM flight_enrichments WHERE track_role='unresolved'")
+                text("SELECT count(*) FROM flight_surface_profiles WHERE track_role='unresolved'")
             ).scalar_one()
             == 2
         )
@@ -255,7 +257,7 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
         with tx.session() as session:
             assert session.scalar(text("SELECT count(*) FROM flight_match_results")) == 0
             assert session.scalar(text("SELECT count(*) FROM flight_turnarounds")) == 0
-            assert session.scalar(text("SELECT count(*) FROM flight_enrichments")) == 2
+            assert session.scalar(text("SELECT count(*) FROM flight_surface_profiles")) == 2
     assert queue() == expected
     with pytest.raises(RuntimeError, match="rematch"):
         with rehearse_stand(db.postgres, review):

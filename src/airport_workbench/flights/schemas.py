@@ -244,6 +244,7 @@ class SurfaceRelations(ApiModel):
 class FlightSurfaceResponse(ApiModel):
     relations: SurfaceRelations | None
     graph_id: str
+    stale: bool = False
     timing: SurfaceTiming | None
     physical: SurfacePath | None
     candidate: SurfaceCandidate | None

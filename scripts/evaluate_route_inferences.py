@@ -154,13 +154,13 @@ def run(s, g, aprons):
     peers = {}
     for pk, rid, peer, stage, coverage in s.execute(
         text("""
-        SELECT q.flight_pk,q.route_id,coalesce(a.departure_flight_pk,b.arrival_flight_pk),
-          q.stage,(q.metrics->>'coverage')::float
-        FROM _flight_match_quality q JOIN flights f USING(flight_pk)
-        LEFT JOIN flight_turnarounds a ON a.arrival_flight_pk=q.flight_pk
-        LEFT JOIN flight_turnarounds b ON b.departure_flight_pk=q.flight_pk
+        SELECT q.flight_pk,q.physical_route_id,coalesce(a.departure_flight_pk,b.arrival_flight_pk),
+          q.stage,(q.quality_metrics->>'coverage')::float
+        FROM public.flight_surface_routes q JOIN public.flights f USING(flight_pk)
+        LEFT JOIN public.flight_turnarounds a ON a.arrival_flight_pk=q.flight_pk
+        LEFT JOIN public.flight_turnarounds b ON b.departure_flight_pk=q.flight_pk
         WHERE q.graph_id=:g AND q.admitted AND f.od_review IS NULL
-          AND q.metrics->>'block_source'='track_observed'
+          AND q.quality_metrics->>'block_source'='track_observed'
         ORDER BY q.flight_pk
     """),
         dict(g=identity),

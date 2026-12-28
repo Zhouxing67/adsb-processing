@@ -37,8 +37,7 @@ def seed(flight_database_factory, monkeypatch, ids, peer=False):
     with db.session(write=True) as s:
         for sql in [
             "UPDATE flights SET dst_name=:airport,actual_arr=start_time-interval '60 seconds'",
-            "UPDATE flight_enrichments SET airport=:airport",
-            "UPDATE flight_surface_timings SET airport=:airport",
+            "UPDATE flight_surface_profiles SET airport=:airport",
             """UPDATE adsb_observations o SET longitude=116.569695+
              extract(epoch FROM ts-f.start_time)*0.0001,latitude=40.102112,
              altitude=0,groundspeed=10,deleted=true FROM flights f WHERE o.flight_pk=f.flight_pk""",
@@ -65,8 +64,8 @@ def test_c2_to_inference(flight_database_factory, monkeypatch):
         s.execute(text("UPDATE flights SET stand=NULL WHERE flight_id='i'"))
         s.execute(text("UPDATE flight_match_results SET stand_ref=NULL WHERE flight_id='i'"))
         s.execute(
-            text("""UPDATE flight_enrichments SET stand_candidate='S1',
-            stand_source='paired_turnaround',evidence_json='{"support":"near_transition"}'
+            text("""UPDATE flight_surface_profiles SET stand_candidate='S1',
+            stand_source='paired_turnaround',screening_evidence='{"support":"near_transition"}'
             WHERE flight_pk=(SELECT flight_pk FROM flights WHERE flight_id='i')""")
         )
         s.execute(
@@ -82,12 +81,18 @@ def test_c2_to_inference(flight_database_factory, monkeypatch):
     assert preview["totals"]["targets"] == 4
     assert preview["totals"]["high"] == 2, preview
     with db.session() as s:
-        assert not s.scalar(text("SELECT count(*) FROM flight_route_inferences"))
+        assert not s.scalar(
+            text(
+                "SELECT count(*) FROM public.flight_surface_routes"
+                " WHERE inference_reason IS NOT NULL"
+            )
+        )
     assert build_inferences(db, graph, airport, write=True, stand_aprons=aprons) == preview
     with db.session() as s:
         rows = s.execute(
-            text("""SELECT flight_id,inference_method,route_id,metrics_json
-            FROM flight_route_inferences ORDER BY flight_id""")
+            text("""SELECT flight_id,inference_method,inferred_route_id,inference_metrics
+            FROM public.flight_surface_routes
+            WHERE inference_reason IS NOT NULL ORDER BY flight_id""")
         ).all()
         assert [r[0] for r in rows] == ["c", "e", "h", "i"]
         assert rows[2][1:3] == ("stem_recheck", None)
@@ -102,7 +107,9 @@ def test_c2_to_inference(flight_database_factory, monkeypatch):
         assert (
             s.scalar(text("SELECT count(*) FROM flight_match_results WHERE status='failed'")) == 3
         )
-        assert not s.scalar(text("SELECT count(*) FROM flight_route_inference_candidates"))
+        assert not s.scalar(
+            text("SELECT count(*) FROM public.flight_surface_routes WHERE is_released_candidate")
+        )
 
 
 def test_holdout(flight_database_factory, monkeypatch):
@@ -113,8 +120,8 @@ def test_holdout(flight_database_factory, monkeypatch):
     )
     with db.session(write=True) as s:
         s.execute(
-            text("""UPDATE flight_surface_timings SET evidence_json=jsonb_set(
-            evidence_json,'{runway_exit}',(evidence_json->'runway_exit') ||
+            text("""UPDATE flight_surface_profiles SET timing_evidence=jsonb_set(
+            timing_evidence,'{runway_exit}',(timing_evidence->'runway_exit') ||
             jsonb_build_object('lower',runway_exit,'upper',runway_exit))""")
         )
     build_references(db, graph, airport, write=True, stand_aprons=aprons)
@@ -145,7 +152,12 @@ def test_holdout(flight_database_factory, monkeypatch):
         for part in ("test", "validation"):
             assert report[part]["stats"]["all"]["total"]["coverage"] > 0
             assert report[part]["reasons"].total() == 4 * report["sizes"][part] > 0
-        assert not s.scalar(text("SELECT count(*) FROM flight_route_inferences"))
+        assert not s.scalar(
+            text(
+                "SELECT count(*) FROM public.flight_surface_routes"
+                " WHERE inference_reason IS NOT NULL"
+            )
+        )
 
 
 def test_weighted_exact_vote_and_gap():

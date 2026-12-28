@@ -5,6 +5,7 @@ import { PanelSection, SegmentedFilter, SegmentedFilterItem } from '@/components
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-stepper';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { stemColor, MOVEMENT_LABELS } from '@/domain/palette';
 import type { Stems } from './StemWorkspace';
@@ -27,6 +28,7 @@ export function StemRail({ stems }: { stems: Stems }) {
         <SegmentedFilterItem pressed={links} onClick={() => stems.toggleLinks(true)}>含连接段</SegmentedFilterItem>
       </SegmentedFilter>
       {selectedLink && <span className="text-xs text-muted-foreground">当前连接段</span>}
+      {stems.stale && <StatusBadge tone="warning" dot={false}>待重算</StatusBadge>}
     </PanelSection>
     <InspectionStepper total={mapped.length} currentIndex={index}
       hints={{ previous: '上一条', next: '下一条', exit: '显示全部' }}

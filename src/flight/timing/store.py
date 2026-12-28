@@ -8,6 +8,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
+from flight.surface_builds import mark_surface_stale
 from flight.turnaround.refresh import refresh_turnarounds
 
 from .models import EventEstimate
@@ -66,13 +67,36 @@ def values(row: TimingRow, airport: str, graph: str) -> dict[str, Any]:
     return data
 
 
-_INSERT = text("""
- INSERT INTO public.flight_surface_timings
- (flight_pk,airport,graph_id,source_updated_at,movement,aldt,runway_exit,aibt,aobt,
+_UPSERT_TIMINGS = text("""
+ INSERT INTO public.flight_surface_profiles
+ (flight_pk,airport,movement,timing_graph_id,timing_updated_at,aldt,runway_exit,aibt,aobt,
   runway_entry,atot,runway_occupancy_s,taxi_in_s,taxi_out_s,surface_taxi_s,
-  block_source_tier,sample_tier,uses_post_hoc_track,uses_paired_turnaround,evidence_json)
- VALUES (:pk,:airport,:graph,:updated,:movement,:aldt,:runway_exit,:aibt,:aobt,
-  :runway_entry,:atot,:occupancy,:taxi_in,:taxi_out,:surface,:source,:tier,:post,:paired,:evidence)
+  block_source_tier,sample_tier,uses_post_hoc_track,uses_paired_turnaround,
+  timing_evidence,timing_computed_at)
+ VALUES (:pk,:airport,:movement,:graph,:updated,:aldt,:runway_exit,:aibt,:aobt,
+  :runway_entry,:atot,:occupancy,:taxi_in,:taxi_out,:surface,:source,:tier,:post,:paired,
+  :evidence,now())
+ ON CONFLICT (flight_pk) DO UPDATE SET
+  airport = EXCLUDED.airport,
+  movement = EXCLUDED.movement,
+  timing_graph_id = EXCLUDED.timing_graph_id,
+  timing_updated_at = EXCLUDED.timing_updated_at,
+  aldt = EXCLUDED.aldt,
+  runway_exit = EXCLUDED.runway_exit,
+  aibt = EXCLUDED.aibt,
+  aobt = EXCLUDED.aobt,
+  runway_entry = EXCLUDED.runway_entry,
+  atot = EXCLUDED.atot,
+  runway_occupancy_s = EXCLUDED.runway_occupancy_s,
+  taxi_in_s = EXCLUDED.taxi_in_s,
+  taxi_out_s = EXCLUDED.taxi_out_s,
+  surface_taxi_s = EXCLUDED.surface_taxi_s,
+  block_source_tier = EXCLUDED.block_source_tier,
+  sample_tier = EXCLUDED.sample_tier,
+  uses_post_hoc_track = EXCLUDED.uses_post_hoc_track,
+  uses_paired_turnaround = EXCLUDED.uses_paired_turnaround,
+  timing_evidence = EXCLUDED.timing_evidence,
+  timing_computed_at = now()
 """).bindparams(bindparam("evidence", type_=JSONB))
 
 
@@ -81,9 +105,9 @@ def previous_peers(session: Session, airport: str) -> dict[int, int]:
     return dict(
         session.execute(
             text("""
-        SELECT flight_pk,(evidence_json->>'peer')::bigint
-        FROM public.flight_surface_timings
-        WHERE airport=:airport AND evidence_json->>'peer' IS NOT NULL
+        SELECT flight_pk,(timing_evidence->>'peer')::bigint
+        FROM public.flight_surface_profiles
+        WHERE airport=:airport AND timing_evidence->>'peer' IS NOT NULL
     """),
             {"airport": airport},
         )
@@ -119,11 +143,8 @@ def save_times(
             if pk not in keys or pk in seen or locked.get(pk) != r["updated"]:
                 raise ValueError("stale or duplicate timing record")
             seen.add(pk)
-        session.execute(
-            text("DELETE FROM public.flight_surface_timings WHERE flight_pk=ANY(:ids)"),
-            dict(ids=ids),
-        )
-        session.execute(_INSERT, data)
+        session.execute(_UPSERT_TIMINGS, data)
     if seen != keys:
         raise ValueError("incomplete timing batch")
     refresh_turnarounds(session, airport, graph, keys)
+    mark_surface_stale(session, graph_id=graph, reason="timings_updated")

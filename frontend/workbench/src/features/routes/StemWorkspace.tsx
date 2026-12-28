@@ -117,6 +117,7 @@ function useStemController({ openLayout, revealRoutes }: Options) {
     fitAll: () => { showAll(); setVisible(true); fit(mapped, links); },
     inspect, add, remove, showAll, start, clear: () => { setIds([]); showAll(); },
     loading: query.isFetching || (!graphId && !error), available: data?.available,
+    stale: !!data?.stale,
     failed: !!error || query.isError, refresh: query.refetch,
   } : null;
 }

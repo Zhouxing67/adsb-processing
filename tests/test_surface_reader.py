@@ -23,7 +23,7 @@ def test_surface_relationships_require_current_evidence(flight_database_factory)
         )
         session.execute(
             text("""
-            UPDATE flight_enrichments e SET track_role=CASE WHEN f.flight_id='b'
+            UPDATE flight_surface_profiles e SET track_role=CASE WHEN f.flight_id='b'
                 THEN 'primary' ELSE 'secondary' END,shared_with_flight_pk=p.flight_pk,
                 unpaired_reason='shared'
             FROM flights f CROSS JOIN flights p WHERE f.flight_pk=e.flight_pk

@@ -38,20 +38,23 @@ def test_window(arrival):
 def test_references(flight_database_factory, monkeypatch):
     graph, db = seeded_references(flight_database_factory)
 
-    from route_library.reference import validate_builds
-
     def run(write=True):
-        result = build.build_references(db, graph, "test", write=write)
-        if write:
-            with db.session(write=True) as s:
-                validate_builds(s)
-        return result
+        return build.build_references(db, graph, "test", write=write)
 
     def current():
         with db.session() as s:
             return s.execute(
-                text("""SELECT stem_id,reference_count,trajectory_count,
-            od_bounded_count FROM stem_reference_counts""")
+                text("""
+                SELECT d.stem_id,
+                       count(*) AS reference_count,
+                       count(*) FILTER (WHERE q.stage='trajectory') AS trajectory_count,
+                       count(*) FILTER (WHERE q.stage='od_bounded') AS od_bounded_count
+                FROM public.route_decompositions d
+                JOIN public.flight_surface_routes q
+                  ON q.graph_id=d.graph_id AND q.physical_route_id=d.route_id
+                WHERE q.admitted
+                GROUP BY d.stem_id
+                """)
             ).all()
 
     preview = run(False)
@@ -62,13 +65,17 @@ def test_references(flight_database_factory, monkeypatch):
     original = current()
     from airport_surface import graph_id
     from flight.catalogue import FlightCatalogueRepository, FlightQuery
+    from flight.database import StandRepository
     from flight.surface_reader import support_reasons
-    from route_library.surface import counts_for_routes, path_parts
+    from route_library.repository import RouteLibraryRepository
+    from route_library.surface import counts_for_routes, path_parts, stem_catalogue
 
     identity = graph_id(graph)
     assert counts_for_routes(db, identity, ["route", "other"]) == {"route": 2, "other": 0}
     parts = path_parts(db, graph, identity, "route", None)
     assert parts["stem"] and parts["links"] == {} and parts["junction"] is None
+    assert parts["stale"] is False
+    assert stem_catalogue(db, graph, identity)["stale"] is False
     reasons = support_reasons(db, identity, "route", ["a", "c"])
     assert reasons["arrival", "a"] == [] and "unknown_stage" in reasons["arrival", "c"]
     page, total, _ = FlightCatalogueRepository(db).query_catalogue_page(
@@ -88,34 +95,29 @@ def test_references(flight_database_factory, monkeypatch):
         with pytest.raises(RuntimeError, match="rollback"):
             run()
     assert current() == original
-    for statement in [
-        "UPDATE flight_match_results SET route_id=NULL WHERE flight_id='d'",
-        "UPDATE flights SET stand='S2' WHERE flight_id='b'",
-        "UPDATE route_library SET status='rejected'",
-    ]:
-        with db.session(write=True) as s:
-            s.execute(text(statement))
-        assert not current()
-        assert counts_for_routes(db, identity, ["route"]) == {}
-        report = run()
-        if "rejected" in statement:
-            assert report["exact"] == report["stems"] == report["links"] == 0
-            assert not current()
-        else:
-            assert current()[0][1] == 1
 
-    with db.session(write=True) as s:
-        s.execute(text("UPDATE route_library SET status='candidate'"))
-    assert run()["exact"] == 1
-    with db.session(write=True) as s:
-        s.execute(text("DELETE FROM route_library WHERE status='candidate'"))
+    # Application-layer writes mark the build stale while preserving the workbench snapshot.
+    StandRepository(db).update_batch([("arrival", "b")], "S2")
+    assert stem_catalogue(db, graph, identity)["stale"] is True
+    assert counts_for_routes(db, identity, ["route"]) == {"route": 2}
+    assert run()["totals"]["admitted"] == 2
+    assert stem_catalogue(db, graph, identity)["stale"] is False
+
+    RouteLibraryRepository(db).update_status("route", "rejected")
+    assert stem_catalogue(db, graph, identity)["stale"] is True
+    report = run()
+    assert report["exact"] == report["stems"] == report["links"] == 0
     assert not current()
+
+    RouteLibraryRepository(db).update_status("route", "candidate")
+    assert run()["exact"] == 1
+    RouteLibraryRepository(db).clear_graph(identity)
+    assert stem_catalogue(db, graph, identity)["stale"] is True
     with monkeypatch.context() as patch:
         patch.setattr(build, "save_parts", fail)
         with pytest.raises(RuntimeError, match="rollback"):
             run()
-    assert not current()
     assert run()["exact"] == 0
     with db.session() as s:
-        assert s.scalar(text("SELECT count(*) FROM flight_match_quality")) == 4
-        assert not s.scalar(text("SELECT count(*) FROM route_decompositions"))
+        assert s.scalar(text("SELECT count(*) FROM public.flight_surface_routes")) == 4
+        assert not s.scalar(text("SELECT count(*) FROM public.route_decompositions"))

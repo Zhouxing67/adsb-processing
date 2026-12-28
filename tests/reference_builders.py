@@ -66,17 +66,27 @@ def seeded_references(flight_database_factory, ids=("a", "b", "c", "d"), *, peer
             jsonb_build_object('stage',case flight_id when 'c' then 'inferred'
              when 'd' then 'od_bounded' else 'trajectory' end) FROM flights
             WHERE movement='arrival'""",
-            """INSERT INTO flight_enrichments(flight_pk,airport,graph_id,source_updated_at,
-            track_role,evidence_json) SELECT flight_pk,'test',:g,updated_at,'single','{}'
+            """INSERT INTO flight_surface_profiles(flight_pk,airport,movement,
+            screening_graph_id,screening_updated_at,track_role,screening_evidence,
+            screening_computed_at,timing_graph_id,timing_updated_at,
+            aldt,runway_exit,aibt,block_source_tier,sample_tier,uses_post_hoc_track,
+            uses_paired_turnaround,timing_evidence,timing_computed_at)
+            SELECT flight_pk,'test',movement,:g,updated_at,'single','{}',now(),
+            CASE WHEN movement='arrival' THEN :g END,
+            CASE WHEN movement='arrival' THEN updated_at END,
+            CASE WHEN movement='arrival' THEN :t - interval '60 seconds' END,
+            CASE WHEN movement='arrival' THEN :t END,
+            CASE WHEN movement='arrival' THEN :t + interval '100 seconds' END,
+            CASE WHEN movement='arrival' THEN
+              (CASE flight_id WHEN 'b' THEN 'model_estimated' ELSE 'track_observed' END) END,
+            CASE WHEN movement='arrival' THEN 'estimated' END,
+            CASE WHEN movement='arrival' THEN false END,
+            CASE WHEN movement='arrival' THEN false END,
+            CASE WHEN movement='arrival' THEN
+              '{"runway_exit":{"source":"track_observed","method":"crossing"},
+                "aibt":{"method":"transition"}}'::jsonb ELSE '{}'::jsonb END,
+            CASE WHEN movement='arrival' THEN now() END
             FROM flights""",
-            """INSERT INTO flight_surface_timings(flight_pk,airport,graph_id,source_updated_at,
-            movement,aldt,runway_exit,aibt,block_source_tier,sample_tier,uses_post_hoc_track,
-            uses_paired_turnaround,evidence_json)
-            SELECT flight_pk,'test',:g,updated_at,movement,:t - interval '60 seconds',:t,
-            :t + interval '100 seconds',case flight_id when 'b' then 'model_estimated'
-            else 'track_observed' end,'estimated',false,false,
-            '{"runway_exit":{"source":"track_observed","method":"crossing"},
-              "aibt":{"method":"transition"}}' FROM flights WHERE movement='arrival'""",
         ]:
             s.execute(text(sql), params)
 

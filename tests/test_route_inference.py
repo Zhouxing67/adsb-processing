@@ -140,6 +140,9 @@ def test_frequency_is_last_resort(seconds):
 
 
 def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monkeypatch):
+    from flight.inference_store import release_inferences
+    from route_library.repository import RouteLibraryRepository
+
     graph, db = seeded_references(flight_database_factory, "abcdexyz")
     with db.session(write=True) as s:
         s.execute(
@@ -148,7 +151,7 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
         )
         s.execute(text("UPDATE flight_match_results SET coverage_ratio=0.1 WHERE flight_id='y'"))
         s.execute(
-            text("""UPDATE flight_surface_timings SET evidence_json=
+            text("""UPDATE flight_surface_profiles SET timing_evidence=
             '{"runway_exit":{"reasons":["multiple_crossings"]}}'
             WHERE flight_pk=(SELECT flight_pk FROM flights WHERE flight_id='z')""")
         )
@@ -162,8 +165,9 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
     def visible():
         with db.session() as s:
             return s.execute(
-                text("""SELECT flight_id,route_id,inference_method,reason_code
-                FROM flight_route_inferences ORDER BY flight_id""")
+                text("""SELECT flight_id,inferred_route_id,inference_method,inference_reason
+                FROM public.flight_surface_routes
+                WHERE inference_reason IS NOT NULL ORDER BY flight_id""")
             ).all()
 
     with pytest.raises(ValueError, match="stale"):
@@ -177,17 +181,16 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
     assert preview["by_match"]["failed"]["inferred"] == 1
     assert run() == run() == preview
     stored = visible()
-    with db.session(write=True) as s:
-        candidates = text("SELECT flight_id FROM flight_route_inference_candidates")
-        assert not s.execute(candidates).all()
-        s.execute(
-            text("""INSERT INTO _inference_release(graph_id,algorithm)
-            SELECT graph_id,:algorithm FROM _reference_build"""),
-            dict(algorithm=batch.VERSION),
-        )
-        assert s.execute(candidates).scalars().all() == ["y"]
     identity = preview["graph"]
+    with db.session(write=True) as s:
+        candidates = text(
+            "SELECT flight_id FROM public.flight_surface_routes WHERE is_released_candidate"
+        )
+        assert not s.execute(candidates).all()
+        assert release_inferences(s, identity, batch.VERSION) == 1
+        assert s.execute(candidates).scalars().all() == ["y"]
     surface = read_surface(db, identity, "arrival", "y")
+    assert surface["stale"] is False
     assert surface["timing"]["events"][1]["source"] == "track_observed"
     assert surface["physical"]["route_id"] == "route"
     assert surface["candidate"]["confidence_grade"] == "high"
@@ -214,8 +217,9 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
         assert run()["totals"]["junction_splice"] == 1
         with db.session() as s:
             assert s.execute(
-                text("""SELECT DISTINCT inference_method,route_id,link_id
-                FROM flight_route_inferences ORDER BY inference_method""")
+                text("""SELECT DISTINCT inference_method,inferred_route_id,inferred_link_id
+                FROM public.flight_surface_routes
+                WHERE inference_method IS NOT NULL ORDER BY inference_method""")
             ).all() == [("adjacent_stand_track", None, None), ("junction_splice", None, "l")]
     assert run() == preview
 
@@ -230,19 +234,25 @@ def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monk
     assert build() == base
     assert not visible()
     with db.session() as s:
-        assert not s.scalar(text("SELECT count(*) FROM _inference_release"))
+        assert not s.scalar(
+            text("SELECT inference_released FROM public.surface_builds WHERE graph_id=:g"),
+            {"g": identity},
+        )
     assert run() == preview
     with db.session(write=True) as s:
         assert s.scalar(text("SELECT reference_count FROM route_decompositions")) == 3
         assert (
             s.scalar(text("SELECT count(*) FROM flight_match_results WHERE status='failed'")) == 2
         )
-        s.execute(text("UPDATE route_library SET status='rejected'"))
-    assert not visible()
+        assert release_inferences(s, identity, batch.VERSION) == 1
+    RouteLibraryRepository(db).update_status("route", "rejected")
     with pytest.raises(ValueError, match="stale"):
         run()
+    # Workbench retains the previous snapshot and flags it stale until rebuilt.
     stale = read_surface(db, identity, "arrival", "y")
-    assert stale["physical"]["stem_id"] is None and stale["candidate"] is None
+    assert stale["stale"] is True
+    assert stale["physical"]["stem_id"] is not None
+    assert stale["candidate"]["confidence_grade"] == "high"
 
 
 def test_sparse_prior_only_for_same_stand(flight_database_factory):
@@ -269,8 +279,9 @@ def test_sparse_prior_only_for_same_stand(flight_database_factory):
     assert report["totals"]["frequency_prior"] == 1
     with db.session() as s:
         row = s.execute(
-            text("""SELECT stem_id,route_id,link_id,confidence_grade
-            FROM flight_route_inferences WHERE flight_id='x'""")
+            text("""SELECT inferred_stem_id,inferred_route_id,inferred_link_id,confidence_grade
+            FROM public.flight_surface_routes WHERE flight_id='x'""")
         ).one()
-        assert row.stem_id and row.route_id is None and row.link_id is None
+        assert row.inferred_stem_id
+        assert row.inferred_route_id is None and row.inferred_link_id is None
         assert row.confidence_grade == "low"

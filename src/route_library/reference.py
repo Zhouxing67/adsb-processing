@@ -86,22 +86,18 @@ def split_references(
     return Parts(list(stems.values()), list(links.values()), mappings)
 
 
-def validate_builds(session: Session) -> None:
-    """Run in a fresh READ COMMITTED transaction after committing a build."""
+def mark_graph_stale(session: Session, graph_ids: Iterable[str], reason: str) -> None:
+    """Mark one or more graphs' derived surface builds as stale."""
+    ids = list(dict.fromkeys(g for g in graph_ids if g))
+    if not ids:
+        return
     session.execute(
         text("""
-        LOCK TABLE flights, flight_match_results, route_library, flight_enrichments,
-            flight_surface_timings, flight_turnarounds, _reference_build, _flight_match_quality
-        IN SHARE MODE
-    """)
-    )
-    session.execute(
-        text("""
-        INSERT INTO _reference_validity(graph_id,valid)
-        SELECT b.graph_id,c.graph_id IS NOT NULL
-        FROM _reference_build b LEFT JOIN _checked_reference_graphs c USING(graph_id)
-        ON CONFLICT(graph_id) DO UPDATE SET valid=excluded.valid
-    """)
+        UPDATE public.surface_builds
+        SET stale = true, stale_reason = :reason, stale_at = now()
+        WHERE graph_id = ANY(:ids)
+        """),
+        {"ids": ids, "reason": reason},
     )
 
 
@@ -111,31 +107,41 @@ def start_build(
     if not size:
         raise ValueError("no physical match records for this airport and graph")
     session.execute(
-        text("DELETE FROM public._reference_build WHERE graph_id=:graph"), {"graph": graph}
+        text("DELETE FROM public.surface_builds WHERE graph_id=:graph"), {"graph": graph}
     )
     session.execute(
-        text("""INSERT INTO public._reference_build(graph_id,airport,config,match_count)
-        VALUES (:graph,:airport,:config,:size)""").bindparams(bindparam("config", type_=JSONB)),
-        dict(graph=graph, airport=airport, config=config, size=size),
+        text("""
+        INSERT INTO public.surface_builds
+            (graph_id, airport, reference_algorithm, reference_config, match_count,
+             reference_built_at, inference_released, stale, stale_reason, stale_at)
+        VALUES (:graph, :airport, :alg, :config, :size, now(), false, false, NULL, NULL)
+        """).bindparams(bindparam("config", type_=JSONB)),
+        dict(
+            graph=graph,
+            airport=airport,
+            alg=config.get("algorithm"),
+            config=config,
+            size=size,
+        ),
     )
 
 
 def save_parts(session: Session, parts: Parts) -> None:
     for sql, rows in [
         (
-            """INSERT INTO public._route_stems
+            """INSERT INTO public.route_stems
             (graph_id,stem_id,movement,runway_ref,apron_group,edges_json)
             VALUES (:graph,:stem,:movement,:runway,:apron,:edges)""",
             parts.stems,
         ),
         (
-            """INSERT INTO public._route_links(graph_id,link_id,movement,stand_ref,runway_ref,
+            """INSERT INTO public.route_links(graph_id,link_id,movement,stand_ref,runway_ref,
               apron_group,edges_json)
             VALUES (:graph,:link,:movement,:stand,:runway,:apron,:edges)""",
             parts.links,
         ),
         (
-            """INSERT INTO public._route_decompositions(graph_id,route_id,stem_id,link_id,
+            """INSERT INTO public.route_decompositions(graph_id,route_id,stem_id,link_id,
              junction_node,reference_count) VALUES(:graph,:route,:stem,:link,:junction,:n)""",
             parts.mappings,
         ),

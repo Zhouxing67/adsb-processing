@@ -164,12 +164,14 @@ class StemItem(ApiModel):
 class StemCatalogue(ApiModel):
     graph_id: str
     available: bool
+    stale: bool = False
     items: list[StemItem]
     links: dict[str, list[tuple[float, float]]]
 
 
 class PathPartsResponse(ApiModel):
     graph_id: str
+    stale: bool = False
     stem_id: str | None
     junction_node: str | None
     junction: tuple[float, float] | None

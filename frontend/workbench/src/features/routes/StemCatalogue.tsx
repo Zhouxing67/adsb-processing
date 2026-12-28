@@ -8,6 +8,7 @@ import { FilterRow, SegmentedFilter, SegmentedFilterItem } from '@/components/ui
 import { Empty, EmptyDescription } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { MultiSelectFilter } from '@/components/ui/multi-select-filter';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { Table, TableBody, TableRow, TableCell, TableHead, TableHeader, TableActions,
   TableActionCell, TableActionHead } from '@/components/ui/table';
 import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, SortableTableHead,
@@ -85,6 +86,7 @@ export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDet
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-[15px] font-semibold">路径库</h2>
           <RouteModes />
+          {stems.stale && <StatusBadge tone="warning" dot={false}>待重算</StatusBadge>}
         </div>
         <IconActionButton label="刷新主路径" busy={stems.loading} onClick={() => void stems.refresh()}><ArrowsClockwise /></IconActionButton>
       </ViewHeader>

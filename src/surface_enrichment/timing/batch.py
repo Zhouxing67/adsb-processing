@@ -318,7 +318,18 @@ def surface_batch(
                         selected.add(peer)
                         pending.append(peer)
 
-        validate_times(selected, flights, results, peers)
+        # C4: fully quarantined tracks have no event series to check (resolve.py:154).
+        isolated = {
+            pk
+            for pk in selected & shared
+            if results[pk].shared
+            and all(
+                ev.time is None for ev in (results[pk].wheel, results[pk].edge, results[pk].block)
+            )
+        }
+        if isolated:
+            counts["isolated_shared"] = len(isolated)
+        validate_times(selected - isolated, flights, results, peers)
 
         def rows() -> Iterator[TimingRow]:
             for pk in sorted(selected):

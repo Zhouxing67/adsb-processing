@@ -15,8 +15,8 @@ def support_reasons(
             (m, f): reasons
             for m, f, reasons in s.execute(
                 text("""
-            SELECT movement,flight_id,reasons FROM flight_match_quality
-            WHERE graph_id=:g AND route_id=:r AND flight_id=ANY(:ids)
+            SELECT movement,flight_id,reject_reasons FROM public.flight_surface_routes
+            WHERE graph_id=:g AND physical_route_id=:r AND flight_id=ANY(:ids)
         """),
                 dict(g=graph, r=route, ids=ids),
             )
@@ -35,17 +35,20 @@ _RELATIONS = text("""
            CASE WHEN t.departure_flight_pk=f.flight_pk THEN f.stand
                 WHEN t.arrival_flight_pk=f.flight_pk THEN p.stand END AS departure_stand,
            t.dwell_min,t.tow_status,t.tow_confidence
-    FROM flights f
-    JOIN flight_enrichments e ON e.flight_pk=f.flight_pk AND e.graph_id=:g
-      AND e.source_updated_at=f.updated_at
+    FROM public.flights f
+    JOIN public.flight_surface_profiles e ON e.flight_pk=f.flight_pk
+      AND e.screening_graph_id=:g AND e.screening_updated_at=f.updated_at
+      AND e.track_role IS NOT NULL
       AND e.airport=CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END
-    LEFT JOIN flight_turnarounds t ON
+    LEFT JOIN public.flight_turnarounds t ON
       (f.movement='arrival' AND t.arrival_flight_pk=f.flight_pk) OR
       (f.movement='departure' AND t.departure_flight_pk=f.flight_pk)
-    LEFT JOIN flight_enrichments peer ON peer.graph_id=e.graph_id AND peer.airport=e.airport
+    LEFT JOIN public.flight_surface_profiles peer ON peer.screening_graph_id=e.screening_graph_id
+      AND peer.airport=e.airport
       AND peer.flight_pk=coalesce(e.shared_with_flight_pk,
           CASE WHEN f.movement='arrival' THEN t.departure_flight_pk ELSE t.arrival_flight_pk END)
-    LEFT JOIN flights p ON p.flight_pk=peer.flight_pk AND p.updated_at=peer.source_updated_at
+    LEFT JOIN public.flights p ON p.flight_pk=peer.flight_pk
+      AND p.updated_at=peer.screening_updated_at
       AND peer.airport=CASE WHEN p.movement='arrival' THEN p.dst_name ELSE p.org_name END
     WHERE f.movement=:m AND f.flight_id=:f
       AND (p.flight_pk IS NOT NULL OR (e.track_role='single' AND e.unpaired_reason IS NOT NULL))
@@ -60,25 +63,31 @@ def read_surface(
 ) -> dict[str, Any]:
     scope = dict(g=graph, m=movement, f=flight_id)
     result: dict[str, Any] = dict(
-        graph_id=graph, timing=None, physical=None, candidate=None, relations=None
+        graph_id=graph, stale=False, timing=None, physical=None, candidate=None, relations=None
     )
     with db.session() as session:
         session.connection(
             execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True}
         )
+        stale = session.scalar(
+            text("SELECT stale FROM public.surface_builds WHERE graph_id=:g"),
+            {"g": graph},
+        )
+        result["stale"] = bool(stale)
         row = (
             session.execute(
                 text("""
             SELECT t.aldt,t.runway_exit,t.aibt,t.aobt,t.runway_entry,t.atot,
-                   t.runway_occupancy_s,t.surface_taxi_s,t.sample_tier,t.evidence_json,
+                   t.runway_occupancy_s,t.surface_taxi_s,t.sample_tier,t.timing_evidence,
                    m.route_id,d.stem_id,d.link_id
-            FROM flights f LEFT JOIN flight_surface_timings t
-              ON t.flight_pk=f.flight_pk AND t.graph_id=:g AND t.movement=f.movement
-             AND t.source_updated_at=f.updated_at
+            FROM public.flights f LEFT JOIN public.flight_surface_profiles t
+              ON t.flight_pk=f.flight_pk AND t.timing_graph_id=:g AND t.movement=f.movement
+             AND t.timing_updated_at=f.updated_at AND t.sample_tier IS NOT NULL
              AND t.airport=CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END
-            LEFT JOIN flight_match_results m ON m.graph_id=:g AND m.movement=f.movement
+            LEFT JOIN public.flight_match_results m ON m.graph_id=:g AND m.movement=f.movement
              AND m.flight_id=f.flight_id AND m.status='success'
-            LEFT JOIN route_decompositions d ON d.graph_id=m.graph_id AND d.route_id=m.route_id
+            LEFT JOIN public.route_decompositions d
+              ON d.graph_id=m.graph_id AND d.route_id=m.route_id
             WHERE f.movement=:m AND f.flight_id=:f
         """),
                 scope,
@@ -94,7 +103,7 @@ def read_surface(
                 if movement == "arrival"
                 else ("aobt", "runway_entry", "atot")
             )
-            evidence = row["evidence_json"]
+            evidence = row["timing_evidence"]
             result["timing"] = dict(
                 events=[dict(time=row[k], source=evidence.get(k, {}).get("source")) for k in names],
                 runway_seconds=row["runway_occupancy_s"],
@@ -111,9 +120,13 @@ def read_surface(
             candidate = (
                 session.execute(
                     text("""
-                SELECT route_id,stem_id,link_id,inference_method,confidence_grade
-                FROM flight_route_inference_candidates
-                WHERE graph_id=:g AND movement=:m AND flight_id=:f
+                SELECT inferred_route_id AS route_id,
+                       inferred_stem_id AS stem_id,
+                       inferred_link_id AS link_id,
+                       inference_method,
+                       confidence_grade
+                FROM public.flight_surface_routes
+                WHERE graph_id=:g AND movement=:m AND flight_id=:f AND is_released_candidate
             """),
                     scope,
                 )

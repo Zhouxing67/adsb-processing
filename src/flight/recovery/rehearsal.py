@@ -66,7 +66,7 @@ def rehearse_stand(
             )
             session.execute(
                 text("""
-                DELETE FROM public.flight_enrichments WHERE flight_pk=ANY(:ids)
+                DELETE FROM public.flight_surface_profiles WHERE flight_pk=ANY(:ids)
             """),
                 {"ids": ids},
             )

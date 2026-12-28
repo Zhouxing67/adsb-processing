@@ -24,6 +24,7 @@ from .od_mutation import (
     build_od_update,
     compute_od_mutation,
 )
+from .surface_builds import mark_surface_stale
 from .tables import FlightRow
 
 __all__ = [
@@ -89,6 +90,8 @@ class StandRepository:
                         FlightRow.flight_id,
                         FlightRow.stand,
                         FlightRow.runway,
+                        FlightRow.dst_name,
+                        FlightRow.org_name,
                         FlightRow.conflict_fields,
                         FlightRow.od_review,
                     ))
@@ -100,6 +103,7 @@ class StandRepository:
                     raise ValueError("部分航班在数据库中没有观测记录")
                 changed_pairs: list[tuple[str, str]] = []
                 updates: list[dict[str, Any]] = []
+                airports: set[str] = set()
                 for row in rows:
                     values = build_od_update(
                         row, stand=stand, runway=runway, source=source, now=now
@@ -107,7 +111,12 @@ class StandRepository:
                     if values is not None:
                         changed_pairs.append((row.movement, row.flight_id))
                         updates.append(values)
+                        airport = row.dst_name if row.movement == "arrival" else row.org_name
+                        if airport:
+                            airports.add(airport)
                 write_od_updates(session, updates)
+                for airport in sorted(airports):
+                    mark_surface_stale(session, airport=airport, reason="od_updated")
                 return changed_pairs
         except self._database.database_error as error:
             raise RuntimeError(error_message) from error

@@ -41,6 +41,7 @@ from .models import (
     normalize_runway_ref,
     normalize_stand_ref,
 )
+from .reference import mark_graph_stale
 from .tables import RouteLibraryRow, match_result_route_ref_table
 
 BATCH_INSERT_SIZE = 1000
@@ -239,7 +240,10 @@ class RouteLibraryRepository:
                 .returning(RouteLibraryRow.route_id)
                 .cte("deleted")
             )
-            return int(session.scalar(select(func.count()).select_from(deleted)) or 0)
+            count = int(session.scalar(select(func.count()).select_from(deleted)) or 0)
+            if count:
+                mark_graph_stale(session, [graph_id], "routes_cleared")
+            return count
 
     def _insert_entries(
         self,
@@ -337,6 +341,18 @@ class RouteLibraryRepository:
         with self._database.session(write=True) as session:
             inserted, existing = self._insert_entries(session, entries)
             self._bind_flight_matches(session, flight_matches)
+            if inserted or flight_matches:
+                graph_ids = {e.graph_id for e in entries}
+                if flight_matches and not graph_ids:
+                    rids = list({m.route_id for m in flight_matches})
+                    graph_ids.update(
+                        session.scalars(
+                            select(RouteLibraryRow.graph_id)
+                            .distinct()
+                            .where(RouteLibraryRow.route_id == any_(cast(rids, ARRAY(Text))))
+                        ).all()
+                    )
+                mark_graph_stale(session, graph_ids, "routes_upserted")
             return inserted, existing
 
     def replace_candidates(
@@ -362,6 +378,8 @@ class RouteLibraryRepository:
             ).all()
             inserted, existing = self._insert_entries(session, entries)
             self._bind_flight_matches(session, flight_matches)
+            if deleted_ids or inserted or flight_matches:
+                mark_graph_stale(session, [graph_id], "candidates_replaced")
             return len(deleted_ids), inserted, existing
 
     def get(self, route_id: str) -> RouteEntry | None:
@@ -656,6 +674,7 @@ class RouteLibraryRepository:
                     for r in reports[start : start + BATCH_INSERT_SIZE]
                 ]
                 session.execute(statement, {"graph_id": graph_id, "results": json.dumps(records)})
+            mark_graph_stale(session, [graph_id], "anomalies_updated")
 
     def update_status(
         self,
@@ -682,6 +701,7 @@ class RouteLibraryRepository:
             if updated_row is None:
                 raise KeyError(f"Unknown route_id: {route_id!r}")
             counts = _flight_counts_for_routes(session, [route_id])
+            mark_graph_stale(session, [updated_row.graph_id], "route_status_updated")
             return _row_to_entry(updated_row, counts.get(route_id, 0))
 
     def batch_update_status(
@@ -712,8 +732,12 @@ class RouteLibraryRepository:
         if graph_id is not None:
             statement = statement.where(RouteLibraryRow.graph_id == graph_id)
         with self._database.session(write=True) as session:
-            updated_ids = session.scalars(
-                statement.values(**values).returning(RouteLibraryRow.route_id)
+            updated_rows = session.execute(
+                statement.values(**values).returning(
+                    RouteLibraryRow.route_id, RouteLibraryRow.graph_id
+                )
             ).all()
-            updated_set = set(updated_ids)
+            updated_set = {rid for rid, _ in updated_rows}
+            if updated_rows:
+                mark_graph_stale(session, {gid for _, gid in updated_rows}, "route_status_updated")
             return [route_id for route_id in deduped if route_id in updated_set]

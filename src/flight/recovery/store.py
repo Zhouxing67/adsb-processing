@@ -12,6 +12,7 @@ from db import ConnectionProvider
 from db.connection import TransactionConnection
 from flight.database import write_od_updates
 from flight.od_mutation import build_od_update
+from flight.surface_builds import mark_surface_stale
 from flight.tables import FlightRow
 from flight.turnaround.store import stand_reviews
 
@@ -78,8 +79,8 @@ def reviewed_change(
             )
             ok = session.scalar(
                 text("""
-                SELECT EXISTS (SELECT 1 FROM public.flight_enrichments
-                WHERE flight_pk=:pk AND graph_id=:graph AND source_updated_at=:updated
+                SELECT EXISTS (SELECT 1 FROM public.flight_surface_profiles
+                WHERE flight_pk=:pk AND screening_graph_id=:graph AND screening_updated_at=:updated
                   AND airport=:airport AND track_role='single')
                 AND EXISTS (SELECT 1 FROM public.flight_match_results WHERE movement=:movement
                   AND flight_id=:key AND graph_id=:graph AND status='failed'
@@ -114,11 +115,11 @@ def reviewed_change(
                   AND flight_id=:key AND status='failed'"""),
                     params,
                 )
-                for query in (
-                    "DELETE FROM public.flight_surface_timings WHERE flight_pk=ANY(:ids)",
-                    "DELETE FROM public.flight_enrichments WHERE flight_pk=ANY(:ids)",
-                ):
-                    session.execute(text(query), dict(ids=sorted(ids)))
+                session.execute(
+                    text("DELETE FROM public.flight_surface_profiles WHERE flight_pk=ANY(:ids)"),
+                    dict(ids=sorted(ids)),
+                )
+                mark_surface_stale(session, airport=request.airport, reason="od_backfill")
                 checkpoint.commit()
             else:
                 checkpoint.rollback()

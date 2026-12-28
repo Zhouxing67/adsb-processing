@@ -8,7 +8,6 @@ from airport_surface import load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
 from path_map.decomposition import DecompositionConfig
-from route_library.reference import validate_builds
 from surface_enrichment.reference.build import build_references
 from surface_enrichment.shared.aprons import load_aprons
 
@@ -32,9 +31,6 @@ def main() -> None:
             write=args.write,
             stand_aprons=load_aprons(args.stand_aprons) if args.stand_aprons else None,
         )
-        if args.write:
-            with db.session(write=True) as session:
-                validate_builds(session)
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     finally:
         db.close()

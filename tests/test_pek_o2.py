@@ -214,8 +214,8 @@ def test_pek_timing_and_rescreen(flight_database_factory, monkeypatch):
         assert (
             s.scalar(
                 text(
-                    "SELECT evidence_json->'stand_change'->>'stand_change' "
-                    "FROM flight_surface_timings WHERE movement='arrival'"
+                    "SELECT timing_evidence->'stand_change'->>'stand_change' "
+                    "FROM flight_surface_profiles WHERE movement='arrival'"
                 )
             )
             == "503"
@@ -223,8 +223,8 @@ def test_pek_timing_and_rescreen(flight_database_factory, monkeypatch):
         assert (
             s.scalar(
                 text(
-                    "SELECT evidence_json->'stand_change' "
-                    "FROM flight_surface_timings WHERE movement='departure'"
+                    "SELECT timing_evidence->'stand_change' "
+                    "FROM flight_surface_profiles WHERE movement='departure'"
                 )
             )
             is None
