@@ -369,8 +369,7 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
         # A stem is supported only by admitted samples on the active graph.
         if not criteria.route_graph_id:
             raise ValueError("stem filter requires a graph")
-        # route_decompositions gates both sides of this same-graph join, just as
-        # stem_reference_counts does. Avoid evaluating graph validity twice.
+        # Direct-read join over route_decompositions and flight_surface_routes.
         parts = table(
             "route_decompositions",
             sql_column("graph_id"),

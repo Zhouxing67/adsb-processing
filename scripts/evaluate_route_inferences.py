@@ -242,7 +242,6 @@ def run(s, g, aprons):
                     e.movement,
                     str(pk),
                     pk,
-                    "masked",
                     f.month,
                     "failed",
                     None,

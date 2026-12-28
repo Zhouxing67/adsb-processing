@@ -191,10 +191,3 @@ def stand_reviews(
             row[0]: StandReview(airport, graph_id, *row)
             for row in session.execute(query, {"airport": airport, "graph": graph_id})
         }
-
-
-def reviewable_stands(
-    database: ConnectionProvider, *, airport: str, graph_id: str
-) -> dict[int, str]:
-    reviews = stand_reviews(database, airport=airport, graph_id=graph_id)
-    return {pk: review.stand for pk, review in reviews.items()}

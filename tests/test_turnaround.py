@@ -16,7 +16,7 @@ from flight.observations import FlightObservationRepository
 from flight.recovery.rehearsal import rehearse_stand
 from flight.turnaround import Event, Stop, TurnaroundConfig, mask_arrival_stand, screen_turnarounds
 from flight.turnaround.stops import StopCluster, StopConfig
-from flight.turnaround.store import reviewable_stands, stand_reviews
+from flight.turnaround.store import stand_reviews
 from surface_enrichment.turnaround.adapter import stand_rule
 from surface_enrichment.turnaround.batch import save_screening
 from surface_enrichment.turnaround.evidence import cluster_support, terminal_cluster
@@ -221,7 +221,10 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
         assert stop.cluster.point_count == 2
 
     def queue():
-        return reviewable_stands(db.postgres, airport="test", graph_id=audit.graph_id)
+        return {
+            pk: r.stand
+            for pk, r in stand_reviews(db.postgres, airport="test", graph_id=audit.graph_id).items()
+        }
 
     with pytest.raises(ValueError, match="cluster-enabled"):
         save_screening(db.postgres, graph, result)
@@ -266,7 +269,7 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
     with pytest.raises(ValueError, match="stale"):
         with rehearse_stand(db.postgres, replace(review, stand="B")):
             pytest.fail("modified proposal was accepted")
-    assert reviewable_stands(db.postgres, airport="test", graph_id="other") == {}
+    assert stand_reviews(db.postgres, airport="test", graph_id="other") == {}
     with db.postgres.session(write=True) as session:
         session.execute(
             text("""

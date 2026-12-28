@@ -16,7 +16,6 @@ class MatchInput:
     movement: Literal["arrival", "departure"]
     flight_id: str
     flight_pk: int
-    source_revision: str
     source_month: str
     status: str
     route_id: str | None
@@ -132,7 +131,6 @@ def _row_to_match_input(row: Any) -> MatchInput:
         movement=row["movement"],
         flight_id=row["flight_id"],
         flight_pk=row["flight_pk"],
-        source_revision="",
         source_month=row["source_month"],
         status=row["status"],
         route_id=row["route_id"],

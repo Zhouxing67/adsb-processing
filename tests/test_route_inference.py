@@ -67,7 +67,6 @@ def test_risks_precede_scoring_and_prior():
         movement="arrival",
         flight_id="x",
         flight_pk=1,
-        source_revision="1",
         source_month="06",
         status="failed",
         route_id=None,
