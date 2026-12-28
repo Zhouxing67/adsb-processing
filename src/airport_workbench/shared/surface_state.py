@@ -7,9 +7,10 @@ from pathlib import Path as FilePath
 from typing import Any
 
 import networkx as nx
-from shapely.geometry import LineString, mapping
+from shapely.geometry import LineString, MultiPolygon, Polygon, mapping
+from shapely.ops import transform, unary_union
 
-from airport_surface import AirportGraph
+from airport_surface import AirportGraph, StandCluster
 from utils.json_value import to_json_value
 
 VALIDATION_EDGE_COLORS = (
@@ -41,6 +42,50 @@ def _edge_colors(graph: Any) -> dict[tuple[Any, Any, Any], str]:
             else f"hsl({(18 + color_index * 47) % 360} 38% 42%)"
         )
     return result
+
+
+def _cluster_outline(
+    airport_graph: AirportGraph,
+    cluster: StandCluster,
+) -> tuple[list[list[list[float]]], list[float] | None]:
+    """Build compact chart-style outline rings (WGS84) and label anchor for one cluster."""
+    graph = airport_graph.graph
+    projected_lines = []
+    for u, v, key in cluster.stands:
+        if not graph.has_edge(u, v, key):
+            continue
+        geom = airport_graph.oriented_edge_geometry(u, v, key)
+        if geom.is_empty:
+            continue
+        projected_lines.append(airport_graph.project_shape(geom))
+    if not projected_lines:
+        return [], None
+
+    merged = unary_union(projected_lines)
+    closed = merged.buffer(58.0, quad_segs=4).buffer(-38.0, quad_segs=4)
+    if closed.is_empty:
+        closed = merged.buffer(20.0, quad_segs=4)
+    simplified = closed.simplify(6.0, preserve_topology=True)
+
+    polygons: list[Polygon] = []
+    if isinstance(simplified, Polygon) and not simplified.is_empty:
+        polygons = [simplified]
+    elif isinstance(simplified, MultiPolygon):
+        polygons = [poly for poly in simplified.geoms if not poly.is_empty]
+    if not polygons:
+        return [], None
+
+    polygons.sort(key=lambda poly: poly.area, reverse=True)
+    outlines: list[list[list[float]]] = []
+    for poly in polygons:
+        wgs_poly = transform(airport_graph.to_wgs84.transform, poly)
+        ring = [[round(float(x), 7), round(float(y), 7)] for x, y in wgs_poly.exterior.coords]
+        if len(ring) >= 4:
+            outlines.append(ring)
+
+    anchor = transform(airport_graph.to_wgs84.transform, polygons[0].representative_point())
+    label_position = [round(float(anchor.x), 7), round(float(anchor.y), 7)]
+    return outlines, label_position
 
 
 def build_surface_state(
@@ -135,18 +180,22 @@ def build_surface_state(
                 },
             }
         )
-    stand_clusters = [
-        {
-            "c_id": cluster.c_id,
-            "name": cluster.name,
-            "stands": [{"u": u, "v": v, "key": edge_key} for u, v, edge_key in cluster.stands],
-            "stand_refs": list(airport_graph.stand_refs_in_cluster(cluster.c_id)),
-        }
-        for cluster in sorted(
-            airport_graph.stand_clusters.values(),
-            key=lambda item: item.c_id,
+    stand_clusters = []
+    for cluster in sorted(
+        airport_graph.stand_clusters.values(),
+        key=lambda item: item.c_id,
+    ):
+        outlines, label_position = _cluster_outline(airport_graph, cluster)
+        stand_clusters.append(
+            {
+                "c_id": cluster.c_id,
+                "name": cluster.name,
+                "stands": [{"u": u, "v": v, "key": edge_key} for u, v, edge_key in cluster.stands],
+                "stand_refs": list(airport_graph.stand_refs_in_cluster(cluster.c_id)),
+                "outlines": outlines,
+                "label_position": label_position,
+            }
         )
-    ]
     return {
         "nodes": {"type": "FeatureCollection", "features": node_features},
         "edges": {"type": "FeatureCollection", "features": edge_features},

@@ -28,11 +28,11 @@ runner = CliRunner()
 def _sample_graph() -> AirportGraph:
     g = nx.MultiGraph()
     coords = {
-        "1": (0.0, 0.0),
-        "2": (10.0, 0.0),
-        "3": (20.0, 0.0),
-        "4": (30.0, 0.0),
-        "5": (40.0, 0.0),
+        "1": (116.5800, 40.0700),
+        "2": (116.5806, 40.0700),
+        "3": (116.5812, 40.0700),
+        "4": (116.5818, 40.0700),
+        "5": (116.5824, 40.0700),
     }
     for node_id, pos in coords.items():
         g.add_node(node_id, pos=pos)
@@ -158,3 +158,22 @@ def test_cli_graph_import_aprons_dry_run_and_write(tmp_path: Path):
     restored = load_graph(out_path, verify_hash=True)
     assert graph_id(restored) == original_id
     assert restored.stand_apron_map() == load_stand_aprons_csv(mapping_path)
+
+
+def test_surface_state_emits_cluster_outlines_and_label_position():
+    from airport_workbench.shared.surface_state import build_surface_state
+
+    graph = _sample_graph()
+    apply_stand_aprons(
+        graph,
+        {"101": "Apron Nr.1", "201": "Apron Nr.2", "N214": "Apron N2"},
+        strict=True,
+    )
+    state = build_surface_state(graph, Path("airport.json"))
+    clusters = state["stand_clusters"]
+    assert len(clusters) == 3
+    for cluster in clusters:
+        assert len(cluster["outlines"]) >= 1
+        assert len(cluster["outlines"][0]) >= 4
+        assert cluster["label_position"] is not None
+        assert len(cluster["label_position"]) == 2

@@ -1,9 +1,9 @@
-import { circleBatch, pathBatch, textBatch, type SceneBatch } from './sceneBatch';
+import { circleBatch, pathBatch, polygonBatch, textBatch, type SceneBatch } from './sceneBatch';
 import type { SceneStyle } from './sceneStyle';
 import type { MapSceneInput } from './sceneInput';
 import type { SelectedFeature, SourceEdgeFeature, SourceEdgeFeatureCollection, WorkbenchState } from '@/api/types';
-import { formatEdgeId } from '@/domain/features';
-import { AEROWAY_EDGE_COLORS, hexToRgba, type RgbaColor } from '@/domain/palette';
+import { formatClusterLabel, formatEdgeId } from '@/domain/features';
+import { AEROWAY_EDGE_COLORS, hexToRgba, standClusterColor, type RgbaColor } from '@/domain/palette';
 import type { DeckPickItem } from './deckViewport';
 import {
   collectRunwayThresholdLabels,
@@ -42,7 +42,23 @@ interface SourceEdgeDatum extends Extract<DeckPickItem, { kind: 'source-edge' }>
   dashArray: [number, number];
 }
 
-function toEdgeData(features: GraphEdgeFeature[], prefix: string): GraphEdgeDatum[] {
+interface ClusterOutlineDatum {
+  cId: number;
+  polygon: Array<[number, number]>;
+  color: string;
+}
+
+interface ClusterLabelDatum {
+  cId: number;
+  label: string;
+  position: [number, number];
+}
+
+function toEdgeData(
+  features: GraphEdgeFeature[],
+  prefix: string,
+  clusterLabelById: ReadonlyMap<number, string>,
+): GraphEdgeDatum[] {
   const result: GraphEdgeDatum[] = [];
   for (let i = 0; i < features.length; i += 1) {
     const feature = features[i];
@@ -53,7 +69,9 @@ function toEdgeData(features: GraphEdgeFeature[], prefix: string): GraphEdgeDatu
     result.push({
       kind: 'graph-feature',
       feature: feature as SelectedFeature,
-      tooltip: feature.properties.id ? formatGraphFeatureTooltip(feature as unknown as GeoJSON.Feature) : edgeKey,
+      tooltip: feature.properties.id
+        ? formatGraphFeatureTooltip(feature as unknown as GeoJSON.Feature, clusterLabelById)
+        : edgeKey,
       hoverId: `${prefix}:${edgeKey}`,
       path: coords,
       aeroway: feature.properties.aeroway,
@@ -138,11 +156,30 @@ function buildEdgePathLayer(
 
 export function prepareAirportScene(state: WorkbenchState) {
   const partition = partitionAirportGraph(state);
+  const standClusters = state.stand_clusters ?? [];
+  const clusterLabelById = new Map<number, string>();
+  const clusterOutlines: ClusterOutlineDatum[] = [];
+  const clusterLabels: ClusterLabelDatum[] = [];
+  for (const cluster of standClusters) {
+    const label = formatClusterLabel(cluster);
+    clusterLabelById.set(cluster.c_id, label);
+    const color = standClusterColor(cluster.c_id);
+    for (const ring of cluster.outlines ?? []) {
+      if (ring.length >= 4) {
+        clusterOutlines.push({ cId: cluster.c_id, polygon: ring, color });
+      }
+    }
+    if (cluster.label_position) {
+      clusterLabels.push({ cId: cluster.c_id, label, position: cluster.label_position });
+    }
+  }
   return {
     partition,
-    taxiwayData: toEdgeData(partition.taxiwayEdges, 'taxiway'),
-    runwayData: toEdgeData(partition.runwayEdges, 'runway'),
-    parkingData: toEdgeData(partition.parkingEdges, 'parking'),
+    clusterOutlines,
+    clusterLabels,
+    taxiwayData: toEdgeData(partition.taxiwayEdges, 'taxiway', clusterLabelById),
+    runwayData: toEdgeData(partition.runwayEdges, 'runway', clusterLabelById),
+    parkingData: toEdgeData(partition.parkingEdges, 'parking', clusterLabelById),
     runwayLabelData: collectRunwayThresholdLabels(partition.runwayEdges),
     intermediateNodeData: toIntermediateNodeData(partition.intermediateNodes),
     stands: collectStandLabels(partition.parkingEdges, state.nodes.features),
@@ -197,30 +234,55 @@ export function buildSourceScene(sourceEdgeData: SourceEdgeDatum[], sourceEdgesI
   ];
 }
 
-export function buildEdgeScene({ taxiwayData, runwayData, parkingData }: Prepared,
+export function buildEdgeScene({ taxiwayData, runwayData, parkingData, clusterOutlines }: Prepared,
   { taxiways: showTaxiways, runways: showRunways, parking: showParking }: MapSceneInput['visibility'],
   colorByCluster: boolean, hasOverlay: boolean, hoveredId: string | null) {
   const layers: SceneBatch[] = [];
+  if (showParking && colorByCluster && clusterOutlines.length > 0) {
+    const fillAlpha = hasOverlay ? 14 : 26;
+    const strokeAlpha = hasOverlay ? 95 : 195;
+    layers.push(
+      polygonBatch<ClusterOutlineDatum>({
+        id: 'airport-cluster-fills',
+        data: clusterOutlines,
+        getPolygon: d => d.polygon,
+        getFillColor: d => hexToRgba(d.color, fillAlpha),
+        pickable: false,
+        updateTriggers: { getFillColor: [hasOverlay] },
+      }),
+      pathBatch<ClusterOutlineDatum>({
+        id: 'airport-cluster-outlines',
+        data: clusterOutlines,
+        getPath: d => d.polygon,
+        getColor: d => hexToRgba(d.color, strokeAlpha),
+        getWidth: 1.6,
+        getDashUnits: [6, 4],
+        widthMinPixels: 1.2,
+        pickable: false,
+        updateTriggers: { getColor: [hasOverlay] },
+      }),
+    );
+  }
   if (showTaxiways && taxiwayData.length > 0) {
-    layers.push(buildEdgePathLayer('airport-taxiways', taxiwayData, colorByCluster, hasOverlay, hoveredId));
+    layers.push(buildEdgePathLayer('airport-taxiways', taxiwayData, false, hasOverlay, hoveredId));
   }
   if (showRunways && runwayData.length > 0) {
-    layers.push(buildEdgePathLayer('airport-runways', runwayData, colorByCluster, hasOverlay, hoveredId));
+    layers.push(buildEdgePathLayer('airport-runways', runwayData, false, hasOverlay, hoveredId));
   }
   if (showParking && parkingData.length > 0) {
-    layers.push(buildEdgePathLayer('airport-parking', parkingData, colorByCluster, hasOverlay, hoveredId));
+    layers.push(buildEdgePathLayer('airport-parking', parkingData, false, hasOverlay, hoveredId));
   }
   return layers;
 }
 
-export function buildNodeScene({ partition, intermediateNodeData, runwayLabelData }: Prepared,
+export function buildNodeScene({ partition, intermediateNodeData, runwayLabelData, clusterLabels }: Prepared,
   { parking: showParking, intermediateNodes: showIntermediateNodes, runwayInterfaces: showRunwayInterfaces,
-    runways: showRunways, runwayLabels: showRunwayLabels }: MapSceneInput['visibility'],
+    runways: showRunways, runwayLabels: showRunwayLabels, clusterLabels: showClusterLabels }: MapSceneInput['visibility'],
   colorByCluster: boolean, hasOverlay: boolean, labelStyle: SceneStyle) {
   const [r, g, b] = labelStyle.warningColor;
   const runwayInterfaceData = showRunwayInterfaces
     ? toRunwayInterfaceNodeData(partition.runwayInterfaceNodes, [r, g, b, 230]) : [];
-  const parkingNodeData = showParking ? toParkingNodeData(partition.parkingEndpointNodes, colorByCluster, hasOverlay) : [];
+  const parkingNodeData = showParking ? toParkingNodeData(partition.parkingEndpointNodes, false, hasOverlay) : [];
   const layers: SceneBatch[] = [];
   if (showParking && parkingNodeData.length > 0) {
     layers.push(
@@ -291,6 +353,25 @@ export function buildNodeScene({ partition, intermediateNodeData, runwayLabelDat
         getSize: labelStyle.badgeSize,
         fontWeight: 700,
         fontFamily: labelStyle.numberFont,
+        pickable: false,
+      }),
+    );
+  }
+  if (showParking && colorByCluster && showClusterLabels && clusterLabels.length > 0) {
+    layers.push(
+      textBatch<ClusterLabelDatum>({
+        id: 'airport-cluster-labels',
+        data: clusterLabels,
+        getPosition: d => d.position,
+        getText: d => d.label,
+        getColor: hexToRgba(labelStyle.stand.text, hasOverlay ? 180 : 245),
+        getBackgroundColor: [255, 255, 255, hasOverlay ? 185 : 230],
+        getBorderColor: [148, 163, 184, hasOverlay ? 140 : 210],
+        getBorderWidth: 1,
+        backgroundPadding: [5, 2],
+        getSize: labelStyle.badgeSize,
+        fontWeight: 600,
+        fontFamily: labelStyle.uiFont,
         pickable: false,
       }),
     );

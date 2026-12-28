@@ -2550,8 +2550,18 @@ export interface components {
         StandClusterResponse: {
             /** C Id */
             c_id: number;
+            /** Label Position */
+            label_position?: [
+                number,
+                number
+            ] | null;
             /** Name */
             name?: string | null;
+            /** Outlines */
+            outlines?: [
+                number,
+                number
+            ][][];
             /** Stand Refs */
             stand_refs: string[];
             /** Stands */

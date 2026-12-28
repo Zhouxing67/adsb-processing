@@ -4970,6 +4970,27 @@
             "title": "C Id",
             "type": "integer"
           },
+          "label_position": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Position"
+          },
           "name": {
             "anyOf": [
               {
@@ -4980,6 +5001,26 @@
               }
             ],
             "title": "Name"
+          },
+          "outlines": {
+            "items": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "title": "Outlines",
+            "type": "array"
           },
           "stand_refs": {
             "items": {

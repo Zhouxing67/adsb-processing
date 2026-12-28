@@ -8,15 +8,22 @@ import {
 } from '../../domain/palette';
 import { escapeHtml } from './mapFormatting';
 
-export function formatGraphFeatureTooltip(feature: GeoJSON.Feature): string {
+export function formatGraphFeatureTooltip(
+  feature: GeoJSON.Feature,
+  clusterLabelById?: ReadonlyMap<number, string>,
+): string {
   const properties = feature.properties ?? {};
   const node = feature.geometry.type === 'Point';
   const identity = node ? properties.id : formatEdgeId(properties.id);
+  const rawClusterId = properties.cluster_id;
+  const clusterLabel = rawClusterId != null
+    ? (clusterLabelById?.get(Number(rawClusterId)) ?? `机位组 #${rawClusterId}`)
+    : null;
   const details = [
     properties.aeroway,
     properties.ref,
     properties.name,
-    properties.cluster_id != null ? `机位组 #${properties.cluster_id}` : null,
+    clusterLabel,
   ].filter(value => value !== null && value !== undefined && value !== '');
   const suffix = details.length ? `<br>${details.map(escapeHtml).join('<br>')}` : '';
   return `<strong>${node ? '节点' : '边'} ${escapeHtml(identity)}</strong>${suffix}`;

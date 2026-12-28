@@ -43,6 +43,16 @@ export function renderSvgBatches(batches: SceneBatch[], project: Project) {
       }).join(' ');
       return `<polyline fill="none" ${paint('stroke', value(batch.getColor, d), batch.opacity)} stroke-width="${fmt(width)}"${dash} stroke-linecap="round" stroke-linejoin="round" points="${points}"/>`;
     }).join(''),
+    polygon: batch => batch.data.map(d => {
+      const points = batch.getPolygon(d).map(coord => {
+        const p = project(...coord);
+        return `${fmt(p.x)},${fmt(p.y)}`;
+      }).join(' ');
+      const stroke = batch.getLineColor
+        ? ` ${paint('stroke', value(batch.getLineColor, d), batch.opacity)} stroke-width="${fmt(batch.getLineWidth ? value(batch.getLineWidth, d) : 1)}"`
+        : ' stroke="none"';
+      return `<polygon ${paint('fill', value(batch.getFillColor, d), batch.opacity)}${stroke} points="${points}"/>`;
+    }).join(''),
     circle: batch => batch.data.map(d => {
       const p = project(...batch.getPosition(d));
       return `<circle cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="${fmt(value(batch.getRadius, d))}" ${paint('fill', value(batch.getFillColor, d))} ${paint('stroke', value(batch.getLineColor, d))} stroke-width="${fmt(value(batch.getLineWidth, d))}"/>`;

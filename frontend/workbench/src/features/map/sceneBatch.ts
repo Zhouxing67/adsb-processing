@@ -18,6 +18,13 @@ export interface PathBatch<T> extends Batch<T> {
   opacity?: number;
   hitOnly?: boolean;
 }
+export interface PolygonBatch<T> extends Batch<T> {
+  getPolygon(d: T): Pair[];
+  getFillColor: Attribute<T, RgbaColor>;
+  getLineColor?: Attribute<T, RgbaColor>;
+  getLineWidth?: Attribute<T, number>;
+  opacity?: number;
+}
 interface Marker<T> extends Batch<T> {
   getPosition(d: T): Pair;
 }
@@ -49,6 +56,7 @@ export interface ArrowBatch<T> extends Marker<T> {
 // Keep the original data array and typed accessors together, without copying individual features.
 export interface SceneRenderer<R> {
   path<T>(batch: PathBatch<T>): R;
+  polygon<T>(batch: PolygonBatch<T>): R;
   circle<T>(batch: CircleBatch<T>): R;
   text<T>(batch: TextBatch<T>): R;
   arrow<T>(batch: ArrowBatch<T>): R;
@@ -59,6 +67,9 @@ export interface SceneBatch {
 }
 export function pathBatch<T>(batch: PathBatch<T>): SceneBatch {
   return { id: batch.id, render: renderer => renderer.path(batch) };
+}
+export function polygonBatch<T>(batch: PolygonBatch<T>): SceneBatch {
+  return { id: batch.id, render: renderer => renderer.polygon(batch) };
 }
 export function circleBatch<T>(batch: CircleBatch<T>): SceneBatch {
   return { id: batch.id, render: renderer => renderer.circle(batch) };

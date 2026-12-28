@@ -37,6 +37,7 @@ export function useWorkspaceLayout({ topologyOpen }: WorkspaceLayoutOptions) {
     intermediateNodes: false,
     spreadRoutes: true,
     colorByCluster: false,
+    clusterLabels: true,
   });
 
   useEffect(() => { if (topologyOpen) setLeftOpen(true); }, [topologyOpen]);

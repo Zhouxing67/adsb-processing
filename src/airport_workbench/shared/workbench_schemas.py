@@ -80,6 +80,8 @@ class StandClusterResponse(ApiModel):
     name: str | None = None
     stands: list[EdgeIdentity]
     stand_refs: list[str]
+    outlines: list[list[tuple[float, float]]] = Field(default_factory=list)
+    label_position: tuple[float, float] | None = None
 
 
 class WorkbenchCapabilities(ApiModel):

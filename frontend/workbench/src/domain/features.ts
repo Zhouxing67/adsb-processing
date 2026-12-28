@@ -53,7 +53,7 @@ export function formatEdgeId(id: Pick<EdgeIdentity, 'u' | 'v' | 'key'>): string 
 }
 
 export function formatClusterLabel(cluster: Pick<StandCluster, 'c_id' | 'name'>): string {
-  return cluster.name ? `${cluster.name} (#${cluster.c_id})` : `#${cluster.c_id}`;
+  return cluster.name?.trim() || `#${cluster.c_id}`;
 }
 
 export function formatRouteOd(route: {

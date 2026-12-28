@@ -23,6 +23,7 @@ export interface LayerSettings {
   intermediateNodes: boolean;
   spreadRoutes: boolean;
   colorByCluster: boolean;
+  clusterLabels: boolean;
 }
 
 interface InspectorProps {
@@ -228,7 +229,16 @@ export function Inspector({
                   checked={layers.colorByCluster}
                   onCheckedChange={checked => onLayers({ ...layers, colorByCluster: checked === true })}
                 />
-                <span>按机位组着色</span>
+                <span>机坪分区</span>
+              </Label>
+
+              <Label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 pl-11 font-normal text-muted-foreground hover:bg-background hover:text-foreground">
+                <Checkbox
+                  checked={layers.clusterLabels}
+                  disabled={!layers.colorByCluster}
+                  onCheckedChange={checked => onLayers({ ...layers, clusterLabels: checked === true })}
+                />
+                <span>机坪名称</span>
               </Label>
 
               <Label className="flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 font-normal text-foreground hover:bg-background">

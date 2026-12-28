@@ -66,6 +66,7 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
     showRunwayLabels: layers.runways && layers.runwayLabels,
     showParking: layers.parking,
     showStandLabels: layers.parking && layers.standLabels,
+    showClusterLabels: layers.parking && layers.clusterLabels,
     showIntermediateNodes: layers.intermediateNodes || topologyOpen,
     spreadRoutes: layers.spreadRoutes, colorByCluster: layers.colorByCluster,
     zoomLocked, highlightOverlays, suppressIncidentHighlight: Boolean(topology.mapHighlight.suppressIncident),

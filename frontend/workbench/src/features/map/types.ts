@@ -61,6 +61,7 @@ export interface MapViewProps {
   selectedSourceEdgeId?: string | null;
   showParking?: boolean;
   showStandLabels?: boolean;
+  showClusterLabels?: boolean;
   showIntermediateNodes?: boolean;
   spreadRoutes?: boolean;
   colorByCluster?: boolean;

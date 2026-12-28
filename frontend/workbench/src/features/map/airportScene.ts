@@ -41,6 +41,9 @@ function visitGeometry(batches: SceneBatch[], visit: (lng: number, lat: number) 
     path: batch => {
       for (const d of batch.data) for (const coord of batch.getPath(d)) visit(...coord);
     },
+    polygon: batch => {
+      for (const d of batch.data) for (const coord of batch.getPolygon(d)) visit(...coord);
+    },
     circle: batch => batch.data.forEach(d => visit(...batch.getPosition(d))),
     text: batch => batch.data.forEach(d => visit(...batch.getPosition(d))),
     arrow: batch => batch.data.forEach(d => visit(...batch.getPosition(d))),

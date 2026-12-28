@@ -14,6 +14,7 @@ export interface MapVisibility {
   runwayLabels?: boolean;
   parking: boolean;
   standLabels?: boolean;
+  clusterLabels?: boolean;
   intermediateNodes: boolean;
   sourceEdges: boolean;
 }
@@ -56,6 +57,7 @@ export function normalizeMapSceneInput(view: MapViewProps): MapSceneInput {
       runwayLabels: view.showRunwayLabels ?? false,
       parking: view.showParking ?? true,
       standLabels: view.showStandLabels ?? false,
+      clusterLabels: view.showClusterLabels ?? false,
       intermediateNodes: view.showIntermediateNodes ?? false,
       sourceEdges: view.showSourceEdges ?? false,
     },

@@ -86,6 +86,7 @@ export const GraphMapPane = memo(function GraphMapPane({
     showSourceEdges, sourceEdges, sourceEdgesInteractive: editorTool === 'derive' || editorTool === 'inspect',
     selectedSourceEdgeId: derive.activeSourceId, showParking: layers.parking || editorTool === 'routing' || editorTool === 'cluster',
     showStandLabels: (layers.parking || editorTool === 'cluster') && layers.standLabels,
+    showClusterLabels: (layers.parking || editorTool === 'cluster') && layers.clusterLabels,
     showIntermediateNodes: layers.intermediateNodes || topologyOpen || graphEditing,
     spreadRoutes: layers.spreadRoutes, colorByCluster: layers.colorByCluster || editorTool === 'cluster',
     zoomLocked, boxSelectEnabled: editorTool === 'cluster' || editorTool === 'collapse',

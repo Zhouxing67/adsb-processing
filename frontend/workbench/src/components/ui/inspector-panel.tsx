@@ -12,12 +12,13 @@ interface InspectorPanelProps {
   onClose(): void;
   backLabel?: string;
   onBack?(): void;
+  scrollBody?: boolean;
   children: ReactNode;
   footer?: ReactNode;
 }
 
 export function InspectorPanel({
-  title, subtitle, badge, marker, closeLabel, onClose, backLabel, onBack, children, footer,
+  title, subtitle, badge, marker, closeLabel, onClose, backLabel, onBack, scrollBody = true, children, footer,
 }: InspectorPanelProps) {
   return (
     <aside aria-label={title} className="details relative flex h-full min-h-0 w-full min-w-0 flex-col bg-background">
@@ -37,7 +38,11 @@ export function InspectorPanel({
         </div>
         <IconActionButton label={closeLabel} onClick={onClose}><X /></IconActionButton>
       </ViewHeader>
-      <ScrollArea className="min-h-0 flex-1 [overflow-wrap:anywhere]">{children}</ScrollArea>
+      {scrollBody ? (
+        <ScrollArea className="min-h-0 flex-1 [overflow-wrap:anywhere]">{children}</ScrollArea>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col [overflow-wrap:anywhere]">{children}</div>
+      )}
       {footer && (
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-background px-4 py-3">
           {footer}

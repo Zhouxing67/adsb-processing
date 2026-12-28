@@ -1,7 +1,7 @@
 import type { Layer } from '@deck.gl/core';
 import type { PathStyleExtensionProps } from '@deck.gl/extensions';
 import { PathStyleExtension } from '@deck.gl/extensions';
-import { IconLayer, PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
+import { IconLayer, PathLayer, PolygonLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { ARROW_PATH, type PathBatch, type SceneBatch, type SceneRenderer } from './sceneBatch';
 
 const DASH_EXTENSION = new PathStyleExtension({ dash: true });
@@ -23,6 +23,9 @@ const renderer: SceneRenderer<Layer> = {
       ...(getDashUnits && { getDashArray: getDashUnits, dashJustified: true, extensions: [DASH_EXTENSION] }),
     });
   },
+  polygon: props => new PolygonLayer({
+    ...props, filled: true, stroked: Boolean(props.getLineColor), lineWidthUnits: 'pixels',
+  }),
   circle: props => new ScatterplotLayer({
     ...props, radiusUnits: 'pixels', stroked: true, lineWidthUnits: 'pixels',
   }),
