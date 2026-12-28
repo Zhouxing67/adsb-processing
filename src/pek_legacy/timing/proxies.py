@@ -8,33 +8,26 @@ from datetime import datetime, timedelta
 from math import dist
 from statistics import median, quantiles
 
-import numpy as np
-from scipy.spatial import KDTree
-
 from flight.timing.models import Bin, EventEstimate, GroundPoint, Proxy, missing
 from flight.timing.resolution import Estimates
 from flight.turnaround import XY, BlockEvidence, Event
 
-_ANCHOR_CACHE: tuple[int, int, tuple[str, XY] | None, KDTree] | None = None
+from ..anchors import IndexedAnchors
+
+
+class ProjectedAnchors(IndexedAnchors[XY]):
+    """One projected stand map for terminal observations and training (align.py:45–51)."""
+
+    def __init__(self, anchors: Mapping[str, XY]) -> None:
+        super().__init__(anchors, lambda point: point)
 
 
 def _nearest_anchor_dist(center: XY, anchors: Mapping[str, XY]) -> float:
-    global _ANCHOR_CACHE
-    n = len(anchors)
-    if n <= 8:
+    if len(anchors) <= 8:
         return min(dist(center, x) for x in anchors.values())
-    first = next(iter(anchors.items()), None)
-    if (
-        _ANCHOR_CACHE is not None
-        and _ANCHOR_CACHE[0] == id(anchors)
-        and _ANCHOR_CACHE[1] == n
-        and _ANCHOR_CACHE[2] == first
-    ):
-        tree = _ANCHOR_CACHE[3]
-    else:
-        tree = KDTree(np.asarray(list(anchors.values()), dtype=float))
-        _ANCHOR_CACHE = (id(anchors), n, first, tree)
-    return float(tree.query(center)[0])
+    index = anchors if isinstance(anchors, ProjectedAnchors) else ProjectedAnchors(anchors)
+    assert index.tree is not None
+    return float(index.tree.query(center)[0])
 
 
 @dataclass(frozen=True, slots=True)

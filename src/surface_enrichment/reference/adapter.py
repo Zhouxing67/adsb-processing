@@ -9,7 +9,14 @@ from flight.reference_quality import MatchInput, TimingEvidence
 from flight.timing.models import RawFix
 from flight.turnaround import XY
 from path_map.decomposition import DecompositionConfig, DecompositionInput, RouteParts, slice_route
-from pek_legacy.reference.admission import Anchors, Sample, assess, axis, ground
+from pek_legacy.reference.admission import (
+    Anchors,
+    Sample,
+    StandLocations,
+    assess,
+    axis,
+    ground,
+)
 from pek_legacy.reference.branch import Exact, group
 from pek_legacy.reference.branch import apron as apron
 from pek_legacy.reference.windows import Medians, Window, complete, fill, train_month
@@ -121,7 +128,7 @@ def decompose(
 
 
 def locations(anchors: Mapping[str, XY]) -> Anchors:
-    return {s: (0, x, y, 0.0) for s, (x, y) in anchors.items()}
+    return StandLocations({s: (0, x, y, 0.0) for s, (x, y) in anchors.items()})
 
 
 def assess_match(

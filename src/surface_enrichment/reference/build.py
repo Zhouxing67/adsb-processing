@@ -22,7 +22,7 @@ from surface_enrichment.shared.aprons import ZBAA_MAPPING, load_aprons
 from surface_enrichment.shared.geometry import stand_anchors
 from surface_enrichment.shared.ground import project_fixes
 
-from .catalog import Catalog, unbound_route_ids
+from .catalog import Catalog
 
 
 def blockers(m: MatchInput, cfg: WindowConfig) -> list[str]:
@@ -135,8 +135,6 @@ def build_references(
         routes = {}
         lengths = {}
         paths = {}
-        if pek:
-            ids = sorted(set(ids) | unbound_route_ids(identity, matches.values()))
         entries = repo.get_many(ids, graph_id=identity)
         catalog = None
         if pek:
@@ -221,7 +219,6 @@ def build_references(
                         "pek_admitted",
                         "missing_coverage",
                         "missing_gap",
-                        "reused_binding",
                         "matched_endpoint_fallback",
                     ):
                         if metrics.get(flag):
@@ -234,8 +231,6 @@ def build_references(
                             counter[field + "/" + state] += 1
                     if (metrics.get("apron_group") or "").startswith("unknown:"):
                         counter["unknown_apron"] += 1
-                    if metrics.get("pek_admitted") and "route_unbound" in reasons:
-                        counter["pending_import"] += 1
                 counter.update(reasons)
             return record(m, identity, reasons, metrics)
 

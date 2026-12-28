@@ -1,17 +1,17 @@
 """PEK July towrawcheck, towrun and towprepare, isolated from CSV/pickle I/O."""
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from scipy.spatial import KDTree
 
+from ..anchors import IndexedAnchors
 from .review import ALLOWED, review
 
 type Point = tuple[int, float, float, float]
-type Anchors = dict[str, Point]
+type Anchors = Mapping[str, Point]
 type Raw = tuple[int, float, float, float, float]
 type Stop = tuple[int, int, int, int, str, float, float]
 
@@ -63,24 +63,13 @@ def ground(raw: Iterable[Raw], event: int, sign: int) -> list[Point]:
     )
 
 
-_NEAR_CACHE: tuple[int, int, tuple[str, Point] | None, list[str], KDTree] | None = None
+class StandLocations(IndexedAnchors[Point]):
+    """July towrawcheck.py:4–10 uses the same stand set for every stop."""
 
-
-def _near_tree(als: Anchors) -> tuple[list[str], KDTree]:
-    global _NEAR_CACHE
-    first = next(iter(als.items()), None)
-    if (
-        _NEAR_CACHE is not None
-        and _NEAR_CACHE[0] == id(als)
-        and _NEAR_CACHE[1] == len(als)
-        and _NEAR_CACHE[2] == first
-    ):
-        return _NEAR_CACHE[3], _NEAR_CACHE[4]
-    names = sorted(als)
-    coords = np.array([(als[s][1] * 85200.0, als[s][2] * 111200.0) for s in names], dtype=float)
-    tree = KDTree(coords)
-    _NEAR_CACHE = (id(als), len(als), first, names, tree)
-    return names, tree
+    def __init__(self, anchors: Anchors) -> None:
+        super().__init__(
+            {s: anchors[s] for s in sorted(anchors)}, lambda p: (p[1] * 85200.0, p[2] * 111200.0)
+        )
 
 
 def near(x: float, y: float, als: Anchors) -> tuple[str, float, float]:
@@ -89,8 +78,10 @@ def near(x: float, y: float, als: Anchors) -> tuple[str, float, float]:
         p = (0, x, y, 0.0)
         z = sorted((D(p, q), s) for s, q in als.items())
         return z[0][1], round(z[0][0], 1), round(z[1][0] - z[0][0], 1) if n > 1 else math.inf
-    names, tree = _near_tree(als)
-    dists, idxs = tree.query((x * 85200.0, y * 111200.0), k=2)
+    index = als if isinstance(als, StandLocations) else StandLocations(als)
+    names = index.names
+    assert index.tree is not None
+    dists, idxs = index.tree.query((x * 85200.0, y * 111200.0), k=2)
     d0, d1 = float(dists[0]), float(dists[1])
     s0, s1 = names[int(idxs[0])], names[int(idxs[1])]
     if d0 == d1 and s1 < s0:

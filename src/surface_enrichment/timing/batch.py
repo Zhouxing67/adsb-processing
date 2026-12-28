@@ -26,6 +26,7 @@ from surface_enrichment.shared.ground import ground_points, project_fixes
 from surface_enrichment.turnaround.adapter import StandChanges
 
 from .prediction import (
+    ProjectedAnchors,
     ShortTimes,
     Training,
     classify,
@@ -131,7 +132,7 @@ def surface_batch(
         for a in build_runway_axes(graph).values()
         for ref in (a.forward, a.reverse)
     }
-    anchors = stand_anchors(graph)
+    anchors = ProjectedAnchors(stand_anchors(graph))
     counts: Counter[str] = Counter()
     with database.session(write=write) as session:
         session.connection(

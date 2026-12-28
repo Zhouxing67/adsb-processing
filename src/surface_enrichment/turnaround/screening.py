@@ -22,7 +22,7 @@ from flight.turnaround.shared import TrackRole, classify_tracks
 from flight.turnaround.stops import StopConfig
 from surface_enrichment.shared.geometry import stand_anchors
 
-from .adapter import observed_block, stand_rule
+from .adapter import ProjectedAnchors, observed_block, stand_rule
 from .evidence import terminal_cluster
 
 
@@ -117,7 +117,7 @@ def preview_turnarounds(
             flight_ids[row.pk] = row.flight_id
             source_times[row.pk] = row.updated_at
         shared = classify_tracks(events, shared_tracks(session, airport, config), config)
-        anchors = stand_anchors(graph)
+        anchors = ProjectedAnchors(stand_anchors(graph))
         masked_blocks: dict[int, BlockEvidence] = {}
         eligible = events.keys() - shared.keys()
         for pk, fixes in time_tracks(session, airport, eligible):

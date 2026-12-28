@@ -74,6 +74,24 @@ def test_full_track_and_clipped_motion():
     assert assess(SAMPLE, local, {"501": local[-1]})[0] == ["机坪局部观测"]
 
 
+def test_stop_review_uses_only_this_catalogues_stands():
+    from surface_enrichment.reference.adapter import locations
+
+    # towrawcheck.stops and towrun.py:51–53, a 60 s stop near another stand.
+    points = [(t, X, Y, 0.0) for t in (10, 40, 70)] + TRACK
+    sample = replace(SAMPLE, start=10)
+    coords = {str(i): (X + 0.01 + i * 0.001, Y) for i in range(8)}
+    coords.update({"501": TRACK[-1][1:3], "other": (X, Y)})
+    first = locations(coords)
+    coords["other"] = (X + 0.003, Y)
+    second = locations(coords)
+    reasons, metrics = assess(sample, points, first)
+    assert reasons == ["轮挡附近待核"]
+    assert "停点靠近other" in metrics["flags"]
+    assert assess(sample, points, second)[0] == []
+    assert assess(sample, points, first)[0] == reasons
+
+
 def test_ground_window():
     p = (70, X, Y, 0, 110.0)
     assert ground(

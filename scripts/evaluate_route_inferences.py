@@ -33,7 +33,7 @@ from surface_enrichment.reference.adapter import HoldoutWindows, apron, decompos
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
 from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
 from surface_enrichment.timing.batch import PEK_WIDTHS, extract
-from surface_enrichment.timing.prediction import ShortTimes, classify
+from surface_enrichment.timing.prediction import ProjectedAnchors, ShortTimes, classify
 
 
 def fold(pk: int, peer: int | None) -> str:
@@ -191,7 +191,7 @@ def run(s, g, aprons):
     del reviews, donors
     axes = {ref: a for a in build_runway_axes(g).values() for ref in (a.forward, a.reverse)}
     oriented = {ref: DirectedAxis.orient(a, ref) for ref, a in axes.items()}
-    anchors = stand_anchors(g)
+    anchors = ProjectedAnchors(stand_anchors(g))
     report: dict[str, Any] = dict(
         graph=identity,
         algorithm=VERSION,

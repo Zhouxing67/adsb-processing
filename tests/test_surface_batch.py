@@ -63,6 +63,29 @@ def test_terminal_rules(op, s):
     assert estimate([(223, 100, 15), (225, 0, 0)]).reasons == ("position_jump",)
 
 
+def test_terminal_distance_uses_the_current_batch_anchors():
+    from surface_enrichment.timing.prediction import ProjectedAnchors, terminal_observation
+
+    # align.py:55–68 accepts a single stop at 38 m without an assigned stand.
+    e = Event(1, "ABC", "arrival", T, None)
+    points = [
+        GroundPoint(at(t), (x, 0), v)
+        for t, x, v in [(200, 100, 15), (215, 15, 8), (225, 0, 0)]
+    ]
+    coords = {str(i): (100.0 + i, 0.0) for i in range(9)}
+    coords["8"] = (38.0, 0.0)
+    first = ProjectedAnchors(coords)
+    coords["8"] = (39.0, 0.0)
+    second = ProjectedAnchors(coords)
+    for anchors, distance in [(first, 38), (second, 39), (first, 38)]:
+        result, _, endpoint = terminal_observation(e, points, anchors, None)
+        assert endpoint and endpoint.nearest == distance
+        if distance == 38:
+            assert result.method == "stop_near_stand" and result.time == at(225)
+        else:
+            assert result.time is None and result.reasons == ("insufficient_stop_evidence",)
+
+
 def test_proxy_requires_independent_flights():
     model = ShortTimes()
     e = Event(1, "ABC", "departure", T, "A")

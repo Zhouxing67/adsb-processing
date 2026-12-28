@@ -9,34 +9,11 @@ from airport_surface import AirportGraph
 from flight.reference_quality import MatchInput, TimingEvidence
 from flight.timing.models import RawFix
 from path_map.decomposition import DecompositionConfig, DecompositionInput
-from route_library.models import RouteEntry, deserialize_edges, make_route_id, serialize_edges
+from route_library.models import RouteEntry
 from route_library.reference import Parts, split_references
 from surface_enrichment.shared.geometry import stand_anchors
 
 from . import adapter
-
-
-def unbound_route_ids(identity: str, matches: Iterable[MatchInput]) -> set[str]:
-    """Project bridge for flight15.py:86-102. Never create a route or rewrite a match."""
-    ids = set()
-    for m in matches:
-        if not (
-            m.status == "success"
-            and not m.route_id
-            and m.unbound_edges
-            and m.matched_stand
-            and m.matched_runway
-        ):
-            continue
-        edges = serialize_edges(deserialize_edges(m.unbound_edges))
-        expected = make_route_id(identity, m.movement, m.matched_stand, m.matched_runway, edges)
-        # Older imports can carry a noncanonical ID. flight15.py requires unique binding.
-        if m.exact_route_ids and len(m.exact_route_ids) > 1:
-            raise ValueError(
-                f"Conflicting exact route IDs for flight_pk={m.flight_pk}: {m.exact_route_ids}"
-            )
-        ids.add(m.exact_route_ids[0] if m.exact_route_ids else expected)
-    return ids
 
 
 class Catalog:
@@ -53,7 +30,6 @@ class Catalog:
         self.locations = adapter.locations(stand_anchors(graph, geographic=True))
         self.routes: dict[str, DecompositionInput] = {}
         self.entries = {entry.route_id: entry for entry in entries}
-        bound = {}
         for entry in entries:
             key = entry.route_id
             path = entry.resolve(graph, actual_graph_id=identity)
@@ -66,33 +42,11 @@ class Catalog:
                 path,
                 adapter.apron(entry.stand_ref, aprons),
             )
-            bound[move, entry.stand_ref, entry.runway_ref, entry.edges] = key
-        self.reused: set[int] = set()
         self.order: dict[str, int] = {}
         for m in sorted(
             (r for r in matches.values() if r.status == "success"),
             key=lambda r: (r.event_time is None, r.event_time, r.number, r.flight_pk),
         ):
-            if not m.route_id and m.unbound_edges:
-                k = bound.get(
-                    (
-                        m.movement,
-                        m.matched_stand,
-                        m.matched_runway,
-                        deserialize_edges(m.unbound_edges),
-                    )
-                )
-                if k:
-                    entry = self.entries[k]
-                    self.reused.add(m.flight_pk)
-                    m = replace(
-                        m,
-                        route_id=k,
-                        route_status=entry.status,
-                        anomaly_status=entry.anomaly_status,
-                        same_path=True,
-                    )
-                    matches[m.flight_pk] = m
             if m.route_id and m.same_path:
                 self.order.setdefault(m.route_id, len(self.order))
 
@@ -115,8 +69,6 @@ class Catalog:
         if m.stand_ref != m.matched_stand or m.runway_ref != m.matched_runway:
             return ["label_mismatch"]
         entry = self.entries.get(m.route_id or "")
-        if m.flight_pk in self.reused:
-            metrics["reused_binding"] = True
         if entry:
             metrics["apron_group"] = self.routes[entry.route_id].apron_group
         flags = adapter.flags_for(m)

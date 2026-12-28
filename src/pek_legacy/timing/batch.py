@@ -6,9 +6,7 @@ from datetime import UTC, datetime, timedelta
 from math import dist, nan
 from typing import Any, NamedTuple
 
-import numpy as np
 import pandas as pd
-from scipy.spatial import KDTree
 
 from flight.timing.models import EventEstimate, GroundPoint, RunwayTimePoint, TimeFlight
 from flight.timing.resolution import Estimates
@@ -17,7 +15,7 @@ from flight.turnaround import XY
 from .edge import Calibration
 from .merge import baseline_blocks, merge_blocks
 from .models import duration, remaining, runway_duration, sparse
-from .proxies import terminal_center
+from .proxies import ProjectedAnchors, terminal_center
 from .validation import select_remaining, single_fix
 
 CUTS = (25, 55, 85, 125, 170, 230, 310, 420, 560, 750, 1000, 1350, 1750, 2300, 2900, 3600, 4500)
@@ -48,8 +46,10 @@ class PredictionRow(NamedTuple):
 
 class Training:
     def __init__(self, anchors: Mapping[str, XY]) -> None:
-        self.anchors = anchors
-        self._tree = KDTree(np.asarray(list(anchors.values()), dtype=float)) if anchors else None
+        self.anchors = (
+            anchors if isinstance(anchors, ProjectedAnchors) else ProjectedAnchors(anchors)
+        )
+        self._tree = self.anchors.tree
         self._calibration = Calibration()
         self.rows: list[dict[str, Any]] = []
         self.cuts: list[TrackCut] = []

@@ -19,10 +19,16 @@ from flight.timing.resolution import classify as classify_row
 from flight.turnaround import XY
 from pek_legacy.timing import ShortTimes, terminal
 from pek_legacy.timing.chronology import validate_times as validate_times
-from pek_legacy.timing.proxies import overlapping_blocks, preferred_evidence, terminal_observation
+from pek_legacy.timing.proxies import (
+    ProjectedAnchors,
+    overlapping_blocks,
+    preferred_evidence,
+    terminal_observation,
+)
 from pek_legacy.timing.roll import roll_evidence as roll_evidence
 
 __all__ = [
+    "ProjectedAnchors",
     "ShortTimes",
     "Training",
     "overlapping_blocks",

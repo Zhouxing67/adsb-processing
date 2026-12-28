@@ -49,8 +49,6 @@ class MatchInput:
     matched_length: float | None = None
     matched_stand: str | None = None
     matched_runway: str | None = None
-    unbound_edges: str | None = None
-    exact_route_ids: list[str] | None = None
 
 
 _MATCH_INPUT_SQL = """
@@ -100,9 +98,7 @@ SELECT
     p.timing_evidence->>'runway' AS time_axis,
     r.total_length_m AS matched_length,
     m.stand_ref AS matched_stand,
-    m.runway_ref AS matched_runway,
-    NULL::text AS unbound_edges,
-    NULL::text[] AS exact_route_ids
+    m.runway_ref AS matched_runway
 FROM public.flight_match_results m
 JOIN public.flights f USING (movement, flight_id)
 LEFT JOIN public.route_library r ON r.route_id = m.route_id AND r.graph_id = m.graph_id
@@ -154,8 +150,6 @@ def _row_to_match_input(row: Any) -> MatchInput:
         matched_length=row["matched_length"],
         matched_stand=row["matched_stand"],
         matched_runway=row["matched_runway"],
-        unbound_edges=row["unbound_edges"],
-        exact_route_ids=row["exact_route_ids"],
     )
 
 

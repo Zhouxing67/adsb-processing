@@ -73,8 +73,6 @@ def targets(session: Session, graph: str, airport: str) -> Iterator[Target]:
             r.total_length_m AS matched_length,
             m.stand_ref AS matched_stand,
             m.runway_ref AS matched_runway,
-            NULL::text AS unbound_edges,
-            NULL::text[] AS exact_route_ids,
             q.reject_reasons AS reasons,
             m.failure_type,
             (m.diagnostics->>'phase1_result' = 'direction_mismatch') AS direction_conflict,

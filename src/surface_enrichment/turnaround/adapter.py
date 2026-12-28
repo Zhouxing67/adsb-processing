@@ -9,6 +9,7 @@ from airport_surface import AirportGraph
 from flight.timing.models import RawFix, TimeFlight
 from flight.turnaround import XY, BlockEvidence, Event, Turnaround
 from pek_legacy.stand_change import End, StandIndex, decide, distance, dwell_minutes
+from pek_legacy.timing.proxies import ProjectedAnchors as ProjectedAnchors
 from pek_legacy.timing.proxies import block_evidence
 from pek_legacy.turnaround import stand_rule as stand_rule
 from surface_enrichment.shared.geometry import stand_anchors
