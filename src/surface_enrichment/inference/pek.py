@@ -1,0 +1,90 @@
+"""July within-library completion, using the active C2 snapshot."""
+
+from collections.abc import Mapping
+from dataclasses import replace
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from airport_surface import AirportGraph
+from flight.inference_store import Evidence, evidence, unprocessed
+from flight.reference_quality import timing_pool
+from flight.timing.reader import time_tracks
+from route_library.inference import physical_routes
+from route_library.models import deserialize_edges
+from surface_enrichment.reference.adapter import prepare_windows
+from surface_enrichment.shared.aprons import ZBAA_MAPPING, load_aprons
+from surface_enrichment.shared.geometry import stand_anchors
+
+from .adapter import FlightBank, route_spec
+
+VERSION = "pek-july-c3"
+
+
+def donor_order(rows: dict[int, Evidence]) -> dict[int, int]:
+    def key(pk: int):
+        m = rows[pk].match
+        return m.event_time, m.number, pk
+
+    return {pk: i for i, pk in enumerate(sorted(rows, key=key))}
+
+
+def prepare_bank(
+    session: Session,
+    graph: AirportGraph,
+    identity: str,
+    airport: str,
+    mapping: Mapping[str, str] | None,
+) -> tuple[FlightBank, dict[int, Evidence], dict[str, Any]]:
+    aprons = (graph.stand_apron_map() or load_aprons(ZBAA_MAPPING)) if mapping is None else mapping
+    routes = {
+        r["route_id"]: route_spec(
+            r["movement"],
+            r["stand_ref"],
+            r["runway_ref"],
+            r["apron_group"],
+            r["stem_id"],
+            r["route_id"],
+            r["link_id"],
+            deserialize_edges(r["edges_json"]),
+            len(deserialize_edges(r["stem_edges"])),
+            r["shared"],
+        )
+        for r in physical_routes(session, identity, airport)
+    }
+    bank = FlightBank(stand_anchors(graph, geographic=True), aprons, routes)
+    rows = evidence(session, identity, airport)
+    # Failed matches exit C2 before assessment. Reuse C2's in-memory completion for them.
+    if any("boundary_epoch" not in r.review for r in rows.values()):
+        _, pool = timing_pool(session, identity, airport)
+        matches = {
+            pk: replace(
+                r.match,
+                matched_stand=r.candidate or r.match.matched_stand,
+                matched_runway=r.match.time_axis or r.match.matched_runway or r.diagnostic_runway,
+            )
+            for pk, r in rows.items()
+        }
+        windows = prepare_windows(pool, aprons, matches)
+        for pk, r in rows.items():
+            if pk in windows and "boundary_epoch" not in r.review:
+                w = windows[pk]
+                r.review.update(boundary_epoch=w.ed, block_epoch=w.bl)
+    donors = {pk: r for pk, r in rows.items() if r.admitted}
+    remaining = set(donors)
+    for pk, fixes in time_tracks(session, airport, remaining):
+        bank.collect(donors[pk], fixes)
+        remaining.remove(pk)
+    if remaining:
+        raise ValueError(f"Missing C2 donor tracks: {sorted(remaining)[:10]}")
+    bank.finish(donor_order(donors))
+    return (
+        bank,
+        rows,
+        dict(
+            donors=len(donors),
+            unmatched_jobs=unprocessed(session, identity, airport),
+            missing_sources=["历史专项复核表", "跨月补录", "历史人工个案"],
+            stand_aprons=len(aprons),
+        ),
+    )

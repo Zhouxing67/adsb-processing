@@ -14,7 +14,9 @@ from path_map.quality.coverage import projected_path_xy
 
 type XY = tuple[float, float]
 type Grade = Literal["high", "medium", "low"]
-type Method = Literal["same_od_track", "frequency_prior", "junction_splice", "adjacent_stand_track"]
+type Method = Literal[
+    "same_od_track", "frequency_prior", "junction_splice", "adjacent_stand_track", "stem_recheck"
+]
 
 
 @dataclass(frozen=True, slots=True)

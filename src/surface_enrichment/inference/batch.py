@@ -8,7 +8,7 @@ from typing import Any
 from airport_surface import AirportGraph, graph_id
 from airport_surface.runway.direction import RunwayAxis, build_runway_axes
 from db import ConnectionProvider
-from flight.inference_store import Target, replace_results, targets
+from flight.inference_store import Evidence, Target, replace_results, targets
 from flight.timing.models import RawFix
 from flight.timing.reader import time_tracks
 from path_map.inference.geometry import XY, RouteInferenceResult
@@ -17,6 +17,7 @@ from path_map.quality.window import Window, assess_endpoints
 from route_library.inference import Library, load_candidates
 from surface_enrichment.shared.geometry import stand_anchors
 
+from . import pek
 from .adapter import prepare
 from .decision import decide
 from .fallback import Fallback
@@ -144,8 +145,6 @@ def build_inferences(
     stand_aprons: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     identity = graph_id(graph)
-    anchors = stand_anchors(graph)
-    axes = {ref: a for a in build_runway_axes(graph).values() for ref in (a.forward, a.reverse)}
     totals: Counter[str] = Counter()
     groups: dict[str, Counter[str]] = defaultdict(Counter)
     by_match: dict[str, Counter[str]] = defaultdict(Counter)
@@ -156,23 +155,44 @@ def build_inferences(
                 "postgresql_readonly": not write,
             }
         )
-        library = load_candidates(session, graph, identity, airport)
-        aprons = graph.stand_apron_map() if stand_aprons is None else stand_aprons
-        fallback = Fallback(library, aprons)
-        pending = {t.match.flight_pk: t for t in targets(session, identity, airport)}
+        is_pek = airport == "北京首都"
+        pending: dict[int, Target | Evidence] = {}
+        version = pek.VERSION if is_pek else VERSION
+        extra = {}
+        if is_pek:
+            bank, all_rows, extra = pek.prepare_bank(
+                session, graph, identity, airport, stand_aprons
+            )
+            pending.update({pk: r for pk, r in all_rows.items() if not r.admitted})
+            summary = {"stand_aprons": len(bank.aprons)}
+        else:
+            anchors = stand_anchors(graph)
+            axes = {
+                ref: a for a in build_runway_axes(graph).values() for ref in (a.forward, a.reverse)
+            }
+            library = load_candidates(session, graph, identity, airport)
+            aprons = graph.stand_apron_map() if stand_aprons is None else stand_aprons
+            fallback = Fallback(library, aprons)
+            summary = fallback.summary
+            pending.update({t.match.flight_pk: t for t in targets(session, identity, airport)})
         expected = len(pending)
 
-        def row(t: Target, fixes: list[RawFix]) -> dict[str, Any]:
+        def row(t: Target | Evidence, fixes: list[RawFix]) -> dict[str, Any]:
             m = t.match
             metrics = dict[str, Any](
-                version=VERSION,
+                version=version,
                 quality=t.reasons,
                 failure=t.failure,
                 match_status=m.status,
                 stand=m.stand_ref,
                 runway=m.runway_ref,
             )
-            result = evaluate(t, fixes, graph, anchors, axes, library, metrics, fallback)
+            if isinstance(t, Evidence):
+                result = bank.predict(
+                    t, fixes, metrics, peer=all_rows.get(t.peer) if t.peer else None
+                )
+            else:
+                result = evaluate(t, fixes, graph, anchors, axes, library, metrics, fallback)
             for counts in (totals, groups[f"{m.source_month}/{m.movement}"], by_match[m.status]):
                 counts["targets"] += 1
                 counts[result.reason] += 1
@@ -191,7 +211,7 @@ def build_inferences(
             )
 
         def rows() -> Iterator[dict[str, Any]]:
-            for pk, fixes in time_tracks(session, airport, set(pending), active_only=True):
+            for pk, fixes in time_tracks(session, airport, set(pending), active_only=not is_pek):
                 yield row(pending.pop(pk), fixes)
             for t in pending.values():
                 yield row(t, [])
@@ -206,8 +226,9 @@ def build_inferences(
     return dict(
         graph=identity,
         airport=airport,
-        algorithm=VERSION,
-        apron_mapping=fallback.summary,
+        algorithm=version,
+        **extra,
+        apron_mapping=summary,
         totals=totals,
         groups=groups,
         by_match=by_match,

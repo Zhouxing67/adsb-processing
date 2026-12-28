@@ -43,3 +43,33 @@ def load_candidates(session: Session, graph: AirportGraph, identity: str, airpor
             Candidate.from_path(stem, route, link, count, path, shared)
         )
     return dict(library)
+
+
+def require_c2(session: Session, identity: str, airport: str) -> None:
+    scope = dict(g=identity, airport=airport)
+    if not session.scalar(
+        text("""SELECT 1 FROM public.current_reference_graphs WHERE graph_id=:g
+                AND airport=:airport AND config->>'algorithm'='pek-july-route15'"""),
+        scope,
+    ):
+        raise ValueError("missing or stale reference build for this graph and airport")
+
+
+def physical_routes(session: Session, identity: str, airport: str):
+    """C2 decomposition identifiers and topology, never used as track samples."""
+    require_c2(session, identity, airport)
+    return (
+        session.execute(
+            text("""
+        SELECT r.movement,r.stand_ref,r.runway_ref,s.apron_group,d.stem_id,d.route_id,
+               d.link_id,r.edges_json,s.edges_json AS stem_edges,
+               d.junction_node IS NOT NULL AS shared
+        FROM public._route_decompositions d JOIN public.route_library r USING(graph_id,route_id)
+        JOIN public._route_stems s USING(graph_id,stem_id)
+        WHERE d.graph_id=:g
+    """),
+            dict(g=identity),
+        )
+        .mappings()
+        .all()
+    )

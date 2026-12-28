@@ -14,24 +14,26 @@ from airport_surface import graph_id, load_graph
 from airport_surface.runway.direction import build_runway_axes
 from cli.settings import load_settings
 from db import PostgresConnection
-from flight.inference_store import Target
-from flight.reference_quality import MatchInput
+from flight.inference_store import Evidence, evidence
+from flight.reference_quality import MatchInput, timing_pool
 from flight.timing.models import RawFix
+from flight.timing.pipeline import Context, Phase
 from flight.timing.reader import time_flights
-from flight.timing.resolution import Priors, classify
+from flight.timing.resolution import Priors
+from flight.timing.rules import resolve_phase
 from path_map.decomposition import DecompositionConfig, DecompositionInput
-from path_map.inference.geometry import Candidate
 from path_map.path import Path as Walk
-from route_library.inference import Library
+from route_library.inference import require_c2
 from route_library.models import deserialize_edges
 from route_library.reference import split_references
+from surface_enrichment.inference.adapter import FlightBank, route_spec
 from surface_enrichment.inference.aprons import load_aprons
-from surface_enrichment.inference.batch import VERSION, evaluate
-from surface_enrichment.inference.fallback import Fallback
+from surface_enrichment.inference.pek import VERSION, donor_order
+from surface_enrichment.reference.adapter import HoldoutWindows, apron, decompose
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
 from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
 from surface_enrichment.timing.batch import PEK_WIDTHS, extract
-from surface_enrichment.timing.prediction import ShortTimes
+from surface_enrichment.timing.prediction import ShortTimes, classify
 
 
 def fold(pk: int, peer: int | None) -> str:
@@ -41,8 +43,8 @@ def fold(pk: int, peer: int | None) -> str:
 
 
 def degrade(points: list[RawFix], pk: int, arrival: bool):
-    # Keep high speed runway messages. Mask low speed observation timestamps as units.
-    times = sorted({p.timestamp for p in points if not p.deleted})
+    # Mask whole timestamps, including soft-deleted observations used by July.
+    times = sorted({p.timestamp for p in points})
     n = len(times)
     k = max(1, n // 5)
     for name, removed in [
@@ -60,7 +62,6 @@ def tracks(session, ids):
         text("""
         SELECT flight_pk,ts,longitude,latitude,groundspeed,altitude,deleted
         FROM adsb_observations WHERE flight_pk=ANY(:ids)
-        AND (NOT deleted OR groundspeed>30)
         ORDER BY flight_pk,ts,observation_id
     """).execution_options(yield_per=8192),
         dict(ids=sorted(ids)),
@@ -70,16 +71,32 @@ def tracks(session, ids):
 
 
 def training(identity, paths, counts):
-    parts = split_references(identity, paths, counts, DecompositionConfig())
+    cfg = DecompositionConfig()
+    parts = split_references(
+        identity,
+        paths,
+        counts,
+        cfg,
+        parts=decompose([paths[k] for k in counts], cfg),
+        share_links=True,
+    )
     stems = {p["stem"]: deserialize_edges(p["edges"]) for p in parts.stems}
-    lib: Library = defaultdict(list)
+    routes = {}
     for m in parts.mappings:
         r = paths[m["route"]]
-        length = len(stems[m["stem"]]) if m["junction"] else 0
-        lib[r.movement, r.stand_ref, r.runway_ref].append(
-            Candidate.from_path(m["stem"], r.route_id, m["link"], m["n"], r.path, length)
+        routes[r.route_id] = route_spec(
+            r.movement,
+            r.stand_ref,
+            r.runway_ref,
+            r.apron_group,
+            m["stem"],
+            r.route_id,
+            m["link"],
+            r.path.edges,
+            len(stems[m["stem"]]),
+            m["junction"] is not None,
         )
-    return lib, stems
+    return routes, stems
 
 
 def score(stats, scenario, result, truth, known, stems):
@@ -118,10 +135,8 @@ def summarize(stats):
 
 def run(s, g, aprons):
     identity = graph_id(g)
-    assert s.scalar(
-        text("select 1 from current_reference_graphs where graph_id=:g"), dict(g=identity)
-    )
     airport = "北京首都"
+    require_c2(s, identity, airport)
     flights = time_flights(s, airport)
     paths = {}
     for rid, m, st, rw, e in s.execute(
@@ -131,7 +146,9 @@ def run(s, g, aprons):
         """),
         dict(g=identity),
     ):
-        paths[rid] = DecompositionInput(rid, m, rw, st, Walk(g, deserialize_edges(e)))
+        paths[rid] = DecompositionInput(
+            rid, m, rw, st, Walk(g, deserialize_edges(e)), apron(st, aprons)
+        )
     # Only individual 1B physical quality flags. No global decomposition or frequencies.
     groups = defaultdict(dict)
     peers = {}
@@ -149,26 +166,41 @@ def run(s, g, aprons):
         dict(g=identity),
     ):
         part = fold(pk, peer)
-        if part != "train" and (stage != "trajectory" or coverage < 0.85):
+        if part != "train" and (stage != "trajectory" or coverage is None or coverage < 0.85):
             continue
         groups[part][pk] = rid
         peers[pk] = peer
-    counts = Counter(groups["train"].values())
-    lib, stems = training(identity, paths, counts)
-    fallback = Fallback(lib, aprons)
+    reviews = evidence(s, identity, airport)
+    train = groups["train"]
+    donors = {pk: reviews[pk] for pk in train}
+    order = donor_order(donors)
+    counts = Counter(train[pk] for pk in order)
+    routes, stems = training(identity, paths, counts)
+    bank = FlightBank(stand_anchors(g, geographic=True), aprons, routes)
+    for pk, points in tracks(s, train):
+        donor = donors[pk]
+        # Use C1 directly. C2 month-wide imputation can include holdout rows.
+        bank.collect(Evidence(donor.match, True, train[pk], {}, ()), points)
+    if bank.counts != counts:
+        raise ValueError("Incomplete training tracks")
+    bank.finish(order)
+    _, pool = timing_pool(s, identity, airport)
+    windows = HoldoutWindows(
+        (r for r in pool if r.pk in train), aprons, {pk: r.match for pk, r in donors.items()}
+    )
+    del reviews, donors
     axes = {ref: a for a in build_runway_axes(g).values() for ref in (a.forward, a.reverse)}
     oriented = {ref: DirectedAxis.orient(a, ref) for ref, a in axes.items()}
     anchors = stand_anchors(g)
     report: dict[str, Any] = dict(
         graph=identity,
         algorithm=VERSION,
-        aprons=fallback.summary,
+        aprons=len(aprons),
         sizes={k: len(v) for k, v in groups.items()},
         exact=len(counts),
         stems=len(stems),
     )
     print(report, flush=True)
-    train = groups["train"]
     sample = Random(32).sample(sorted(train), min(4000, len(train)))
     raw = dict(tracks(s, sample))
     heights = []
@@ -203,7 +235,8 @@ def run(s, g, aprons):
                 est = extract(
                     f, visible, g, anchors, oriented, PEK_WIDTHS, baseline, ShortTimes(), True
                 )
-                priors.resolve(f, est, short, provider=True)
+                resolve_phase(Phase.EXTRAPOLATE, Context(f, est, short=short))
+                resolve_phase(Phase.PRIOR, Context(f, est, provider=True, priors=priors))
                 row = classify(f, est)
                 m = MatchInput(
                     e.movement,
@@ -234,12 +267,18 @@ def run(s, g, aprons):
                     est.edge.method,
                     est.block.method,
                     est.fast_deleted,
+                    event_time=e.time,
+                    timing_flags=list(row.reasons),
                 )
-                conflict = bool(
-                    set(est.edge.reasons) & {"multiple_crossings", "disagreeing_bounds"}
+                masked = Evidence(
+                    m,
+                    False,
+                    None,
+                    windows.predict(m),
+                    (),
+                    peer_stand=other.event.stand if other else None,
                 )
-                target = Target(m, (), "no_candidates", False, conflict, False, bool(row.reasons))
-                result = evaluate(target, visible, g, anchors, axes, lib, {}, fallback)
+                result = bank.predict(masked, visible, {})
                 score(stats, name, result, paths[cases[pk]], cases[pk] in counts, stems)
                 reasons[result.reason] += 1
         assert reasons.total() == 4 * len(selected)
@@ -267,7 +306,7 @@ if __name__ == "__main__":
                 graph.stand_apron_map()
                 or load_aprons(Path("data/airports/ZBAA/aip_2026_12/stand_apron.csv")),
             )
-        Path("docs/surface-enrichment/phase-3a-holdout.json").write_text(
+        Path("docs/surface-enrichment/phase-c3-holdout.json").write_text(
             json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf8"
         )
     finally:

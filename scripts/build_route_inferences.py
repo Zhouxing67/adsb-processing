@@ -4,19 +4,12 @@ import argparse
 import json
 from pathlib import Path
 
-from airport_surface import graph_id, load_graph
+from airport_surface import load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
 from surface_enrichment.inference.aprons import load_aprons
 from surface_enrichment.inference.batch import build_inferences
-
-ZBAA_GRAPHS = {
-    "sha256:6b917e29ca423b61bc8cd6420b69a03cfb8489e59949e3a49cc3c472bd91988b",
-    "sha256:29b8af051995943c7048925adcbbb0159cb494dea9c4220fe967a445ad9889e2",
-}
-DEFAULT_MAPPING = (
-    Path(__file__).resolve().parents[1] / "data/airports/ZBAA/aip_2026_12/stand_apron.csv"
-)
+from surface_enrichment.shared.aprons import ZBAA_MAPPING as DEFAULT_MAPPING
 
 
 def main() -> None:
@@ -43,11 +36,7 @@ def main() -> None:
     elif graph.stand_apron_map():
         mapping = None
         source = f"graph:{settings.graph_path}"
-    elif (
-        args.airport == "北京首都"
-        and graph_id(graph) in ZBAA_GRAPHS
-        and DEFAULT_MAPPING.is_file()
-    ):
+    elif args.airport == "北京首都" and DEFAULT_MAPPING.is_file():
         mapping = load_aprons(DEFAULT_MAPPING)
         source = str(DEFAULT_MAPPING)
     else:

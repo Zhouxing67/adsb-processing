@@ -542,7 +542,7 @@ ALTER TABLE public._flight_route_inferences
             WHEN inference_method IS NULL THEN route_id IS NULL AND link_id IS NULL
             WHEN inference_method='same_od_track' THEN link_id IS NULL OR route_id IS NOT NULL
             WHEN inference_method='junction_splice' THEN route_id IS NULL AND confidence_grade='low'
-            WHEN inference_method IN ('adjacent_stand_track','frequency_prior')
+            WHEN inference_method IN ('adjacent_stand_track','frequency_prior','stem_recheck')
                 THEN route_id IS NULL AND link_id IS NULL AND confidence_grade='low'
             ELSE false
         END

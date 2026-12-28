@@ -28,6 +28,11 @@ class Window:
     def sg(self) -> int:
         return 1 if self.ar else -1
 
+    def check_order(self) -> None:
+        # combine.py:145–149 does not retain a reversed final block.
+        if self.bl is not None and self.sg * (self.bl - (self.ed or self.wh)) <= 0:
+            self.bl = None
+
     def keys(self) -> tuple[tuple[str, ...], ...]:
         op = "A" if self.ar else "D"
         return ((op, self.r, self.s), (op, self.r, self.apron), (op, self.r), (op,))
@@ -41,7 +46,10 @@ def medians(pool: Pool, minimum: int) -> dict[Key, int]:
     return {k: round(median(vals)) for k, vals in pool.items() if len(vals) >= minimum}
 
 
-def _fill(rows: list[Window]) -> None:
+type Medians = tuple[dict[Key, int], dict[Key, int]]
+
+
+def train_month(rows: list[Window]) -> Medians:
     edges: Pool = defaultdict(list)
     blocks: Pool = defaultdict(list)
     for d in rows:
@@ -54,8 +62,11 @@ def _fill(rows: list[Window]) -> None:
         if d.bl is not None and d.supported and 50 < d.sg * (d.bl - d.ed) < 4000:
             for key in d.keys():
                 blocks[key].append(d.sg * (d.bl - d.ed))
-    edge = medians(edges, 20)
-    block = medians(blocks, 15)
+    return medians(edges, 20), medians(blocks, 15)
+
+
+def fill(rows: list[Window], learned: Medians) -> None:
+    edge, block = learned
     for d in rows:
         if d.ed is None:
             key = next((k for k in d.keys()[2:] if k in edge), None)
@@ -81,12 +92,10 @@ def _fill(rows: list[Window]) -> None:
 def complete(rows: dict[int, Window]) -> None:
     months: dict[str, list[Window]] = defaultdict(list)
     for d in rows.values():
-        # combine.py:145–149 does not retain a reversed final block.
-        if d.bl is not None and d.sg * (d.bl - (d.ed or d.wh)) <= 0:
-            d.bl = None
+        d.check_order()
         months[d.month].append(d)
     for batch in months.values():
-        _fill(batch)
+        fill(batch, train_month(batch))
     for a in rows.values():
         if not a.ar or a.peer is None:
             continue

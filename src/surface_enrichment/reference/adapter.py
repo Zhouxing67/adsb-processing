@@ -1,5 +1,6 @@
 """Convert project records to PEK's July evidence and restore project path objects."""
 
+from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import timedelta, timezone
 from typing import Any
@@ -11,10 +12,10 @@ from path_map.decomposition import DecompositionConfig, DecompositionInput, Rout
 from pek_legacy.reference.admission import Anchors, Sample, assess, axis, ground
 from pek_legacy.reference.branch import Exact, group
 from pek_legacy.reference.branch import apron as apron
-from pek_legacy.reference.windows import Window, complete
+from pek_legacy.reference.windows import Medians, Window, complete, fill, train_month
 
 
-def prepare_windows(
+def _windows(
     pool: Iterable[TimingEvidence],
     aprons: Mapping[str, str],
     matches: Mapping[int, MatchInput] | None = None,
@@ -44,8 +45,59 @@ def prepare_windows(
             supported,
             f.peer,
         )
+    return rows
+
+
+def prepare_windows(
+    pool: Iterable[TimingEvidence],
+    aprons: Mapping[str, str],
+    matches: Mapping[int, MatchInput] | None = None,
+) -> dict[int, Window]:
+    rows = _windows(pool, aprons, matches)
     complete(rows)
     return rows
+
+
+class HoldoutWindows:
+    """Fit finish.py medians on the training partition only, before masking queries."""
+
+    def __init__(
+        self,
+        pool: Iterable[TimingEvidence],
+        aprons: Mapping[str, str],
+        matches: Mapping[int, MatchInput],
+    ):
+        self.aprons = aprons
+        months: dict[str, list[Window]] = defaultdict(list)
+        for row in _windows(pool, aprons, matches).values():
+            row.check_order()
+            months[row.month].append(row)
+        self.learned: dict[str, Medians] = {k: train_month(v) for k, v in months.items()}
+
+    def predict(self, m: MatchInput) -> dict[str, Any]:
+        if not m.event_time:
+            return {}
+        item = TimingEvidence(
+            m.flight_pk,
+            m.movement,
+            m.event_time,
+            m.stand_ref,
+            m.runway_ref,
+            m.wheel,
+            m.boundary,
+            m.block_time,
+            m.block_source_tier or "missing",
+            m.edge_method,
+            None,
+            None,
+            None,
+        )
+        w = _windows([item], self.aprons)[m.flight_pk]
+        w.check_order()
+        fill([w], self.learned.get(w.month, ({}, {})))
+        return dict(
+            boundary_epoch=w.ed, block_epoch=w.bl, edge_fill=w.edge_fill, block_fill=w.block_fill
+        )
 
 
 def decompose(
