@@ -138,7 +138,7 @@ def replace_screening(
             raise ValueError("missing turnaround records")
         if airport == "北京首都":
             refresh_turnarounds(session, airport, graph_id, seen)
-        mark_surface_stale(session, graph_id=graph_id, reason="screening_updated")
+        mark_surface_stale(session, airport=airport, reason="screening_updated")
 
 
 @dataclass(frozen=True, slots=True)

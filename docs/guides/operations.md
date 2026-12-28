@@ -153,6 +153,6 @@
 | 启动提示端口 `8765` 已被占用 | 工作台已在另一个窗口运行，或其他程序占用了该端口 | 检查任务栏/终端是否已开启工作台（勿重复启动）；若被其他程序占用，关闭该程序或在 `config.local.toml` 修改 `[workbench].port`。 |
 | 页面返回 HTTP 503 或 `doctor` 报 `[失败] 前端` | 未构建前端、`web_dist/index.html` 为空/编码损坏或缺失脚本资源 | 在仓库根目录执行 `pnpm --dir frontend/workbench install --frozen-lockfile` 与 `pnpm --dir frontend/workbench build`。 |
 | `doctor` 报 `[失败] 机场图`（未找到或无法加载） | `config.local.toml` 的 `graph_path` 写错、相对路径不对或 JSON 损坏 | 检查 `graph_path` 是否相对于仓库根目录有效；文件损坏时从备份恢复。 |
-| 工作台打开后看不到已有匹配结果或路径库 | 机场图被编辑保存后 `graph_id` 已变化，与库中旧记录的 `graph_id` 不一致 | 确认 `graph_path` 是否指向原图；若确为新版本图，需在新图上重新运行匹配与 `adsb routes import`。 |
+| 工作台打开后看不到已有匹配结果或路径库 | 机场图被编辑保存后 `graph_id` 已变化，与库中旧记录的 `graph_id` 不一致 | 确认 `graph_path` 是否指向原图；若确为新版本图，需在新图上重新运行匹配。 |
 | `adsb backup create` 失败 | 备份期间正在保存机场图、数据库连接异常、或磁盘空间不足 | 暂停机场图编辑与批量任务，检查磁盘空间与数据库连接后重试。 |
 | `adsb backup restore` 失败 | 默认模式下目标库名或 `data/recovered/<new_db>.json` 已存在、账号缺少 `CREATEDB`/目标库拥有者权限、指定了系统库、备份包损坏或代码版本表列不匹配 | 保持原配置不动；按提示更换全新 `--new-db`（或确认后加 `--force-cover` 覆盖非系统库）、补齐权限、先用 `backup verify` 验证压缩包，或切回备份时的代码版本。 |

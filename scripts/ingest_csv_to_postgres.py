@@ -7,6 +7,9 @@
 # ///
 """Standalone config-driven CLI to ingest monthly raw ADS-B CSV files into PostgreSQL.
 
+Run during initialization, before matching and surface enrichment. Rebuild derived data
+if replacing raw inputs later. This script only maintains raw observations and flights.
+
 Designed to be copied directly onto the remote server with zero repository dependency:
 
     # 1. First run generates ./ingest.toml and exits with instructions

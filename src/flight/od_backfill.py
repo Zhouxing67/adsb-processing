@@ -14,7 +14,7 @@ from db import ConnectionProvider
 from db.connection import TransactionConnection
 from utils.runway import parse_runway_refs
 
-from .database import write_od_updates
+from .database import ODUpdate, write_od_updates
 from .keys import database_flight_key, parse_flight_key
 from .match_results import FlightMatchResultRepository
 from .od_mutation import UNSET, UnsetType, build_od_update
@@ -263,7 +263,7 @@ class ODBackfill:
         if not tokens:
             return ODBackfillOutcome()
         preserved = 0
-        updates: list[dict[str, Any]] = []
+        updates: list[ODUpdate] = []
         invalidated_pairs: list[tuple[str, str]] = []
         invalidated_keys: list[str] = []
         now = datetime.now(UTC)
@@ -283,7 +283,7 @@ class ODBackfill:
                 )
                 if values is None:
                     continue
-                updates.append(values)
+                updates.append((flight, values))
                 if plan.preserves_match:
                     match.diagnostics = reconcile_backfill_diagnostics(
                         match.diagnostics,

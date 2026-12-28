@@ -8,16 +8,17 @@ from datetime import datetime, timezone
 from itertools import groupby
 from typing import Any, Literal
 
-from sqlalchemy import BigInteger, Select, Text, any_, cast, delete, func, select, update
+from sqlalchemy import BigInteger, Select, Text, any_, cast, func, select, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import RowMapping
 
 from db import ConnectionProvider
+from db.connection import TransactionConnection
 
-from .match_results import release_route_references
+from .match_results import FlightMatchResultRepository
 from .models import Flight, FlightObservation
 from .surface_builds import mark_surface_stale
-from .tables import FlightMatchResultRow, FlightRow, adsb_observations_table
+from .tables import FlightRow, adsb_observations_table
 
 FLIGHT_READ_BATCH_SIZE = 1000
 RK_STEP = 1024
@@ -410,15 +411,9 @@ class FlightObservationRepository:
                         .values(rk=new_rk)
                     )
             flight.updated_at = datetime.now(timezone.utc)
-            deleted_route_ids = session.scalars(
-                delete(FlightMatchResultRow)
-                .where(
-                    FlightMatchResultRow.movement == movement,
-                    FlightMatchResultRow.flight_id == identifier,
-                )
-                .returning(FlightMatchResultRow.route_id)
-            ).all()
-            release_route_references(session, deleted_route_ids)
+            FlightMatchResultRepository(TransactionConnection(session)).delete_many(
+                None, [(movement, identifier)]
+            )
             airport = flight.dst_name if flight.movement == "arrival" else flight.org_name
             if airport:
                 mark_surface_stale(session, airport=airport, reason="observations_edited")

@@ -10,6 +10,7 @@ from sqlalchemy import select, tuple_, update
 from sqlalchemy.orm import Session, load_only
 
 from db import ConnectionProvider, PostgresConnection
+from db.connection import TransactionConnection
 
 from .catalogue import CataloguePageRow, FlightCatalogueRepository
 from .keys import database_flight_key, parse_flight_key, split_flight_keys
@@ -52,11 +53,20 @@ def flight_source_name(movement: str) -> str:
     return f"public.flights:{movement}"
 
 
-def write_od_updates(session: Session, updates: list[dict[str, Any]]) -> None:
-    """Group identical SET columns so interleaved OD edits can use executemany."""
-    if updates:
-        updates.sort(key=tuple)
-        session.execute(update(FlightRow), updates)
+type ODUpdate = tuple[FlightRow, dict[str, Any]]
+
+
+def write_od_updates(session: Session, changes: list[ODUpdate]) -> None:
+    """Invalidate shared inputs even when a backfill preserves the physical match."""
+    if not changes:
+        return
+    airports = {
+        row.dst_name if row.movement == "arrival" else row.org_name for row, _ in changes
+    }
+    # Group identical SET columns for executemany.
+    session.execute(update(FlightRow), sorted((values for _, values in changes), key=tuple))
+    for airport in sorted(a for a in airports if a):
+        mark_surface_stale(session, airport=airport, reason="od_updated")
 
 
 class StandRepository:
@@ -71,6 +81,7 @@ class StandRepository:
         runway: str | None | UnsetType = UNSET,
         source: ODRevisionSource = "manual",
         error_message: str,
+        graph_id: str | None,
     ) -> list[tuple[str, str]]:
         deduped = list(dict.fromkeys(pairs))
         if not deduped:
@@ -102,42 +113,42 @@ class StandRepository:
                 if len(rows) != len(deduped):
                     raise ValueError("部分航班在数据库中没有观测记录")
                 changed_pairs: list[tuple[str, str]] = []
-                updates: list[dict[str, Any]] = []
-                airports: set[str] = set()
+                updates: list[ODUpdate] = []
                 for row in rows:
                     values = build_od_update(
                         row, stand=stand, runway=runway, source=source, now=now
                     )
                     if values is not None:
                         changed_pairs.append((row.movement, row.flight_id))
-                        updates.append(values)
-                        airport = row.dst_name if row.movement == "arrival" else row.org_name
-                        if airport:
-                            airports.add(airport)
+                        updates.append((row, values))
                 write_od_updates(session, updates)
-                for airport in sorted(airports):
-                    mark_surface_stale(session, airport=airport, reason="od_updated")
+                if changed_pairs:
+                    FlightMatchResultRepository(TransactionConnection(session)).delete_many(
+                        graph_id, changed_pairs
+                    )
                 return changed_pairs
         except self._database.database_error as error:
             raise RuntimeError(error_message) from error
 
     def update_batch(
-        self, pairs: Sequence[tuple[str, str]], stand: str | None
+        self, pairs: Sequence[tuple[str, str]], stand: str | None, *, graph_id: str | None
     ) -> list[tuple[str, str]]:
         return self._update_od_batch(
             pairs,
             stand=stand,
             source="manual",
+            graph_id=graph_id,
             error_message="机位批量更新事务失败",
         )
 
     def update_runway_batch(
-        self, pairs: Sequence[tuple[str, str]], runway: str | None
+        self, pairs: Sequence[tuple[str, str]], runway: str | None, *, graph_id: str | None
     ) -> list[tuple[str, str]]:
         return self._update_od_batch(
             pairs,
             runway=runway,
             source="manual",
+            graph_id=graph_id,
             error_message="跑道批量更新事务失败",
         )
 

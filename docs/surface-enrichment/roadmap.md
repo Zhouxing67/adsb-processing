@@ -74,7 +74,7 @@
 
 - `airport_surface` 提供跑道轴线、机位几何和投影查询。`path_map` 负责纯算法，路径固有逻辑复用 `Path`。两者均不得引入数据库驱动、Web 框架或工作台。
 - `flight` 仅依赖 `db`、`utils`，接收普通数据和已计算的几何特征，不导入 `AirportGraph` 或 `route_library`。`route_library` 负责路径资产与分解存取，不导入 `flight`。
-- [match_pipeline](../../src/match_pipeline/route_import.py) 负责物理匹配与路径导入。[surface_enrichment](../../src/surface_enrichment/) 编排过站、OD 恢复、六时刻与参考库构建，可调用物理匹配流程。工作台沿用 `shared ← graph`、`shared ← routes ← flights` 边界。
+- [match_pipeline](../../src/match_pipeline/writer.py) 负责物理匹配与路径自动入库。[surface_enrichment](../../src/surface_enrichment/) 编排过站、OD 恢复、六时刻与参考库构建，可调用物理匹配流程。工作台沿用 `shared ← graph`、`shared ← routes ← flights` 边界。
 - 阈值、适用条件、比较符和退化分支保留原版语义。配置化不得改变默认行为，不得自行重新标定或增设例外。
 
 ## 3. 分阶段实施与验收

@@ -88,8 +88,7 @@ flowchart LR
 | 启动航班工作台 | `.venv\Scripts\adsb.exe workbench` | 启动工作台（机场图只读；支持 `--host`、`--port`、`--no-browser`） |
 | 机场图编辑 | `.venv\Scripts\adsb.exe workbench edit` | 启动离线浏览器机场图编辑器（`--output` 可另存为修订版） |
 | 离线批量匹配 | `.venv\Scripts\adsb.exe match` | 批量匹配写入 PostgreSQL 并输出 `summary.json`（支持 `--limit`、`--resume`、`--workers`） |
-| 路径库入库 | `.venv\Scripts\adsb.exe routes import` | 从匹配结果去重导入路径库（默认替换旧 `candidate`，`--append` 增量追加） |
-| 路径库清空 | `.venv\Scripts\adsb.exe routes clear --graph <图文件>` | 清空指定 `graph_id` 全部路径（需确认，保留航班匹配结果） |
+| 路径库 | 匹配成功自动入库 | 最后一个支撑航班解绑时，路径及审校备注一并删除 |
 | 导出机场 OD | `.venv\Scripts\adsb.exe graph export-od` | 将机场图机位与跑道编号同步至 `public.airports_od` |
 | 导入原始 CSV | `uv run scripts/ingest_csv_to_postgres.py --config ingest.toml` | 独立单文件脚本（DuckDB `spatial` + `psycopg`；支持 `--dry-run`） |
 | 创建/校验备份 | `.venv\Scripts\adsb.exe backup create` / `verify <zip>` | 打包并校验机场图与 7 张业务表 |

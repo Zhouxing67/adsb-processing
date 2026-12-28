@@ -147,4 +147,4 @@ def save_times(
     if seen != keys:
         raise ValueError("incomplete timing batch")
     refresh_turnarounds(session, airport, graph, keys)
-    mark_surface_stale(session, graph_id=graph, reason="timings_updated")
+    mark_surface_stale(session, airport=airport, reason="timings_updated")

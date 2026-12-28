@@ -23,7 +23,6 @@ from .models import (
 )
 from .repository import (
     RouteLibraryRepository,
-    decrement_route_support_in_session,
     upsert_route_support_in_session,
 )
 
@@ -40,7 +39,6 @@ __all__ = [
     "RouteLibraryRepository",
     "RouteSource",
     "RouteStatus",
-    "decrement_route_support_in_session",
     "deserialize_edges",
     "detect_route_anomalies",
     "make_route_id",

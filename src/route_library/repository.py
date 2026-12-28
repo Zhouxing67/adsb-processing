@@ -9,11 +9,9 @@ from typing import Any
 
 from sqlalchemy import (
     ColumnElement,
-    Integer,
     Text,
     any_,
     cast,
-    delete,
     func,
     literal,
     or_,
@@ -233,36 +231,6 @@ def upsert_route_support_in_session(
             },
         )
         session.connection().execute(stmt, payload)
-
-
-def decrement_route_support_in_session(
-    session: Session,
-    decrements: Mapping[str, int],
-) -> int:
-    """Decrement support_count for removed flight bindings and delete routes that reach zero."""
-    ordered_ids = sorted(rid for rid, delta in decrements.items() if delta > 0)
-    if not ordered_ids:
-        return 0
-    deltas = [int(decrements[rid]) for rid in ordered_ids]
-    unnest = (
-        func.unnest(cast(ordered_ids, ARRAY(Text)), cast(deltas, ARRAY(Integer)))
-        .table_valued("route_id", "delta")
-        .render_derived()
-    )
-    session.execute(
-        update(RouteLibraryRow)
-        .values(support_count=RouteLibraryRow.support_count - unnest.c.delta)
-        .where(RouteLibraryRow.route_id == unnest.c.route_id)
-    )
-    deleted_ids = session.scalars(
-        delete(RouteLibraryRow)
-        .where(
-            RouteLibraryRow.route_id == any_(cast(ordered_ids, ARRAY(Text))),
-            RouteLibraryRow.support_count <= 0,
-        )
-        .returning(RouteLibraryRow.route_id)
-    ).all()
-    return len(deleted_ids)
 
 
 class RouteLibraryRepository:

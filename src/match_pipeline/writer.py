@@ -4,26 +4,23 @@ from __future__ import annotations
 
 import queue
 import threading
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from time import perf_counter
 from typing import Any
 
+from sqlalchemy.orm import Session
+
 from airport_surface import AirportGraph, EdgeId
 from flight.match_results import (
     BATCH_UPSERT_SIZE,
     FlightMatchResultRecord,
     FlightMatchResultRepository,
-    lock_existing_route_ids,
-    upsert_match_records_in_session,
 )
-from flight.surface_builds import mark_surface_stale
 from path_map import DirectedEdge, MatchOutcome, Path, path_total_length
 from route_library import (
     RouteEntry,
-    decrement_route_support_in_session,
     detect_route_anomalies,
     upsert_route_support_in_session,
 )
@@ -183,45 +180,14 @@ class MatchResultWriter:
 
     def write_batch(self, items: Sequence[MatchWriteItem]) -> int:
         """Atomically persist match results and maintain route_library support_count."""
-        if not items:
-            return 0
-        deduped = list(
-            {
-                (item.record.graph_id, item.record.movement, item.record.flight_id): item
-                for item in items
-            }.values()
-        )
-        route_entries: dict[str, RouteEntry] = {
-            item.route.route_id: item.route for item in deduped if item.route is not None
-        }
-        now = datetime.now(timezone.utc)
-        with self.repository.database.session(write=True) as session:
-            existing = lock_existing_route_ids(
-                session,
-                [
-                    (item.record.graph_id, item.record.movement, item.record.flight_id)
-                    for item in deduped
-                ],
-            )
-            increments: Counter[str] = Counter()
-            decrements: Counter[str] = Counter()
-            for item in deduped:
-                rec = item.record
-                old_rid = existing.get((rec.graph_id, rec.movement, rec.flight_id))
-                new_rid = rec.route_id
-                if old_rid == new_rid:
-                    continue
-                if new_rid is not None:
-                    increments[new_rid] += 1
-                if old_rid is not None:
-                    decrements[old_rid] += 1
+        entries = {item.route.route_id: item.route for item in items if item.route is not None}
 
-            upsert_route_support_in_session(session, route_entries, increments, now=now)
-            upsert_match_records_in_session(session, [item.record for item in deduped], now=now)
-            decrement_route_support_in_session(session, decrements)
-            for gid in sorted({item.record.graph_id for item in deduped}):
-                mark_surface_stale(session, graph_id=gid, reason="matches_updated")
-        return len(deduped)
+        def acquire(session: Session, increments: Mapping[str, int]) -> None:
+            upsert_route_support_in_session(session, entries, increments)
+
+        return self.repository.upsert_many(
+            [item.record for item in items], acquire_routes=acquire
+        )
 
 
 _WRITER_STOP = object()

@@ -2,28 +2,8 @@
 
 `route_library` 负责将批量匹配产出的机场地面滑行路径持久化到 PostgreSQL（与原始航班表同库，表名 `public.route_library`），并提供按 OD 分组键 `(graph_id, movement, stand_ref, runway_ref)` 索引的查询、幂等入库与人工审校状态管理。
 
-- 命令行运行步骤见 [路径匹配运行指南](../../docs/guides/quickstart_matching.md#22-将批处理结果导入路径库postgresql-持久化)
+- 命令行运行步骤见 [路径匹配运行指南](../../docs/guides/quickstart_matching.md#2-路径库生成与维护)
 - 路径匹配算法与 `PathRecord` 说明见 [匹配算法](../../docs/algorithm/path_map.md)
-
-## 命令行入口
-
-工作台和命令行导入时都会跳过纯轨迹解码结果（`trajectory_only=true`）。标准匹配中第一阶段直接成功的路径仍可导入。若整批没有可导入的路径，替换模式也会保留已有候选路径。
-
-从仓库根目录运行入库命令，将 PostgreSQL 中已持久化的匹配结果导入路径库：
-
-```powershell
-# 默认模式：先清理当前 graph_id 下旧的 candidate 记录，再导入本批去重路径
-# （完整保留已人工审校的 verified / rejected / manual 记录及其他 graph_id 的数据）
-uv run adsb routes import --graph data/graphs/zbaa_final.json
-
-# 增量追加模式：保留已有 candidate，仅追加本次新出现的路径
-uv run adsb routes import --graph data/graphs/zbaa_final.json --append
-
-# 清空指定图的全部路径，显示数量后确认；保留航班匹配结果
-uv run adsb routes clear --graph data/graphs/zbaa_final.json
-# 脚本中跳过确认
-uv run adsb routes clear --graph data/graphs/zbaa_final.json --yes
-```
 
 ## Python 常用入口
 
@@ -33,18 +13,14 @@ uv run adsb routes clear --graph data/graphs/zbaa_final.json --yes
 from airport_surface import graph_id, load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
-from match_pipeline import import_routes_from_match_results
 from route_library import RouteLibraryRepository, RouteStatus
 
 settings = load_settings()
-connection = PostgresConnection(settings.database.dsn, read_only=False)
+connection = PostgresConnection(settings.database.dsn)
 routes_repo = RouteLibraryRepository(connection)
 airport_graph = load_graph(settings.graph_path)
 
-# 1. 从 PostgreSQL 持久化匹配结果导入路径库
-summary = import_routes_from_match_results(connection, airport_graph)
-
-# 2. 按 OD 分组键索引查询
+# 1. 按 OD 分组键索引查询
 routes = routes_repo.find_by_od(
     graph_id=graph_id(airport_graph),
     movement="departure",
@@ -52,10 +28,10 @@ routes = routes_repo.find_by_od(
     runway_ref="01",
 )
 
-# 3. 还原为 AirportGraph 上的连续有向 Path
+# 2. 还原为 AirportGraph 上的连续有向 Path
 path = routes[0].resolve(airport_graph)
 
-# 4. 更新人工审校状态
+# 3. 更新人工审校状态
 routes_repo.update_status(
     routes[0].route_id,
     RouteStatus.VERIFIED,
@@ -69,9 +45,9 @@ connection.close()
 | 文件 | 职责 |
 |---|---|
 | `models.py` | 定义 `RouteEntry`、`RouteStatus`、`RouteSource`，提供字段规范化、边序列 JSON 编解码、`make_route_id` 确定性哈希及 `RouteEntry.from_path()` / `resolve()`。 |
-| `repository.py` | `RouteLibraryRepository`：操作 `public.route_library`（DDL 由 `sql/schema/create_core_tables.sql` 统一维护），提供单事务 `replace_candidates()`、幂等 `upsert_routes()`、SQL 分页 `query_metadata_page()`、按分组键查询 `find_by_od()`、`get()` 与 `update_status()`。 |
-| `importer.py` | `import_matched_paths()` 按路径去重并入库，由 `match_pipeline.import_routes_from_match_results()` 读取 PostgreSQL 中的匹配结果后调用。 |
-| `src/cli/routes.py` | `adsb routes import [--graph <图文件>] [--append]` 和 `adsb routes clear --graph <图文件> [--yes]` 命令行入口。 |
+| `repository.py` | 新路径入库、支撑数量增加、查询和审校。 |
+| [匹配写入](../match_pipeline/writer.py) | 生成路径并检测异常。 |
+| [匹配仓库](../flight/match_results.py) | 比较新旧绑定，释放旧引用，回收零支撑路径。 |
 
 ## 数据表与语义约定
 
@@ -93,17 +69,13 @@ connection.close()
 | `note` | `TEXT` | 人工审校备注（可空）。 |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | 创建与最近更新时间（UTC）。 |
 
-### 导入覆盖与保护规则
+### 路径生命周期
 
-- **默认替换（`replace_candidates=True`）**：若本批没有任何可入库路径，保留旧候选。否则在同一写事务内先删除 `graph_id = 当前图 AND status = 'candidate'` 的记录，再对本批路径执行 `ON CONFLICT (route_id) DO NOTHING`。因此旧算法残留的未审校候选会被清干净，而人工已标记的 `verified` / `rejected` / `manual` 记录以及其他 `graph_id` 的数据均不会被覆盖或删除。
-- **增量追加（`--append`）**：不删除已有 `candidate`，仅插入新 `route_id`。
-- 若匹配结果缺少 `stand_ref`，该航班会被跳过并计入 `skipped_missing_od`。
+成功匹配持有一个路径引用。`support_count` 统计物理匹配数量，与 C2 参考准入数分开。最后一个引用释放后删除路径、审校结论与备注。再次生成同一路径时重新检测并进入候选状态。
 
 ## 异常检测
 
-已有库在升级前执行 [核心表脚本](../../sql/schema/create_core_tables.sql)。
-历史路径默认未检测（`unchecked`），原因列表为空。批量匹配及工作台导入按唯一
-路径检测闭合环路和异常折返，随新记录写入 `anomaly_status` 与 `anomaly_reasons`。
+批量匹配及工作台匹配按唯一路径检测闭合环路和异常折返，随新记录写入 `anomaly_status` 与 `anomaly_reasons`。
 正常为 `passed`，异常为 `anomalous`。重新生成的候选路径重新检测，冲突跳过的记录保留原结果。
 
 路径库可组合筛选检测状态与审校状态。手动检测支持已选路径、全部筛选结果及当前图全部未检测路径。

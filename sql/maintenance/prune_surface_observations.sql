@@ -1,3 +1,4 @@
+-- 仅用于原始数据初始化。在 CSV 导入后、首次匹配及地面增强构建前执行。
 -- -----------------------------------------------------------------------------
 -- 全库软删除超阈值观测，并对剩余有效点少于 6 个的航班软删除全部残留观测，默认提交。
 --    将下方参数 max_gs_kt / max_alt 替换为目标阈值；NULL 表示不限制。
@@ -74,40 +75,6 @@ SET
     updated_at = now()
 FROM _pruned_flights p
 WHERE f.flight_pk = p.flight_pk;
-
--- 失效所有轨迹变化航班在各图下的旧匹配结果。
-CREATE TEMP TABLE _stale_match_flights ON COMMIT DROP AS
-SELECT f.movement, f.flight_id
-FROM _affected_flights a
-JOIN public.flights f ON f.flight_pk = a.flight_pk
-UNION
-SELECT movement, flight_id
-FROM _pruned_flights;
-
-WITH deleted_matches AS (
-    DELETE FROM public.flight_match_results r
-    USING _stale_match_flights s
-    WHERE r.movement = s.movement
-      AND r.flight_id = s.flight_id
-    RETURNING r.route_id
-),
-decrements AS (
-    SELECT route_id, COUNT(*)::INTEGER AS delta
-    FROM deleted_matches
-    WHERE route_id IS NOT NULL
-    GROUP BY route_id
-),
-updated_routes AS (
-    UPDATE public.route_library rl
-    SET support_count = rl.support_count - d.delta
-    FROM decrements d
-    WHERE rl.route_id = d.route_id
-    RETURNING rl.route_id, rl.support_count
-)
-DELETE FROM public.route_library rl
-USING updated_routes u
-WHERE rl.route_id = u.route_id
-  AND u.support_count <= 0;
 
 -- 大批量更新提交后建议执行 VACUUM ANALYZE public.adsb_observations;
 COMMIT;

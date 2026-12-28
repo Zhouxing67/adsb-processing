@@ -4,6 +4,7 @@ import json
 
 import networkx as nx
 import pytest
+from flight_builders import make_flight
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 from sqlalchemy import text
@@ -248,7 +249,7 @@ def test_batch_matching_auto_populates_route_library_and_tracks_support_count(tm
     assert arr_01[0].runway_interface_node == "3"
     assert arr_01[0].resolve(airport_graph).edge_ids == (("3", "2", 1), ("2", "1", 0))
 
-    # Mark route verified and re-run full batch matching -> same route preserves review status & count.
+    # Rematching the same route preserves review status and count.
     updated = routes.update_status(
         dep_01[0].route_id, RouteStatus.VERIFIED, note="Confirmed standard taxi route"
     )
@@ -329,6 +330,44 @@ def test_rematch_lifecycle_updates_support_counts_and_deletes_zero_support_route
         assert routes.count_graph(gid) == 0
     finally:
         database.close()
+
+
+def test_edit_releases_all_graphs_and_preserves_other_support(flight_database_factory):
+    graph, _ = _persisted_od_graph()
+    db = flight_database_factory([
+        make_flight(fid, [(116.58, 40.07), (116.581, 40.07)], movement="departure", org_name="A")
+        for fid in ("F1", "F2")
+    ])
+    path = Path(graph, [("1", "2", 0), ("2", "3", 1)])
+    for gid, flights in (("first", ["F1", "F2"]), ("second", ["F1"])):
+        writer = MatchResultWriter(graph, gid, db.match_results, config={})
+        items = [
+            writer.build_item(
+                "departure", fid, status="success", path=path, stand_ref="009", runway_ref="01"
+            )
+            for fid in flights
+        ]
+        assert writer.write_batch([*items, items[0]]) == len(flights)
+
+    with db.postgres.session(write=True) as session:
+        session.execute(text("""
+            INSERT INTO surface_builds(graph_id, airport)
+            VALUES ('first', 'A'), ('second', 'A'), ('no-match', 'A'), ('other', 'B')
+        """))
+        point = session.scalar(text("""
+            SELECT min(o.observation_id) FROM adsb_observations o JOIN flights f USING (flight_pk)
+            WHERE f.flight_id='F1'
+        """))
+    db.observations.edit("departure", "F1", point)
+    with db.postgres.session() as session:
+        assert session.execute(text("""
+            SELECT r.graph_id, r.support_count, count(m.route_id), min(m.flight_id)
+            FROM route_library r LEFT JOIN flight_match_results m USING (route_id)
+            GROUP BY r.route_id
+        """)).all() == [("first", 1, 1, "F2")]
+        assert set(session.scalars(text("SELECT graph_id FROM surface_builds WHERE stale"))) == {
+            "first", "second", "no-match"
+        }
 
 
 def test_runway_ref_required_and_enforced_by_database():
@@ -544,13 +583,16 @@ def test_route_filters_support_plural_page_queries_and_singular_find_by_od():
         writer = MatchResultWriter(airport_graph, gid, store.match_results, config={})
         items = [
             writer.build_item(
-                "departure", "F1", status="success", path=base_path, stand_ref="009", runway_ref="01"
+                "departure", "F1", status="success", path=base_path,
+                stand_ref="009", runway_ref="01"
             ),
             writer.build_item(
-                "departure", "F2", status="success", path=base_path, stand_ref="010", runway_ref="01"
+                "departure", "F2", status="success", path=base_path,
+                stand_ref="010", runway_ref="01"
             ),
             writer.build_item(
-                "departure", "F3", status="success", path=base_path, stand_ref="009", runway_ref="19"
+                "departure", "F3", status="success", path=base_path,
+                stand_ref="009", runway_ref="19"
             ),
         ]
         writer.write_batch(items)

@@ -15,11 +15,12 @@ from flight_database_fixture import create_flight_database
 from flight_database_fixture import test_database_dsn as _get_test_dsn
 from pyproj import Proj
 from shapely.geometry import LineString
+from sqlalchemy import text
 
 from airport_surface import AirportGraph, graph_id
 from airport_workbench.flights import FlightWorkbench
 from flight.database import database_flight_key
-from flight.match_results import FlightMatchResultRecord, FlightMatchResultRepository
+from flight.match_results import FlightMatchResultRepository
 from flight.od_backfill import ODBackfill
 from match_pipeline import MatchResultWriter
 from path_map import Path
@@ -263,6 +264,7 @@ def test_original_null_stays_null_across_multiple_revisions() -> None:
         [(116.5800, 40.0700), (116.5810, 40.0700)],
         start_time=datetime(2024, 9, 1, 1, 0, tzinfo=UTC),
         movement="departure",
+        org_name="test",
         stand=None,
         runway=None,
     )
@@ -283,9 +285,18 @@ def test_original_null_stays_null_across_multiple_revisions() -> None:
             phase1_result="accepted",
             stage="trajectory",
         )
+        with db.postgres.session(write=True) as session:
+            session.execute(text("""
+                INSERT INTO surface_builds(graph_id, airport)
+                VALUES (:g, 'test'), ('other-graph', 'test'), ('elsewhere', 'other')
+            """), {"g": gid})
         snap = wb.od.preview([dep_key])[0]
         out = wb.backfill({dep_key: snap.token}, "both")
         assert (out.updated, out.preserved, out.invalidated) == (1, 1, 0)
+
+        with db.postgres.session() as session:
+            stale = set(session.scalars(text("SELECT graph_id FROM surface_builds WHERE stale")))
+            assert stale == {gid, "other-graph"}
 
         first = _fetch_flight("departure", "dep-null")["od_review"]
         assert first["stand"]["original_value"] is None

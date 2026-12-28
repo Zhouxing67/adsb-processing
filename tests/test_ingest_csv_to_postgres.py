@@ -694,8 +694,8 @@ def test_mixed_metadata_and_local_od_conflicts(tmp_path: Path) -> None:
         ]
 
 
-def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> None:
-    """Prune SQL invalidates matches for modified/deleted flights and cleans deleted issues."""
+def test_initial_prune_updates_observations_and_summaries_only() -> None:
+    """Initialization only touches raw inputs, even if unrelated tables are populated."""
     import psycopg
 
     from tests.flight_database_fixture import reset_test_database
@@ -778,7 +778,8 @@ def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> 
             )
             cur.execute(
                 """
-                INSERT INTO public.flight_match_results (graph_id, movement, flight_id, status, route_id)
+                INSERT INTO public.flight_match_results
+                    (graph_id, movement, flight_id, status, route_id)
                 VALUES
                     ('g1', 'arrival', 'DEL_1', 'success', 'r-g1-arr'),
                     ('g2', 'arrival', 'DEL_1', 'success', 'r-g2-arr'),
@@ -824,7 +825,9 @@ def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> 
 
     assert remaining_flights == [("DEL_1", 0, 0), ("KEEP_1", 6, 6), ("MOD_1", 6, 6)]
     assert obs_counts == [("DEL_1", 0, 2), ("KEEP_1", 6, 0), ("MOD_1", 6, 1)]
-    assert remaining_matches == [("g1", "KEEP_1")]
+    assert remaining_matches == [
+        ("g1", "DEL_1"), ("g1", "KEEP_1"), ("g1", "MOD_1"), ("g2", "DEL_1"), ("g2", "MOD_1")
+    ]
     assert remaining_issues == [("DEL_1",), ("KEEP_1",), ("MOD_1",)]
 
 

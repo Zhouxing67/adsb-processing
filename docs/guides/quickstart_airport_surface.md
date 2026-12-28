@@ -81,9 +81,9 @@ uv run --group graph-build adsb graph build `
 
 ## 4. `graph_path`、`graph_id` 与持久化影响
 
-- **`graph_path`**：写在 `config.local.toml` 顶部的文件路径（相对路径按仓库根目录解析），决定工作台、批处理、路径库导入与备份读取哪一份机场图。
+- **`graph_path`**：写在 `config.local.toml` 顶部的文件路径（相对路径按仓库根目录解析），决定工作台、批处理与备份读取哪一份机场图。
 - **`graph_id`**：由机场图拓扑、几何与属性计算出的确定性内容哈希。`public.flight_match_results` 与 `public.route_library` 均以 `graph_id` 作为版本分区键。
 - 修改并保存机场图的影响：
   - 修改了什么 / 保存在哪里：直接原子覆盖 `--output`（或就地覆盖 `--graph`）指向的本地 JSON 文件，不会删除或修改 PostgreSQL 中的任何旧记录。
-  - 对已有匹配结果与路径库的影响：只要图内容发生变化，`graph_id` 就会改变。工作台切换到新图后，旧 `graph_id` 下的匹配结果与路径库不会显示在新图视图中（它们仍保留在数据库里，切回旧图仍可见）。若要基于新图开展工作，需重新运行匹配并执行 `adsb routes import`。
+  - 对已有匹配结果与路径库的影响：只要图内容发生变化，`graph_id` 就会改变。工作台切换到新图后，旧 `graph_id` 下的匹配结果与路径库不会显示在新图视图中（它们仍保留在数据库里，切回旧图仍可见）。若要基于新图开展工作，需重新运行匹配。
   - 撤销与备份建议：会话内未保存的编辑可撤销；一旦覆盖写盘无法从编辑器回滚。**就地编辑生产机场图前，建议先运行 [`backup-workbench.bat`](../../backup-workbench.bat) 或通过 `--output` 另存为新版本文件。**

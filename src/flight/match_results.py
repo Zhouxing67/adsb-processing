@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -337,8 +337,13 @@ class FlightMatchResultRepository:
     def database(self) -> ConnectionProvider:
         return self._database
 
-    def upsert_many(self, records: Sequence[FlightMatchResultRecord]) -> int:
-        """Atomically upsert match results (route_id must already exist in route_library)."""
+    def upsert_many(
+        self,
+        records: Sequence[FlightMatchResultRecord],
+        *,
+        acquire_routes: Callable[[Session, Mapping[str, int]], None] | None = None,
+    ) -> int:
+        """Replace bindings atomically. The pipeline can acquire new routes in this session."""
         if not records:
             return 0
         deduped = list(
@@ -358,7 +363,9 @@ class FlightMatchResultRepository:
                     increments[item.route_id] += 1
                 if old_rid is not None:
                     released.append(old_rid)
-            if increments:
+            if increments and acquire_routes is not None:
+                acquire_routes(session, increments)
+            elif increments:
                 ordered_inc = sorted(increments)
                 inc_unnest = (
                     func.unnest(
@@ -468,30 +475,26 @@ class FlightMatchResultRepository:
         with self._database.session() as session:
             return set(session.scalars(query))
 
-    def delete_many(self, graph_id: str, pairs: Sequence[tuple[str, str]]) -> int:
+    def delete_many(
+        self, graph_id: str | None, pairs: Sequence[tuple[str, str]]
+    ) -> int:
+        """Release bindings on one graph, or all graphs for edited observations."""
         deduped = list(dict.fromkeys(pairs))
         if not deduped:
             return 0
-        deleted = 0
-        released_route_ids: list[str | None] = []
+        row = FlightMatchResultRow
+        released: list[str | None] = []
+        graphs: set[str] = set()
         with self._database.session(write=True) as session:
             for offset in range(0, len(deduped), _DELETE_BATCH_SIZE):
                 chunk = deduped[offset : offset + _DELETE_BATCH_SIZE]
-                stmt = (
-                    delete(FlightMatchResultRow)
-                    .where(
-                        FlightMatchResultRow.graph_id == graph_id,
-                        tuple_(
-                            FlightMatchResultRow.movement, FlightMatchResultRow.flight_id
-                        ).in_(chunk),
-                    )
-                    .returning(FlightMatchResultRow.route_id)
-                )
-                chunk_route_ids = session.scalars(stmt).all()
-                deleted += len(chunk_route_ids)
-                released_route_ids.extend(chunk_route_ids)
-            if released_route_ids:
-                release_route_references(session, released_route_ids)
-            if deleted:
-                mark_surface_stale(session, graph_id=graph_id, reason="matches_deleted")
-        return deleted
+                stmt = delete(row).where(tuple_(row.movement, row.flight_id).in_(chunk))
+                if graph_id is not None:
+                    stmt = stmt.where(row.graph_id == graph_id)
+                for gid, rid in session.execute(stmt.returning(row.graph_id, row.route_id)):
+                    graphs.add(gid)
+                    released.append(rid)
+            release_route_references(session, released)
+            for gid in sorted(graphs):
+                mark_surface_stale(session, graph_id=gid, reason="matches_deleted")
+        return len(released)

@@ -320,7 +320,7 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
     with pytest.raises(ValueError, match="stale"):
         with rehearse_stand(db.postgres, review):
             pytest.fail("old snapshot was accepted")
-    db.stands.update_batch([("arrival", "a")], stand="B")
+    db.stands.update_batch([("arrival", "a")], stand="B", graph_id=review.graph_id)
     assert queue() == {}
     with pytest.raises(ValueError, match="stale screening"):
         save_screening(db.postgres, graph, audit)

@@ -26,13 +26,11 @@ from flight.catalogue import (
 )
 from flight.database import (
     FlightDatabase,
-    StandRepository,
     database_flight_key,
     flight_source_name,
     parse_flight_key,
     split_flight_keys,
 )
-from flight.match_results import FlightMatchResultRepository
 from flight.models import FlightSummary
 from flight.observations import FlightObservationRepository
 from flight.od_backfill import ODBackfill, ODBackfillOutcome, ODField
@@ -342,13 +340,9 @@ class FlightWorkbench:
         graph_id = self.match_tasks.graph_id
         with self.lock:
             self._assert_not_actively_matching(deduped, "机位")
-            try:
-                with self.flight_database.postgres.transaction() as tx:
-                    changed_pairs = StandRepository(tx).update_batch(pairs, stand)
-                    if changed_pairs:
-                        FlightMatchResultRepository(tx).delete_many(graph_id, changed_pairs)
-            except self.flight_database.database_error as error:
-                raise RuntimeError("机位批量更新事务失败") from error
+            changed_pairs = self.flight_database.stands.update_batch(
+                pairs, stand, graph_id=graph_id
+            )
         return _od_update_result(changed_pairs)
 
     def update_runway(self, key: str, runway: str | None) -> None:
@@ -362,13 +356,9 @@ class FlightWorkbench:
         graph_id = self.match_tasks.graph_id
         with self.lock:
             self._assert_not_actively_matching(deduped, "跑道")
-            try:
-                with self.flight_database.postgres.transaction() as tx:
-                    changed_pairs = StandRepository(tx).update_runway_batch(pairs, normalized)
-                    if changed_pairs:
-                        FlightMatchResultRepository(tx).delete_many(graph_id, changed_pairs)
-            except self.flight_database.database_error as error:
-                raise RuntimeError("跑道批量更新事务失败") from error
+            changed_pairs = self.flight_database.stands.update_runway_batch(
+                pairs, normalized, graph_id=graph_id
+            )
         return _od_update_result(changed_pairs)
 
     def _match_status_filter(self, filters: FlightFilter) -> FlightMatchStatusFilter | None:

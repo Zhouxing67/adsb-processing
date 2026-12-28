@@ -55,7 +55,7 @@ def rehearse_stand(
             )
             if not values:
                 raise ValueError("no stand change")
-            write_od_updates(session, [values])
+            write_od_updates(session, [(arrival, values)])
             session.expire(arrival)
             session.execute(
                 text("""
