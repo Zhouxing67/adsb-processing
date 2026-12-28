@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 from airport_workbench import frontend as frontend_mod
 from airport_workbench import server as server_mod
 from cli import app as cli_app
-from cli import match as match_cli
+from cli import workbench as workbench_cli
 
 runner = CliRunner()
 
@@ -102,8 +102,8 @@ def test_match_workbench_respects_no_browser_and_config_open_browser(
             closed.append(True)
 
     monkeypatch.setattr(frontend_mod, "validate_frontend_dist", lambda: (True, "web_dist"))
-    monkeypatch.setattr(match_cli, "load_graph", lambda _path: "graph")
-    monkeypatch.setattr(match_cli, "open_flight_database", lambda _db: FakeDb())
+    monkeypatch.setattr(workbench_cli, "load_graph", lambda _path: "graph")
+    monkeypatch.setattr("flight.database.open_flight_database", lambda _db: FakeDb())
 
     import airport_workbench.flights.server as flights_server
 
@@ -128,8 +128,8 @@ def test_match_workbench_respects_no_browser_and_config_open_browser(
             match_workers=None,
         ),
     )
-    monkeypatch.setattr(match_cli, "load_settings", lambda: settings_true)
-    res1 = runner.invoke(cli_app, ["match", "workbench", "--no-browser"])
+    monkeypatch.setattr("cli.settings.load_settings", lambda: settings_true)
+    res1 = runner.invoke(cli_app, ["workbench", "--no-browser"])
     assert res1.exit_code == 0, res1.output
     assert recorded == [False]
     assert len(closed) == 1
@@ -137,7 +137,7 @@ def test_match_workbench_respects_no_browser_and_config_open_browser(
     # open_browser = False in config without --no-browser
     settings_true.workbench.open_browser = False
     settings_true.workbench.match_workers = 2
-    res2 = runner.invoke(cli_app, ["match", "workbench"])
+    res2 = runner.invoke(cli_app, ["workbench"])
     assert res2.exit_code == 0, res2.output
     assert recorded == [False, False]
     assert len(closed) == 2
@@ -162,7 +162,7 @@ def test_match_workbench_fails_cleanly_on_missing_frontend_and_redacts_db_secret
             match_workers=None,
         ),
     )
-    monkeypatch.setattr(match_cli, "load_settings", lambda: settings)
+    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
 
     # 1. Missing frontend build
     monkeypatch.setattr(
@@ -170,13 +170,13 @@ def test_match_workbench_fails_cleanly_on_missing_frontend_and_redacts_db_secret
         "validate_frontend_dist",
         lambda: (False, "缺少前端入口文件：web_dist/index.html"),
     )
-    res_fe = runner.invoke(cli_app, ["match", "workbench"])
+    res_fe = runner.invoke(cli_app, ["workbench"])
     assert res_fe.exit_code == 2
     assert "pnpm --dir frontend/workbench build" in res_fe.output
 
     # 2. Database error never leaks secret
     monkeypatch.setattr(frontend_mod, "validate_frontend_dist", lambda: (True, "web_dist"))
-    monkeypatch.setattr(match_cli, "load_graph", lambda _path: "graph")
+    monkeypatch.setattr(workbench_cli, "load_graph", lambda _path: "graph")
 
     class FakeDb:
         database_error = RuntimeError
@@ -184,7 +184,7 @@ def test_match_workbench_fails_cleanly_on_missing_frontend_and_redacts_db_secret
         def close(self) -> None:
             pass
 
-    monkeypatch.setattr(match_cli, "open_flight_database", lambda _db: FakeDb())
+    monkeypatch.setattr("flight.database.open_flight_database", lambda _db: FakeDb())
 
     import airport_workbench.flights.server as flights_server
 
@@ -192,7 +192,7 @@ def test_match_workbench_fails_cleanly_on_missing_frontend_and_redacts_db_secret
         raise RuntimeError(f"relation public.flights does not exist for postgresql://u:{secret}@h/db")
 
     monkeypatch.setattr(flights_server, "open_flight_workbench", raise_db_err)
-    res_db = runner.invoke(cli_app, ["match", "workbench"])
+    res_db = runner.invoke(cli_app, ["workbench"])
     assert res_db.exit_code == 2
     assert "create_core_tables.sql" in res_db.output
     assert secret not in res_db.output

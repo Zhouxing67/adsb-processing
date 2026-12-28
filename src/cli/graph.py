@@ -1,4 +1,4 @@
-"""Track 1 CLI: airport surface graph building and interactive editing."""
+"""Airport surface graph building and OD export CLI (`adsb graph`)."""
 
 from __future__ import annotations
 
@@ -7,20 +7,20 @@ from typing import Annotated
 
 import typer
 
-from airport_surface import DEFAULT_GRAPH_PATH, graph_id, load_graph, save_graph
+from airport_surface import graph_id, load_graph, save_graph
 
 from .commands import WORKFLOW_HELP
 
 DEFAULT_OUTPUT_DIRECTORY = Path("data/graphs")
 
-surface_app = typer.Typer(
-    help=WORKFLOW_HELP["surface"],
+graph_app = typer.Typer(
+    help=WORKFLOW_HELP["graph"],
     no_args_is_help=True,
 )
 
 
-@surface_app.command("build")
-def build_surface(
+@graph_app.command("build")
+def build_graph_cmd(
     airport: Annotated[
         str,
         typer.Option("--airport", help="ICAO airport code, such as ZBAA or KJFK."),
@@ -104,65 +104,8 @@ def build_surface(
         typer.echo("build_issues=0")
 
 
-@surface_app.command("edit")
-def edit_surface(
-    graph: Annotated[
-        Path,
-        typer.Option("--graph", help="Input airport graph JSON path."),
-    ] = DEFAULT_GRAPH_PATH,
-    output: Annotated[
-        Path | None,
-        typer.Option(
-            "--output",
-            help="Write revisions to a separate file instead of editing --graph in place.",
-        ),
-    ] = None,
-    force: Annotated[
-        bool,
-        typer.Option("--force", help="Overwrite --output if it already exists."),
-    ] = False,
-    host: Annotated[
-        str,
-        typer.Option("--host", help="Bind address for the editor web server."),
-    ] = "127.0.0.1",
-    port: Annotated[
-        int,
-        typer.Option("--port", help="Port for the editor web server."),
-    ] = 8765,
-    no_browser: Annotated[
-        bool,
-        typer.Option("--no-browser", help="Do not automatically open the browser."),
-    ] = False,
-) -> None:
-    """Open an airport graph in the browser editor (in-place or saving to --output)."""
-    from airport_workbench.graph.server import open_graph_workbench
-
-    input_path = graph.resolve()
-    if not input_path.is_file():
-        typer.secho(f"Input graph does not exist: {input_path}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(code=1)
-
-    save_path = output.resolve() if output is not None else input_path
-    if output is not None and save_path.exists() and not force:
-        typer.secho(
-            f"Output already exists: {save_path}\n"
-            "Pass --force to replace it, or choose another --output path.",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(code=1)
-
-    open_graph_workbench(
-        load_graph(input_path),
-        save_path=save_path,
-        host=host,
-        port=port,
-        open_browser=not no_browser,
-    )
-
-
-@surface_app.command("export-od")
-def export_surface_od(
+@graph_app.command("export-od")
+def export_graph_od(
     graph: Annotated[
         Path | None,
         typer.Option(

@@ -12,16 +12,16 @@
 
 ```powershell
 # 全量匹配进港与离港航班
-.venv\Scripts\adsb.exe match batch
+.venv\Scripts\adsb.exe match
 
 # 小规模验证（进、离港各最多 10 条）
-.venv\Scripts\adsb.exe match batch --limit 10
+.venv\Scripts\adsb.exe match --limit 10
 
 # 中断后续跑（跳过当前图和匹配配置下已有正式结果的航班）
-.venv\Scripts\adsb.exe match batch --resume
+.venv\Scripts\adsb.exe match --resume
 ```
 
-主要命令行参数（均在 `adsb match batch --help` 中定义）：
+主要命令行参数（均在 `adsb match --help` 中定义）：
 
 | 参数 | 说明 |
 |---|---|
@@ -86,7 +86,7 @@ CLI 默认替换时，若没有匹配记录会报错。若记录全部失败或�
 
 ## 3. 工作台人工审校与分析
 
-双击 [`start-workbench.bat`](../../start-workbench.bat)（或运行 `.venv\Scripts\adsb.exe match workbench`）打开航班工作台。工作台模式下机场图为只读。
+双击 [`start-workbench.bat`](../../start-workbench.bat)（或运行 `.venv\Scripts\adsb.exe workbench`）打开航班工作台。工作台模式下机场图为只读。
 
 - 航班筛选与巡检：在「航班」页按航班号/ID、进出港、匹配状态、机位、日期范围、观测点数或异常归档筛选（下推 PostgreSQL 分页）。通过表头「巡检航班」或行操作进入表格巡检分屏，使用方向键、`PageUp/PageDown`、`C` 定位、`Esc` 展示全部快速核查。
 - 手动地图集合 vs 表格巡检：
@@ -116,14 +116,14 @@ CLI 默认替换时，若没有匹配记录会报错。若记录全部失败或�
 
 ### 4.2 OD 数据导出
 
-- 机场图 OD 字典写入数据库：运行 `.venv\Scripts\adsb.exe surface export-od` 将当前机场图的机位与跑道编号同步到 `public.airports_od`。
+- 机场图 OD 字典写入数据库：运行 `.venv\Scripts\adsb.exe graph export-od` 将当前机场图的机位与跑道编号同步到 `public.airports_od`。
 - 去重机位清单导出 CSV：在 DataGrip 或 `psql` 中执行 `sql/export/list_distinct_stands.sql` 并将结果导出为 CSV。
 
 ## 5. 持久化操作与备份建议速查
 
 | 操作 | 修改内容与保存位置 | 是否覆盖已有结果 | 能否撤销 / 恢复 | 建议先备份？ |
 |---|---|---|---|---|
-| 批量匹配（`match batch` / 工作台提交） | 写入 `public.flight_match_results`；CLI 和工作台另写各自的 `summary.json` | 配置变化、不带 `--resume` 或强制重算会覆盖旧匹配并清除 `route_id` 关联 | 不可直接撤销，但可重跑或从备份恢复 | 全量重算前建议备份 |
+| 批量匹配（`adsb match` / 工作台提交） | 写入 `public.flight_match_results`；CLI 和工作台另写各自的 `summary.json` | 配置变化、不带 `--resume` 或强制重算会覆盖旧匹配并清除 `route_id` 关联 | 不可直接撤销，但可重跑或从备份恢复 | 全量重算前建议备份 |
 | 导入路径库（`routes import` / 工作台导入） | 写入 `public.route_library` 并更新匹配结果 `route_id` | CLI 默认替换旧 `candidate`（保留已审校/手动）；`--append` 与工作台仅增量追加 | 新增可清理，已替换的 `candidate` 需重导 | 常规导入无需；重大换图前建议备份 |
 | 清空路径库（`routes clear` / 页面清空） | 删除指定 `graph_id` 在 `public.route_library` 的全部路径 | **是（含 `verified`/`rejected`/`manual` 与备注） | 不可撤销，只能从备份恢复 | 必须先备份** |
 | 机位、跑道人工编辑 | 更新 `public.flights` 并清除当前图旧匹配 | 覆盖所选字段 | 手工改回并重匹配 | 批量修改前建议备份 |

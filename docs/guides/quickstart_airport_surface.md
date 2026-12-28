@@ -1,6 +1,6 @@
 # 主线一：机场图构建与人工修订（AirportSurface）
 
-本主线负责离线生成并人工修订机场地面路网 JSON（如 `data/graphs/zbaa_final.json`）。建图与编辑完全基于本地文件，不依赖 PostgreSQL；仅在执行 `adsb surface export-od` 同步机位/跑道字典时连接数据库。
+本主线负责离线生成并人工修订机场地面路网 JSON（如 `data/graphs/zbaa_final.json`）。建图与编辑完全基于本地文件，不依赖 PostgreSQL；仅在执行 `adsb graph export-od` 同步机位/跑道字典时连接数据库。
 
 原理与数据结构见 [机场图数据设计](../algorithm/airport_surface.md) 与 [机场图模块指南](../../src/airport_surface/README.md)；总览入口见 [快速上手总览](quickstart.md)。
 
@@ -10,7 +10,7 @@ flowchart LR
     B --> C["机场图编辑器<br/>人工检查与修复"]
     C --> D["已确认图<br/>zbaa_final.json"]
     D -. "填入 config.local.toml<br/>graph_path" .-> E["主线三：路径匹配"]
-    D -. "adsb surface export-od" .-> F[("public.airports_od")]
+    D -. "adsb graph export-od" .-> F[("public.airports_od")]
 ```
 
 ## 1. 从 OSM 自动构建原始图（可选）
@@ -22,7 +22,7 @@ flowchart LR
 ```powershell
 uv sync --group graph-build
 
-uv run --group graph-build adsb surface build `
+uv run --group graph-build adsb graph build `
   --airport ZBAA `
   --projection EPSG:32650 `
   --output data/graphs/zbaa_raw.json
@@ -44,7 +44,7 @@ uv run --group graph-build adsb surface build `
 ### 2.1 查看或就地编辑已有机场图
 
 ```powershell
-.venv\Scripts\adsb.exe surface edit --graph data/graphs/zbaa_final.json
+.venv\Scripts\adsb.exe workbench edit --graph data/graphs/zbaa_final.json
 ```
 
 - 省略 `--graph` 时默认加载 `data/graphs/zbaa_final.json`。
@@ -53,7 +53,7 @@ uv run --group graph-build adsb surface build `
 ### 2.2 从原始图生成独立修订版（保留原图）
 
 ```powershell
-.venv\Scripts\adsb.exe surface edit `
+.venv\Scripts\adsb.exe workbench edit `
   --graph data/graphs/zbaa_raw.json `
   --output data/graphs/zbaa_final.json
 ```
@@ -73,10 +73,10 @@ uv run --group graph-build adsb surface build `
 
 ```powershell
 # 默认模式：替换该机场在 public.airports_od 中的过期条目
-.venv\Scripts\adsb.exe surface export-od --graph data/graphs/zbaa_final.json
+.venv\Scripts\adsb.exe graph export-od --graph data/graphs/zbaa_final.json
 
 # 增量模式：保留已有行，仅追加新条目
-.venv\Scripts\adsb.exe surface export-od --graph data/graphs/zbaa_final.json --append
+.venv\Scripts\adsb.exe graph export-od --graph data/graphs/zbaa_final.json --append
 ```
 
 ## 4. `graph_path`、`graph_id` 与持久化影响

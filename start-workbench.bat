@@ -20,7 +20,7 @@ pushd "%ROOT%" >nul || (
     exit /b 1
 )
 
-"%ADSB_EXE%" match workbench %*
+"%ADSB_EXE%" workbench %*
 set "EXIT_CODE=%errorlevel%"
 popd >nul
 

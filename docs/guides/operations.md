@@ -12,7 +12,7 @@
 |---|---|---|
 | 日常运行工作台 / 批处理 / 备份 | Python 3.13（`>=3.13,<3.14`）、`uv`、PostgreSQL 16+、已构建的 `web_dist/` | 执行 `uv sync` 即可；无需 PostGIS、Node.js 或 pnpm。 |
 | 首次部署或前端更新后重建 | Node.js（推荐 20+）、pnpm（`package.json` 声明 `11.25.0`） | 仅构建 `src/airport_workbench/web_dist/` 时需要，构建后日常不再依赖。 |
-| 从 OSM 自动建图（可选） | `uv sync --group graph-build`（安装 `traffic>=2.13`） | 仅运行 `adsb surface build` 时需要；已有机场图 JSON 时无需安装。 |
+| 从 OSM 自动建图（可选） | `uv sync --group graph-build`（安装 `traffic>=2.13`） | 仅运行 `adsb graph build` 时需要；已有机场图 JSON 时无需安装。 |
 | 开发与自动化测试（可选） | `uv sync --group dev`（`pytest`、`ruff`、`ty`、`duckdb` 等） | 仅修改代码与验收时需要；前端浏览器测试另需 Playwright 与本机 Edge。 |
 
 ### 1.2 从零部署步骤（Windows）

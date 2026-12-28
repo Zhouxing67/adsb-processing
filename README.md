@@ -54,7 +54,7 @@ flowchart LR
 
 - **机场图构建与编辑**：从 OSM 自动建图（可选 `graph-build` 依赖）或在浏览器编辑器中修订，产出 `zbaa_final.json`（不依赖 PostgreSQL）。详见 [机场图指南](docs/guides/quickstart_airport_surface.md)。
 - **ADS-B 数据导入**：初始化 PostgreSQL 核心表，使用单文件脚本导入月度原始 CSV。详见 [数据源指南](docs/guides/quickstart_data_source.md)。
-- **路径匹配**：离线批量匹配（`adsb match batch`）或在工作台按筛选提交任务，结果持久化至 `public.flight_match_results`。详见 [路径匹配与审校指南](docs/guides/quickstart_matching.md)。
+- **路径匹配**：离线批量匹配（`adsb match`）或在工作台按筛选提交任务，结果持久化至 `public.flight_match_results`。详见 [路径匹配与审校指南](docs/guides/quickstart_matching.md)。
 - **人工审校与路径库**：在工作台完成航班筛选、机位和跑道编辑、第一阶段 OD 核对与回填、异常归档、路径库入库与状态审核。
 - **比对分析与科研导出**：在工作台叠加支撑航班比对轨迹，导出带精确比例尺与图例的 SVG / 高分辨率 PNG，或通过 CLI / SQL 导出 OD 数据。
 
@@ -85,12 +85,12 @@ flowchart LR
 | 场景 | 命令 | 说明 |
 |---|---|---|
 | 环境自检 | `.venv\Scripts\adsb.exe doctor` | 只读检查运行环境、配置、机场图、数据库、前端产物与端口 |
-| 启动航班工作台 | `.venv\Scripts\adsb.exe match workbench` | 启动工作台（机场图只读；支持 `--host`、`--port`、`--no-browser`） |
-| 离线批量匹配 | `.venv\Scripts\adsb.exe match batch` | 批量匹配写入 PostgreSQL 并输出 `summary.json`（支持 `--limit`、`--resume`、`--workers`） |
+| 启动航班工作台 | `.venv\Scripts\adsb.exe workbench` | 启动工作台（机场图只读；支持 `--host`、`--port`、`--no-browser`） |
+| 机场图编辑 | `.venv\Scripts\adsb.exe workbench edit` | 启动离线浏览器机场图编辑器（`--output` 可另存为修订版） |
+| 离线批量匹配 | `.venv\Scripts\adsb.exe match` | 批量匹配写入 PostgreSQL 并输出 `summary.json`（支持 `--limit`、`--resume`、`--workers`） |
 | 路径库入库 | `.venv\Scripts\adsb.exe routes import` | 从匹配结果去重导入路径库（默认替换旧 `candidate`，`--append` 增量追加） |
 | 路径库清空 | `.venv\Scripts\adsb.exe routes clear --graph <图文件>` | 清空指定 `graph_id` 全部路径（需确认，保留航班匹配结果） |
-| 机场图编辑 | `.venv\Scripts\adsb.exe surface edit` | 启动浏览器机场图编辑器（`--output` 可另存为修订版） |
-| 导出机场 OD | `.venv\Scripts\adsb.exe surface export-od` | 将机场图机位与跑道编号同步至 `public.airports_od` |
+| 导出机场 OD | `.venv\Scripts\adsb.exe graph export-od` | 将机场图机位与跑道编号同步至 `public.airports_od` |
 | 导入原始 CSV | `uv run scripts/ingest_csv_to_postgres.py --config ingest.toml` | 独立单文件脚本（DuckDB `spatial` + `psycopg`；支持 `--dry-run`） |
 | 创建/校验备份 | `.venv\Scripts\adsb.exe backup create` / `verify <zip>` | 打包并校验机场图与 7 张业务表 |
 | 重新构建前端 | `pnpm --dir frontend/workbench build` | 仅前端源码更新后需要执行，输出至 `src/airport_workbench/web_dist/` |

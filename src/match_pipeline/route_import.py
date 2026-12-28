@@ -70,7 +70,7 @@ def import_routes_from_match_results(
                 if replace_candidates and not total_match_rows:
                     raise EmptyMatchResultsError(
                         f"No match results found in public.flight_match_results for graph "
-                        f"{identity}. Run `adsb match batch` first."
+                        f"{identity}. Run `adsb match` first."
                     )
                 continue
             matched_path = resolved_cache.get(record.edges_json)

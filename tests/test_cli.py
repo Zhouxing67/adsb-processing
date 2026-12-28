@@ -11,9 +11,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from typer.testing import CliRunner
 
 from cli import app
+from cli import graph as graph_cli
 from cli import match as match_cli
 from cli import routes as routes_cli
-from cli import surface as surface_cli
+from cli import workbench as workbench_cli
 
 runner = CliRunner()
 
@@ -44,16 +45,21 @@ port = 8080""",
 def test_root_help_lists_all_subcommands():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
-    for name in ("surface", "match", "routes", "doctor", "backup"):
+    for name in ("workbench", "match", "graph", "routes", "doctor", "backup"):
         assert name in result.output
 
 
 def test_subcommand_help_pages():
-    assert "build" in runner.invoke(app, ["surface", "--help"]).output
-    assert "edit" in runner.invoke(app, ["surface", "--help"]).output
-    assert "export-od" in runner.invoke(app, ["surface", "--help"]).output
-    assert "batch" in runner.invoke(app, ["match", "--help"]).output
-    assert "workbench" in runner.invoke(app, ["match", "--help"]).output
+    workbench_help = runner.invoke(app, ["workbench", "--help"]).output
+    assert "edit" in workbench_help
+    assert "--no-browser" in workbench_help
+    graph_help = runner.invoke(app, ["graph", "--help"]).output
+    assert "build" in graph_help
+    assert "export-od" in graph_help
+    assert "edit" not in graph_help
+    match_help = runner.invoke(app, ["match", "--help"]).output
+    assert "--limit" in match_help
+    assert "--resume" in match_help
     assert "import" in runner.invoke(app, ["routes", "--help"]).output
     assert "clear" in runner.invoke(app, ["routes", "--help"]).output
 
@@ -115,7 +121,7 @@ def test_routes_clear_requires_explicit_existing_graph(tmp_path):
     assert result.exit_code == 2
 
 
-def test_surface_edit_rejects_existing_output_without_force(tmp_path: Path):
+def test_workbench_edit_rejects_existing_output_without_force(tmp_path: Path):
     graph_file = tmp_path / "raw.json"
     out_file = tmp_path / "final.json"
     graph_file.write_text("{}", encoding="utf-8")
@@ -123,18 +129,18 @@ def test_surface_edit_rejects_existing_output_without_force(tmp_path: Path):
 
     result = runner.invoke(
         app,
-        ["surface", "edit", "--graph", str(graph_file), "--output", str(out_file)],
+        ["workbench", "edit", "--graph", str(graph_file), "--output", str(out_file)],
     )
     assert result.exit_code == 1
     assert "Output already exists" in result.output
 
 
-def test_surface_edit_dispatches_to_open_graph_workbench(tmp_path: Path, monkeypatch):
+def test_workbench_edit_dispatches_to_open_graph_workbench(tmp_path: Path, monkeypatch):
     graph_file = tmp_path / "zbaa_final.json"
     graph_file.write_text("{}", encoding="utf-8")
     recorded: dict[str, Any] = {}
 
-    monkeypatch.setattr(surface_cli, "load_graph", lambda path: ("graph", path))
+    monkeypatch.setattr(workbench_cli, "load_graph", lambda path: ("graph", path))
 
     import airport_workbench.graph.server as graph_server
 
@@ -146,7 +152,7 @@ def test_surface_edit_dispatches_to_open_graph_workbench(tmp_path: Path, monkeyp
 
     result = runner.invoke(
         app,
-        ["surface", "edit", "--graph", str(graph_file), "--port", "9999", "--no-browser"],
+        ["workbench", "edit", "--graph", str(graph_file), "--port", "9999", "--no-browser"],
     )
     assert result.exit_code == 0
     assert recorded["graph"] == ("graph", graph_file.resolve())
@@ -155,7 +161,7 @@ def test_surface_edit_dispatches_to_open_graph_workbench(tmp_path: Path, monkeyp
     assert recorded["open_browser"] is False
 
 
-def test_surface_export_od_dispatches_to_repository(tmp_path: Path, monkeypatch):
+def test_graph_export_od_dispatches_to_repository(tmp_path: Path, monkeypatch):
     graph_file = tmp_path / "zbaa_final.json"
     graph_file.write_text("{}", encoding="utf-8")
     closed: list[bool] = []
@@ -191,11 +197,11 @@ def test_surface_export_od_dispatches_to_repository(tmp_path: Path, monkeypatch)
         database=SimpleNamespace(dsn="postgresql://test"),
     )
     monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
-    monkeypatch.setattr(surface_cli, "load_graph", lambda path: ("loaded", path))
+    monkeypatch.setattr(graph_cli, "load_graph", lambda path: ("loaded", path))
     monkeypatch.setattr("db.PostgresConnection", FakeConnection)
     monkeypatch.setattr("route_library.AirportOdRepository", FakeRepo)
 
-    result = runner.invoke(app, ["surface", "export-od", "--append"])
+    result = runner.invoke(app, ["graph", "export-od", "--append"])
     assert result.exit_code == 0
     assert recorded["dsn"] == "postgresql://test"
     assert recorded["graph"] == ("loaded", graph_file.resolve())
@@ -257,7 +263,7 @@ def test_match_batch_dispatches_with_overrides(tmp_path: Path, monkeypatch):
     override_out = tmp_path / "custom_out"
     result = runner.invoke(
         app,
-        ["match", "batch", "--limit", "5", "--output-dir", str(override_out), "--workers", "4"],
+        ["match", "--limit", "5", "--output-dir", str(override_out), "--workers", "4"],
     )
     assert result.exit_code == 0
     assert recorded["ran"] is True
@@ -370,7 +376,8 @@ def test_routes_import_exits_without_wiping_candidates_when_no_match_results(
 
 
 @pytest.mark.parametrize(
-    "typo,expected", [("surfac", "surface"), ("matc", "match"), ("route", "routes")],
+    "typo,expected",
+    [("workbenc", "workbench"), ("grap", "graph"), ("matc", "match"), ("route", "routes")],
 )
 def test_root_command_typos_keep_suggestions(typo: str, expected: str) -> None:
     result = runner.invoke(app, [typo])
