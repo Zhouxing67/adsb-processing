@@ -1,4 +1,4 @@
-import type { BatchRouteReviewResponse, CompactRouteBatchResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, FlightGeometryBatchResponse, ImportRoutesRequest, ImportRoutesSummary, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
+import type { BatchRouteReviewResponse, CompactRouteBatchResponse, DetectRouteAnomaliesRequest, FlightCatalogue, FlightDetail, FlightGeometry, FlightGeometryBatchResponse, MatchIssueList, MatchIssueMutation, MatchStatus, RouteAnomalyResult, RouteCoverage, RouteGeometry, RouteItem, RouteList, RouteReviewUpdate, WorkbenchState } from './types';
 import type { components as Api, paths as Paths, operations as Operations } from './generated/workbench';
 
 type ApiErrorDetail = Api['schemas']['ErrorDetail'];
@@ -65,7 +65,6 @@ export const api = {
   stems: (signal?: AbortSignal) => request<Api['schemas']['StemCatalogue']>('/api/routes/stems', { signal }),
   pathParts: (kind: 'route_id' | 'flight_key', id: string, signal?: AbortSignal) =>
     request<Api['schemas']['PathPartsResponse']>(`/api/path-parts?${kind}=${encodeURIComponent(id)}`, { signal }),
-  clearGraphRoutes: (graph_id: string) => request<Api['schemas']['ClearGraphRoutesResponse']>('/api/routes/clear', json('POST', { graph_id })),
   state: (signal?: AbortSignal) => request<WorkbenchState>('/api/state', { signal }),
   catalogue: (params: FlightCatalogueQuery, signal?: AbortSignal) => request<FlightCatalogue>(`/api/flights?${queryString(params)}`, { signal }),
   filteredFlights: (params: FlightSelectionQuery, signal?: AbortSignal) => request<Api['schemas']['FlightSelectionResponse']>(`/api/flight-selection?${queryString(params)}`, { signal }),
@@ -110,8 +109,6 @@ export const api = {
     request<RouteAnomalyResult>('/api/routes/detect-anomalies', { ...json('POST', body), signal }),
   batchUpdateRouteReview: (route_ids: string[], status: string | null, note?: string | null, clear_note = false) =>
     request<BatchRouteReviewResponse>('/api/routes/batch-review', json('POST', { route_ids, status, note, clear_note })),
-  importMatchedRoutes: (body: ImportRoutesRequest = {}) =>
-    request<ImportRoutesSummary>('/api/routes/import-matches', json('POST', body)),
   matchIssues: (signal?: AbortSignal) => request<MatchIssueList>('/api/match-issues', { signal }),
   addMatchIssues: (flight_keys: string[], reason?: string | null) => request<MatchIssueMutation>('/api/match-issues', json('POST', { flight_keys, reason: reason ?? null })),
   removeMatchIssues: (flight_keys: string[]) => request<MatchIssueMutation>('/api/match-issues/remove', json('POST', { flight_keys })),

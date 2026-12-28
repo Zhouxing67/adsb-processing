@@ -45,15 +45,15 @@ def rehearse_recovery(
         writer = MatchResultWriter(
             matcher.airport_graph, review.graph_id, results, config=asdict(matcher.config)
         )
-        record = writer.build_from_outcome("arrival", key, after)
-        results.upsert_many([record])
+        write_item = writer.build_from_outcome("arrival", key, after)
+        writer.write_batch([write_item])
         identity = database_flight_key("arrival", key)
         stored = results.get_by_keys(review.graph_id, [identity]).get(identity)
         if (
             not stored
             or stored.status != "success"
-            or not stored.edges_json
-            or stored.edges_json != record.edges_json
+            or not stored.route_id
+            or stored.route_id != write_item.record.route_id
         ):
             raise RuntimeError("provisional match verification failed")
         return quality

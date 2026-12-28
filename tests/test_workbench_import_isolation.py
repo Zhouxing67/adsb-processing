@@ -156,7 +156,7 @@ from cli import app
 from typer.testing import CliRunner
 result = CliRunner().invoke(app, ['--help'])
 assert result.exit_code == 0, result.output
-for name in ('workbench', 'match', 'graph', 'routes'):
+for name in ('workbench', 'match', 'graph'):
     assert name in result.output
     assert 'cli.' + name not in sys.modules
 assert not any(name.startswith('airport_workbench') for name in sys.modules)
@@ -167,7 +167,7 @@ assert not any(name == prefix or name.startswith(prefix + '.')
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("prefix", ["", "w", "g", "m", "r", "--"])
+@pytest.mark.parametrize("prefix", ["", "w", "g", "m", "--"])
 def test_cli_root_completion_uses_metadata_only(prefix: str) -> None:
     script = f"prefix = {prefix!r}\n" + """
 import importlib.abc
@@ -175,7 +175,7 @@ import sys
 
 class Guard(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        prefixes = ('cli.workbench', 'cli.graph', 'cli.match', 'cli.routes', 'airport_workbench',
+        prefixes = ('cli.workbench', 'cli.graph', 'cli.match', 'airport_workbench',
             'flight', 'path_map', 'match_pipeline')
         if any(fullname == item or fullname.startswith(item + '.') for item in prefixes):
             raise AssertionError('Completion imported workflow: ' + fullname)
@@ -216,7 +216,7 @@ assert not any(
     name == prefix or name.startswith(prefix + '.')
     for name in sys.modules
     for prefix in (
-        'cli.workbench', 'cli.match', 'cli.routes', 'flight', 'path_map', 'match_pipeline'
+        'cli.workbench', 'cli.match', 'flight', 'path_map', 'match_pipeline'
     )
 )
 """], cwd=ROOT, capture_output=True, text=True, timeout=30,

@@ -81,15 +81,15 @@ def apply_review(
             writer = MatchResultWriter(
                 graph, request.graph_id, results, config=asdict(matcher.config)
             )
-            record = writer.build_from_outcome(movement, key, after)
-            results.upsert_many([record])
+            item = writer.build_from_outcome(movement, key, after)
+            writer.write_batch([item])
             identity = database_flight_key(movement, key)
             stored = results.get_by_keys(request.graph_id, [identity]).get(identity)
             if (
                 not stored
                 or stored.status != "success"
-                or not stored.edges_json
-                or stored.edges_json != record.edges_json
+                or not stored.route_id
+                or stored.route_id != item.record.route_id
             ):
                 raise RuntimeError("replacement verification failed")
         return quality

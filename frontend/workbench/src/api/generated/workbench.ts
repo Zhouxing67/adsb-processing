@@ -601,23 +601,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/routes/clear": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Clear Graph Routes */
-        post: operations["clear_graph_routes_api_routes_clear_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/routes/compact-batch": {
         parameters: {
             query?: never;
@@ -663,23 +646,6 @@ export interface paths {
         put?: never;
         /** Detect Route Anomalies */
         post: operations["detect_route_anomalies_api_routes_detect_anomalies_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/routes/import-matches": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Import Matched Routes */
-        post: operations["import_matched_routes_api_routes_import_matches_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1031,18 +997,6 @@ export interface components {
             invalidated_keys: string[];
             /** Updated */
             updated: number;
-        };
-        /** ClearGraphRoutesRequest */
-        ClearGraphRoutesRequest: {
-            /** Graph Id */
-            graph_id: string;
-        };
-        /** ClearGraphRoutesResponse */
-        ClearGraphRoutesResponse: {
-            /** Deleted Count */
-            deleted_count: number;
-            /** Graph Id */
-            graph_id: string;
         };
         /** CollapseInternalEdgeResponse */
         CollapseInternalEdgeResponse: {
@@ -1797,28 +1751,6 @@ export interface components {
             message: string;
             /** Revision */
             revision: number;
-        };
-        /** ImportMatchesToRouteLibraryRequest */
-        ImportMatchesToRouteLibraryRequest: {
-            /** Flight Keys */
-            flight_keys?: string[] | null;
-        };
-        /** ImportRoutesSummaryResponse */
-        ImportRoutesSummaryResponse: {
-            /** Evaluated Flights */
-            evaluated_flights: number;
-            /** Existing Routes */
-            existing_routes: number;
-            /** Graph Id */
-            graph_id: string;
-            /** Inserted Routes */
-            inserted_routes: number;
-            /** Skipped Invalid Path */
-            skipped_invalid_path: number;
-            /** Skipped Missing Stand */
-            skipped_missing_stand: number;
-            /** Unique Routes */
-            unique_routes: number;
         };
         JsonValue: unknown;
         /** LineStringGeometry */
@@ -4478,48 +4410,6 @@ export interface operations {
             };
         };
     };
-    clear_graph_routes_api_routes_clear_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ClearGraphRoutesRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClearGraphRoutesResponse"];
-                };
-            };
-            /** @description Request validation error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error response */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     route_geometries_compact_batch_api_routes_compact_batch_post: {
         parameters: {
             query?: never;
@@ -4620,48 +4510,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DetectRouteAnomaliesResponse"];
-                };
-            };
-            /** @description Request validation error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Error response */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    import_matched_routes_api_routes_import_matches_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ImportMatchesToRouteLibraryRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ImportRoutesSummaryResponse"];
                 };
             };
             /** @description Request validation error */

@@ -58,11 +58,12 @@ def seeded_references(flight_database_factory, ids=("a", "b", "c", "d"), *, peer
     with db.session(write=True) as s:
         for sql in [
             """INSERT INTO route_library(route_id,graph_id,movement,stand_ref,runway_ref,
-            runway_interface_node,edges_json,edge_count,total_length_m,anomaly_status)
-            VALUES ('route',:g,'arrival','S1','18R','2',:edges,2,1000,'passed')""",
+            runway_interface_node,edges_json,edge_count,total_length_m,support_count,anomaly_status)
+            VALUES ('route',:g,'arrival','S1','18R','2',:edges,2,1000,
+                    (SELECT count(*) FROM flights WHERE movement='arrival'),'passed')""",
             """INSERT INTO flight_match_results(graph_id,movement,flight_id,status,stand_ref,
-            runway_ref,edges_json,route_id,coverage_ratio,max_gap_m,diagnostics)
-            SELECT :g,movement,flight_id,'success',stand,runway,:edges,'route',1,0,
+            runway_ref,route_id,coverage_ratio,max_gap_m,diagnostics)
+            SELECT :g,movement,flight_id,'success',stand,runway,'route',1,0,
             jsonb_build_object('stage',case flight_id when 'c' then 'inferred'
              when 'd' then 'od_bounded' else 'trajectory' end) FROM flights
             WHERE movement='arrival'""",

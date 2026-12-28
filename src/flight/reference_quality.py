@@ -69,7 +69,7 @@ SELECT
         OR coalesce(m.diagnostics->'conflicts', '[]'::jsonb) <> '[]'::jsonb) AS conflict,
     r.status AS route_status,
     r.anomaly_status,
-    (m.edges_json = r.edges_json AND m.stand_ref = r.stand_ref
+    (r.route_id IS NOT NULL AND m.stand_ref = r.stand_ref
         AND m.runway_ref = r.runway_ref AND m.movement = r.movement) AS same_path,
     m.coverage_ratio,
     m.max_gap_m,
@@ -98,24 +98,14 @@ SELECT
     f.end_time,
     p.timing_evidence->'reasons' AS timing_flags,
     p.timing_evidence->>'runway' AS time_axis,
-    m.total_length_m AS matched_length,
+    r.total_length_m AS matched_length,
     m.stand_ref AS matched_stand,
     m.runway_ref AS matched_runway,
-    CASE WHEN m.route_id IS NULL AND m.status = 'success'
-        THEN m.edges_json END AS unbound_edges,
-    exact.ids AS exact_route_ids
+    NULL::text AS unbound_edges,
+    NULL::text[] AS exact_route_ids
 FROM public.flight_match_results m
 JOIN public.flights f USING (movement, flight_id)
 LEFT JOIN public.route_library r ON r.route_id = m.route_id AND r.graph_id = m.graph_id
-LEFT JOIN LATERAL (
-    SELECT array_agg(l.route_id ORDER BY l.route_id) AS ids
-    FROM public.route_library l
-    WHERE m.route_id IS NULL AND m.status = 'success'
-      AND (CASE WHEN f.movement = 'arrival' THEN f.dst_name ELSE f.org_name END) = '北京首都'
-      AND l.graph_id = m.graph_id AND l.movement = m.movement
-      AND l.stand_ref = m.stand_ref AND l.runway_ref = m.runway_ref
-      AND l.edges_json::jsonb = m.edges_json::jsonb
-) exact ON true
 LEFT JOIN public.flight_surface_profiles p ON p.flight_pk = f.flight_pk
 LEFT JOIN public.flight_turnarounds pa
     ON m.movement = 'arrival' AND pa.arrival_flight_pk = f.flight_pk

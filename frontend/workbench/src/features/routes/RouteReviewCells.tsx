@@ -48,10 +48,11 @@ export function RouteStatusRadioGroup({
 interface RouteReviewCellProps {
   item: RouteItem;
   saving: boolean;
+  disabled?: boolean;
   onSave(routeId: string, status: string, note?: string | null): Promise<boolean>;
 }
 
-export function RouteStatusCell({ item, saving, onSave }: RouteReviewCellProps) {
+export function RouteStatusCell({ item, saving, disabled = false, onSave }: RouteReviewCellProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(item.status);
 
@@ -59,12 +60,13 @@ export function RouteStatusCell({ item, saving, onSave }: RouteReviewCellProps) 
     <Popover
       open={open}
       onOpenChange={next => {
+        if (disabled) return;
         if (next) setDraft(item.status);
         setOpen(next);
       }}
     >
       <PopoverTrigger asChild>
-        <InlineEditTrigger aria-label={`编辑路径 ${item.route_id} 状态`} className="border-b-0">
+        <InlineEditTrigger disabled={disabled} aria-label={`编辑路径 ${item.route_id} 状态`} className="border-b-0">
           <StatusBadge tone={routeStatusPresentation(item.status).tone}>
             {routeStatusPresentation(item.status).label}
           </StatusBadge>
@@ -95,12 +97,12 @@ export function RouteStatusCell({ item, saving, onSave }: RouteReviewCellProps) 
   );
 }
 
-export function RouteNoteCell({ item, saving, onSave }: RouteReviewCellProps) {
+export function RouteNoteCell({ item, saving, disabled = false, onSave }: RouteReviewCellProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(item.note ?? '');
 
   const commit = async () => {
-    if (saving) return;
+    if (saving || disabled) return;
     if (await onSave(item.route_id, item.status, draft.trim() || null)) setOpen(false);
   };
 
@@ -108,12 +110,14 @@ export function RouteNoteCell({ item, saving, onSave }: RouteReviewCellProps) {
     <Popover
       open={open}
       onOpenChange={next => {
+        if (disabled) return;
         if (next) setDraft(item.note ?? '');
         setOpen(next);
       }}
     >
       <PopoverTrigger asChild>
         <InlineEditTrigger
+          disabled={disabled}
           className="max-w-full justify-start"
           aria-label={`编辑路径 ${item.route_id} 备注`}
         >

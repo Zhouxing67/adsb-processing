@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS public.route_library (
     edges_json            TEXT NOT NULL,
     edge_count            INTEGER NOT NULL,
     total_length_m        DOUBLE PRECISION NOT NULL,
+    support_count         INTEGER NOT NULL DEFAULT 0 CHECK (support_count >= 0),
     status                TEXT NOT NULL DEFAULT 'candidate',
     source                TEXT NOT NULL DEFAULT 'matched',
     note                  TEXT,
@@ -160,17 +161,15 @@ CREATE TABLE IF NOT EXISTS public.flight_match_results (
     reason            TEXT,
     stand_ref         TEXT,
     runway_ref        TEXT,
-    edges_json        TEXT,
-    edge_count        INTEGER,
-    total_length_m    DOUBLE PRECISION,
     observation_count INTEGER,
     elapsed_seconds   DOUBLE PRECISION NOT NULL DEFAULT 0,
     config_json       JSONB NOT NULL DEFAULT '{}'::jsonb,
     coverage_ratio    DOUBLE PRECISION,
     max_gap_m         DOUBLE PRECISION,
-    route_id          TEXT REFERENCES public.route_library(route_id) ON DELETE SET NULL,
+    route_id          TEXT REFERENCES public.route_library(route_id) ON DELETE RESTRICT,
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (graph_id, movement, flight_id)
+    PRIMARY KEY (graph_id, movement, flight_id),
+    CHECK ((status = 'success') = (route_id IS NOT NULL))
 );
 
 CREATE INDEX IF NOT EXISTS idx_flight_match_results_diagnostics

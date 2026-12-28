@@ -212,7 +212,7 @@ class ODBackfill:
         if (
             match is not None
             and match.status == "success"
-            and match.edges_json
+            and match.route_id
             and evidence.get("phase1_result") != "direction_mismatch"
             and evidence.get("movement") in (None, flight.movement)
         ):
@@ -237,7 +237,7 @@ class ODBackfill:
             version.astimezone(UTC) if version else None,
             stand_ref,
             runway_ref,
-            match.edges_json if match else None,
+            match.route_id if match else None,
         )
         token = sha256(repr(identity).encode()).hexdigest()
         snapshot = ODSnapshot(

@@ -220,8 +220,15 @@ def test_replay_targets_exclude_review_conflicts_and_success_elsewhere(flight_da
         )
         session.execute(
             text("""
-            INSERT INTO flight_match_results(graph_id,movement,flight_id,status)
-            VALUES ('old','arrival','other','success')
+            INSERT INTO route_library(route_id,graph_id,movement,stand_ref,runway_ref,
+                runway_interface_node,edges_json,edge_count,total_length_m,support_count)
+            VALUES ('r-old','old','arrival','A','01','2','[["1","2",0]]',1,10.0,1)
+        """)
+        )
+        session.execute(
+            text("""
+            INSERT INTO flight_match_results(graph_id,movement,flight_id,status,route_id)
+            VALUES ('old','arrival','other','success','r-old')
         """)
         )
         session.execute(

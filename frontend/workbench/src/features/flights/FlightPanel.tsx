@@ -33,7 +33,7 @@ export const FlightPanel = memo(function FlightPanel({
     sort, toggleSort, mapFlights, handleToggleMatch, saveStand, batchSaveStand, saveRunway, batchSaveRunway,
     handleOpenDetailRow, handleToggleMapRow, handleFocusFlightRow, handleRetryMatchRow, handleCopyFlightId,
     pageSize, setPage, setPageSize, confirmDialog, setConfirmDialog,
-    executeConfirm, selectionBlocked, getSelected,
+    executeConfirm, selectionBlocked,
   } = controller;
 
   const tableRef = useRef<HTMLElement>(null);
@@ -82,7 +82,6 @@ export const FlightPanel = memo(function FlightPanel({
       <FlightBulkBar
         resultsDisabled={controller.resultsDisabled}
         selectionBlocked={selectionBlocked}
-        getSelected={getSelected}
         selectedCount={matchSelection.size}
         allPageSelected={allPageSelected}
         allResultsChecked={allResultsChecked}

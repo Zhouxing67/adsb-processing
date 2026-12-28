@@ -21,6 +21,8 @@ from airport_workbench.flights import FlightWorkbench
 from flight.database import database_flight_key
 from flight.match_results import FlightMatchResultRecord, FlightMatchResultRepository
 from flight.od_backfill import ODBackfill
+from match_pipeline import MatchResultWriter
+from path_map import Path
 
 
 def _graph() -> AirportGraph:
@@ -103,18 +105,18 @@ def _seed_match(
     stage: str = "od_bounded",
     conflicts: list[str] | None = None,
 ) -> None:
-    db.match_results.upsert_many(
+    graph = _graph()
+    path = Path(graph, [("1", "2", 0), ("2", "3", 0)])
+    writer = MatchResultWriter(graph, gid, db.match_results, config={})
+    writer.write_batch(
         [
-            FlightMatchResultRecord(
-                graph_id=gid,
-                movement=movement,
-                flight_id=flight_id,
+            writer.build_item(
+                movement,
+                flight_id,
                 status="success",
-                stand_ref=stand_ref,
-                runway_ref=runway_ref,
-                edges_json='[["1","2",0],["2","3",0]]',
-                edge_count=2,
-                total_length_m=100.0,
+                path=path,
+                stand_ref=stand_ref or "009",
+                runway_ref=runway_ref or "01",
                 observation_count=2,
                 elapsed_seconds=0.1,
                 diagnostics={
@@ -856,17 +858,27 @@ def test_large_batch_od_edits_and_backfill_sql_efficiency() -> None:
                 for i in range(total)
             ],
         )
-        # Seed 1,000 match results for 1,000-flight backfill verification
+        # Seed 1 route + 1,000 match results for 1,000-flight backfill verification
+        cur.execute(
+            """
+            INSERT INTO public.route_library (
+                route_id, graph_id, movement, stand_ref, runway_ref,
+                runway_interface_node, edges_json, edge_count, total_length_m, support_count
+            ) VALUES (
+                'r-perf-009', %s, 'departure', '009', '01/19',
+                '3', '[["1","2",0],["2","3",0]]', 2, 100.0, 1000
+            )
+            """,
+            (gid,),
+        )
         cur.executemany(
             """
             INSERT INTO public.flight_match_results (
                 graph_id, movement, flight_id, status, stand_ref, runway_ref,
-                edges_json, edge_count, total_length_m, observation_count,
-                elapsed_seconds, config_json, diagnostics, updated_at
+                observation_count, elapsed_seconds, config_json, diagnostics, route_id, updated_at
             ) VALUES (
                 %s, 'departure', %s, 'success', '009', '01/19',
-                '[["1","2",0],["2","3",0]]', 2, 100.0, 2,
-                0.1, '{}'::jsonb, %s::jsonb, %s
+                2, 0.1, '{}'::jsonb, %s::jsonb, 'r-perf-009', %s
             )
             """,
             [
@@ -904,7 +916,7 @@ def test_large_batch_od_edits_and_backfill_sql_efficiency() -> None:
     def _track_sql(_conn, _cursor, statement, params, _ctx, executemany):
         operation = statement.strip().split(None, 1)[0].upper()
         sql_statements.append(operation)
-        if operation == "UPDATE":
+        if operation == "UPDATE" and "public.flights" in statement:
             update_batches.append(len(params) if executemany else 1)
 
     event.listen(Engine, "before_cursor_execute", _track_sql)
@@ -923,9 +935,9 @@ def test_large_batch_od_edits_and_backfill_sql_efficiency() -> None:
         assert bf_out.preserved + bf_out.invalidated == 750
         assert bf_out.invalidated == len(bf_out.invalidated_keys)
         assert bf_elapsed < 10.0
-        # 1 SELECT FOR UPDATE + bulk UPDATE + 1 DELETE (no per-flight SELECTs)
+        # 1 SELECT FOR UPDATE + bulk UPDATE + 1 match DELETE + 1 route cleanup DELETE
         assert sql_statements.count("SELECT") == 1
-        assert sql_statements.count("DELETE") == 1
+        assert sql_statements.count("DELETE") == 2
 
         # The fixture alternates stand-only and combined OD changes in primary-key order.
         assert sorted(update_batches) == [250, 500]

@@ -86,7 +86,7 @@ export function useFlightSession(inspectedRouteId: string | null) {
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.od() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.catalogues() }),
       queryClient.invalidateQueries({ queryKey: flightQueryKeys.details() }),
-      queryClient.invalidateQueries({ queryKey: routeQueryKeys.libraries() }),
+      queryClient.invalidateQueries({ queryKey: routeQueryKeys.all }),
       refreshMatches(task?.queued ?? []),
     ]);
   }, [queryClient, refreshMatches, task]);

@@ -29,6 +29,7 @@ class RouteLibraryRow(Base):
     edges_json: Mapped[str] = mapped_column(Text, nullable=False)
     edge_count: Mapped[int] = mapped_column(Integer, nullable=False)
     total_length_m: Mapped[float] = mapped_column(Double, nullable=False)
+    support_count: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     anomaly_status: Mapped[str] = mapped_column(Text, nullable=False)
     anomaly_reasons: Mapped[AnomalyReasons] = mapped_column(JSONB, nullable=False)

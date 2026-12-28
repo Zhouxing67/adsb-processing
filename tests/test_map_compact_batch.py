@@ -12,8 +12,9 @@ from shapely.geometry import LineString
 
 from airport_surface import AirportGraph
 from airport_workbench.flights.application import create_flight_app
+from match_pipeline import MatchResultWriter
 from path_map import Path
-from route_library import RouteEntry, RouteLibraryRepository
+from route_library import RouteEntry
 from tests.flight_database_fixture import create_flight_database
 
 
@@ -68,22 +69,25 @@ def _two_flights_db():
 def test_routes_compact_batch_returns_edges_in_order_and_tracks_missing():
     airport_graph = _mini_graph()
     store = _two_flights_db()
-    routes = RouteLibraryRepository(store.postgres)
+    path_a = Path(airport_graph, [("1", "2", 0), ("2", "3", 0)])
+    path_b = Path(airport_graph, [("3", "2", 0), ("2", "1", 0)])
     entry_a = RouteEntry.from_path(
-        airport_graph,
-        Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
-        movement="departure",
-        stand_ref="009",
-        runway_ref="01",
+        airport_graph, path_a, movement="departure", stand_ref="009", runway_ref="01"
     )
     entry_b = RouteEntry.from_path(
-        airport_graph,
-        Path(airport_graph, [("3", "2", 0), ("2", "1", 0)]),
-        movement="arrival",
-        stand_ref="009",
-        runway_ref="01",
+        airport_graph, path_b, movement="arrival", stand_ref="009", runway_ref="01"
     )
-    routes.upsert_routes([entry_a, entry_b])
+    writer = MatchResultWriter(airport_graph, entry_a.graph_id, store.match_results, config={})
+    writer.write_batch(
+        [
+            writer.build_item(
+                "departure", "DEP1", status="success", path=path_a, stand_ref="009", runway_ref="01"
+            ),
+            writer.build_item(
+                "arrival", "ARR1", status="success", path=path_b, stand_ref="009", runway_ref="01"
+            ),
+        ]
+    )
 
     app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:

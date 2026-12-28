@@ -12,22 +12,20 @@ from .anomalies import (
     RouteAnomalyReport,
     detect_route_anomalies,
 )
-from .importer import (
-    MatchedImportResult,
-    MatchedRouteItem,
-    import_matched_paths,
-)
 from .models import (
     AnomalyStatus,
     RouteEntry,
-    RouteFlightMatch,
     RouteSource,
     RouteStatus,
     deserialize_edges,
     make_route_id,
     serialize_edges,
 )
-from .repository import RouteLibraryRepository
+from .repository import (
+    RouteLibraryRepository,
+    decrement_route_support_in_session,
+    upsert_route_support_in_session,
+)
 
 __all__ = [
     "AirportOdExportSummary",
@@ -36,18 +34,16 @@ __all__ = [
     "AnomalyCode",
     "AnomalyStatus",
     "DEFAULT_MAX_PUSHBACK_REVERSAL_DISTANCE_M",
-    "MatchedImportResult",
-    "MatchedRouteItem",
     "RouteAnomalyReason",
     "RouteAnomalyReport",
     "RouteEntry",
-    "RouteFlightMatch",
     "RouteLibraryRepository",
     "RouteSource",
     "RouteStatus",
+    "decrement_route_support_in_session",
     "deserialize_edges",
     "detect_route_anomalies",
-    "import_matched_paths",
     "make_route_id",
     "serialize_edges",
+    "upsert_route_support_in_session",
 ]

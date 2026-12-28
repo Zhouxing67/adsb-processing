@@ -510,10 +510,7 @@ def _with_catalogue_state(stmt: Select, fl: Any, result_graph_id: str) -> Select
             FlightMatchResultRow.elapsed_seconds.label("mr_elapsed_seconds"),
             FlightMatchResultRow.config_json.label("mr_config_json"),
             FlightMatchResultRow.updated_at.label("mr_updated_at"),
-            and_(
-                FlightMatchResultRow.edges_json.is_not(None),
-                func.btrim(FlightMatchResultRow.edges_json, " []\t\n\r") != "",
-            ).label("mr_has_edges"),
+            FlightMatchResultRow.route_id.is_not(None).label("mr_has_edges"),
         )
         .outerjoin(
             MatchIssueRow,

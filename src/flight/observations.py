@@ -14,6 +14,7 @@ from sqlalchemy.engine import RowMapping
 
 from db import ConnectionProvider
 
+from .match_results import release_route_references
 from .models import Flight, FlightObservation
 from .surface_builds import mark_surface_stale
 from .tables import FlightMatchResultRow, FlightRow, adsb_observations_table
@@ -409,12 +410,15 @@ class FlightObservationRepository:
                         .values(rk=new_rk)
                     )
             flight.updated_at = datetime.now(timezone.utc)
-            session.execute(
-                delete(FlightMatchResultRow).where(
+            deleted_route_ids = session.scalars(
+                delete(FlightMatchResultRow)
+                .where(
                     FlightMatchResultRow.movement == movement,
                     FlightMatchResultRow.flight_id == identifier,
                 )
-            )
+                .returning(FlightMatchResultRow.route_id)
+            ).all()
+            release_route_references(session, deleted_route_ids)
             airport = flight.dst_name if flight.movement == "arrival" else flight.org_name
             if airport:
                 mark_surface_stale(session, airport=airport, reason="observations_edited")

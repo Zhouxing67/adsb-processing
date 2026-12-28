@@ -11,14 +11,10 @@ from ..shared.errors import CataloguePageOutOfRange
 from .schemas import (
     BatchUpdateRouteReviewRequest,
     BatchUpdateRouteReviewResponse,
-    ClearGraphRoutesRequest,
-    ClearGraphRoutesResponse,
     CompactRouteBatchRequest,
     CompactRouteBatchResponse,
     DetectRouteAnomaliesRequest,
     DetectRouteAnomaliesResponse,
-    ImportMatchesToRouteLibraryRequest,
-    ImportRoutesSummaryResponse,
     PathPartsResponse,
     RouteCoverageResponse,
     RouteGeometryResponse,
@@ -35,17 +31,6 @@ from .service import RouteLibraryService
 
 def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter:
     router = APIRouter()
-
-    @router.post("/api/routes/clear")
-    def clear_graph_routes(item: ClearGraphRoutesRequest) -> ClearGraphRoutesResponse:
-        try:
-            return ClearGraphRoutesResponse.model_validate(
-                routes_service.clear_graph_routes(item.graph_id)
-            )
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-        except RuntimeError as error:
-            raise HTTPException(503, str(error)) from error
 
     @router.get("/api/routes")
     def routes_list(
@@ -163,21 +148,6 @@ def build_route_library_router(routes_service: RouteLibraryService) -> APIRouter
                     clear_note=item.clear_note,
                 )
             )
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-        except RuntimeError as error:
-            raise HTTPException(503, str(error)) from error
-
-    @router.post("/api/routes/import-matches")
-    def import_matched_routes(
-        item: ImportMatchesToRouteLibraryRequest,
-    ) -> ImportRoutesSummaryResponse:
-        try:
-            return ImportRoutesSummaryResponse.model_validate(
-                routes_service.import_matched_routes(item.flight_keys)
-            )
-        except KeyError as error:
-            raise HTTPException(404, str(error)) from error
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         except RuntimeError as error:

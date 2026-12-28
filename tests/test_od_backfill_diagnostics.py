@@ -19,8 +19,9 @@ from airport_workbench.flights.application import create_flight_app
 from flight.database import database_flight_key
 from flight.match_results import FlightMatchResultRecord
 from flight.od_backfill import ODBackfill
+from match_pipeline import MatchResultWriter
 from path_map import Path
-from route_library import RouteEntry, RouteFlightMatch, RouteLibraryRepository
+from route_library import RouteEntry, RouteLibraryRepository
 
 
 def _surface_graph() -> AirportGraph:
@@ -73,39 +74,39 @@ def _seed_result(
     stand_ref: str | None,
     runway_ref: str | None,
     diagnostics: dict[str, object],
-) -> None:
-    db.match_results.upsert_many(
-        [
-            FlightMatchResultRecord(
-                graph_id=gid,
-                movement=movement,
-                flight_id=flight_id,
-                status="success",
-                stand_ref=stand_ref,
-                runway_ref=runway_ref,
-                edges_json='[["1","2",0],["2","3",0]]',
-                edge_count=2,
-                total_length_m=100.0,
-                observation_count=2,
-                elapsed_seconds=0.1,
-                diagnostics={
-                    **diagnostics,
-                    "decoded_od": {
-                        "stand": stand_ref,
-                        "runway": runway_ref if runway_ref != "01/19" else None,
-                        "runways": ["01", "19"] if runway_ref else [],
-                    },
-                },
-            )
-        ]
+    airport_graph=None,
+) -> RouteEntry:
+    graph = airport_graph or _surface_graph()
+    path = Path(graph, [("1", "2", 0), ("2", "3", 0)])
+    writer = MatchResultWriter(graph, gid, db.match_results, config={})
+    item = writer.build_item(
+        movement,
+        flight_id,
+        status="success",
+        path=path,
+        stand_ref=stand_ref or "009",
+        runway_ref=runway_ref or "01",
+        observation_count=2,
+        elapsed_seconds=0.1,
+        diagnostics={
+            **diagnostics,
+            "decoded_od": {
+                "stand": stand_ref,
+                "runway": runway_ref if runway_ref != "01/19" else None,
+                "runways": ["01", "19"] if runway_ref else [],
+            },
+        },
     )
+    writer.write_batch([item])
+    assert item.route is not None
+    return item.route
 
 
 def _fetch_match_row(gid: str, movement: str, flight_id: str) -> dict[str, object]:
     with psycopg.connect(_psycopg_dsn()) as conn, conn.cursor() as cur:
         cur.execute(
             """
-            SELECT diagnostics, edges_json, route_id, stand_ref, runway_ref
+            SELECT diagnostics, route_id, stand_ref, runway_ref
             FROM public.flight_match_results
             WHERE graph_id = %s AND movement = %s AND flight_id = %s
             """,
@@ -115,10 +116,9 @@ def _fetch_match_row(gid: str, movement: str, flight_id: str) -> dict[str, objec
     assert row is not None
     return {
         "diagnostics": row[0],
-        "edges_json": row[1],
-        "route_id": row[2],
-        "stand_ref": row[3],
-        "runway_ref": row[4],
+        "route_id": row[1],
+        "stand_ref": row[2],
+        "runway_ref": row[3],
     }
 
 
@@ -255,8 +255,9 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 "reported_stand": "009", "reported_runway": "18L", "conflicts": ["runway"],
             },
         )
+        route = None
         for fid in ("f_both_s", "f_both_r", "f_both_all"):
-            _seed_result(
+            route = _seed_result(
                 db, gid, "departure", fid, stand_ref="009", runway_ref="01",
                 diagnostics={
                     "phase1_result": "label_conflict", "stage": "od_bounded",
@@ -265,6 +266,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                     "conflicts": ["stand", "runway"],
                 },
             )
+        assert route is not None
         _seed_result(
             db, gid, "departure", "f_ambig", stand_ref="009", runway_ref="01/19",
             diagnostics={
@@ -288,23 +290,6 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 "reported_stand": "009", "reported_runway": "01",
                 "conflicts": [],
             },
-        )
-
-        # Link f_both_all to a route_library entry to verify route_id and path stay untouched
-        route = RouteEntry.from_path(
-            airport_graph,
-            Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
-            movement="departure",
-            stand_ref="009",
-            runway_ref="01",
-        )
-        RouteLibraryRepository(db.postgres).upsert_routes(
-            [route],
-            flight_matches=[
-                RouteFlightMatch(
-                    route_id=route.route_id, movement="departure", flight_id="f_both_all"
-                )
-            ],
         )
 
         keys = {
@@ -398,7 +383,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
             }
 
             # All od_bounded/label_conflict backfilled flights are now unmatched;
-            # route entity in route_library remains intact.
+            # routes with zero remaining supporting flights are deleted automatically.
             for mov, fid in (
                 ("departure", "f_stand"),
                 ("arrival", "f_runway"),
@@ -408,7 +393,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 ("departure", "f_ambig"),
             ):
                 assert db.match_results.get_by_keys(gid, [f"{mov}:{fid}"]) == {}
-            assert RouteLibraryRepository(db.postgres).get(route.route_id) is not None
+            assert RouteLibraryRepository(db.postgres).get(route.route_id) is None
 
             # Partial-backfill flights kept their unedited fields intact
             both_s = client.get(f"/api/flights/{keys['f_both_s']}").json()["summary"]
@@ -423,7 +408,7 @@ def test_backfill_reconciles_single_partial_full_and_ambiguous_conflicts() -> No
                 summary = client.get(f"/api/flights/{keys[fid]}").json()["summary"]
                 assert summary["runway"] == expected
             for fid in ("f_ambig_missing", "f_ambig_keep"):
-                assert _fetch_match_row(gid, "departure", fid)["edges_json"] is not None
+                assert _fetch_match_row(gid, "departure", fid)["route_id"] is not None
 
             detail = client.get(f"/api/flights/{keys['f_both_all']}").json()
             assert detail["match"]["status"] == "unmatched"
@@ -567,30 +552,29 @@ def test_backfill_preserves_phase1_accepted_and_excludes_invalidated_from_route_
             runway_ref="01/19",
         )
         routes = RouteLibraryRepository(db.postgres)
-        _seed_result(
+        route = _seed_result(
             db, gid, "departure", "p1_stand", stand_ref="009", runway_ref="01/19",
             diagnostics={
                 "phase1_result": "accepted", "stage": "trajectory", "movement": "departure",
                 "conflicts": [],
             },
+            airport_graph=airport_graph,
         )
-        db.match_results.upsert_many([
-            FlightMatchResultRecord(
-                graph_id=gid, movement="departure", flight_id="p1_runway",
-                status="success", stand_ref="009", runway_ref="01/19",
-                edges_json='[["1","2",0],["2","3",0]]',
-                edge_count=2, total_length_m=100.0, observation_count=2, elapsed_seconds=0.1,
+        writer = MatchResultWriter(airport_graph, gid, db.match_results, config={})
+        writer.write_batch([
+            writer.build_item(
+                "departure", "p1_runway", status="success",
+                path=Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
+                stand_ref="009", runway_ref="01/19",
+                observation_count=2, elapsed_seconds=0.1,
                 diagnostics={
                     "phase1_result": "accepted", "stage": "trajectory", "movement": "departure",
                     "decoded_od": {"stand": "009", "runway": "01", "runways": ["01", "19"]},
                     "conflicts": [],
                 },
             ),
-        ])
-        db.match_results.upsert_many([
-            FlightMatchResultRecord(
-                graph_id=gid, movement="departure", flight_id="p1_failed_accepted",
-                status="failed", failure_type="system",
+            writer.build_item(
+                "departure", "p1_failed_accepted", status="failed", failure_type="system",
                 diagnostics={
                     "phase1_result": "accepted", "stage": "trajectory", "movement": "departure",
                     "decoded_od": {"stand": "009", "runway": "01", "runways": ["01", "19"]},
@@ -603,17 +587,7 @@ def test_backfill_preserves_phase1_accepted_and_excludes_invalidated_from_route_
                 "phase1_result": "label_conflict", "stage": "od_bounded", "movement": "departure",
                 "conflicts": ["stand"],
             },
-        )
-        routes.upsert_routes(
-            [route],
-            flight_matches=[
-                RouteFlightMatch(
-                    route_id=route.route_id, movement="departure", flight_id="p1_stand"
-                ),
-                RouteFlightMatch(
-                    route_id=route.route_id, movement="departure", flight_id="p2_conflict"
-                ),
-            ],
+            airport_graph=airport_graph,
         )
 
         keys = {
@@ -643,18 +617,18 @@ def test_backfill_preserves_phase1_accepted_and_excludes_invalidated_from_route_
                 "invalidated_keys": [keys["p1_failed_accepted"], keys["p2_conflict"]],
             }
 
-            # Preserved flights keep path, diagnostics, and route_id
+            # Preserved flights keep diagnostics and route_id
             assert _fetch_match_row(gid, "departure", "p1_stand")["route_id"] == route.route_id
-            assert _fetch_match_row(gid, "departure", "p1_runway")["edges_json"] is not None
+            assert _fetch_match_row(gid, "departure", "p1_runway")["route_id"] == route.route_id
 
             # Invalidated flights are deleted from flight_match_results -> visible to CLI --resume
             existing = db.match_results.existing_flight_ids(gid, "departure")
             assert existing == {"p1_stand", "p1_runway"}
 
-            # Route import only sees preserved matched flights, not invalidated ones
-            imp = client.post("/api/routes/import-matches", json={})
-            assert imp.status_code == 200
-            assert imp.json()["evaluated_flights"] == 2
+            # Route library support count reflects only preserved flights (2 instead of 3)
+            stored_route = routes.get(route.route_id)
+            assert stored_route is not None
+            assert stored_route.flight_count == 2
     finally:
         db.close()
 

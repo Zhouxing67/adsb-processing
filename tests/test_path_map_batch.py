@@ -455,23 +455,24 @@ def test_async_match_result_writer_batches_and_propagates_errors():
 
     upserted: list[list[str]] = []
 
-    class FakeRepo:
-        def __init__(self, *, fail: bool = False) -> None:
+    class FakeWriter(MatchResultWriter):
+        def __init__(self, *, fail: bool = False, batch_size: int = 2) -> None:
+            super().__init__(
+                airport_graph=object(),  # type: ignore[arg-type]
+                graph_identity="g1",
+                repository=object(),  # type: ignore[arg-type]
+                config={},
+                batch_size=batch_size,
+            )
             self.fail = fail
 
-        def upsert_many(self, records):
+        def write_batch(self, items):
             if self.fail:
                 raise RuntimeError("pg write failed")
-            upserted.append([r.flight_id for r in records])
-            return len(records)
+            upserted.append([item.record.flight_id for item in items])
+            return len(items)
 
-    writer = MatchResultWriter(
-        airport_graph=object(),  # type: ignore[arg-type]
-        graph_identity="g1",
-        repository=FakeRepo(),  # type: ignore[arg-type]
-        config={},
-        batch_size=2,
-    )
+    writer = FakeWriter(batch_size=2)
     with AsyncMatchResultWriter(writer, max_pending_batches=2) as async_writer:
         for i in range(5):
             outcome = MatchOutcome(
@@ -485,13 +486,7 @@ def test_async_match_result_writer_batches_and_propagates_errors():
             async_writer.add_outcome("departure", f"F{i}", outcome)
     assert upserted == [["F0", "F1"], ["F2", "F3"], ["F4"]]
 
-    failing_writer = MatchResultWriter(
-        airport_graph=object(),  # type: ignore[arg-type]
-        graph_identity="g1",
-        repository=FakeRepo(fail=True),  # type: ignore[arg-type]
-        config={},
-        batch_size=1,
-    )
+    failing_writer = FakeWriter(fail=True, batch_size=1)
     with pytest.raises(RuntimeError, match="pg write failed"):
         with AsyncMatchResultWriter(failing_writer) as async_writer:
             async_writer.add_outcome(
@@ -550,15 +545,13 @@ def test_parallel_chunk_override_is_per_run(monkeypatch):
 
 @pytest.mark.parametrize("interval", [0, 1, 200, 1500])
 def test_pipeline_progress_is_independent_of_transaction_size(monkeypatch, interval):
-    from match_pipeline import MatchPipelineSession
+    from match_pipeline import MatchPipelineSession, MatchResultWriter
     from match_pipeline.report import PipelineStats
 
     sizes = []
     progress = []
 
-    class Repository:
-        def upsert_many(self, records):
-            sizes.append(len(records))
+    monkeypatch.setattr(MatchResultWriter, "write_batch", lambda _self, items: sizes.append(len(items)) or len(items))
 
     def outcomes(_matcher, inputs, **_kwargs):
         for key, _flight in inputs:
@@ -568,7 +561,7 @@ def test_pipeline_progress_is_independent_of_transaction_size(monkeypatch, inter
     graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
     perf = PipelineStats()
     flight = flights_with_two_flights()[0]
-    with MatchPipelineSession(graph, Repository(), workers=1) as pipeline:
+    with MatchPipelineSession(graph, object(), workers=1) as pipeline:  # type: ignore[arg-type]
         monkeypatch.setattr("match_pipeline.runner.Matcher", Mock())
         stats = pipeline.run(
             ((str(i), flight) for i in range(2001)),
@@ -584,11 +577,12 @@ def test_pipeline_progress_is_independent_of_transaction_size(monkeypatch, inter
 
 
 def test_pipeline_strategy_chunking_and_cancellation(monkeypatch):
-    from match_pipeline import MatchPipelineSession
+    from match_pipeline import MatchPipelineSession, MatchResultWriter
+
+    monkeypatch.setattr(MatchResultWriter, "write_batch", lambda _self, items: len(items))
 
     class Repository:
-        def upsert_many(self, _records):
-            pass
+        pass
 
     from shapely.geometry import LineString
 
@@ -606,10 +600,15 @@ def test_pipeline_strategy_chunking_and_cancellation(monkeypatch):
 
     monkeypatch.setattr(ParallelBatchMatcher, "match_iter", parallel)
     monkeypatch.setattr(
-        Matcher, "match_with_diagnostics", lambda _self, _flight: (Path(graph, []), None),
+        Matcher,
+        "match_with_diagnostics",
+        lambda _self, _flight: (Path(graph, [("1", "2", 0)]), None),
     )
     session = MatchPipelineSession(graph, Repository(), workers=4)
     flights = list(flights_with_two_flights())
+    for item in flights:
+        item.stand = "009"
+        item.runway = "01"
     def inputs():
         return iter((item.flight_id, item) for item in flights)
 

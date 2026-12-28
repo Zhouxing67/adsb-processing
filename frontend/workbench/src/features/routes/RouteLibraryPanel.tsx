@@ -25,7 +25,6 @@ import { ChartBar as BarChart3, Crosshair, Scan, Funnel as Filter, GitMerge, Pus
 import { memo, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { RouteAnomalyBadge } from './RouteAnomalyBadge';
 import { RouteBulkBar } from './RouteBulkBar';
-import { ClearGraphRoutesButton } from './ClearGraphRoutesButton';
 import { RouteFilterBar } from './RouteFilterBar';
 import { RouteNoteCell, RouteStatusCell } from './RouteReviewCells';
 import type { useRouteLibraryController } from './useRouteLibraryController';
@@ -129,9 +128,6 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
         </div>
         {data && (
           <div className="flex items-center gap-1.5">
-            <ClearGraphRoutesButton key={data.current_graph_id} graphId={data.current_graph_id}
-              disabled={loading || Boolean(batch.addingProgress) || Boolean(batch.confirmDialog) || Boolean(ctrl.busyRouteId) || ctrl.savingReview || ctrl.batchSavingReview || ctrl.detectingAnomalies}
-              onCleared={() => { batch.clearSelection(); ctrl.setPage(1); }} />
             {ctrl.displayRows.some(row => row.retained) && <Button size="xs" variant="ghost" onClick={ctrl.clearRetained}>清除暂留</Button>}
             <Button
               variant="outline" active={coverageOpen} aria-haspopup="dialog"
@@ -239,6 +235,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
             </TableHeader>
             <TableBody>
               {ctrl.displayRows.map(({ item, retained, retentionLabel }) => {
+                const deleted = retained && retentionLabel === '已删除';
                 const onMap = mapRoutes.has(item.route_id);
                 const checked = !retained && batch.selectedRouteIds.has(item.route_id);
                 const busy = ctrl.busyRouteId === item.route_id || batch.addingProgress !== null;
@@ -248,6 +245,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                     data-route-id={item.route_id}
                     data-current={inspection && inspection.currentKey === item.route_id}
                     onClick={event => {
+                      if (deleted) return;
                       if (inspection && !(event.target as HTMLElement).closest('button,input,a,[role="checkbox"],[role="combobox"]')) {
                         if (inspection.source === 'table') inspection.select(item.route_id); else inspection.start(item.route_id);
                       }
@@ -303,6 +301,7 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                       <RouteStatusCell
                         item={item}
                         saving={ctrl.savingReview}
+                        disabled={deleted}
                         onSave={ctrl.applyReview}
                       />
                     </TableCell>
@@ -311,24 +310,27 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                       <RouteNoteCell
                         item={item}
                         saving={ctrl.savingReview}
+                        disabled={deleted}
                         onSave={ctrl.applyReview}
                       />
                     </TableCell>
                     <TableActionCell>
                       <TableActions>
-                        {inspection && <IconActionButton inline label="巡检此路径" reveal="table" onClick={() => inspection.start(item.route_id)}><Scan className="h-3.5 w-3.5" /></IconActionButton>}
+                        {inspection && <IconActionButton inline disabled={deleted} label="巡检此路径" reveal="table" onClick={() => inspection.start(item.route_id)}><Scan className="h-3.5 w-3.5" /></IconActionButton>}
                         <IconActionButton inline
                           active={onMap}
                           reveal={!onMap ? 'table' : undefined}
-                          disabled={busy || !item.matches_current_graph}
-                          disabledReason={!item.matches_current_graph ? '机场图版本不一致' : undefined}
+                          disabled={busy || !item.matches_current_graph || (deleted && !onMap)}
+                          disabledReason={deleted && !onMap ? '路径已删除' : !item.matches_current_graph ? '机场图版本不一致' : undefined}
                           label={onMap ? '移出地图' : '加入地图'}
                           tooltip={
-                            !item.matches_current_graph
-                              ? '机场图版本不一致'
-                              : onMap
-                                ? '移出地图'
-                                : '加入地图'
+                            deleted && !onMap
+                              ? '路径已删除'
+                              : !item.matches_current_graph
+                                ? '机场图版本不一致'
+                                : onMap
+                                  ? '移出地图'
+                                  : '加入地图'
                           }
                           onClick={() => void ctrl.toggleOnMap(item, false)}
                         >
@@ -336,8 +338,8 @@ export const RouteLibraryPanel = memo(function RouteLibraryPanel({ controller: c
                         </IconActionButton>
                         <IconActionButton inline
                           reveal="table"
-                          disabled={busy || !item.matches_current_graph}
-                          disabledReason={!item.matches_current_graph ? '机场图版本不一致' : undefined}
+                          disabled={busy || !item.matches_current_graph || deleted}
+                          disabledReason={deleted ? '路径已删除' : !item.matches_current_graph ? '机场图版本不一致' : undefined}
                           label="定位"
                           tooltip="定位"
                           onClick={() => void ctrl.toggleOnMap(item, true)}

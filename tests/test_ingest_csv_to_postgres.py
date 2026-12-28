@@ -764,16 +764,27 @@ def test_prune_surface_observations_invalidates_matches_and_deleted_issues() -> 
                     (pks["KEEP_1"], f"2024-06-01T01:0{idx}:00Z", idx * 1024, 116.600 + idx * 0.001),
                 )
 
-            # Seed match results across two graphs and match_issues for all three flights
+            # Seed routes and match results across two graphs and match_issues for all three flights
             cur.execute(
                 """
-                INSERT INTO public.flight_match_results (graph_id, movement, flight_id, status)
+                INSERT INTO public.route_library (
+                    route_id, graph_id, movement, stand_ref, runway_ref,
+                    runway_interface_node, edges_json, edge_count, total_length_m, support_count
+                ) VALUES
+                    ('r-g1-arr', 'g1', 'arrival', '009', '01', '3', '[["1","2",0]]', 1, 10.0, 2),
+                    ('r-g2-arr', 'g2', 'arrival', '009', '01', '3', '[["1","2",0]]', 1, 10.0, 1),
+                    ('r-g1-dep', 'g1', 'departure', '009', '01', '3', '[["1","2",0]]', 1, 10.0, 1)
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO public.flight_match_results (graph_id, movement, flight_id, status, route_id)
                 VALUES
-                    ('g1', 'arrival', 'DEL_1', 'success'),
-                    ('g2', 'arrival', 'DEL_1', 'success'),
-                    ('g1', 'arrival', 'MOD_1', 'success'),
-                    ('g2', 'arrival', 'MOD_1', 'failed'),
-                    ('g1', 'departure', 'KEEP_1', 'success')
+                    ('g1', 'arrival', 'DEL_1', 'success', 'r-g1-arr'),
+                    ('g2', 'arrival', 'DEL_1', 'success', 'r-g2-arr'),
+                    ('g1', 'arrival', 'MOD_1', 'success', 'r-g1-arr'),
+                    ('g2', 'arrival', 'MOD_1', 'failed', NULL),
+                    ('g1', 'departure', 'KEEP_1', 'success', 'r-g1-dep')
                 """
             )
             cur.execute(

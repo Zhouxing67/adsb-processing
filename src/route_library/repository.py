@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
@@ -24,7 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
 from db import ConnectionProvider
 from db.snapshot import SnapshotCache, snapshot_marker
@@ -33,7 +33,6 @@ from .anomalies import RouteAnomalyReport
 from .models import (
     AnomalyStatus,
     RouteEntry,
-    RouteFlightMatch,
     RouteSource,
     RouteStatus,
     deserialize_edges,
@@ -42,10 +41,9 @@ from .models import (
     normalize_stand_ref,
 )
 from .reference import mark_graph_stale
-from .tables import RouteLibraryRow, match_result_route_ref_table
+from .tables import RouteLibraryRow
 
 BATCH_INSERT_SIZE = 1000
-_MR = match_result_route_ref_table.c
 
 _SUMMARY_COLUMNS = (
     RouteLibraryRow.route_id,
@@ -56,6 +54,7 @@ _SUMMARY_COLUMNS = (
     RouteLibraryRow.runway_interface_node,
     RouteLibraryRow.edge_count,
     RouteLibraryRow.total_length_m,
+    RouteLibraryRow.support_count.label("flight_count"),
     RouteLibraryRow.status,
     RouteLibraryRow.anomaly_status,
     RouteLibraryRow.anomaly_reasons,
@@ -70,16 +69,16 @@ def _route_order_by(
     sort_by: str | None,
     sort_dir: str | None,
     *,
-    flight_count_expr: ColumnElement[Any] | None = None,
     row: type[RouteLibraryRow] = RouteLibraryRow,
 ) -> tuple[Any, ...]:
     default_order = (row.movement, row.stand_ref, row.runway_ref, row.total_length_m, row.route_id)
     if sort_by is None:
         return default_order
-    if sort_by == "flight_count":
-        column: Any = flight_count_expr
-    else:
-        column = {"total_length_m": row.total_length_m, "edge_count": row.edge_count}.get(sort_by)
+    column = {
+        "flight_count": row.support_count,
+        "total_length_m": row.total_length_m,
+        "edge_count": row.edge_count,
+    }.get(sort_by)
     if column is None:
         raise ValueError(f"Unsupported route sort_by: {sort_by!r}")
     direction = (sort_dir or "desc").lower()
@@ -89,39 +88,7 @@ def _route_order_by(
     return (primary, *default_order)
 
 
-def _flight_count_subquery(
-    clauses: Sequence[ColumnElement[bool]], *, graph_id: str | None = None
-) -> Any:
-    stmt = (
-        select(
-            _MR.route_id.label("route_id"),
-            cast(func.count(), Integer).label("flight_count"),
-        )
-        .where(_MR.route_id.is_not(None))
-        .group_by(_MR.route_id)
-    )
-    if graph_id is not None:
-        stmt = stmt.where(_MR.graph_id == graph_id)
-    # Unfiltered pages already cover the graph. For narrower searches, let
-    # PostgreSQL choose between indexed lookups and a hash join on candidate IDs.
-    if clauses and (graph_id is None or len(clauses) > 1):
-        candidates = select(RouteLibraryRow.route_id).where(*clauses)
-        stmt = stmt.where(_MR.route_id.in_(candidates))
-    return stmt.subquery()
-
-
-def _flight_counts_for_routes(session: Session, route_ids: Sequence[str]) -> dict[str, int]:
-    if not route_ids:
-        return {}
-    rows = session.execute(
-        select(_MR.route_id, func.count())
-        .where(_MR.route_id == any_(cast(list(route_ids), ARRAY(Text))))
-        .group_by(_MR.route_id)
-    ).all()
-    return {str(rid): int(cnt) for rid, cnt in rows if rid is not None}
-
-
-def _row_to_entry(row: RouteLibraryRow, flight_count: int) -> RouteEntry:
+def _row_to_entry(row: RouteLibraryRow) -> RouteEntry:
     return RouteEntry(
         route_id=row.route_id,
         graph_id=row.graph_id,
@@ -132,7 +99,7 @@ def _row_to_entry(row: RouteLibraryRow, flight_count: int) -> RouteEntry:
         edges=deserialize_edges(row.edges_json),
         edge_count=row.edge_count,
         total_length_m=row.total_length_m,
-        flight_count=flight_count,
+        flight_count=int(row.support_count),
         status=RouteStatus(row.status),
         anomaly_status=AnomalyStatus(row.anomaly_status),
         anomaly_reasons=tuple(row.anomaly_reasons),
@@ -216,49 +183,26 @@ def _build_route_clauses(
     return clauses
 
 
-class RouteLibraryRepository:
-    """Own idempotent inserts, review updates, and OD-indexed lookups."""
-
-    def __init__(self, database: ConnectionProvider) -> None:
-        self._database = database
-        self._metadata = SnapshotCache[dict[str, Any]]()
-
-    def count_graph(self, graph_id: str) -> int:
-        """Count all routes belonging to one graph, regardless of review status."""
-        with self._database.session() as session:
-            return int(session.scalar(
-                select(func.count()).select_from(RouteLibraryRow)
-                .where(RouteLibraryRow.graph_id == graph_id)
-            ) or 0)
-
-    def clear_graph(self, graph_id: str) -> int:
-        """Delete a graph's routes; foreign keys detach matching flights atomically."""
-        with self._database.session(write=True) as session:
-            deleted = (
-                delete(RouteLibraryRow)
-                .where(RouteLibraryRow.graph_id == graph_id)
-                .returning(RouteLibraryRow.route_id)
-                .cte("deleted")
-            )
-            count = int(session.scalar(select(func.count()).select_from(deleted)) or 0)
-            if count:
-                mark_graph_stale(session, [graph_id], "routes_cleared")
-            return count
-
-    def _insert_entries(
-        self,
-        session: Session,
-        entries: Sequence[RouteEntry],
-    ) -> tuple[int, int]:
-        if not entries:
-            return 0, 0
-        deduped = list({entry.route_id: entry for entry in entries}.values())
-        now = datetime.now(timezone.utc)
-        inserted = 0
-        existing = 0
-        for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
-            chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
-            payload = [
+def upsert_route_support_in_session(
+    session: Session,
+    entries: Mapping[str, RouteEntry],
+    increments: Mapping[str, int],
+    *,
+    now: datetime | None = None,
+) -> None:
+    """Insert new routes or increment support_count on existing ones in deterministic lock order."""
+    if not increments:
+        return
+    timestamp = now or datetime.now(timezone.utc)
+    ordered_ids = sorted(rid for rid, delta in increments.items() if delta > 0)
+    if not ordered_ids:
+        return
+    for offset in range(0, len(ordered_ids), BATCH_INSERT_SIZE):
+        chunk_ids = ordered_ids[offset : offset + BATCH_INSERT_SIZE]
+        payload = []
+        for rid in chunk_ids:
+            entry = entries[rid]
+            payload.append(
                 {
                     "route_id": entry.route_id,
                     "graph_id": entry.graph_id,
@@ -269,126 +213,83 @@ class RouteLibraryRepository:
                     "edges_json": entry.edges_json,
                     "edge_count": entry.edge_count,
                     "total_length_m": entry.total_length_m,
+                    "support_count": int(increments[rid]),
                     "status": entry.status.value,
                     "anomaly_status": entry.anomaly_status.value,
-                    "anomaly_reasons": entry.anomaly_reasons,
+                    "anomaly_reasons": list(entry.anomaly_reasons),
                     "source": entry.source.value,
                     "note": entry.note,
-                    "created_at": entry.created_at or now,
-                    "updated_at": entry.updated_at or now,
+                    "created_at": entry.created_at or timestamp,
+                    "updated_at": entry.updated_at or timestamp,
                 }
-                for entry in chunk
-            ]
-            stmt = (
-                pg_insert(RouteLibraryRow)
-                .on_conflict_do_nothing(index_elements=["route_id"])
-                .returning(RouteLibraryRow.route_id)
             )
-            # Bind rows separately so SQLAlchemy can reuse the compiled insertmanyvalues plan.
-            chunk_inserted = len(session.connection().execute(stmt, payload).all())
-            inserted += chunk_inserted
-            existing += len(chunk) - chunk_inserted
-        return inserted, existing
-
-    def _bind_flight_matches(
-        self,
-        session: Session,
-        flight_matches: Sequence[RouteFlightMatch],
-    ) -> None:
-        if not flight_matches:
-            return
-        deduped = list(
-            {(item.movement, item.flight_id): item for item in flight_matches}.values()
+        insert_stmt = pg_insert(RouteLibraryRow)
+        stmt = insert_stmt.on_conflict_do_update(
+            index_elements=["route_id"],
+            set_={
+                "support_count": RouteLibraryRow.support_count
+                + insert_stmt.excluded.support_count,
+                "updated_at": insert_stmt.excluded.updated_at,
+            },
         )
-        # A generic plan can estimate unnest at 10 rows and scan the entire
-        # batch for each newly inserted route before statistics catch up.
-        session.execute(text("SET LOCAL plan_cache_mode = force_custom_plan"))
-        for offset in range(0, len(deduped), BATCH_INSERT_SIZE):
-            chunk = deduped[offset : offset + BATCH_INSERT_SIZE]
-            unnest = (
-                func.unnest(
-                    cast([item.route_id for item in chunk], ARRAY(Text)),
-                    cast([item.movement for item in chunk], ARRAY(Text)),
-                    cast([item.flight_id for item in chunk], ARRAY(Text)),
+        session.connection().execute(stmt, payload)
+
+
+def decrement_route_support_in_session(
+    session: Session,
+    decrements: Mapping[str, int],
+) -> int:
+    """Decrement support_count for removed flight bindings and delete routes that reach zero."""
+    ordered_ids = sorted(rid for rid, delta in decrements.items() if delta > 0)
+    if not ordered_ids:
+        return 0
+    deltas = [int(decrements[rid]) for rid in ordered_ids]
+    unnest = (
+        func.unnest(cast(ordered_ids, ARRAY(Text)), cast(deltas, ARRAY(Integer)))
+        .table_valued("route_id", "delta")
+        .render_derived()
+    )
+    session.execute(
+        update(RouteLibraryRow)
+        .values(support_count=RouteLibraryRow.support_count - unnest.c.delta)
+        .where(RouteLibraryRow.route_id == unnest.c.route_id)
+    )
+    deleted_ids = session.scalars(
+        delete(RouteLibraryRow)
+        .where(
+            RouteLibraryRow.route_id == any_(cast(ordered_ids, ARRAY(Text))),
+            RouteLibraryRow.support_count <= 0,
+        )
+        .returning(RouteLibraryRow.route_id)
+    ).all()
+    return len(deleted_ids)
+
+
+class RouteLibraryRepository:
+    """Own route_library queries, review updates, and anomaly persistence."""
+
+    def __init__(self, database: ConnectionProvider) -> None:
+        self._database = database
+        self._metadata = SnapshotCache[dict[str, Any]]()
+
+    def count_graph(self, graph_id: str) -> int:
+        """Count all routes belonging to one graph, regardless of review status."""
+        with self._database.session() as session:
+            return int(
+                session.scalar(
+                    select(func.count())
+                    .select_from(RouteLibraryRow)
+                    .where(RouteLibraryRow.graph_id == graph_id)
                 )
-                .table_valued("route_id", "movement", "flight_id")
-                .render_derived()
+                or 0
             )
-            session.execute(
-                update(match_result_route_ref_table)
-                .values(route_id=unnest.c.route_id)
-                .where(
-                    RouteLibraryRow.route_id == unnest.c.route_id,
-                    _MR.graph_id == RouteLibraryRow.graph_id,
-                    _MR.movement == unnest.c.movement,
-                    _MR.flight_id == unnest.c.flight_id,
-                    _MR.route_id.is_distinct_from(unnest.c.route_id),
-                )
-            )
-
-    def upsert_routes(
-        self,
-        entries: Sequence[RouteEntry],
-        *,
-        flight_matches: Sequence[RouteFlightMatch] = (),
-    ) -> tuple[int, int]:
-        """Insert new routes without overwriting existing review status or notes.
-
-        Returns ``(inserted_count, existing_count)``.
-        """
-        if not entries and not flight_matches:
-            return 0, 0
-        with self._database.session(write=True) as session:
-            inserted, existing = self._insert_entries(session, entries)
-            self._bind_flight_matches(session, flight_matches)
-            if inserted or flight_matches:
-                graph_ids = {e.graph_id for e in entries}
-                if flight_matches and not graph_ids:
-                    rids = list({m.route_id for m in flight_matches})
-                    graph_ids.update(
-                        session.scalars(
-                            select(RouteLibraryRow.graph_id)
-                            .distinct()
-                            .where(RouteLibraryRow.route_id == any_(cast(rids, ARRAY(Text))))
-                        ).all()
-                    )
-                mark_graph_stale(session, graph_ids, "routes_upserted")
-            return inserted, existing
-
-    def replace_candidates(
-        self,
-        graph_id: str,
-        entries: Sequence[RouteEntry],
-        *,
-        flight_matches: Sequence[RouteFlightMatch] = (),
-    ) -> tuple[int, int, int]:
-        """Replace candidate routes for ``graph_id`` while preserving reviewed/manual ones.
-
-        Runs in a single write transaction and returns
-        ``(deleted_candidates, inserted_count, existing_count)``.
-        """
-        with self._database.session(write=True) as session:
-            deleted_ids = session.scalars(
-                delete(RouteLibraryRow)
-                .where(
-                    RouteLibraryRow.graph_id == graph_id,
-                    RouteLibraryRow.status == RouteStatus.CANDIDATE.value,
-                )
-                .returning(RouteLibraryRow.route_id)
-            ).all()
-            inserted, existing = self._insert_entries(session, entries)
-            self._bind_flight_matches(session, flight_matches)
-            if deleted_ids or inserted or flight_matches:
-                mark_graph_stale(session, [graph_id], "candidates_replaced")
-            return len(deleted_ids), inserted, existing
 
     def get(self, route_id: str) -> RouteEntry | None:
         with self._database.session() as session:
             row = session.get(RouteLibraryRow, route_id)
             if row is None:
                 return None
-            counts = _flight_counts_for_routes(session, [route_id])
-            return _row_to_entry(row, counts.get(route_id, 0))
+            return _row_to_entry(row)
 
     def get_many(
         self,
@@ -407,8 +308,7 @@ class RouteLibraryRepository:
             stmt = stmt.where(RouteLibraryRow.graph_id == graph_id)
         with self._database.session() as session:
             rows = session.scalars(stmt).all()
-            counts = _flight_counts_for_routes(session, [row.route_id for row in rows])
-            by_id = {row.route_id: _row_to_entry(row, counts.get(row.route_id, 0)) for row in rows}
+            by_id = {row.route_id: _row_to_entry(row) for row in rows}
             return [by_id[route_id] for route_id in deduped if route_id in by_id]
 
     def list_active_od_keys(self, graph_id: str) -> list[tuple[str, str, str]]:
@@ -457,23 +357,20 @@ class RouteLibraryRepository:
             clauses.append(RouteLibraryRow.stand_ref == normalize_stand_ref(stand_ref))
         if runway_ref is not None:
             clauses.append(RouteLibraryRow.runway_ref == normalize_runway_ref(runway_ref))
-        fc = _flight_count_subquery(clauses)
-        flight_count_expr = func.coalesce(fc.c.flight_count, 0)
         stmt = (
-            select(RouteLibraryRow, flight_count_expr.label("flight_count"))
-            .outerjoin(fc, fc.c.route_id == RouteLibraryRow.route_id)
+            select(RouteLibraryRow)
             .where(*clauses)
             .order_by(
                 RouteLibraryRow.movement,
                 RouteLibraryRow.runway_ref,
-                flight_count_expr.desc(),
+                RouteLibraryRow.support_count.desc(),
                 RouteLibraryRow.total_length_m,
                 RouteLibraryRow.route_id,
             )
         )
         with self._database.session() as session:
-            rows = session.execute(stmt).all()
-            return [_row_to_entry(route_row, int(cnt)) for route_row, cnt in rows]
+            rows = session.scalars(stmt).all()
+            return [_row_to_entry(route_row) for route_row in rows]
 
     def query_metadata_page(
         self,
@@ -502,18 +399,15 @@ class RouteLibraryRepository:
             anomaly_status=anomaly_status,
             query=query,
         )
-
-        fc = (
-            _flight_count_subquery(filter_clauses or [], graph_id=graph_id)
-            if sort_by == "flight_count" else None
-        )
-        flight_count_expr = func.coalesce(fc.c.flight_count, 0) if fc is not None else None
-        order_by = _route_order_by(sort_by, sort_dir, flight_count_expr=flight_count_expr)
+        order_by = _route_order_by(sort_by, sort_dir)
         with self._database.session() as session:
             count = (
-                select(func.count()).select_from(RouteLibraryRow)
-                .where(*filter_clauses).scalar_subquery()
-                if filter_clauses is not None else literal(0)
+                select(func.count())
+                .select_from(RouteLibraryRow)
+                .where(*filter_clauses)
+                .scalar_subquery()
+                if filter_clauses is not None
+                else literal(0)
             )
             total, snapshot = session.execute(select(count, snapshot_marker())).one()
             metadata = self._metadata.read(
@@ -524,66 +418,14 @@ class RouteLibraryRepository:
 
             if total == 0 or offset >= total:
                 items: list[dict[str, Any]] = []
-            elif sort_by == "flight_count" and fc is not None and flight_count_expr is not None:
+            else:
                 page_rows = (
                     session.execute(
-                        select(*_SUMMARY_COLUMNS, flight_count_expr.label("flight_count"))
-                        .select_from(RouteLibraryRow)
-                        .outerjoin(fc, fc.c.route_id == RouteLibraryRow.route_id)
+                        select(*_SUMMARY_COLUMNS)
                         .where(*filter_clauses)
                         .order_by(*order_by)
                         .limit(limit)
                         .offset(offset)
-                    )
-                    .mappings()
-                    .all()
-                )
-                items = [_summary_mapping_to_dict(row) for row in page_rows]
-            else:
-                page_cte = (
-                    select(*_SUMMARY_COLUMNS)
-                    .where(*filter_clauses)
-                    .order_by(*order_by)
-                    .limit(limit)
-                    .offset(offset)
-                    .cte("page")
-                )
-                page_order = _route_order_by(
-                    sort_by, sort_dir, row=aliased(RouteLibraryRow, page_cte)
-                )
-                fc_cte = (
-                    select(
-                        _MR.route_id.label("route_id"),
-                        cast(func.count(), Integer).label("flight_count"),
-                    )
-                    .where(_MR.route_id.in_(select(page_cte.c.route_id)))
-                    .group_by(_MR.route_id)
-                    .cte("fc")
-                )
-                r = page_cte.c
-                page_rows = (
-                    session.execute(
-                        select(
-                            r.route_id,
-                            r.graph_id,
-                            r.movement,
-                            r.stand_ref,
-                            r.runway_ref,
-                            r.runway_interface_node,
-                            r.edge_count,
-                            r.total_length_m,
-                            func.coalesce(fc_cte.c.flight_count, 0).label("flight_count"),
-                            r.status,
-                            r.anomaly_status,
-                            r.anomaly_reasons,
-                            r.source,
-                            r.note,
-                            r.created_at,
-                            r.updated_at,
-                        )
-                        .select_from(page_cte)
-                        .outerjoin(fc_cte, fc_cte.c.route_id == r.route_id)
-                        .order_by(*page_order)
                     )
                     .mappings()
                     .all()
@@ -700,9 +542,8 @@ class RouteLibraryRepository:
             updated_row = session.scalar(statement.values(**values).returning(RouteLibraryRow))
             if updated_row is None:
                 raise KeyError(f"Unknown route_id: {route_id!r}")
-            counts = _flight_counts_for_routes(session, [route_id])
             mark_graph_stale(session, [updated_row.graph_id], "route_status_updated")
-            return _row_to_entry(updated_row, counts.get(route_id, 0))
+            return _row_to_entry(updated_row)
 
     def batch_update_status(
         self,

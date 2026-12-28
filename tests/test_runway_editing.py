@@ -20,8 +20,9 @@ from airport_workbench.flights.application import create_flight_app
 from airport_workbench.shared.errors import ActiveMatchConflict
 from flight.database import database_flight_key
 from flight.match_results import FlightMatchResultRecord, FlightMatchResultRepository
+from match_pipeline import MatchResultWriter
 from path_map import Path
-from route_library import RouteEntry, RouteFlightMatch, RouteLibraryRepository
+from route_library import RouteEntry, RouteLibraryRepository
 
 
 def _runway_graph() -> AirportGraph:
@@ -124,50 +125,38 @@ def _seed_match_and_review(
         )
         conn.commit()
 
-    route = RouteEntry.from_path(
-        airport_graph,
-        Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
-        movement=movement,
+    path = Path(airport_graph, [("1", "2", 0), ("2", "3", 0)])
+    writer = MatchResultWriter(airport_graph, gid, database.match_results, config={})
+    item = writer.build_item(
+        movement,
+        flight_id,
+        status="success",
+        path=path,
         stand_ref="009",
         runway_ref="01",
+        observation_count=2,
+        elapsed_seconds=0.1,
     )
-    database.match_results.upsert_many(
+    writer.write_batch([item])
+    other_writer = MatchResultWriter(
+        airport_graph, other_graph_id, database.match_results, config={}
+    )
+    other_writer.write_batch(
         [
-            FlightMatchResultRecord(
-                graph_id=gid,
-                movement=movement,
-                flight_id=flight_id,
+            other_writer.build_item(
+                movement,
+                flight_id,
                 status="success",
+                path=path,
                 stand_ref="009",
                 runway_ref="01",
-                edges_json='[["1","2",0],["2","3",0]]',
-                edge_count=2,
-                total_length_m=100.0,
                 observation_count=2,
                 elapsed_seconds=0.1,
-            ),
-            FlightMatchResultRecord(
-                graph_id=other_graph_id,
-                movement=movement,
-                flight_id=flight_id,
-                status="success",
-                stand_ref="009",
-                runway_ref="01",
-                edges_json='[["1","2",0],["2","3",0]]',
-                edge_count=2,
-                total_length_m=100.0,
-                observation_count=2,
-                elapsed_seconds=0.1,
-            ),
+            )
         ]
     )
-    RouteLibraryRepository(database.postgres).upsert_routes(
-        [route],
-        flight_matches=[
-            RouteFlightMatch(route_id=route.route_id, movement=movement, flight_id=flight_id)
-        ],
-    )
-    return route
+    assert item.route is not None
+    return item.route
 
 
 def test_update_runway_respects_movement_direction_and_preserves_other_fields() -> None:
@@ -224,7 +213,7 @@ def test_update_runway_respects_movement_direction_and_preserves_other_fields() 
         assert dep_row["conflict_fields"]["stand"] == ["009", "010"]  # type: ignore[index]
         assert dep_key not in db.match_results.get_by_keys(gid, [dep_key])
         assert dep_key in db.match_results.get_by_keys("other-graph-v0", [dep_key])
-        assert RouteLibraryRepository(db.postgres).get(dep_route.route_id) is not None
+        assert RouteLibraryRepository(db.postgres).get(dep_route.route_id) is None
 
         # Arrival updates runway only; raw org_runway/dst_runway remain unchanged
         workbench.update_runway(arr_key, "36R")

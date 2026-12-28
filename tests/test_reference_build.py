@@ -111,13 +111,12 @@ def test_references(flight_database_factory, monkeypatch):
 
     RouteLibraryRepository(db).update_status("route", "candidate")
     assert run()["exact"] == 1
-    RouteLibraryRepository(db).clear_graph(identity)
+    from flight.match_results import FlightMatchResultRepository
+
+    FlightMatchResultRepository(db).delete_many(
+        identity, [("arrival", "a"), ("arrival", "b"), ("arrival", "c"), ("arrival", "d")]
+    )
     assert stem_catalogue(db, graph, identity)["stale"] is True
-    with monkeypatch.context() as patch:
-        patch.setattr(build, "save_parts", fail)
-        with pytest.raises(RuntimeError, match="rollback"):
-            run()
-    assert run()["exact"] == 0
-    with db.session() as s:
-        assert s.scalar(text("SELECT count(*) FROM public.flight_surface_routes")) == 4
-        assert not s.scalar(text("SELECT count(*) FROM public.route_decompositions"))
+    with pytest.raises(ValueError, match="no matches"):
+        run()
+    assert RouteLibraryRepository(db).count_graph(identity) == 0

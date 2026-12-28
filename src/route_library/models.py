@@ -91,22 +91,6 @@ def make_route_id(
 
 
 @dataclass(frozen=True, slots=True)
-class RouteFlightMatch:
-    """One deduplicated (route_id, movement, flight_id) historical match."""
-
-    route_id: str
-    movement: str
-    flight_id: str
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "movement", normalize_movement(self.movement))
-        cleaned_flight = str(self.flight_id).strip()
-        if not cleaned_flight:
-            raise ValueError("flight_id must be a non-empty string")
-        object.__setattr__(self, "flight_id", cleaned_flight)
-
-
-@dataclass(frozen=True, slots=True)
 class RouteEntry:
     """One deduplicated taxi route template stored in PostgreSQL."""
 

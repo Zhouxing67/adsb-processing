@@ -357,7 +357,7 @@ def test_cli_help_keeps_doctor_and_workflows_lazy() -> None:
                 "res = CliRunner().invoke(app, ['--help']); "
                 "assert res.exit_code == 0 and 'doctor' in res.output; "
                 "loaded = [m for m in ('cli.doctor', 'cli.workbench', 'cli.graph', "
-                "'cli.match', 'cli.routes') "
+                "'cli.match') "
                 "if m in sys.modules]; "
                 "assert not loaded, f'Unexpectedly imported: {loaded}'"
             ),

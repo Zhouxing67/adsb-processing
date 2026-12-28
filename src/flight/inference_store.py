@@ -41,7 +41,7 @@ def targets(session: Session, graph: str, airport: str) -> Iterator[Target]:
                 OR coalesce(m.diagnostics->'conflicts', '[]'::jsonb) <> '[]'::jsonb) AS conflict,
             r.status AS route_status,
             r.anomaly_status,
-            (m.edges_json = r.edges_json AND m.stand_ref = r.stand_ref
+            (r.route_id IS NOT NULL AND m.stand_ref = r.stand_ref
                 AND m.runway_ref = r.runway_ref AND m.movement = r.movement) AS same_path,
             m.coverage_ratio,
             m.max_gap_m,
@@ -70,11 +70,10 @@ def targets(session: Session, graph: str, airport: str) -> Iterator[Target]:
             f.end_time,
             p.timing_evidence->'reasons' AS timing_flags,
             p.timing_evidence->>'runway' AS time_axis,
-            m.total_length_m AS matched_length,
+            r.total_length_m AS matched_length,
             m.stand_ref AS matched_stand,
             m.runway_ref AS matched_runway,
-            CASE WHEN m.route_id IS NULL AND m.status = 'success'
-                THEN m.edges_json END AS unbound_edges,
+            NULL::text AS unbound_edges,
             NULL::text[] AS exact_route_ids,
             q.reject_reasons AS reasons,
             m.failure_type,

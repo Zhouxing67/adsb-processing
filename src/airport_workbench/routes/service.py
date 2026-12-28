@@ -1,8 +1,7 @@
-"""Route library listing, geometry resolution, review, and match import service."""
+"""Route library listing, geometry resolution, and review service."""
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable, Container, Mapping, Sequence
 from math import ceil
 from typing import Any
@@ -10,7 +9,6 @@ from typing import Any
 from airport_surface import AirportGraph, parse_runway_refs
 from flight.database import FlightDatabase
 from flight.keys import parse_flight_key
-from match_pipeline import import_routes_from_match_results
 from path_map import PathGraphMismatch
 from route_library.anomalies import detect_route_anomalies
 from route_library.models import (
@@ -24,11 +22,9 @@ from route_library.surface import counts_for_routes, path_parts, stem_catalogue
 from ..shared.errors import CataloguePageOutOfRange
 from ..shared.serializers import path_geojson
 
-logger = logging.getLogger(__name__)
-
 
 class RouteLibraryService:
-    """Coordinate route_library queries, review updates, and matched-flight imports."""
+    """Coordinate route_library queries and review updates."""
 
     def __init__(
         self,
@@ -43,15 +39,6 @@ class RouteLibraryService:
         self.repository = RouteLibraryRepository(flight_database.postgres)
         self.graph_id = graph_id
         self._resolve_items = resolve_items
-
-    def clear_graph_routes(self, graph_id: str) -> dict[str, Any]:
-        if graph_id != self.graph_id:
-            raise ValueError("当前路网图已变更，请刷新后重试")
-        try:
-            deleted_count = self.repository.clear_graph(self.graph_id)
-        except self.flight_database.database_error as error:
-            raise RuntimeError("清空路径库失败") from error
-        return {"graph_id": self.graph_id, "deleted_count": deleted_count}
 
     def serialize_entry(self, entry: RouteEntry) -> dict[str, Any]:
         return {
@@ -426,40 +413,4 @@ class RouteLibraryService:
             "checked_count": len(entries),
             "anomalous_count": len(anomalous_items),
             "items": anomalous_items,
-        }
-
-    def import_matched_routes(
-        self,
-        flight_keys: Sequence[str] | None = None,
-    ) -> dict[str, Any]:
-        """Incrementally import matched flights into the route library."""
-        candidate_keys: list[str] | None = None
-        if flight_keys is not None:
-            candidate_keys = list(dict.fromkeys(flight_keys))
-            resolved = self._resolve_items(candidate_keys)
-            unknown = [key for key in candidate_keys if key not in resolved]
-            if unknown:
-                raise KeyError(f"未知 flight_key: {unknown[0]}")
-
-        try:
-            outcome = import_routes_from_match_results(
-                self.airport_graph,
-                self.flight_database.match_results,
-                self.repository,
-                graph_identity=self.graph_id,
-                flight_keys=candidate_keys,
-                replace_candidates=False,
-            )
-        except self.flight_database.database_error as error:
-            logger.exception("Failed to write matched routes to route_library")
-            raise RuntimeError(f"路径库写入失败：{error}") from error
-
-        return {
-            "graph_id": outcome.graph_id,
-            "evaluated_flights": outcome.evaluated_flights,
-            "unique_routes": outcome.unique_routes,
-            "inserted_routes": outcome.inserted_routes,
-            "existing_routes": outcome.existing_routes,
-            "skipped_missing_stand": outcome.skipped_missing_stand,
-            "skipped_invalid_path": outcome.skipped_missing_runway + outcome.skipped_invalid_path,
         }

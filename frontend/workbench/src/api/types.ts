@@ -38,8 +38,6 @@ export type BatchRouteReviewResponse = Api['schemas']['BatchUpdateRouteReviewRes
 export type RouteGeometry = Api['schemas']['RouteGeometryResponse'];
 export type CompactRouteBatchResponse = Api['schemas']['CompactRouteBatchResponse'];
 export type RouteReviewUpdate = Api['schemas']['UpdateRouteReviewRequest'];
-export type ImportRoutesRequest = Api['schemas']['ImportMatchesToRouteLibraryRequest'];
-export type ImportRoutesSummary = Api['schemas']['ImportRoutesSummaryResponse'];
 export type MatchIssueList = Api['schemas']['MatchIssueListResponse'];
 export type MatchIssueMutation = Api['schemas']['MatchIssueMutationResponse'];
 export interface MapRouteEntry {

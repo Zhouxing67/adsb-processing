@@ -84,10 +84,30 @@ UNION
 SELECT movement, flight_id
 FROM _pruned_flights;
 
-DELETE FROM public.flight_match_results r
-USING _stale_match_flights s
-WHERE r.movement = s.movement
-  AND r.flight_id = s.flight_id;
+WITH deleted_matches AS (
+    DELETE FROM public.flight_match_results r
+    USING _stale_match_flights s
+    WHERE r.movement = s.movement
+      AND r.flight_id = s.flight_id
+    RETURNING r.route_id
+),
+decrements AS (
+    SELECT route_id, COUNT(*)::INTEGER AS delta
+    FROM deleted_matches
+    WHERE route_id IS NOT NULL
+    GROUP BY route_id
+),
+updated_routes AS (
+    UPDATE public.route_library rl
+    SET support_count = rl.support_count - d.delta
+    FROM decrements d
+    WHERE rl.route_id = d.route_id
+    RETURNING rl.route_id, rl.support_count
+)
+DELETE FROM public.route_library rl
+USING updated_routes u
+WHERE rl.route_id = u.route_id
+  AND u.support_count <= 0;
 
 -- 大批量更新提交后建议执行 VACUUM ANALYZE public.adsb_observations;
 COMMIT;

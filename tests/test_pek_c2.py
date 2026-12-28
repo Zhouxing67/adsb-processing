@@ -175,8 +175,7 @@ def test_pek_reference_build(flight_database_factory, monkeypatch):
             """UPDATE adsb_observations o SET longitude=116.569695+
              extract(epoch FROM ts-f.start_time)*0.0001,latitude=40.102112,
              altitude=0,groundspeed=10,deleted=true FROM flights f WHERE o.flight_pk=f.flight_pk""",
-            """UPDATE flight_match_results SET coverage_ratio=null,max_gap_m=800,
-             route_id=CASE WHEN flight_id='d' THEN NULL ELSE route_id END""",
+            """UPDATE flight_match_results SET coverage_ratio=null,max_gap_m=800""",
             """UPDATE flight_surface_profiles t SET timing_evidence=jsonb_set(timing_evidence,
              '{reasons}','["multiple_crossings"]') FROM flights f
              WHERE t.flight_pk=f.flight_pk AND f.flight_id='a'""",
@@ -193,62 +192,32 @@ def test_pek_reference_build(flight_database_factory, monkeypatch):
     first = run()
     assert first["totals"]["pek_admitted"] == 3, first
     assert first["totals"]["admitted"] == 2
-    assert first["totals"]["reused_binding"] == 1
     assert first["totals"]["多次越界"] == 1
     assert run(True) == first
     assert not is_stale()
     with db.session() as s:
         assert s.scalar(text("SELECT reference_count FROM route_decompositions")) == 2
         assert s.scalar(text("SELECT apron_group FROM route_stems")) == "Apron Nr.1"
-        assert (
-            s.scalar(text("SELECT route_id FROM flight_match_results WHERE flight_id='d'")) is None
-        )
     RouteLibraryRepository(db).update_status("route", "rejected")
     assert is_stale()
     report = run()
     assert report["totals"]["pek_admitted"] == 3
     assert report["totals"]["admitted"] == 0
-    with db.session(write=True) as s:
-        s.execute(text("UPDATE flight_match_results SET route_id=NULL"))
-    rejected = run()["totals"]
-    assert rejected["admitted"] == 0 and rejected["route_not_passed"] == 4
-    assert not rejected["pending_import"]
     RouteLibraryRepository(db).update_status("route", "verified")
     reused = run(True)["totals"]
-    assert reused["admitted"] == 2 and reused["reused_binding"] == 4
+    assert reused["admitted"] == 2
     assert not is_stale()
     with db.session(write=True) as s:
-        assert s.scalar(text("SELECT count(route_id) FROM flight_match_results")) == 0
         assert s.scalar(text("SELECT reference_count FROM route_decompositions")) == 2
         s.execute(text("UPDATE route_library SET anomaly_status='anomalous'"))
     assert run()["totals"]["admitted"] == 0
     with db.session(write=True) as s:
         s.execute(text("UPDATE route_library SET anomaly_status='passed',stand_ref='S2'"))
-    assert run(True)["totals"]["pending_import"] == 3
+    assert run(True)["totals"]["admitted"] == 0
     with db.session(write=True) as s:
         s.execute(text("UPDATE route_library SET stand_ref='S1'"))
-        s.execute(
-            text("""INSERT INTO route_library
-            (route_id,graph_id,movement,stand_ref,runway_ref,runway_interface_node,
-             edges_json,edge_count,total_length_m,anomaly_status)
-            SELECT 'duplicate',graph_id,movement,stand_ref,runway_ref,runway_interface_node,
-                   edges_json,edge_count,total_length_m,anomaly_status FROM route_library""")
-        )
-    with pytest.raises(ValueError, match="duplicate.*route"):
-        run(True)
-    with db.session(write=True) as s:
-        s.execute(text("DELETE FROM route_library WHERE route_id='duplicate'"))
-        s.execute(text("DELETE FROM flight_match_results WHERE flight_id='c'"))
-        from route_library.models import make_route_id
-
-        graph_key, edges = s.execute(text("SELECT graph_id,edges_json FROM route_library")).one()
-        canonical = make_route_id(graph_key, "arrival", "S1", "18R", edges)
-        s.execute(text("UPDATE route_library SET route_id=:id"), {"id": canonical})
     assert run(True)["totals"]["admitted"] == 2
     assert not is_stale()
-    with db.session() as s:
-        assert s.scalar(text("SELECT route_id FROM route_decompositions")) == canonical
-        assert not s.scalar(text("SELECT count(route_id) FROM flight_match_results"))
 
 
 def test_grouping_and_cross_runway_links():

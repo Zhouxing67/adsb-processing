@@ -243,40 +243,6 @@
         "title": "BatchUpdateStandResponse",
         "type": "object"
       },
-      "ClearGraphRoutesRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "graph_id": {
-            "minLength": 1,
-            "title": "Graph Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "graph_id"
-        ],
-        "title": "ClearGraphRoutesRequest",
-        "type": "object"
-      },
-      "ClearGraphRoutesResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "deleted_count": {
-            "title": "Deleted Count",
-            "type": "integer"
-          },
-          "graph_id": {
-            "title": "Graph Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "graph_id",
-          "deleted_count"
-        ],
-        "title": "ClearGraphRoutesResponse",
-        "type": "object"
-      },
       "CollapseInternalEdgeResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2745,71 +2711,6 @@
           "revision"
         ],
         "title": "GraphCommandResponse",
-        "type": "object"
-      },
-      "ImportMatchesToRouteLibraryRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "flight_keys": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Flight Keys"
-          }
-        },
-        "title": "ImportMatchesToRouteLibraryRequest",
-        "type": "object"
-      },
-      "ImportRoutesSummaryResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "evaluated_flights": {
-            "title": "Evaluated Flights",
-            "type": "integer"
-          },
-          "existing_routes": {
-            "title": "Existing Routes",
-            "type": "integer"
-          },
-          "graph_id": {
-            "title": "Graph Id",
-            "type": "string"
-          },
-          "inserted_routes": {
-            "title": "Inserted Routes",
-            "type": "integer"
-          },
-          "skipped_invalid_path": {
-            "title": "Skipped Invalid Path",
-            "type": "integer"
-          },
-          "skipped_missing_stand": {
-            "title": "Skipped Missing Stand",
-            "type": "integer"
-          },
-          "unique_routes": {
-            "title": "Unique Routes",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "graph_id",
-          "evaluated_flights",
-          "unique_routes",
-          "inserted_routes",
-          "existing_routes",
-          "skipped_missing_stand",
-          "skipped_invalid_path"
-        ],
-        "title": "ImportRoutesSummaryResponse",
         "type": "object"
       },
       "JsonValue": {},
@@ -8628,54 +8529,6 @@
         "summary": "Batch Update Route Review"
       }
     },
-    "/api/routes/clear": {
-      "post": {
-        "operationId": "clear_graph_routes_api_routes_clear_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ClearGraphRoutesRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ClearGraphRoutesResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error response"
-          }
-        },
-        "summary": "Clear Graph Routes"
-      }
-    },
     "/api/routes/compact-batch": {
       "post": {
         "operationId": "route_geometries_compact_batch_api_routes_compact_batch_post",
@@ -8808,54 +8661,6 @@
           }
         },
         "summary": "Detect Route Anomalies"
-      }
-    },
-    "/api/routes/import-matches": {
-      "post": {
-        "operationId": "import_matched_routes_api_routes_import_matches_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImportMatchesToRouteLibraryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ImportRoutesSummaryResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error response"
-          }
-        },
-        "summary": "Import Matched Routes"
       }
     },
     "/api/routes/stems": {

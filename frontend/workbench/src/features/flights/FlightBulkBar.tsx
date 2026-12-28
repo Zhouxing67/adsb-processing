@@ -8,7 +8,6 @@ import { cn } from '@/lib/utils';
 import type { MatchStatus } from '@/api/types';
 import { BatchStandPopover } from './BatchStandPopover';
 import { BatchRunwayPopover } from './RunwayEditor';
-import { RouteImportPopover } from './RouteImportPopover';
 
 function MatchProgressStrip({ progress }: { progress: MatchStatus['progress'] | null }) {
   const hasProgressActivity = Boolean(
@@ -43,7 +42,6 @@ function MatchProgressStrip({ progress }: { progress: MatchStatus['progress'] | 
 
 interface FlightBulkBarProps {
   selectionBlocked?: boolean;
-  getSelected(): string[] | null;
   progress: MatchStatus['progress'] | null;
   selectedCount: number;
   allPageSelected: boolean;
@@ -68,7 +66,6 @@ interface FlightBulkBarProps {
 
 export function FlightBulkBar({
   selectionBlocked = false,
-  getSelected,
   progress,
   selectedCount,
   allPageSelected,
@@ -180,7 +177,6 @@ export function FlightBulkBar({
               取消
             </Button>
           )}
-          <RouteImportPopover disabled={tracking} selectionBlocked={selectionBlocked} getSelected={getSelected} />
           <Button
             variant={selectedCount > 0 ? 'default' : 'outline'}
             size="sm"

@@ -109,9 +109,6 @@ class FlightMatchResultRow(Base):
     reason: Mapped[str | None] = mapped_column(Text)
     stand_ref: Mapped[str | None] = mapped_column(Text)
     runway_ref: Mapped[str | None] = mapped_column(Text)
-    edges_json: Mapped[str | None] = mapped_column(Text)
-    edge_count: Mapped[int | None] = mapped_column(Integer)
-    total_length_m: Mapped[float | None] = mapped_column(Double)
     observation_count: Mapped[int | None] = mapped_column(Integer)
     elapsed_seconds: Mapped[float] = mapped_column(Double, nullable=False)
     config_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
@@ -135,5 +132,9 @@ route_library_status_table = Table(
     _EXTERNAL_METADATA,
     Column("route_id", Text, primary_key=True),
     Column("status", Text, nullable=False),
+    Column("edges_json", Text, nullable=False),
+    Column("edge_count", Integer, nullable=False),
+    Column("total_length_m", Double, nullable=False),
+    Column("support_count", Integer, nullable=False),
     schema="public",
 )

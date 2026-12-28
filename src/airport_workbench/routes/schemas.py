@@ -18,15 +18,6 @@ from ..shared.schemas import (
 RouteSortBy = Literal["flight_count", "total_length_m", "edge_count"]
 
 
-class ClearGraphRoutesRequest(ApiModel):
-    graph_id: str = Field(min_length=1)
-
-
-class ClearGraphRoutesResponse(ApiModel):
-    graph_id: str
-    deleted_count: int
-
-
 AnomalyStatus = Literal["unchecked", "passed", "anomalous"]
 
 
@@ -247,20 +238,6 @@ class DetectRouteAnomaliesResponse(ApiModel):
     checked_count: int
     anomalous_count: int
     items: list[RouteAnomalyItemResponse]
-
-
-class ImportMatchesToRouteLibraryRequest(ApiModel):
-    flight_keys: list[str] | None = None
-
-
-class ImportRoutesSummaryResponse(ApiModel):
-    graph_id: str
-    evaluated_flights: int
-    unique_routes: int
-    inserted_routes: int
-    existing_routes: int
-    skipped_missing_stand: int
-    skipped_invalid_path: int
 
 
 class MatchIssueKeysRequest(ApiModel):

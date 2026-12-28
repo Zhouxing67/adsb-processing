@@ -49,6 +49,44 @@ def _all_keys(workbench: DatabaseFlightWorkbench) -> list[str]:
     return workbench.filtered_keys()["flight_keys"]
 
 
+def _ensure_test_route(
+    postgres,
+    graph_id: str,
+    movement: str = "departure",
+    stand_ref: str = "009",
+    runway_ref: str = "01",
+    edges_json: str = '[["1","2",0]]',
+) -> str:
+    from sqlalchemy import text
+
+    from route_library.models import make_route_id
+
+    rid = make_route_id(graph_id, movement, stand_ref, runway_ref, edges_json)
+    with postgres.session(write=True) as session:
+        session.execute(
+            text(
+                """
+                INSERT INTO public.route_library (
+                    route_id, graph_id, movement, stand_ref, runway_ref,
+                    runway_interface_node, edges_json, edge_count, total_length_m, support_count
+                ) VALUES (
+                    :rid, :gid, :mov, :stand, :rwy, '3', :edges, 2, 100.0, 0
+                )
+                ON CONFLICT (route_id) DO NOTHING
+                """
+            ),
+            {
+                "rid": rid,
+                "gid": graph_id,
+                "mov": movement,
+                "stand": stand_ref,
+                "rwy": runway_ref,
+                "edges": edges_json,
+            },
+        )
+    return rid
+
+
 def _seed_match_result(
     workbench: DatabaseFlightWorkbench,
     flight_key: str,
@@ -60,14 +98,27 @@ def _seed_match_result(
 ) -> None:
     item = workbench._resolve_item(flight_key)
     assert item is not None
+    gid = workbench.match_tasks.graph_id
+    rid = (
+        _ensure_test_route(
+            workbench.flight_database.postgres,
+            gid,
+            item.movement_type,
+            item.stand_position or "009",
+            item.runway or "01",
+        )
+        if status == "success"
+        else None
+    )
     workbench.flight_database.match_results.upsert_many(
         [
             FlightMatchResultRecord(
-                graph_id=workbench.match_tasks.graph_id,
+                graph_id=gid,
                 movement=item.movement_type,
                 flight_id=item.flight_id,
                 status=status,
                 failure_type=failure_type,
+                route_id=rid,
                 diagnostics=diagnostics,
                 config=config if config is not None else asdict(workbench.match_config),
             )
@@ -96,7 +147,13 @@ def FlightWorkbench(
     return DatabaseFlightWorkbench(airport_graph, database, **kwargs)
 
 
-def flight(identifier: str, numbers: tuple[str, str] | None = None) -> Flight:
+def flight(
+    identifier: str,
+    numbers: tuple[str, str] | None = None,
+    *,
+    stand: str | None = None,
+    runway: str | None = None,
+) -> Flight:
     from datetime import datetime, timezone
 
     from flight_builders import make_flight
@@ -107,6 +164,8 @@ def flight(identifier: str, numbers: tuple[str, str] | None = None) -> Flight:
         [(116.0, 40.0), (116.001, 40.001)],
         start_time=datetime(2024, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
         step_seconds=60,
+        stand=stand,
+        runway=runway,
         observation_metadata=metadata,
     )
 
@@ -255,7 +314,9 @@ def test_partial_match_failure_keeps_other_success(monkeypatch: pytest.MonkeyPat
             return Path(self.airport_graph, [("1", "2", 0)]), MatchDiagnostics("no_path")
 
     monkeypatch.setattr("match_pipeline.runner.Matcher", FakeMatcher)
-    workbench = FlightWorkbench(SmallGraph(), [flight("good"), flight("bad")])
+    workbench = FlightWorkbench(
+        SmallGraph(), [flight("good", stand="009", runway="01"), flight("bad")]
+    )
     keys = _all_keys(workbench)
     key_by_id = {
         row["flight_id"]: row["flight_key"] for row in workbench.catalogue()["items"]
@@ -365,6 +426,8 @@ def test_real_path_and_nan_fields_serialize_through_all_endpoints(monkeypatch) -
         start_time=datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
         step_seconds=60,
         number="CCA123",
+        stand="009",
+        runway="01",
         observation_metadata=[{"altitude": np.nan}, {"altitude": np.nan}],
     )
     key = database_flight_key("departure", item.flight_id)
@@ -627,11 +690,15 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
                 )
             )
         repo = wb.flight_database.match_results
+        pg = wb.flight_database.postgres
+        r_d = _ensure_test_route(pg, graph, "departure", "009", "01/19")
+        r_a = _ensure_test_route(pg, graph, "arrival", "009", "01")
+        r_b = _ensure_test_route(pg, graph, "arrival", "009", "01/19")
         repo.upsert_many([
             # D: phase-1 accepted + trajectory + missing stand -> preserved after stand backfill
             FlightMatchResultRecord(
                 graph_id=graph, movement="departure", flight_id="D", status="success",
-                stand_ref="009", runway_ref="01/19", edges_json='[["1","2",0],["2","3",0]]',
+                stand_ref="009", runway_ref="01/19", route_id=r_d,
                 coverage_ratio=0.42,
                 diagnostics={
                     "phase1_result": "accepted",
@@ -642,7 +709,7 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
             # A: phase-2 od_bounded + label_conflict -> invalidated after backfill
             FlightMatchResultRecord(
                 graph_id=graph, movement="arrival", flight_id="A", status="success",
-                stand_ref="009", runway_ref="01", edges_json='[["1","2",0],["2","3",0]]',
+                stand_ref="009", runway_ref="01", route_id=r_a,
                 coverage_ratio=0.42,
                 diagnostics={
                     "phase1_result": "label_conflict",
@@ -654,7 +721,7 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
             # missing stand backfilled, decoded_runway is None -> preserved
             FlightMatchResultRecord(
                 graph_id=graph, movement="arrival", flight_id="B", status="success",
-                stand_ref="009", runway_ref="01/19", edges_json='[["1","2",0],["2","3",0]]',
+                stand_ref="009", runway_ref="01/19", route_id=r_b,
                 coverage_ratio=0.42,
                 diagnostics={
                     "phase1_result": "accepted",
@@ -665,7 +732,7 @@ def test_backfill_uses_each_trajectory_and_preserves_matches():
             # C: no decoded_od -> use both final path endpoints and invalidate
             FlightMatchResultRecord(
                 graph_id=graph, movement="arrival", flight_id="C", status="success",
-                stand_ref="009", runway_ref="01", edges_json='[["1","2",0],["2","3",0]]',
+                stand_ref="009", runway_ref="01", route_id=r_a,
                 coverage_ratio=0.42,
                 diagnostics={"phase1_result": "label_conflict", "stage": "od_bounded"},
             ),
@@ -912,21 +979,24 @@ def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_w
         Matcher, "match_with_diagnostics",
         lambda _self, _flight: (Path(graph, [("1", "2", 0)]), None),
     )
-    workbench = FlightWorkbench(graph, [flight("persist")], match_workers=1)
+    workbench = FlightWorkbench(
+        graph, [flight("persist", stand="009", runway="01")], match_workers=1
+    )
     tasks = workbench.match_tasks
     key = _all_keys(workbench)[0]
-    entered, release = Event(), Event()
-    repository = workbench.flight_database.match_results
-    original_upsert = repository.upsert_many
+    from match_pipeline import MatchResultWriter
 
-    def blocked_upsert(records):
+    entered, release = Event(), Event()
+    original_write_batch = MatchResultWriter.write_batch
+
+    def blocked_write_batch(self, items):
         entered.set()
         assert release.wait(5)
         if fail_write:
             raise RuntimeError("pg write failed")
-        return original_upsert(records)
+        return original_write_batch(self, items)
 
-    monkeypatch.setattr(repository, "upsert_many", blocked_upsert)
+    monkeypatch.setattr(MatchResultWriter, "write_batch", blocked_write_batch)
     try:
         task = tasks.submit([key])
         assert entered.wait(5)
@@ -961,7 +1031,7 @@ def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_w
         if fail_write:
             assert "pg write failed" in progress["error"]
             assert workbench.detail(key)["match"]["status"] == "unmatched"
-            monkeypatch.setattr(repository, "upsert_many", original_upsert)
+            monkeypatch.setattr(MatchResultWriter, "write_batch", original_write_batch)
             tasks.submit([key])
             tasks.executor.submit(lambda: None).result(timeout=5)
             assert tasks.task_status()["progress"]["error"] is None
@@ -991,7 +1061,11 @@ def test_close_cancels_remaining_inputs_and_drains_completed_writes(monkeypatch,
         return Path(graph, [("1", "2", 0)]), None
 
     monkeypatch.setattr(Matcher, "match_with_diagnostics", match)
-    workbench = FlightWorkbench(graph, [flight("a"), flight("b")], match_workers=1)
+    workbench = FlightWorkbench(
+        graph,
+        [flight("a", stand="009", runway="01"), flight("b", stand="009", runway="01")],
+        match_workers=1,
+    )
     tasks = workbench.match_tasks
     keys = _all_keys(workbench)
     tasks.submit(keys)
@@ -1340,6 +1414,8 @@ def test_decoded_od_type_filter_matrix_special_cases_and_invariants() -> None:
     graph_id = workbench.match_tasks.graph_id
     store = workbench.flight_database
     try:
+        r_curr = _ensure_test_route(store.postgres, graph_id, "departure", "501", "36R")
+        r_other = _ensure_test_route(store.postgres, "other-graph-v99", "departure", "501", "36R")
         store.match_results.upsert_many(
             [
                 # Both stand and runway decoded with label_conflict (conflict is independent)
@@ -1350,6 +1426,7 @@ def test_decoded_od_type_filter_matrix_special_cases_and_invariants() -> None:
                     status="success",
                     stand_ref="501",
                     runway_ref="36R",
+                    route_id=r_curr,
                     diagnostics={
                         "phase1_result": "label_conflict",
                         "conflicts": ["stand"],
@@ -1382,6 +1459,7 @@ def test_decoded_od_type_filter_matrix_special_cases_and_invariants() -> None:
                     status="success",
                     stand_ref="501",
                     runway_ref="36R",
+                    route_id=r_curr,
                     diagnostics={
                         "phase1_result": "incomplete_od",
                         "decoded_od": {"stand": None, "runway": "36R", "runways": ["36R"]},
@@ -1396,6 +1474,7 @@ def test_decoded_od_type_filter_matrix_special_cases_and_invariants() -> None:
                     status="success",
                     stand_ref="501",
                     runway_ref="36R",
+                    route_id=r_curr,
                     diagnostics={
                         "phase1_result": "no_path",
                         "decoded_od": {
@@ -1420,6 +1499,7 @@ def test_decoded_od_type_filter_matrix_special_cases_and_invariants() -> None:
                     movement="departure",
                     flight_id="F_TRAJ_ONLY",
                     status="success",
+                    route_id=r_curr,
                     config={"trajectory_only": True},
                     diagnostics={
                         "decoded_od": {"stand": "501", "runway": "36R", "runways": ["36R"]},
@@ -1431,6 +1511,7 @@ def test_decoded_od_type_filter_matrix_special_cases_and_invariants() -> None:
                     movement="departure",
                     flight_id="F_UNMATCHED",
                     status="success",
+                    route_id=r_other,
                     diagnostics={
                         "decoded_od": {"stand": "501", "runway": "36R", "runways": ["36R"]},
                     },

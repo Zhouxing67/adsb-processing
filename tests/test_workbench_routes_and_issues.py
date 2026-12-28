@@ -17,10 +17,75 @@ from airport_workbench.flights.application import create_flight_app
 from flight import Flight
 from flight.catalogue import FlightMatchStatusFilter, FlightQuery, FlightRouteLibraryFilter
 from flight.match_issues import MatchIssueRepository
-from flight.match_results import FlightMatchResultRecord
+from flight.match_results import FlightMatchResultRecord, upsert_match_records_in_session
 from path_map import MatchDiagnostics, Matcher, Path
-from route_library import RouteEntry, RouteFlightMatch, RouteLibraryRepository, RouteStatus
+from route_library import RouteEntry, RouteLibraryRepository, RouteStatus
+from route_library.tables import RouteLibraryRow
 from tests.flight_database_fixture import create_flight_database
+
+
+def _seed_routes(
+    store,
+    entries: list[RouteEntry],
+    flight_matches: list[tuple[str, str, str]] = (),
+) -> None:
+    """Seed route_library rows (and optional flight_match_results bindings) directly for tests."""
+    from collections import Counter
+    from datetime import datetime, timezone
+
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    now = datetime.now(timezone.utc)
+    counts = Counter(rid for rid, _, _ in flight_matches)
+    by_id = {entry.route_id: entry for entry in entries}
+    with store.postgres.session(write=True) as session:
+        if by_id:
+            payload = [
+                {
+                    "route_id": entry.route_id,
+                    "graph_id": entry.graph_id,
+                    "movement": entry.movement,
+                    "stand_ref": entry.stand_ref,
+                    "runway_ref": entry.runway_ref,
+                    "runway_interface_node": entry.runway_interface_node,
+                    "edges_json": entry.edges_json,
+                    "edge_count": entry.edge_count,
+                    "total_length_m": entry.total_length_m,
+                    "support_count": max(counts.get(entry.route_id, 0), entry.flight_count),
+                    "status": entry.status.value,
+                    "anomaly_status": entry.anomaly_status.value,
+                    "anomaly_reasons": list(entry.anomaly_reasons),
+                    "source": entry.source.value,
+                    "note": entry.note,
+                    "created_at": entry.created_at or now,
+                    "updated_at": entry.updated_at or now,
+                }
+                for entry in by_id.values()
+            ]
+            stmt = pg_insert(RouteLibraryRow)
+            session.connection().execute(
+                stmt.on_conflict_do_update(
+                    index_elements=["route_id"],
+                    set_={"support_count": stmt.excluded.support_count},
+                ),
+                payload,
+            )
+        if flight_matches:
+            records = []
+            for rid, movement, flight_id in flight_matches:
+                entry = by_id[rid]
+                records.append(
+                    FlightMatchResultRecord(
+                        graph_id=entry.graph_id,
+                        movement=movement,
+                        flight_id=flight_id,
+                        status="success",
+                        stand_ref=entry.stand_ref,
+                        runway_ref=entry.runway_ref,
+                        route_id=rid,
+                    )
+                )
+            upsert_match_records_in_session(session, records, now=now)
 
 
 def _mini_graph() -> AirportGraph:
@@ -64,10 +129,9 @@ def _single_flight_db():
     return create_flight_database([sample], movement_types=["departure"])
 
 
-def test_route_library_endpoints_list_geometry_review_and_import():
+def test_route_library_endpoints_list_geometry_and_review():
     airport_graph = _mini_graph()
     store = _single_flight_db()
-    routes = RouteLibraryRepository(store.postgres)
     app = create_flight_app(airport_graph, flight_database=store)
 
     with TestClient(app) as client:
@@ -83,7 +147,7 @@ def test_route_library_endpoints_list_geometry_review_and_import():
             stand_ref="009",
             runway_ref="01",
         )
-        routes.upsert_routes([entry])
+        _seed_routes(store, [entry], [(entry.route_id, "departure", "F1")])
 
         listed = client.get(
             "/api/routes",
@@ -117,89 +181,16 @@ def test_route_library_endpoints_list_geometry_review_and_import():
         verified = client.get("/api/routes", params={"status": "verified"}).json()
         assert verified["total"] == 1
         assert verified["status_counts"]["verified"] == 1
-
-        unrelated_candidate = RouteEntry.from_path(
-            airport_graph,
-            Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
-            movement="departure",
-            stand_ref="009",
-            runway_ref="02",
-        )
-        routes.upsert_routes([unrelated_candidate])
-
-        flight_key = client.get("/api/flights").json()["items"][0]["flight_key"]
-        store.match_results.upsert_many(
-            [
-                FlightMatchResultRecord(
-                    graph_id=entry.graph_id,
-                    movement="departure",
-                    flight_id="F1",
-                    status="success",
-                    stand_ref=entry.stand_ref,
-                    runway_ref=entry.runway_ref,
-                    edges_json=entry.edges_json,
-                )
-            ]
-        )
-        imported = client.post(
-            "/api/routes/import-matches",
-            json={"flight_keys": [flight_key]},
-        )
-        assert imported.status_code == 200
-        assert imported.json()["graph_id"] == listed["current_graph_id"]
-        assert imported.json()["evaluated_flights"] == 1
         assert store.catalogue.query_flight_keys(
             FlightQuery(route_id=entry.route_id)
         ) == ["departure:F1"]
-        assert routes.get(unrelated_candidate.route_id) is not None
 
-
-def test_clear_graph_routes_preserves_other_graphs_and_flight_matches():
-    airport_graph = _mini_graph()
-    store = _single_flight_db()
-    routes = RouteLibraryRepository(store.postgres)
-    entry = RouteEntry.from_path(
-        airport_graph,
-        Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
-        movement="departure", stand_ref="009", runway_ref="01",
-    )
-    historical = replace(entry, route_id="historical-route", graph_id="historical-graph")
-    rejected = replace(entry, route_id="rejected-route", status=RouteStatus.REJECTED)
-    store.match_results.upsert_many([
-        FlightMatchResultRecord(
-            graph_id=entry.graph_id, movement="departure", flight_id="F1",
-            status="success", edges_json=entry.edges_json,
-        ),
-    ])
-    routes.upsert_routes(
-        [entry, historical, rejected],
-        flight_matches=[RouteFlightMatch(entry.route_id, "departure", "F1")],
-    )
-    app = create_flight_app(airport_graph, flight_database=store)
-    with TestClient(app) as client:
-        assert routes.count_graph(entry.graph_id) == 2
-        assert routes.count_graph(historical.graph_id) == 1
-        wrong_graph = client.post("/api/routes/clear", json={"graph_id": "historical-graph"})
-        assert wrong_graph.status_code == 400
-        assert routes.get(entry.route_id) is not None
-        assert client.post("/api/routes/clear", json={}).status_code == 422
-        response = client.post("/api/routes/clear", json={"graph_id": entry.graph_id})
-        assert response.status_code == 200
-        assert response.json() == {"graph_id": entry.graph_id, "deleted_count": 2}
-        assert routes.get(entry.route_id) is None
-        assert routes.get(rejected.route_id) is None
-        assert routes.get(historical.route_id) is not None
-        assert routes.count_graph(entry.graph_id) == 0
-        assert client.get("/api/routes").json()["total"] == 0
-        repeated = client.post("/api/routes/clear", json={"graph_id": entry.graph_id})
-        assert repeated.json()["deleted_count"] == 0
-        match = store.match_results.get_by_keys(entry.graph_id, ["departure:F1"])["departure:F1"]
-        assert match is not None
-        assert match.status == "success"
-        assert match.edges_json == entry.edges_json
-        assert store.catalogue.query_flight_keys(
-            FlightQuery(route_id=entry.route_id)
-        ) == []
+        # Removed endpoints are no longer registered.
+        assert client.post("/api/routes/clear", json={"graph_id": entry.graph_id}).status_code in (
+            404,
+            405,
+        )
+        assert client.post("/api/routes/import-matches", json={}).status_code in (404, 405)
 
 
 @pytest.mark.parametrize("batch", [False, True])
@@ -215,7 +206,7 @@ def test_route_review_preserves_notes_unless_explicitly_cleared(batch):
         runway_ref="01",
         note="原备注",
     )
-    routes.upsert_routes([route])
+    _seed_routes(store, [route])
     app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         for patch, expected in [
@@ -295,7 +286,7 @@ def test_route_interface_options_and_multiselect_match_route_selection():
         replace(entry, route_id=f"route-{node}", runway_interface_node=node)
         for node in ("12", "34", "56")
     ]
-    RouteLibraryRepository(store.postgres).upsert_routes(routes)
+    _seed_routes(store, routes)
     app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         params = [("runway_interface_nodes", "12"), ("runway_interface_nodes", "56")]
@@ -347,8 +338,8 @@ def test_route_coverage_endpoint_computes_fine_and_cluster_coverage():
         stand_clusters=[StandCluster(c_id=1, stands=(("1", "2", 0), ("4", "2", 0)), name="A区")],
     )
     store = _single_flight_db()
-    routes = RouteLibraryRepository(store.postgres)
-    routes.upsert_routes(
+    _seed_routes(
+        store,
         [
             RouteEntry.from_path(
                 airport_graph,
@@ -453,7 +444,7 @@ def test_route_anomaly_detection_flags_obvious_anomalies_without_false_positives
         runway_ref="01",
         flight_count=1,
     )
-    routes.upsert_routes([normal_clean, normal_pushback, loop_anomaly])
+    _seed_routes(store, [normal_clean, normal_pushback, loop_anomaly])
     assert len(routes.query_route_ids(anomaly_status="unchecked")) == 3
 
     app = create_flight_app(airport_graph, flight_database=store)
@@ -545,46 +536,7 @@ def test_match_issues_archive_filter_remove_and_aggregate_polling():
         assert "tasks" not in status
 
 
-def test_import_matched_routes_reuses_graph_id_and_catalogue_avoids_rescan(monkeypatch):
-    airport_graph = _mini_graph()
-    store = _single_flight_db()
-    workbench = FlightWorkbench(airport_graph, flight_database=store)
-    flight_key = workbench.filtered_keys()["flight_keys"][0]
-
-    refreshed = workbench.catalogue(FlightFilter(query="F1"))
-    assert refreshed["total"] == 1
-    assert refreshed["items"][0]["flight_key"] == flight_key
-
-    # Route import must pass graph_identity=self.graph_id instead of re-hashing per flight.
-    store.match_results.upsert_many(
-        [
-            FlightMatchResultRecord(
-                graph_id=workbench.match_tasks.graph_id,
-                movement="departure",
-                flight_id="F1",
-                status="success",
-                edges_json='[["1", "2", 0], ["2", "3", 0]]',
-                stand_ref="009",
-                runway_ref="01",
-            )
-        ]
-    )
-
-    def fail_graph_id(_graph):
-        raise AssertionError("import_matched_routes() must reuse cached graph_id")
-
-    monkeypatch.setattr("route_library.models.graph_id", fail_graph_id)
-    summary = workbench.routes_service.import_matched_routes([flight_key])
-    assert summary["evaluated_flights"] == 1
-    assert summary["unique_routes"] == 1
-    assert summary["inserted_routes"] == 1
-    assert summary["existing_routes"] == 0
-    workbench.close()
-
-
 def test_route_and_flight_sorting_and_catalogue_traceability():
-    from route_library.models import RouteFlightMatch
-
     graph = nx.MultiGraph()
     graph.add_node("1", pos=(116.59, 40.07))
     graph.add_node("2", pos=(116.595, 40.07))
@@ -667,23 +619,13 @@ def test_route_and_flight_sorting_and_catalogue_traceability():
         stand_ref="009",
         runway_ref="01",
     )
-    store.match_results.upsert_many(
-        [
-            FlightMatchResultRecord(
-                graph_id=short_route.graph_id,
-                movement="departure",
-                flight_id=flight_id,
-                status="success",
-            )
-            for flight_id in ("F1", "F2", "F3")
-        ]
-    )
-    routes.upsert_routes(
+    _seed_routes(
+        store,
         [short_route, long_route],
-        flight_matches=[
-            RouteFlightMatch(route_id=short_route.route_id, movement="departure", flight_id="F1"),
-            RouteFlightMatch(route_id=short_route.route_id, movement="departure", flight_id="F2"),
-            RouteFlightMatch(route_id=long_route.route_id, movement="departure", flight_id="F3"),
+        [
+            (short_route.route_id, "departure", "F1"),
+            (short_route.route_id, "departure", "F2"),
+            (long_route.route_id, "departure", "F3"),
         ],
     )
 
@@ -908,24 +850,17 @@ def test_rejected_route_filter_and_manual_issue_independence():
             FlightMatchResultRecord(
                 graph_id=route_a.graph_id,
                 movement="departure",
-                flight_id=flight_id,
-                status=status,
+                flight_id="F3",
+                status="failed",
             )
-            for flight_id, status in [
-                ("F1", "success"),
-                ("F2", "success"),
-                ("F3", "failed"),
-                ("F4", "success"),
-            ]
         ]
     )
-    # F1 belongs to route_a; F2 and F3 belong to route_b (one route per flight per graph).
-    routes.upsert_routes(
+    _seed_routes(
+        store,
         [route_a, route_b],
-        flight_matches=[
-            RouteFlightMatch(route_id=route_a.route_id, movement="departure", flight_id="F1"),
-            RouteFlightMatch(route_id=route_b.route_id, movement="departure", flight_id="F2"),
-            RouteFlightMatch(route_id=route_b.route_id, movement="departure", flight_id="F3"),
+        [
+            (route_a.route_id, "departure", "F1"),
+            (route_b.route_id, "departure", "F2"),
         ],
     )
     store.issues.add([("departure", "F1", "人工归档", route_a.graph_id)])
@@ -993,52 +928,43 @@ def test_rejected_route_filter_and_manual_issue_independence():
         graph_identity="legacy-graph-v0",
         status=RouteStatus.REJECTED,
     )
-    store.match_results.upsert_many(
-        [
-            FlightMatchResultRecord(
-                graph_id="legacy-graph-v0",
-                movement="departure",
-                flight_id="F1",
-                status="success",
-            )
-        ]
-    )
-    routes.upsert_routes(
+    _seed_routes(
+        store,
         [old_graph_route],
-        flight_matches=[
-            RouteFlightMatch(
-                route_id=old_graph_route.route_id,
-                movement="departure",
-                flight_id="F1",
-            )
-        ],
+        [(old_graph_route.route_id, "departure", "F1")],
     )
     app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
         assert_filtered(client, [])
 
-        # Re-importing F1 moves the current graph binding and preserves the old graph.
-        routes.upsert_routes(
-            [route_b],
-            flight_matches=[
-                RouteFlightMatch(route_id=route_b.route_id, movement="departure", flight_id="F1")
-            ],
+        # Re-matching F1 moves the current graph binding, deletes 0-support route_a, and preserves old graph.
+        store.match_results.upsert_many(
+            [
+                FlightMatchResultRecord(
+                    graph_id=route_b.graph_id,
+                    movement="departure",
+                    flight_id="F1",
+                    status="success",
+                    stand_ref=route_b.stand_ref,
+                    runway_ref=route_b.runway_ref,
+                    route_id=route_b.route_id,
+                )
+            ]
         )
         reloaded_a = routes.get(route_a.route_id)
         reloaded_b = routes.get(route_b.route_id)
         reloaded_old = routes.get(old_graph_route.route_id)
-        assert reloaded_a is not None and reloaded_a.flight_count == 0
+        assert reloaded_a is None
         assert store.catalogue.query_flight_keys(
             FlightQuery(route_id=route_a.route_id)
         ) == []
-        assert reloaded_b is not None and reloaded_b.flight_count == 3
+        assert reloaded_b is not None and reloaded_b.flight_count == 2
         assert store.catalogue.query_flight_keys(
             FlightQuery(route_id=route_b.route_id)
-        ) == ["departure:F1", "departure:F2", "departure:F3"]
+        ) == ["departure:F1", "departure:F2"]
         assert reloaded_old is not None and reloaded_old.flight_count == 1
 
-        # Editing F2's stand removes its current-graph route_flight_matches and drops
-        # route_a.flight_count to 0.
+        # Editing F2's stand removes its current-graph match and decrements route_b to 1.
         catalogue = client.get("/api/flights").json()["items"]
         f2_key = next(item["flight_key"] for item in catalogue if item["flight_id"] == "F2")
         stand_res = client.patch(
@@ -1048,17 +974,16 @@ def test_rejected_route_filter_and_manual_issue_independence():
         assert stand_res.status_code == 204
         reloaded_a = routes.get(route_a.route_id)
         reloaded_b = routes.get(route_b.route_id)
-        assert reloaded_a is not None and reloaded_a.flight_count == 0
+        assert reloaded_a is None
         assert store.catalogue.query_flight_keys(
             FlightQuery(route_id=route_a.route_id)
         ) == []
-        assert reloaded_b is not None and reloaded_b.flight_count == 2
+        assert reloaded_b is not None and reloaded_b.flight_count == 1
         assert store.catalogue.query_flight_keys(
             FlightQuery(route_id=route_b.route_id)
-        ) == ["departure:F1", "departure:F3"]
+        ) == ["departure:F1"]
 
-        # Re-matching F1 unbinds its stale current-graph route_flight_matches entry so it
-        # does not remain falsely flagged under route_library_status=rejected.
+        # Re-matching F1 (which fails on 1-point track) decrements route_b to 0 and deletes it.
         assert client.patch(
             f"/api/routes/{route_b.route_id}", json={"status": "rejected"}
         ).status_code == 200
@@ -1074,11 +999,10 @@ def test_rejected_route_filter_and_manual_issue_independence():
                 break
             time.sleep(0.02)
         assert status_res["progress"]["complete"] is True
-        reloaded_b = routes.get(route_b.route_id)
-        assert reloaded_b is not None and reloaded_b.flight_count == 1
+        assert routes.get(route_b.route_id) is None
         assert store.catalogue.query_flight_keys(
             FlightQuery(route_id=route_b.route_id)
-        ) == ["departure:F3"]
+        ) == []
         assert_filtered(client, [])
 
 
@@ -1185,44 +1109,34 @@ def test_route_library_status_filter_matrix_and_combinations():
     store.match_results.upsert_many(
         [
             FlightMatchResultRecord(
-                graph_id=graph_id, movement="departure", flight_id=fid, status=st
+                graph_id=graph_id, movement="departure", flight_id="F_FAILED", status="failed"
             )
-            for fid, st in [
-                ("F_FAILED", "failed"),
-                ("F_NULL_ROUTE", "success"),
-                ("F_MISSING_ROUTE", "success"),
-                ("F_CANDIDATE", "success"),
-                ("F_VERIFIED", "success"),
-                ("F_MANUAL", "success"),
-                ("F_REJECTED", "success"),
-            ]
         ]
     )
-    routes.upsert_routes(
+    _seed_routes(
+        store,
         [route_candidate, route_verified, route_manual, route_rejected],
-        flight_matches=[
-            RouteFlightMatch(route_id=route.route_id, movement="departure", flight_id=fid)
-            for route, fid in [
-                (route_candidate, "F_CANDIDATE"),
-                (route_verified, "F_VERIFIED"),
-                (route_manual, "F_MANUAL"),
-                (route_rejected, "F_REJECTED"),
-            ]
+        [
+            (route_candidate.route_id, "departure", "F_CANDIDATE"),
+            (route_verified.route_id, "departure", "F_VERIFIED"),
+            (route_manual.route_id, "departure", "F_MANUAL"),
+            (route_rejected.route_id, "departure", "F_REJECTED"),
         ],
     )
-    # Simulate a dangling route_id whose route_library row no longer exists.
+    # Simulate legacy rows (NULL or dangling route_id) by temporarily dropping constraints.
     with store.postgres.session() as session:
         session.execute(
             text(
                 "ALTER TABLE public.flight_match_results "
-                "DROP CONSTRAINT IF EXISTS flight_match_results_route_id_fkey"
+                "DROP CONSTRAINT IF EXISTS flight_match_results_route_id_fkey, "
+                "DROP CONSTRAINT IF EXISTS flight_match_results_check"
             )
         )
         session.execute(
             text(
-                "UPDATE public.flight_match_results SET route_id = 'ghost-route-id' "
-                "WHERE graph_id = :graph_id AND movement = 'departure' "
-                "AND flight_id = 'F_MISSING_ROUTE'"
+                "INSERT INTO public.flight_match_results (graph_id, movement, flight_id, status, route_id) "
+                "VALUES (:graph_id, 'departure', 'F_NULL_ROUTE', 'success', NULL), "
+                "(:graph_id, 'departure', 'F_MISSING_ROUTE', 'success', 'ghost-route-id')"
             ),
             {"graph_id": graph_id},
         )
@@ -1236,26 +1150,12 @@ def test_route_library_status_filter_matrix_and_combinations():
         graph_identity="other-graph-v99",
         status=RouteStatus.VERIFIED,
     )
-    store.match_results.upsert_many(
-        [
-            FlightMatchResultRecord(
-                graph_id="other-graph-v99",
-                movement="departure",
-                flight_id=fid,
-                status="success",
-            )
-            for fid in ("F_UNMATCHED", "F_NULL_ROUTE")
-        ]
-    )
-    routes.upsert_routes(
+    _seed_routes(
+        store,
         [other_graph_route],
-        flight_matches=[
-            RouteFlightMatch(
-                route_id=other_graph_route.route_id,
-                movement="departure",
-                flight_id=fid,
-            )
-            for fid in ("F_UNMATCHED", "F_NULL_ROUTE")
+        [
+            (other_graph_route.route_id, "departure", "F_UNMATCHED"),
+            (other_graph_route.route_id, "departure", "F_NULL_ROUTE"),
         ],
     )
 
@@ -1354,29 +1254,7 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
         stand_ref="009",
         runway_ref="01",
     )
-    store.match_results.upsert_many(
-        [
-            FlightMatchResultRecord(
-                graph_id=route.graph_id,
-                movement="departure",
-                flight_id="F1",
-                status="success",
-                stand_ref="009",
-                runway_ref="01",
-                edges_json='[["1","2",0],["2","3",0]]',
-                edge_count=2,
-                total_length_m=100.0,
-                observation_count=2,
-                elapsed_seconds=0.1,
-            )
-        ]
-    )
-    routes.upsert_routes(
-        [route],
-        flight_matches=[
-            RouteFlightMatch(route_id=route.route_id, movement="departure", flight_id="F1")
-        ],
-    )
+    _seed_routes(store, [route], [(route.route_id, "departure", "F1")])
 
     workbench = FlightWorkbench(airport_graph, flight_database=store)
     try:
@@ -1426,7 +1304,7 @@ def test_snapshot_reuses_metadata_and_invalidates_after_external_commit(monkeypa
         graph, Path(graph, [("1", "2", 0), ("2", "3", 0)]),
         movement="departure", stand_ref="009", runway_ref="01",
     )
-    repo.upsert_routes([entry])
+    _seed_routes(store, [entry])
     try:
         initial = wb.catalogue()
         initial["stand_options"].clear()
@@ -1526,22 +1404,7 @@ def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
         stand_ref="009",
         runway_ref="01",
     )
-    store.match_results.upsert_many(
-        [
-            FlightMatchResultRecord(
-                graph_id=route.graph_id,
-                movement="departure",
-                flight_id="F1",
-                status="success",
-            )
-        ]
-    )
-    routes.upsert_routes(
-        [route],
-        flight_matches=[
-            RouteFlightMatch(route_id=route.route_id, movement="departure", flight_id="F1")
-        ],
-    )
+    _seed_routes(store, [route], [(route.route_id, "departure", "F1")])
 
     started = threading.Event()
     release = threading.Event()
@@ -1590,13 +1453,10 @@ def test_workbench_hides_historical_routes_and_matches_without_deleting_them():
         airport_graph, path, movement="departure", stand_ref="OLD", runway_ref="99",
         graph_identity="previous-graph", status=RouteStatus.REJECTED, note="历史备注",
     )
-    routes.upsert_routes([current, historical])
-    store.match_results.upsert_many([FlightMatchResultRecord(
-        graph_id=historical.graph_id, movement="departure", flight_id="F1", status="success",
-        edges_json=historical.edges_json,
-    )])
-    routes.upsert_routes(
-        [historical], flight_matches=[RouteFlightMatch(historical.route_id, "departure", "F1")]
+    _seed_routes(
+        store,
+        [current, historical],
+        [(historical.route_id, "departure", "F1")],
     )
     app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:
@@ -1665,19 +1525,11 @@ def test_route_catalogue_pages_preserve_od_fields_and_share_sorting(monkeypatch)
         graph, Path(graph, [("1", "2", 0)]),
         movement="departure", stand_ref="009", runway_ref="01",
     )
-    store.match_results.upsert_many([
-        FlightMatchResultRecord(
-            graph_id=route.graph_id, movement="departure", flight_id=f.flight_id,
-            status="success", stand_ref="009", runway_ref="01",
-            edges_json='[["1","2",0],["2","3",0]]',
-        )
-        for f in flights
-    ])
-    routes = RouteLibraryRepository(store.postgres)
-    routes.upsert_routes([route, empty_route], flight_matches=[
-        RouteFlightMatch(route_id=route.route_id, movement="departure", flight_id=f.flight_id)
-        for f in flights
-    ])
+    _seed_routes(
+        store,
+        [route, empty_route],
+        [(route.route_id, "departure", f.flight_id) for f in flights],
+    )
     store.issues.add([("departure", "F201", "review", route.graph_id)])
     app = create_flight_app(graph, flight_database=store, display_timezone="Asia/Shanghai")
     with TestClient(app) as client:

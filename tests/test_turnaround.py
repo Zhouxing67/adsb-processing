@@ -291,8 +291,15 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
     with db.postgres.session(write=True) as session:
         session.execute(
             text("""
-            INSERT INTO flight_match_results (graph_id,movement,flight_id,status)
-            VALUES ('other','arrival','a','success')
+            INSERT INTO route_library(route_id,graph_id,movement,stand_ref,runway_ref,
+                runway_interface_node,edges_json,edge_count,total_length_m,support_count)
+            VALUES ('r-other','other','arrival','A','01','2','[["1","2",0]]',1,10.0,1)
+        """)
+        )
+        session.execute(
+            text("""
+            INSERT INTO flight_match_results (graph_id,movement,flight_id,status,route_id)
+            VALUES ('other','arrival','a','success','r-other')
         """)
         )
     assert queue() == {}
