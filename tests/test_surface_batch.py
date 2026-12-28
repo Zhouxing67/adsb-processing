@@ -118,8 +118,8 @@ def test_priors_and_checks():
     blank = missing("no_track")
     r = Estimates(obs(0, "fit"), blank, blank)
     resolve_phase(Phase.PRIOR, Context(f, r, provider=False, priors=pool))
-    assert r.edge.time == at(60) and r.block.time == at(600)
-    assert classify(f, r).tier == "estimated"
+    assert r.edge.time == at(60) and r.block.time is None
+    assert classify(f, r).tier == "missing_duration"
     reverse = Estimates(blank, obs(60, "crossing"), blank)
     resolve_phase(Phase.PRIOR, Context(f, reverse, provider=False, priors=pool))
     assert reverse.wheel.method == "edge_backcast" and reverse.wheel.time == T
@@ -139,7 +139,6 @@ def test_prior_backcast_and_block_protection(movement, s, provider):
     f = TimeFlight(Event(1, "ABC", movement, at(1), "A"), "2024-06", "36", False)
     pool = Priors()
     pool.occupancy[movement, "36", ""] = [60.5] * 15
-    pool.taxi[movement, "36", "A"] = [600] * 15
     edge = obs(s * 65, "crossing")
     low = EventEstimate(at(s * 500), "slow_near_stand", "track_observed", "low", None, None)
     for block in (low, missing("position_jump"), missing("time_inconsistent")):
@@ -154,10 +153,7 @@ def test_prior_backcast_and_block_protection(movement, s, provider):
             None,
             ("no_fit",),
         )
-        if "position_jump" in block.reasons:
-            assert r.block.method == "matched_taxi_median"
-        else:
-            assert r.block == block
+        assert r.block == block
 
 
 @pytest.mark.parametrize("models", [False, True])
@@ -189,10 +185,17 @@ def test_batch_extrapolates_once_before_models(monkeypatch, models, provider):
     monkeypatch.setattr(batch, "time_tracks", lambda *args, **kw: [(1, [])])
     monkeypatch.setattr(batch, "extract", lambda *args: r)
     graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
-    counts = surface_batch(
-        MagicMock(), graph, "test", half_widths={}, models=models, provider=provider
-    )
-    assert counts["block/short_extrapolation"] == 1
+
+    def run():
+        return surface_batch(
+            MagicMock(), graph, "test", half_widths={}, models=models, provider=provider
+        )
+
+    if provider:
+        assert run()["block/short_extrapolation"] == 1
+    else:
+        with pytest.raises(ValueError, match="missing_wheel"):
+            run()
     assert r.block == extrapolated
     short.predict.assert_called_once_with(proxy)
     assert training.calibrate_edges.call_count == training.predict_batch.call_count == int(models)
@@ -229,7 +232,7 @@ def test_model_event_dependencies_and_clock_origin(movement, s):
     assert calibrate_edge(edge, 11, arrival=s == 1) == edge
 
 
-def test_model_rejection_allows_only_later_prior_and_keeps_zero_offsets():
+def test_model_rejection_preserves_missing_block_and_keeps_zero_offsets():
     f = TimeFlight(Event(47, "AB", "arrival", T, "A"), "2024-06", "36", False)
     blank = missing("no_fit")
     r = Estimates(blank, obs(60, "crossing"), blank)
@@ -243,9 +246,8 @@ def test_model_rejection_allows_only_later_prior_and_keeps_zero_offsets():
     assert r.wheel.time == T and r.wheel.method == "sparse_fix_model"
     assert r.block == blank
     pool = Priors()
-    pool.taxi["arrival", "36", "A"] = [600] * 15
     resolve_phase(Phase.PRIOR, Context(f, r, provider=True, priors=pool))
-    assert r.block.method == "matched_taxi_median" and r.block.time == at(600)
+    assert r.block == blank
 
     r = Estimates(blank, missing("multiple_crossings"), blank)
     resolve_phase(
@@ -266,11 +268,11 @@ def test_model_rejection_allows_only_later_prior_and_keeps_zero_offsets():
 @pytest.mark.parametrize(
     "left,right,gap,minutes,issue",
     [
-        ("model_estimated", "track_observed", 0, 25, None),
-        ("track_observed", "model_estimated", -1, 24, "short_pair"),
-        ("model_estimated", "model_estimated", -1, 60, None),
+        ("model_estimated", "track_observed", 0, 25, "turnaround_inversion"),
+        ("track_observed", "model_estimated", -1, 24, "turnaround_inversion"),
+        ("model_estimated", "model_estimated", -1, 60, "turnaround_inversion"),
         ("track_extrapolated", "track_observed", -1, 24, "turnaround_inversion"),
-        ("track_observed", "track_observed", 0, 25, None),
+        ("track_observed", "track_observed", 0, 25, "turnaround_inversion"),
         ("model_estimated", "model_estimated", 1, 24, "short_pair"),
     ],
 )
@@ -281,8 +283,40 @@ def test_turnaround_conflicts(left, right, gap, minutes, issue):
     departure = Estimates(obs(minutes * 60, "fit"), obs(minutes * 60 - 60, "crossing"), aobt)
     assert reconcile_turnaround(arrival, departure, minutes) == issue
     for result, original in ((arrival, aibt), (departure, aobt)):
-        withdrawn = gap <= 0 and original.source == "model_estimated"
-        assert result.block == (missing("turnaround_model_conflict") if withdrawn else original)
+        assert result.block == original
+
+
+@pytest.mark.parametrize("duration", [59, 60, 61])
+def test_batch_checks_merged_block_without_reverting_to_prior(monkeypatch, duration):
+    f = TimeFlight(Event(1, "ABC", "arrival", T, "A"), "2024-06", "36", False)
+    graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
+    monkeypatch.setattr(batch, "time_flights", lambda *args: {1: f})
+    monkeypatch.setattr(batch, "shared_tracks", lambda *args: [])
+    monkeypatch.setattr(batch, "time_tracks", lambda *args, **kw: [(1, [])])
+    # 159/160/161 seconds total, compared to a final 160-second edge.
+    monkeypatch.setattr(
+        batch,
+        "extract",
+        lambda *args: Estimates(obs(0, "fit"), obs(160, "crossing"), missing("no_stop")),
+    )
+    prediction = TimingPrediction(
+        block=BlockPrediction("taxi_remaining_location", 100 + duration, None),
+        block_prior=at(600),
+    )
+    monkeypatch.setattr(batch.Training, "predict_batch", lambda *args, **kw: {1: prediction})
+    traces = {1: []}
+
+    def run():
+        return surface_batch(MagicMock(), graph, "test", half_widths={}, models=True, traces=traces)
+
+    if duration <= 60:
+        with pytest.raises(
+            ValueError, match="flight_pk=1.*block_order.*taxi_remaining_location.*prior=2024"
+        ):
+            run()
+    else:
+        assert run()["block/taxi_remaining_location"] == 1
+    assert any(t.rule == "taxi_model" and t.outcome == "accept" for t in traces[1])
 
 
 def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch):
@@ -317,6 +351,13 @@ def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch
                 evidence_json FROM flight_surface_timings ORDER BY flight_pk""")
             ).all()
 
+    with pytest.raises(ValueError, match="missing_edge"):
+        run(write=True)
+    assert not read()
+    edges = {"arrival": obs(60, "crossing"), "departure": obs(3540, "crossing")}
+    monkeypatch.setattr(
+        "flight.timing.rules.estimate_edge", lambda *args, movement, **kw: edges[movement]
+    )
     assert run()["total"] == 2
     assert not read()
     run(write=True, provider=True)
@@ -343,10 +384,68 @@ def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch
     with pytest.raises(RuntimeError, match="rollback"):
         run(write=True)
     assert read() == first
-    monkeypatch.undo()
+    monkeypatch.setattr("surface_enrichment.timing.batch.save_times", save_times)
+    edges["departure"] = obs(3600, "crossing")
+    with pytest.raises(ValueError, match="runway_order"):
+        run(write=True, keys={pk})
+    assert read() == first
     with db.session(write=True) as session:
         session.execute(
             text("UPDATE flights SET a_num=NULL,updated_at=now() WHERE movement='departure'")
         )
+    # Previous peer also belongs to this refresh, even after the pairing is removed.
+    with pytest.raises(ValueError, match="runway_order"):
+        run(write=True, keys={pk})
+    edges["departure"] = obs(3540, "crossing")
     assert run(write=True, keys={first[0][0]})["total"] == 2
     assert not any(row[3] for row in read())
+    # Once detached, an invalid training-only row must not block a scoped write.
+    edges["departure"] = missing("no_axis")
+    assert run(write=True, keys={pk})["total"] == 1
+    with pytest.raises(ValueError, match="missing_edge"):
+        run()
+
+
+@pytest.mark.parametrize("seconds", [1799, 1800, 1801])
+def test_final_paired_models_must_be_strictly_ordered(monkeypatch, seconds):
+    flights = {
+        1: TimeFlight(Event(1, "AB", "arrival", T, "A"), "2024-06", "36", False),
+        2: TimeFlight(Event(2, "AB", "departure", at(3600), "A"), "2024-06", "36", False),
+    }
+    monkeypatch.setattr(batch, "time_flights", lambda *args: flights)
+    monkeypatch.setattr(batch, "shared_tracks", lambda *args: [])
+    monkeypatch.setattr(batch, "time_tracks", lambda *args, **kw: [])
+
+    def observed(f, *args):
+        ar = f.event.movement == "arrival"
+        return Estimates(
+            obs(0 if ar else 3600, "fit"), obs(60 if ar else 3540, "crossing"), missing("no_stop")
+        )
+
+    monkeypatch.setattr(batch, "extract", observed)
+
+    def predict(self, results, *, peers):
+        assert peers == {1: 2, 2: 1}
+        return {
+            pk: TimingPrediction(block=BlockPrediction("duration_model", seconds, None))
+            for pk in results
+        }
+
+    monkeypatch.setattr(batch.Training, "predict_batch", predict)
+
+    def run():
+        return surface_batch(
+            MagicMock(),
+            AirportGraph(nx.MultiGraph(), Proj("EPSG:32650")),
+            "test",
+            half_widths={},
+            models=True,
+            keys={1},
+        )
+
+    if seconds == 1799:
+        assert run()["block/duration_model"] == 2
+    else:
+        with pytest.raises(ValueError, match="turnaround_order") as failure:
+            run()
+        assert str(failure.value).count("turnaround_order") == 2

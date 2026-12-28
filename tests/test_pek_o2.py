@@ -116,7 +116,20 @@ def test_raw_deleted_stops_and_revisions(monkeypatch):
     assert result["reason"] == "推断初停机位和两端低速位置"
 
 
-def test_pek_timing_and_rescreen(flight_database_factory):
+def test_pek_timing_and_rescreen(flight_database_factory, monkeypatch):
+    from flight.timing.models import EventEstimate
+    from surface_enrichment.timing import batch
+
+    # Stand-only graph. Supply independent runway observations for final chronology.
+    extract = batch.extract
+
+    def with_edge(f, *args, **kwargs):
+        result = extract(f, *args, **kwargs)
+        t = at(60 if f.event.movement == "arrival" else 3540)
+        result.edge = EventEstimate(t, "crossing", "track_observed", "medium", None, None)
+        return result
+
+    monkeypatch.setattr(batch, "extract", with_edge)
     airport = "北京首都"
     start = datetime(2024, 7, 1, tzinfo=UTC)
 

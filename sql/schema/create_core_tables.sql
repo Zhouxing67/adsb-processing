@@ -317,7 +317,8 @@ CREATE OR REPLACE VIEW public._reference_inputs AS
 SELECT m.graph_id,m.movement,m.flight_id,f.flight_pk,
        CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END AS airport,
        concat_ws('/',m.xmin,f.xmin,coalesce(r.xmin::text,'-'),coalesce(e.xmin::text,'-'),
-                 coalesce(t.xmin::text,'-'),coalesce(pa.xmin::text,pd.xmin::text,'-')) AS source_revision,
+                 coalesce(t.xmin::text,'-'),coalesce(pa.xmin::text,pd.xmin::text,'-'),
+                 exact.revision) AS source_revision,
        coalesce(f.source_month,'unknown') AS source_month,m.status,m.route_id,
        coalesce(m.diagnostics->>'stage','unknown') AS stage,
        nullif(upper(trim(f.stand)),'') AS stand_ref,nullif(upper(trim(f.runway)),'') AS runway_ref,
@@ -339,9 +340,22 @@ SELECT m.graph_id,m.movement,m.flight_id,f.flight_pk,
        coalesce(t.evidence_json->'runway_exit',t.evidence_json->'runway_entry')
            ->>'method' AS edge_method,
        coalesce(t.evidence_json->'aibt',t.evidence_json->'aobt')->>'method' AS block_method,
-       t.evidence_json->>'includes_deleted_fast'='true' AS fast_deleted
+       t.evidence_json->>'includes_deleted_fast'='true' AS fast_deleted,
+       exact.ids AS exact_route_ids
 FROM public.flight_match_results m JOIN public.flights f USING(movement,flight_id)
 LEFT JOIN public.route_library r ON r.route_id=m.route_id AND r.graph_id=m.graph_id
+-- A successful unbound match can depend on a library row with no physical bindings.
+-- Preserve one input per flight and include exact matches in the full revision check.
+LEFT JOIN LATERAL (
+    SELECT array_agg(l.route_id ORDER BY l.route_id) AS ids,
+           string_agg(l.route_id || ':' || l.xmin::text, ',' ORDER BY l.route_id) AS revision
+    FROM public.route_library l
+    WHERE m.route_id IS NULL AND m.status='success'
+      AND (CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END)='北京首都'
+      AND l.graph_id=m.graph_id AND l.movement=m.movement
+      AND l.stand_ref=m.stand_ref AND l.runway_ref=m.runway_ref
+      AND l.edges_json::jsonb=m.edges_json::jsonb
+) exact ON true
 LEFT JOIN public.flight_enrichments e ON e.flight_pk=f.flight_pk
 LEFT JOIN public.flight_surface_timings t ON t.flight_pk=f.flight_pk
 LEFT JOIN public.flight_turnarounds pa ON m.movement='arrival' AND pa.arrival_flight_pk=f.flight_pk
@@ -413,9 +427,20 @@ BEGIN
         UPDATE public._reference_validity SET valid=false WHERE valid
           AND graph_id IN (SELECT graph_id FROM affected);
     ELSIF TG_TABLE_NAME = 'route_library' THEN
-        UPDATE public._reference_validity v SET valid=false WHERE valid AND EXISTS (
-            SELECT FROM affected a JOIN public.flight_match_results m USING(graph_id,route_id)
-            WHERE m.graph_id=v.graph_id);
+        UPDATE public._reference_validity v SET valid=false WHERE valid AND (
+            EXISTS (SELECT FROM affected a JOIN public.flight_match_results m USING(graph_id,route_id)
+                    WHERE m.graph_id=v.graph_id)
+            OR EXISTS (
+                SELECT FROM affected a JOIN public._flight_match_quality q USING(graph_id,route_id)
+                WHERE q.graph_id=v.graph_id)
+            OR EXISTS (
+                -- Also invalidate pending imports when a matching path first appears.
+                SELECT FROM affected a JOIN public.flight_match_results m
+                  USING(graph_id,movement,stand_ref,runway_ref)
+                JOIN public._reference_build b ON b.graph_id=m.graph_id
+                WHERE m.graph_id=v.graph_id AND b.airport='北京首都'
+                  AND m.route_id IS NULL AND m.status='success'
+                  AND a.edges_json::jsonb=m.edges_json::jsonb));
     ELSIF TG_TABLE_NAME = 'flight_turnarounds' THEN
         UPDATE public._reference_validity v SET valid=false WHERE valid AND EXISTS (
             SELECT FROM affected a JOIN public._flight_match_quality q

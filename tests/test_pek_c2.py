@@ -207,11 +207,55 @@ def test_pek_reference_build(flight_database_factory, monkeypatch):
     assert report["totals"]["admitted"] == 0
     with db.session(write=True) as s:
         s.execute(text("UPDATE flight_match_results SET route_id=NULL"))
-    assert run()["totals"]["pending_import"] == 3
+    rejected = run()["totals"]
+    assert rejected["admitted"] == 0 and rejected["route_not_passed"] == 4
+    assert not rejected["pending_import"]
+    with db.session(write=True) as s:
+        s.execute(text("UPDATE route_library SET status='verified'"))
+    reused = run(True)["totals"]
+    assert reused["admitted"] == 2 and reused["reused_binding"] == 4
+    with db.session(write=True) as s:
+        validate_builds(s)
+        assert s.scalar(text("SELECT count(route_id) FROM flight_match_results")) == 0
+        assert s.scalar(text("SELECT reference_count FROM route_decompositions")) == 2
+        s.execute(text("UPDATE route_library SET anomaly_status='anomalous'"))
+        assert not s.scalar(text("SELECT count(*) FROM current_reference_graphs"))
+        validate_builds(s)
+        assert not s.scalar(text("SELECT count(*) FROM current_reference_graphs"))
+    assert run()["totals"]["admitted"] == 0
+    with db.session(write=True) as s:
+        s.execute(text("UPDATE route_library SET anomaly_status='passed',stand_ref='S2'"))
+    assert run(True)["totals"]["pending_import"] == 3
+    with db.session(write=True) as s:
+        validate_builds(s)
+        assert s.scalar(text("SELECT count(*) FROM current_reference_graphs")) == 1
+        s.execute(text("UPDATE route_library SET stand_ref='S1'"))
+        assert not s.scalar(text("SELECT count(*) FROM current_reference_graphs"))
+        validate_builds(s)
+        assert not s.scalar(text("SELECT count(*) FROM current_reference_graphs"))
 
     with db.session(write=True) as s:
+        s.execute(
+            text("""INSERT INTO route_library
+            (route_id,graph_id,movement,stand_ref,runway_ref,runway_interface_node,
+             edges_json,edge_count,total_length_m,anomaly_status)
+            SELECT 'duplicate',graph_id,movement,stand_ref,runway_ref,runway_interface_node,
+                   edges_json,edge_count,total_length_m,anomaly_status FROM route_library""")
+        )
+    with pytest.raises(ValueError, match="duplicate.*route"):
+        run(True)
+    with db.session(write=True) as s:
+        s.execute(text("DELETE FROM route_library WHERE route_id='duplicate'"))
         s.execute(text("DELETE FROM flight_match_results WHERE flight_id='c'"))
-    run(True)
+        from route_library.models import make_route_id
+
+        graph_key, edges = s.execute(text("SELECT graph_id,edges_json FROM route_library")).one()
+        canonical = make_route_id(graph_key, "arrival", "S1", "18R", edges)
+        s.execute(text("UPDATE route_library SET route_id=:id"), {"id": canonical})
+    assert run(True)["totals"]["admitted"] == 2
+    with db.session() as s:
+        assert s.scalar(text("SELECT route_id FROM route_decompositions")) == canonical
+        assert not s.scalar(text("SELECT count(route_id) FROM flight_match_results"))
     with db.session(write=True) as s:
         validate_builds(s)
         assert s.scalar(text("SELECT count(*) FROM current_reference_graphs")) == 1

@@ -21,7 +21,7 @@ from route_library.repository import RouteLibraryRepository
 from surface_enrichment.shared.aprons import ZBAA_MAPPING, load_aprons
 from surface_enrichment.shared.geometry import stand_anchors
 
-from .catalog import Catalog
+from .catalog import Catalog, unbound_route_ids
 
 
 def blockers(m: MatchInput, cfg: WindowConfig) -> list[str]:
@@ -132,6 +132,8 @@ def build_references(
         routes = {}
         lengths = {}
         paths = {}
+        if pek:
+            ids = sorted(set(ids) | unbound_route_ids(identity, matches.values()))
         entries = repo.get_many(ids, graph_id=identity)
         catalog = None
         if pek:

@@ -1,6 +1,6 @@
 # 地面滑行数据补全与路径库增强路线图
 
-**C2 已接入首都机场参考库构建，业务库尚未重算。** 见 [C1 六时刻与过站](phase-c1.md) 和 [C2 两轮筛选与分解验证](phase-c2.md)。后续开发按[PEK 业务一致性纠偏基准](pek-fidelity-plan.md)逐项推进。参见[约束审计](pek-constraint-audit.md)和[项目规则](../../AGENTS.md)。原部署数据仍对应纠偏前版本。
+**C1 和 C2 已完成 [P1-1 最终时序检查](phase-c1.md#p1-1-最终时序检查)与 [P1-2 正式路径精确复用](phase-c2.md#p1-2-正式路径精确复用)。业务库尚未重算。** 见 [C1 六时刻与过站](phase-c1.md) 和 [C2 两轮筛选与分解验证](phase-c2.md)。后续开发按[PEK 业务一致性纠偏基准](pek-fidelity-plan.md)逐项推进。参见[约束审计](pek-constraint-audit.md)和[项目规则](../../AGENTS.md)。原部署数据仍对应纠偏前版本。
 
 ## 1. 当前纠偏顺序
 

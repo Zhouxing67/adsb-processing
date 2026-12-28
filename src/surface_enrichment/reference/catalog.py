@@ -9,11 +9,34 @@ from airport_surface import AirportGraph
 from flight.reference_quality import MatchInput, TimingEvidence
 from flight.timing.models import RawFix
 from path_map.decomposition import DecompositionConfig, DecompositionInput
-from route_library.models import RouteEntry, deserialize_edges
+from route_library.models import RouteEntry, deserialize_edges, make_route_id, serialize_edges
 from route_library.reference import Parts, split_references
 from surface_enrichment.shared.geometry import stand_anchors
 
 from . import adapter
+
+
+def unbound_route_ids(identity: str, matches: Iterable[MatchInput]) -> set[str]:
+    """Project bridge for flight15.py:86-102. Never create a route or rewrite a match."""
+    ids = set()
+    for m in matches:
+        if not (
+            m.status == "success"
+            and not m.route_id
+            and m.unbound_edges
+            and m.matched_stand
+            and m.matched_runway
+        ):
+            continue
+        edges = serialize_edges(deserialize_edges(m.unbound_edges))
+        expected = make_route_id(identity, m.movement, m.matched_stand, m.matched_runway, edges)
+        # Older imports can carry a noncanonical ID. flight15.py requires unique binding.
+        if m.exact_route_ids and len(m.exact_route_ids) > 1:
+            raise ValueError(
+                f"Conflicting exact route IDs for flight_pk={m.flight_pk}: {m.exact_route_ids}"
+            )
+        ids.add(m.exact_route_ids[0] if m.exact_route_ids else expected)
+    return ids
 
 
 class Catalog:

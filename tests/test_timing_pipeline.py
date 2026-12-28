@@ -38,7 +38,6 @@ def observed(seconds):
 def test_trace_distinguishes_backcasts_without_changing_results(baseline, rule):
     pool = Priors()
     pool.occupancy["arrival", "36", ""] = [60] * 15
-    pool.taxi["arrival", "36", "A"] = [600] * 15
     prediction = TimingPrediction(
         occupancy_baseline_s=baseline,
         block=BlockPrediction("taxi_remaining_stand", 500, 501),
@@ -55,11 +54,11 @@ def test_trace_distinguishes_backcasts_without_changing_results(baseline, rule):
     r = run(trace)
     assert r == run(None)
     assert r.wheel.method == "edge_backcast"
-    assert [t.rule for t in trace if t.outcome == "accept"] == [rule, "historical_taxi_median"]
+    assert [t.rule for t in trace if t.outcome == "accept"] == [rule]
     rejected = next(t for t in trace if t.rule == "taxi_model")
     assert rejected.outcome == "reject" and rejected.reason == "before_track_end"
     assert rejected.before is rejected.after is None
-    assert trace[-1].after == T + timedelta(seconds=600)
+    assert r.block.time is None
 
 
 def test_phase_protects_observations_and_retains_blocking_reasons():
@@ -89,7 +88,7 @@ def test_phase_protects_observations_and_retains_blocking_reasons():
     assert [t.rule for t in trace if t.outcome == "accept"] == ["runway_quantile", "taxi_model"]
 
 
-def test_trace_refinement_and_final_withdrawal():
+def test_trace_refinement_and_final_inversion():
     r = Estimates(EMPTY, observed(60), EMPTY)
     trace = []
     resolve_phase(Phase.CALIBRATE, Context(F, r, offset=3), trace)
@@ -109,9 +108,9 @@ def test_trace_refinement_and_final_withdrawal():
     old = r.block
     issue = reconcile_turnaround(r, Estimates(EMPTY, EMPTY, observed(600)), 45)
     trace_turnaround(trace, F.event.pk, old, r.block, issue)
-    assert trace[-1].outcome == "withdraw" and trace[-1].after is None
-    assert trace[-1].before == observed(600).time
-    assert trace[-1].reason == "turnaround_model_conflict"
+    assert trace[-1].outcome == "flag"
+    assert trace[-1].after == trace[-1].before == observed(600).time
+    assert trace[-1].reason == "turnaround_inversion"
 
 
 def test_cli_trace_requires_explicit_selection(monkeypatch, capsys):

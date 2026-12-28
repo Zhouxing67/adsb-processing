@@ -32,6 +32,7 @@ from .prediction import (
     overlapping_blocks,
     roll_evidence,
     terminal_observation,
+    validate_times,
 )
 
 PEK_WIDTHS = {"01": 30, "19": 30, "18L": 30, "36R": 30, "18R": 25, "36L": 25}
@@ -242,7 +243,6 @@ def surface_batch(
                                 "missing",
                             )
                         )
-        # Only direct transitions surviving the paired check may train taxi priors.
         for pk, r in results.items():
             priors.learn(flights[pk], r)
         if training:
@@ -255,6 +255,8 @@ def surface_batch(
             for pk, r in results.items():
                 if pk in predictions or pk in trace_by_pk:
                     ctx = Context(flights[pk], r, provider, prediction=predictions.get(pk))
+                    if ctx.prediction:
+                        r.block_prior = ctx.prediction.block_prior
                     resolve_phase(Phase.MODEL, ctx, trace_by_pk.get(pk))
             del predictions, offsets
             for pk, recovered in training.review_blocks(results, peers).items():
@@ -315,6 +317,8 @@ def surface_batch(
                     if peer is not None and peer in flights and peer not in selected:
                         selected.add(peer)
                         pending.append(peer)
+
+        validate_times(selected, flights, results, peers)
 
         def rows() -> Iterator[TimingRow]:
             for pk in sorted(selected):

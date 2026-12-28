@@ -51,6 +51,7 @@ class MatchInput:
     matched_stand: str | None = None
     matched_runway: str | None = None
     unbound_edges: str | None = None
+    exact_route_ids: list[str] | None = None
 
 
 def inputs(session: Session, graph: str, airport: str) -> Iterator[MatchInput]:

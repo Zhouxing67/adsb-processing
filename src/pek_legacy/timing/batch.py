@@ -41,6 +41,7 @@ class PredictionRow(NamedTuple):
     total: float
     end_elapsed: float
     withdrawn: bool
+    prior_epoch: float
 
 
 class Training:
@@ -279,6 +280,7 @@ class Training:
                 row.total,
                 row.bound,
                 row.withdrawn,
+                row.prior if row.eligible else nan,
             )
 
     def review_blocks(

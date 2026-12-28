@@ -152,9 +152,6 @@ def taxi_model(c: Context) -> EventEstimate | Rejected | None:
         method = "censored_by_track"
     sign = 1 if c.arrival else -1
     candidate = c.flight.event.time.astimezone(UTC) + timedelta(seconds=sign * total)
-    for time in (c.result.wheel.time, c.result.edge.time):
-        if time and (candidate - time).total_seconds() * sign <= 0:
-            return Rejected("event_order")
     return model_time(candidate, method, c.result.block)
 
 
@@ -210,21 +207,6 @@ def runway_median(c: Context) -> EventEstimate | Rejected | None:
     return c.result.limits.estimate(c.result.wheel.time, c.arrival, run, c.result.edge)
 
 
-def historical_taxi_median(c: Context) -> EventEstimate | Rejected | None:
-    assert c.priors is not None
-    e, r = c.flight.event, c.result
-    if not c.runway or not e.stand or not r.wheel.time or not r.edge.time:
-        return None
-    taxi = c.priors.lookup("taxi", (e.movement, c.runway, e.stand))
-    if taxi is None:
-        return None
-    sign = 1 if c.arrival else -1
-    candidate = r.wheel.time + timedelta(seconds=sign * round(taxi))
-    if (candidate - r.edge.time).total_seconds() * sign < 70:
-        return Rejected("short_surface_taxi")
-    return model_time(candidate, "matched_taxi_median", r.block)
-
-
 WHEEL = EventPipeline(
     "wheel",
     (
@@ -251,7 +233,6 @@ BLOCK = EventPipeline(
         estimate(terminal_observation),
         fallback(Phase.EXTRAPOLATE, short_extrapolation),
         fallback(Phase.MODEL, taxi_model, blocked_by=block_risk),
-        fallback(Phase.PRIOR, historical_taxi_median, blocked_by=block_risk),
     ),
 )
 
@@ -260,7 +241,7 @@ PHASE_PLAN = {
     Phase.EXTRAPOLATE: (BLOCK,),
     Phase.CALIBRATE: (EDGE,),
     Phase.MODEL: (WHEEL, EDGE, BLOCK),
-    Phase.PRIOR: (WHEEL, EDGE, BLOCK),
+    Phase.PRIOR: (WHEEL, EDGE),
 }
 
 

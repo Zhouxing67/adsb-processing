@@ -88,6 +88,7 @@ class TimingPrediction:
     provider_correction_s: float | None = None
     block: BlockPrediction | None = None
     block_withdrawn: bool = False
+    block_prior: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

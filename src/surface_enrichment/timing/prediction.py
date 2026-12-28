@@ -1,6 +1,7 @@
 """Translate project timing evidence to the replaceable prediction backend."""
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from math import isfinite
 
 from flight.timing.models import (
@@ -17,6 +18,7 @@ from flight.timing.resolution import Estimates
 from flight.timing.resolution import classify as classify_row
 from flight.turnaround import XY
 from pek_legacy.timing import ShortTimes, terminal
+from pek_legacy.timing.chronology import validate_times as validate_times
 from pek_legacy.timing.proxies import overlapping_blocks, preferred_evidence, terminal_observation
 from pek_legacy.timing.roll import roll_evidence as roll_evidence
 
@@ -94,5 +96,8 @@ class Training:
                 provider_correction_s=_finite(row.correction),
                 block=block,
                 block_withdrawn=row.withdrawn,
+                block_prior=datetime.fromtimestamp(row.prior_epoch, UTC)
+                if isfinite(row.prior_epoch)
+                else None,
             )
         return predictions

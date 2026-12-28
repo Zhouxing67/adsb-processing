@@ -13,7 +13,6 @@ from .models import (
     RunwayTimePoint,
     TimeFlight,
     TimingRow,
-    missing,
 )
 
 
@@ -98,6 +97,7 @@ class Estimates:
     runway_offset_s: int | None = None
     nearest_stand_m: float | None = None
     assigned_stand_m: float | None = None
+    block_prior: datetime | None = None
 
 
 def backcast_wheel(r: Estimates, occupancy_s: float, *, arrival: bool) -> EventEstimate:
@@ -154,7 +154,6 @@ class Priors:
 
     def __init__(self) -> None:
         self.occupancy: dict[Group, list[float]] = defaultdict(list)
-        self.taxi: dict[Group, list[float]] = defaultdict(list)
         self.clock: dict[Group, list[float]] = defaultdict(list)
         self.cache: dict[tuple[str, Group], float | None] = {}
 
@@ -181,17 +180,11 @@ class Priors:
         if not (20 <= elapsed <= 110 if ar else 34 <= elapsed <= 200):
             return
         self.occupancy[key].append(elapsed)
-        if e.stand and r.block.time and r.block.method == "transition":
-            total = (r.block.time - r.wheel.time).total_seconds() * s
-            if elapsed + 70 <= total <= (5400 if ar else 7200):
-                self.taxi[(e.movement, f.runway, e.stand)].append(total)
 
     def lookup(self, name: str, key: Group) -> float | None:
         k = (name, key)
         if k not in self.cache:
-            data = {"clock": self.clock, "occupancy": self.occupancy, "taxi": self.taxi}[name].get(
-                key, []
-            )
+            data = {"clock": self.clock, "occupancy": self.occupancy}[name].get(key, [])
             self.cache[k] = median(data) if len(data) >= 15 else None
         return self.cache[k]
 
@@ -199,15 +192,10 @@ class Priors:
 def reconcile_turnaround(
     arrival: Estimates, departure: Estimates, event_gap_min: float
 ) -> str | None:
-    """Withdraw model blocks even on equality, then flag only strict inversions."""
+    """Keep final evidence intact for resolve.py's paired chronology assertion."""
     left, right = arrival.block.time, departure.block.time
     if left and right and left >= right:
-        for result in (arrival, departure):
-            if result.block.source == "model_estimated":
-                result.block = missing("turnaround_model_conflict")
-        left, right = arrival.block.time, departure.block.time
-        if left and right and left > right:
-            return "turnaround_inversion"
+        return "turnaround_inversion"
     return "short_pair" if event_gap_min < 25 else None
 
 
