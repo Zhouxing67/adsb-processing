@@ -41,19 +41,32 @@ def zone(p):
 def lseq(ps):
     if all(p[0] < q[0] and D(p, q) <= 40 * (q[0] - p[0]) + 45 for p, q in zip(ps, ps[1:])):
         return ps
-    partial = []
+    n = len(ps)
+    if not n:
+        return []
+    lengths = [1] * n
+    parent = [-1] * n
+    best_i = 0
     for i, p in enumerate(ps):
-        prev = max(
-            (
-                partial[j]
-                for j in reversed(range(i))
-                if ps[j][0] < p[0] and D(p, ps[j]) <= 40 * (p[0] - ps[j][0]) + 45
-            ),
-            key=len,
-            default=[],
-        )
-        partial.append(prev + [p])
-    return max(partial, key=len, default=[])
+        best_len = 0
+        best_j = -1
+        t_i = p[0]
+        for j in range(i - 1, -1, -1):
+            q = ps[j]
+            if q[0] < t_i and D(p, q) <= 40 * (t_i - q[0]) + 45 and lengths[j] > best_len:
+                best_len = lengths[j]
+                best_j = j
+        lengths[i] = best_len + 1
+        parent[i] = best_j
+        if lengths[i] > lengths[best_i]:
+            best_i = i
+    out = []
+    cur = best_i
+    while cur >= 0:
+        out.append(ps[cur])
+        cur = parent[cur]
+    out.reverse()
+    return out
 
 
 def july_window(d: Any, raw: Any, als: Any, donor: bool) -> Row:

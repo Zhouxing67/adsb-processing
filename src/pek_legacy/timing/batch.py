@@ -6,7 +6,9 @@ from datetime import UTC, datetime, timedelta
 from math import dist, nan
 from typing import Any, NamedTuple
 
+import numpy as np
 import pandas as pd
+from scipy.spatial import KDTree
 
 from flight.timing.models import EventEstimate, GroundPoint, RunwayTimePoint, TimeFlight
 from flight.timing.resolution import Estimates
@@ -47,6 +49,7 @@ class PredictionRow(NamedTuple):
 class Training:
     def __init__(self, anchors: Mapping[str, XY]) -> None:
         self.anchors = anchors
+        self._tree = KDTree(np.asarray(list(anchors.values()), dtype=float)) if anchors else None
         self._calibration = Calibration()
         self.rows: list[dict[str, Any]] = []
         self.cuts: list[TrackCut] = []
@@ -83,7 +86,7 @@ class Training:
             g.reverse()
         cluster, center = terminal_center(g) if g else ([], None)
         assigned = dist(center, stand) if center and stand else nan
-        near = min((dist(center, v) for v in self.anchors.values()), default=nan) if center else nan
+        near = float(self._tree.query(center)[0]) if center and self._tree is not None else nan
         if ar and "time_inconsistent" in r.block.reasons and center and assigned < 40:
             if len(cluster) >= 2 and (cluster[0].time - cluster[-1].time).total_seconds() >= 5:
                 zero = next((p for p in reversed(cluster) if p.kmh <= 0.1), None)
@@ -224,16 +227,24 @@ class Training:
         d["edge_cal_epoch"] = [stamp(results[pk].edge.time) for pk in d.movement_id]
         for col in ("scheduled_arrival", "scheduled_departure"):
             d[col] = pd.to_datetime(d[col])
+        block_supported = d["block_supported"].tolist()
+        segment_class = d["segment_class"].tolist()
+        timing_issue = d["timing_issue"].tolist()
+        has_transition = d["has_transition"].tolist()
         for ix, pk in enumerate(d.movement_id):
             b = results[pk].block
             if "turnaround_time_conflict" in b.reasons:
-                d.at[ix, "block_supported"] = nan
-                d.at[ix, "segment_class"] = "no_supported_time"
-                d.at[ix, "timing_issue"] = "turnaround_time_conflict"
-                d.at[ix, "has_transition"] = False
+                block_supported[ix] = nan
+                segment_class[ix] = "no_supported_time"
+                timing_issue[ix] = "turnaround_time_conflict"
+                has_transition[ix] = False
             elif b.method == "short_extrapolation":
-                d.at[ix, "block_supported"] = stamp(b.time)
-                d.at[ix, "segment_class"] = b.method
+                block_supported[ix] = stamp(b.time)
+                segment_class[ix] = b.method
+        d["block_supported"] = block_supported
+        d["segment_class"] = segment_class
+        d["timing_issue"] = timing_issue
+        d["has_transition"] = has_transition
         base, fe = duration(d)
         sparse(d, base, fe)
         d["peer"] = d.movement_id.map(dict(peers))

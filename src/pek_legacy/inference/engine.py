@@ -6,7 +6,16 @@ from typing import Any
 
 import numpy as np
 
-from .comparison import Row, Track, distance, july_fit, pooled, slim
+from .comparison import (
+    PreparedTrack,
+    Row,
+    Track,
+    distance_prepared,
+    july_fit,
+    pooled,
+    prepare_track,
+    slim,
+)
 from .decisions import july
 
 
@@ -20,10 +29,10 @@ def cut(g: Track, stand: Any) -> Track:
     return []
 
 
-def nearby(js: list[int], ref: Any, track: Track):
+def nearby(js: list[int], ref_prep: dict[int, PreparedTrack], track: PreparedTrack):
     if not js:
         return []
-    d = np.array([distance(track, ref[j][7]) for j in js]).T
+    d = np.array([distance_prepared(track, ref_prep[j]) for j in js]).T
     score = (
         0.6 * d[0]
         + 0.4 * d[5]
@@ -49,6 +58,8 @@ class Bank:
         self.near: dict[tuple, list[int]] = defaultdict(list)
         self.main: dict[str, list[int]] = defaultdict(list)
         self.cuts: dict[int, Track] = {}
+        self._ref_prep: dict[int, PreparedTrack] = {}
+        self._cut_prep: dict[int, PreparedTrack] = {}
         self.exact: dict[str, Any] = {}
         self.splices: dict[tuple, list[Row]] = {}
         self.rows: dict[int, Any] = {}
@@ -67,11 +78,15 @@ class Bank:
         if not ps:
             raise ValueError(f"Empty PEK donor flight_pk={pk}")
         self.ref[pk] = [pk, *key, stem, route, ps]
+        self._ref_prep[pk] = prepare_track(ps)
         self.rows[pk] = {0: pk, 5: stem, 6: route}
         self.exact[route] = (route, stem, link)
         self.od[key[:3]].append(pk)
         self.main[stem].append(pk)
-        self.cuts[pk] = cut(ps, window["s"])
+        clipped = cut(ps, window["s"])
+        self.cuts[pk] = clipped
+        if len(clipped) >= 4:
+            self._cut_prep[pk] = prepare_track(clipped)
         if shared and len(ps) >= 5:
             self.near[key[0], key[2], key[3]].append(pk)
 
@@ -80,14 +95,18 @@ class Bank:
         js = self.od.get(key[:3], [])
         near = self.near.get((key[0], key[2], key[3]), [])
         g = slim(q["ps"])
+        g_prep = prepare_track(g) if g else None
         z = p2 = None
         choices = self.splices.get(key, []) if not js else []
         joins = js or list(set(j for c in choices for j in self.main[c["main"]]))
-        if g and joins:
-            z = july_fit(ref, joins, [distance(g, ref[j][7]) for j in joins])
+        if g_prep is not None and joins:
+            z = july_fit(
+                ref, joins, [distance_prepared(g_prep, self._ref_prep[j]) for j in joins]
+            )
         candidates = []
         if (
             not js
+            and g_prep is not None
             and len(g) >= 6
             and q["rad"] >= 500
             and key[3]
@@ -99,8 +118,8 @@ class Bank:
                     for j in near
                     if ref[j][2] != key[1] and math.dist(g[-1][1:3], ref[j][7][-1][1:3]) <= 360
                 ],
-                ref,
-                g,
+                self._ref_prep,
+                g_prep,
             )
         clip = cut(g, q["s"])
         if js and len(clip) >= 4 and q["rad"] >= 550:
@@ -108,10 +127,13 @@ class Bank:
                 j
                 for stem in sorted({ref[j][5] for j in js})
                 for j in self.main[stem]
-                if len(self.cuts[j]) >= 4
+                if j in self._cut_prep
             ]
             if pool:
-                p2 = pooled(ref, pool, [distance(clip, self.cuts[j]) for j in pool])
+                clip_prep = prepare_track(clip)
+                p2 = pooled(
+                    ref, pool, [distance_prepared(clip_prep, self._cut_prep[j]) for j in pool]
+                )
         # finish.assign:130–147, towrun:88–92, flight15:86–102.
         previous = context["previous"]
         if "路径端点待核" in q["tags"]:

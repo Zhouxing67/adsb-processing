@@ -20,6 +20,7 @@ from route_library.reference import save_parts, split_references, start_build
 from route_library.repository import RouteLibraryRepository
 from surface_enrichment.shared.aprons import ZBAA_MAPPING, load_aprons
 from surface_enrichment.shared.geometry import stand_anchors
+from surface_enrichment.shared.ground import project_fixes
 
 from .catalog import Catalog, unbound_route_ids
 
@@ -200,10 +201,8 @@ def build_references(
                         lengths[key],
                         m.stage == "od_bounded",
                     )
-                    points = [
-                        TimedPoint(p.timestamp, *graph.project.transform(p.longitude, p.latitude))
-                        for p in fixes
-                    ]
+                    coords = project_fixes(fixes, graph)
+                    points = [TimedPoint(p.timestamp, *xy) for p, xy in zip(fixes, coords)]
                     flags, measure = assess_window(w, points, window)
                     metrics.update(measure)
                     reasons.extend(flags)

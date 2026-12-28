@@ -22,7 +22,7 @@ from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
 from flight.turnaround.reader import shared_tracks
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
 from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
-from surface_enrichment.shared.ground import ground_points
+from surface_enrichment.shared.ground import ground_points, project_fixes
 from surface_enrichment.turnaround.adapter import StandChanges
 
 from .prediction import (
@@ -52,15 +52,15 @@ def extract(
     trace: list[RuleTrace] | None = None,
 ) -> Estimates:
     axis = axes.get(f.runway or "") if not f.runway_conflict else None
-    ground = ground_points(fixes, graph)
+    all_xy = project_fixes(fixes, graph)
+    ground = ground_points(fixes, graph, projected=all_xy)
     track = []
     deleted = False
     projected = []
     e = f.event
-    for p in fixes:
+    for p, xy in zip(fixes, all_xy):
         if p.deleted and not (include_fast and p.speed is not None and p.speed > 30):
             continue
-        xy = graph.project.transform(p.longitude, p.latitude)
         if axis:
             track.append(axis.point(p, xy))
             deleted |= p.deleted

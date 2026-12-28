@@ -2,6 +2,7 @@
 
 import math
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -10,43 +11,97 @@ type Row = dict[str, Any]
 type Track = list[list[float]]
 
 
-def directed(a: Any, b: Any) -> list[float]:
-    """route_dist.c:4–31. Interleave points and projections for strict-first ties."""
-    n, m = len(a), len(b)
-    delta = a[:, None, 1:3] - b[None, :, 1:3]
-    dx, dy = delta[:, :, 0], delta[:, :, 1]
-    scores = np.full((n, 2 * m), np.inf)
-    scores[:, ::2] = dx * dx + dy * dy
-    vx, vy = np.diff(b[:, 1:3], axis=0).T
-    dd = vx * vx + vy * vy
-    x, y = dx[:, :-1], dy[:, :-1]
-    proj = x * vx + y * vy
-    valid = (dd <= 480**2) & (dd >= 25) & (abs(np.diff(b[:, 0])) <= 135) & (proj > 0) & (proj < dd)
-    h = proj / np.where(dd > 0, dd, 1.0)
-    ux, uy = x - h * vx, y - h * vy
-    scores[:, 1:-1:2] = np.where(valid, ux * ux + uy * uy + 0.008 * dd * h * (1 - h), np.inf)
-    choices = scores.argmin(axis=1)
-    e = np.sqrt(scores[np.arange(n), choices])
-    covered = e <= 100
-    c = choices[covered]
-    pos = (c // 2).astype(float)
-    mask = c % 2 == 1
-    pos[mask] += h[np.flatnonzero(covered)[mask], c[mask] // 2]
+@dataclass(frozen=True, slots=True)
+class PreparedTrack:
+    """Precomputed planar coordinates and segment geometry for fast distance queries."""
+
+    xy: Any
+    vx: Any
+    vy: Any
+    dd: Any
+    inv_dd: Any
+    seg_ok: Any
+
+
+def prepare_track(track: Track) -> PreparedTrack:
+    arr = np.asarray(track, dtype=np.float64)
+    xy = np.ascontiguousarray(arr[:, 1:3])
+    if len(arr) >= 2:
+        diff = np.diff(xy, axis=0)
+        vx = np.ascontiguousarray(diff[:, 0])
+        vy = np.ascontiguousarray(diff[:, 1])
+        dd = vx * vx + vy * vy
+        inv_dd = np.where(dd > 0, 1.0 / np.where(dd > 0, dd, 1.0), 0.0)
+        seg_ok = (dd <= 480**2) & (dd >= 25) & (np.abs(np.diff(arr[:, 0])) <= 135)
+    else:
+        empty = np.empty(0, dtype=np.float64)
+        vx = vy = dd = inv_dd = empty
+        seg_ok = np.empty(0, dtype=bool)
+    return PreparedTrack(xy, vx, vy, dd, inv_dd, seg_ok)
+
+
+def directed_prepared(a: PreparedTrack, b: PreparedTrack) -> list[float]:
+    """route_dist.c:4–31. Exact tie-breaking without allocating an interleaved (n, 2m) matrix."""
+    n, m = len(a.xy), len(b.xy)
+    dx = a.xy[:, 0:1] - b.xy[:, 0]
+    dy = a.xy[:, 1:2] - b.xy[:, 1]
+    pt_d2 = dx * dx + dy * dy
+    pt_idx = pt_d2.argmin(axis=1)
+    rows = np.arange(n)
+    pt_min = pt_d2[rows, pt_idx]
+
+    if m >= 2:
+        x, y = dx[:, :-1], dy[:, :-1]
+        proj = x * b.vx + y * b.vy
+        valid = b.seg_ok & (proj > 0) & (proj < b.dd)
+        h = proj * b.inv_dd
+        ux = x - h * b.vx
+        uy = y - h * b.vy
+        seg_d2 = np.where(valid, ux * ux + uy * uy + 0.008 * b.dd * h * (1.0 - h), np.inf)
+        seg_idx = seg_d2.argmin(axis=1)
+        seg_min = seg_d2[rows, seg_idx]
+        use_seg = (seg_min < pt_min) | ((seg_min == pt_min) & (seg_idx < pt_idx))
+        best_d2 = np.where(use_seg, seg_min, pt_min)
+        e = np.sqrt(best_d2)
+        covered = e <= 100.0
+        cov_rows = np.flatnonzero(covered)
+        cov_seg = use_seg[cov_rows]
+        pos = np.where(cov_seg, seg_idx[cov_rows], pt_idx[cov_rows]).astype(np.float64)
+        if np.any(cov_seg):
+            seg_rows = cov_rows[cov_seg]
+            pos[cov_seg] += h[seg_rows, seg_idx[seg_rows]]
+    else:
+        e = np.sqrt(pt_min)
+        covered = e <= 100.0
+        pos = pt_idx[covered].astype(np.float64)
+
     denom = max(1, m - 1)
-    span = float(np.ptp(pos)) / denom if len(pos) >= 2 else 0.0
-    back = sum(max(0.0, lft - right - 1) for lft, right in zip(pos, pos[1:]))
+    if len(pos) >= 2:
+        span = float(pos.max() - pos.min()) / denom
+        back = float(np.maximum(0.0, pos[:-1] - pos[1:] - 1.0).sum()) / denom
+    else:
+        span = 0.0
+        back = 0.0
     return [
-        sum(np.minimum(e, 320).tolist()) / n,
+        float(np.minimum(e, 320.0).sum()) / n,
         len(pos) / n,
         span,
-        float(back) / denom,
+        back,
         float(e.max()),
     ]
 
 
+def distance_prepared(a: PreparedTrack, b: PreparedTrack) -> list[float]:
+    return directed_prepared(a, b) + directed_prepared(b, a)
+
+
+def directed(a: Any, b: Any) -> list[float]:
+    """route_dist.c:4–31. Interleave points and projections for strict-first ties."""
+    return directed_prepared(prepare_track(a), prepare_track(b))
+
+
 def distance(a: Track, b: Track) -> list[float]:
-    x, y = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
-    return directed(x, y) + directed(y, x)
+    return distance_prepared(prepare_track(a), prepare_track(b))
 
 
 def slim(ps):

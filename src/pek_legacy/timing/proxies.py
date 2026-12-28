@@ -8,9 +8,33 @@ from datetime import datetime, timedelta
 from math import dist
 from statistics import median, quantiles
 
+import numpy as np
+from scipy.spatial import KDTree
+
 from flight.timing.models import Bin, EventEstimate, GroundPoint, Proxy, missing
 from flight.timing.resolution import Estimates
 from flight.turnaround import XY, BlockEvidence, Event
+
+_ANCHOR_CACHE: tuple[int, int, tuple[str, XY] | None, KDTree] | None = None
+
+
+def _nearest_anchor_dist(center: XY, anchors: Mapping[str, XY]) -> float:
+    global _ANCHOR_CACHE
+    n = len(anchors)
+    if n <= 8:
+        return min(dist(center, x) for x in anchors.values())
+    first = next(iter(anchors.items()), None)
+    if (
+        _ANCHOR_CACHE is not None
+        and _ANCHOR_CACHE[0] == id(anchors)
+        and _ANCHOR_CACHE[1] == n
+        and _ANCHOR_CACHE[2] == first
+    ):
+        tree = _ANCHOR_CACHE[3]
+    else:
+        tree = KDTree(np.asarray(list(anchors.values()), dtype=float))
+        _ANCHOR_CACHE = (id(anchors), n, first, tree)
+    return float(tree.query(center)[0])
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,7 +179,7 @@ def terminal_observation(
     cluster, center = terminal_center(g)
     stand = anchors.get(e.stand or "")
     assigned = dist(center, stand) if stand else None
-    nearest = min(dist(center, x) for x in anchors.values())
+    nearest = _nearest_anchor_dist(center, anchors)
     endpoint = Endpoint(center, a.kmh, nearest, assigned)
     group = cluster or [a]
     span = abs((a.time - group[-1].time).total_seconds())

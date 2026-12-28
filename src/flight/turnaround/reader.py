@@ -30,15 +30,6 @@ class EventRow:
 
 
 _EVENTS = text("""
-    WITH endpoints AS (
-        SELECT DISTINCT ON (o.flight_pk) o.flight_pk, o.ts, o.longitude, o.latitude, o.groundspeed
-        FROM public.adsb_observations o JOIN public.flights f USING (flight_pk)
-        WHERE NOT o.deleted AND
-            CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END = :airport
-        ORDER BY o.flight_pk,
-            CASE WHEN f.movement='arrival' THEN o.ts END DESC,
-            o.ts, CASE WHEN f.movement='arrival' THEN o.observation_id END DESC, o.observation_id
-    )
     SELECT f.flight_pk, f.flight_id, f.updated_at,
            CASE WHEN f.movement='arrival' THEN f.start_time ELSE f.end_time END,
            coalesce(f.a_num,''), f.movement,
@@ -46,9 +37,25 @@ _EVENTS = text("""
            nullif(upper(trim(f.stand)), ''),
            f.od_review IS NOT NULL OR f.conflict_fields <> '{}'::jsonb,
            coalesce(m.status='failed' AND m.failure_type='missing_od', false),
-           e.ts, e.longitude, e.latitude, e.groundspeed
+           coalesce(ea.ts, ed.ts),
+           coalesce(ea.longitude, ed.longitude),
+           coalesce(ea.latitude, ed.latitude),
+           coalesce(ea.groundspeed, ed.groundspeed)
     FROM public.flights f
-    LEFT JOIN endpoints e USING (flight_pk)
+    LEFT JOIN LATERAL (
+        SELECT o.ts, o.longitude, o.latitude, o.groundspeed
+        FROM public.adsb_observations o
+        WHERE f.movement = 'arrival' AND o.flight_pk = f.flight_pk AND NOT o.deleted
+        ORDER BY o.ts DESC, o.observation_id DESC
+        LIMIT 1
+    ) ea ON true
+    LEFT JOIN LATERAL (
+        SELECT o.ts, o.longitude, o.latitude, o.groundspeed
+        FROM public.adsb_observations o
+        WHERE f.movement = 'departure' AND o.flight_pk = f.flight_pk AND NOT o.deleted
+        ORDER BY o.ts ASC, o.observation_id ASC
+        LIMIT 1
+    ) ed ON true
     LEFT JOIN public.flight_match_results m
       ON m.graph_id=:graph AND m.movement=f.movement AND m.flight_id=f.flight_id
       AND NOT (m.config_json @> '{"trajectory_only": true}'::jsonb)

@@ -1,7 +1,7 @@
 """Streaming inputs for read-only event-time diagnostics."""
 
 from collections.abc import Iterator
-from itertools import groupby
+from itertools import batched, groupby
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -73,17 +73,26 @@ def time_tracks(
     """Keep both sources, ordered by real time. Calibration only needs fast fixes."""
     if not keys:
         return
+    # Batch sorted flight_pks so PostgreSQL uses idx_adsb_observations_raw_flight_ts
+    # without sorting the entire observations table.
     query = text("""
         SELECT o.flight_pk,o.ts,o.longitude,o.latitude,o.groundspeed,o.altitude,o.deleted
         FROM public.adsb_observations o JOIN public.flights f USING (flight_pk)
-        WHERE CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END=:airport
+        WHERE o.flight_pk = ANY(:keys)
+          AND CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END=:airport
           AND (NOT :calibration OR o.groundspeed>=60)
           AND (NOT :active_only OR NOT o.deleted)
         ORDER BY o.flight_pk,o.ts,o.observation_id
     """).execution_options(yield_per=8192)
-    rows = session.execute(
-        query, {"airport": airport, "calibration": calibration, "active_only": active_only}
-    )
-    for pk, group in groupby(rows, key=lambda row: row[0]):
-        if pk in keys:
+    for chunk in batched(sorted(keys), 4000):
+        rows = session.execute(
+            query,
+            {
+                "keys": list(chunk),
+                "airport": airport,
+                "calibration": calibration,
+                "active_only": active_only,
+            },
+        )
+        for pk, group in groupby(rows, key=lambda row: row[0]):
             yield pk, [RawFix(*row[1:]) for row in group]

@@ -16,6 +16,7 @@ from path_map.quality.kinematic import TimedPoint
 from path_map.quality.window import Window, assess_endpoints
 from route_library.inference import Library, load_candidates
 from surface_enrichment.shared.geometry import stand_anchors
+from surface_enrichment.shared.ground import project_fixes
 
 from . import pek
 from .adapter import prepare
@@ -80,9 +81,8 @@ def evaluate(
         arrival, m.boundary, m.block_time, anchors.get(m.stand_ref), axes.get(m.runway_ref), 0
     )
     local = [p for p in fixes if not p.deleted and start <= p.timestamp <= end]
-    points = [
-        TimedPoint(p.timestamp, *graph.project.transform(p.longitude, p.latitude)) for p in local
-    ]
+    coords = project_fixes(local, graph)
+    points = [TimedPoint(p.timestamp, *xy) for p, xy in zip(local, coords)]
     track = prepare(points, arrival)
     metrics.update(
         seconds=seconds,
