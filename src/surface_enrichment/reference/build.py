@@ -1,7 +1,7 @@
 """Recompute graph-scoped physical reference samples and Stem / Link frequencies."""
 
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict
 from typing import Any
 
@@ -9,7 +9,7 @@ from airport_surface import AirportGraph, graph_id
 from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
 from db.connection import TransactionConnection
-from flight.reference_quality import MatchInput, inputs, record, store_quality
+from flight.reference_quality import MatchInput, inputs, record, store_quality, timing_pool
 from flight.timing.models import RawFix
 from flight.timing.reader import time_tracks
 from path_map.decomposition import DecompositionConfig, DecompositionInput
@@ -18,7 +18,10 @@ from path_map.quality.recovery import assess_path_od
 from path_map.quality.window import Window, WindowConfig, assess_window
 from route_library.reference import save_parts, split_references, start_build
 from route_library.repository import RouteLibraryRepository
+from surface_enrichment.shared.aprons import ZBAA_MAPPING, load_aprons
 from surface_enrichment.shared.geometry import stand_anchors
+
+from .catalog import Catalog
 
 
 def blockers(m: MatchInput, cfg: WindowConfig) -> list[str]:
@@ -74,14 +77,31 @@ def build_references(
     window: WindowConfig = WindowConfig(),
     config: DecompositionConfig = DecompositionConfig(),
     write: bool = False,
+    stand_aprons: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     identity = graph_id(graph)
-    anchors = stand_anchors(graph)
-    axes = {ref: a for a in build_runway_axes(graph).values() for ref in (a.forward, a.reverse)}
+    pek = airport == "北京首都"
+    anchors = {} if pek else stand_anchors(graph)
+    axes = (
+        {}
+        if pek
+        else {ref: a for a in build_runway_axes(graph).values() for ref in (a.forward, a.reverse)}
+    )
     counts: Counter[str] = Counter()
     groups: dict[str, Counter[str]] = defaultdict(Counter)
     totals: Counter[str] = Counter()
-    info = dict(algorithm="surface-window-1b", window=asdict(window), decomposition=asdict(config))
+    info: dict[str, Any] = dict(
+        algorithm="surface-window-1b", window=asdict(window), decomposition=asdict(config)
+    )
+    if pek:
+        if stand_aprons is None:
+            stand_aprons = load_aprons(ZBAA_MAPPING)
+        info = dict(
+            algorithm="pek-july-route15",
+            decomposition=asdict(config),
+            stand_aprons=len(stand_aprons),
+            missing_sources=["历史近远机位表", "历史来源复核表", "跨月专用点集"],
+        )
     with db.session(write=write) as session:
         session.connection(
             execution_options={
@@ -100,38 +120,49 @@ def build_references(
                 for m in matches.values()
                 if m.route_id
                 and m.same_path
-                and m.route_status in ("candidate", "verified")
-                and m.anomaly_status == "passed"
+                and (
+                    pek
+                    or (
+                        m.route_status in ("candidate", "verified") and m.anomaly_status == "passed"
+                    )
+                )
             }
         )
         repo = RouteLibraryRepository(TransactionConnection(session))
         routes = {}
         lengths = {}
         paths = {}
-        for entry in repo.get_many(ids, graph_id=identity):
-            path = entry.resolve(graph, actual_graph_id=identity)
-            key = entry.route_id
-            move = "arrival" if entry.movement == "arrival" else "departure"
-            routes[key] = DecompositionInput(key, move, entry.runway_ref, entry.stand_ref, path)
-            lengths[key] = path.total_length
-            risk: list[str] = []
-            assess_path_od(
-                path.od,
-                movement=move,
-                expected_stand=entry.stand_ref,
-                expected_runway=entry.runway_ref,
-                blockers=risk,
-                warnings=[],
-            )
-            if path.has_closed_loop:
-                risk.append("closed_loop")
-            paths[key] = risk
+        entries = repo.get_many(ids, graph_id=identity)
+        catalog = None
+        if pek:
+            assert stand_aprons is not None
+            info["timing_pool_revision"], pool = timing_pool(session, identity, airport)
+            catalog = Catalog(graph, identity, matches, entries, stand_aprons, pool)
+        else:
+            for entry in entries:
+                path = entry.resolve(graph, actual_graph_id=identity)
+                key = entry.route_id
+                move = "arrival" if entry.movement == "arrival" else "departure"
+                routes[key] = DecompositionInput(key, move, entry.runway_ref, entry.stand_ref, path)
+                lengths[key] = path.total_length
+                risk: list[str] = []
+                assess_path_od(
+                    path.od,
+                    movement=move,
+                    expected_stand=entry.stand_ref,
+                    expected_runway=entry.runway_ref,
+                    blockers=risk,
+                    warnings=[],
+                )
+                if path.has_closed_loop:
+                    risk.append("closed_loop")
+                paths[key] = risk
         if write:
             start_build(session, identity, airport, info, len(matches))
 
         def evaluate(m: MatchInput, fixes: list[RawFix]) -> dict[str, Any]:
             key = m.route_id or ""
-            reasons = blockers(m, window)
+            reasons = [] if catalog else blockers(m, window)
             metrics: dict[str, Any] = dict(
                 coverage=m.coverage_ratio,
                 max_gap_m=m.max_gap_m,
@@ -141,7 +172,9 @@ def build_references(
                 block_method=m.block_method,
                 edge_method=m.edge_method,
             )
-            if m.status == "success" and key in routes:
+            if catalog:
+                reasons = catalog.evaluate(m, fixes, metrics)
+            elif m.status == "success" and key in routes:
                 route = routes[key]
                 reasons.extend(paths[key])
                 if route.stand_ref != m.stand_ref or route.runway_ref != m.runway_ref:
@@ -170,12 +203,35 @@ def build_references(
             reasons = list(dict.fromkeys(reasons))
             for counter in (totals, groups[f"{m.source_month}/{m.movement}/{m.stage}"]):
                 counter.update(raw=1, success=int(m.status == "success"), admitted=int(not reasons))
+                if catalog:
+                    if "first_round" in metrics:
+                        counter["first/" + metrics["first_round"]] += 1
+                    for flag in (
+                        "second_round",
+                        "pek_admitted",
+                        "missing_coverage",
+                        "missing_gap",
+                        "reused_binding",
+                        "matched_endpoint_fallback",
+                    ):
+                        if metrics.get(flag):
+                            counter[flag] += 1
+                    for field in ("edge_fill", "block_fill"):
+                        if metrics.get(field):
+                            state = metrics[field]
+                            if state not in ("insufficient", "conflict", "turnaround_conflict"):
+                                state = "estimated"
+                            counter[field + "/" + state] += 1
+                    if (metrics.get("apron_group") or "").startswith("unknown:"):
+                        counter["unknown_apron"] += 1
+                    if metrics.get("pek_admitted") and "route_unbound" in reasons:
+                        counter["pending_import"] += 1
                 counter.update(reasons)
             return record(m, identity, reasons, metrics)
 
         def rows() -> Iterator[dict[str, Any]]:
             pending = set(matches)
-            for pk, fixes in time_tracks(session, airport, set(matches), active_only=True):
+            for pk, fixes in time_tracks(session, airport, set(matches), active_only=not pek):
                 pending.remove(pk)
                 yield evaluate(matches[pk], fixes)
             for pk in sorted(pending):
@@ -186,7 +242,11 @@ def build_references(
         else:
             for _ in rows():
                 pass
-        parts = split_references(identity, routes, counts, config)
+        parts = (
+            catalog.parts(identity, counts, config)
+            if catalog
+            else split_references(identity, routes, counts, config)
+        )
         if sum(counts.values()) != totals["admitted"] or totals["raw"] != len(matches):
             raise RuntimeError("inconsistent reference frequencies")
         if write:

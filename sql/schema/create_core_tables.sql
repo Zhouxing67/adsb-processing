@@ -354,6 +354,28 @@ CREATE TABLE IF NOT EXISTS public._reference_validity (
     valid boolean NOT NULL
 );
 
+-- C2 uses all current timing evidence, including flights without a match row.
+CREATE OR REPLACE VIEW public._reference_timing_pool AS
+SELECT t.graph_id,t.airport,t.flight_pk,t.movement,
+       CASE WHEN t.movement='arrival' THEN f.actual_arr ELSE f.actual_dep END AS event_time,
+       nullif(upper(trim(f.stand)),'') AS stand, nullif(upper(trim(f.runway)),'') AS runway,
+       coalesce(t.aldt,t.atot) AS wheel,coalesce(t.runway_exit,t.runway_entry) AS boundary,
+       coalesce(t.aibt,t.aobt) AS block_time,t.block_source_tier,
+       coalesce(t.evidence_json->'runway_exit',t.evidence_json->'runway_entry') AS edge,
+       (t.evidence_json->>'peer')::bigint AS peer,
+       concat_ws('/',t.flight_pk,t.xmin,f.xmin,e.xmin) AS revision
+FROM public.flight_surface_timings t
+JOIN public.flights f USING (flight_pk)
+JOIN public.flight_enrichments e USING (flight_pk)
+WHERE e.track_role='single' AND e.graph_id=t.graph_id AND e.airport=t.airport
+  AND t.source_updated_at=f.updated_at AND e.source_updated_at=f.updated_at
+  AND t.movement=f.movement AND t.sample_tier<>'shared_track'
+  AND t.airport=CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END;
+
+CREATE OR REPLACE VIEW public._reference_pool_versions AS
+SELECT graph_id,airport,md5(string_agg(revision,',' ORDER BY flight_pk)) AS revision
+FROM public._reference_timing_pool GROUP BY graph_id,airport;
+
 CREATE OR REPLACE VIEW public._checked_reference_graphs AS
 WITH checked AS MATERIALIZED (
     SELECT i.graph_id,i.airport,count(*) AS match_count
@@ -362,12 +384,29 @@ WITH checked AS MATERIALIZED (
     GROUP BY i.graph_id,i.airport
     HAVING bool_and(q.source_revision IS NOT DISTINCT FROM i.source_revision)
 )
-SELECT b.* FROM public._reference_build b JOIN checked USING(graph_id,airport,match_count);
+SELECT b.* FROM public._reference_build b JOIN checked USING(graph_id,airport,match_count)
+WHERE NOT (b.config ? 'timing_pool_revision') OR b.config->>'timing_pool_revision' = (
+    SELECT p.revision FROM public._reference_pool_versions p
+    WHERE p.graph_id=b.graph_id AND p.airport=b.airport
+);
 
 CREATE OR REPLACE FUNCTION public.invalidate_reference_input() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
     IF NOT EXISTS (SELECT FROM public._reference_validity WHERE valid) THEN RETURN NULL; END IF;
+    IF TG_OP <> 'TRUNCATE' AND TG_TABLE_NAME='flight_surface_timings' THEN
+        UPDATE public._reference_validity v SET valid=false
+        FROM public._reference_build b
+        WHERE b.graph_id=v.graph_id AND v.valid AND b.config ? 'timing_pool_revision'
+          AND EXISTS (SELECT FROM affected a
+                      WHERE a.graph_id=b.graph_id AND a.airport=b.airport);
+    ELSIF TG_OP <> 'TRUNCATE' AND TG_TABLE_NAME IN ('flights','flight_enrichments') THEN
+        UPDATE public._reference_validity v SET valid=false
+        FROM public._reference_build b
+        WHERE b.graph_id=v.graph_id AND v.valid AND b.config ? 'timing_pool_revision'
+          AND EXISTS (SELECT FROM affected a JOIN public.flight_surface_timings t USING(flight_pk)
+                      WHERE t.graph_id=b.graph_id AND t.airport=b.airport);
+    END IF;
     IF TG_OP = 'TRUNCATE' THEN
         UPDATE public._reference_validity SET valid=false WHERE valid;
     ELSIF TG_TABLE_NAME IN ('flight_match_results','_flight_match_quality') THEN

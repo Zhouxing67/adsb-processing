@@ -23,6 +23,10 @@
 
 [stand_change.py](stand_change.py) 移植 PEK 地面端点、V3 入选和 V4 置信度。仅[过站适配器](../surface_enrichment/turnaround/adapter.py)接收本地机位和轨迹，六时刻批处理在轮挡复核后调用。[O2 记录](../../docs/surface-enrichment/phase-c1.md#o2-机位变更与置信度)列出输入与历史个案差异。
 
+## 参考路径库
+
+[reference](reference/) 保留七月常规轨迹筛选、分组补时、次轮拒因和主段分组。仅由[参考库适配器](../surface_enrichment/reference/adapter.py)连接项目输入和 Path 切片。参见 [C2 记录与冻结数据验证](../../docs/surface-enrichment/phase-c2.md)。
+
 ## 路径推断
 
 [inference/rules.py](inference/rules.py) 移植 PEK 的滑行窗口抽稀、距离代价与分级条件。[适配入口](../surface_enrichment/inference/adapter.py) 只传递内存中的时间、坐标和数值指标。PEK 历史供体投票已按项目路网候选改为不同主段间的代价差，参数仍待独立留出评估。参考库查询和结果写入均由项目侧负责。

@@ -143,7 +143,7 @@ def _collect_subtree_routes(start: _TrieNode) -> list[int]:
     return members
 
 
-def _slice_route(route: DecompositionInput, stem_len: int, *, clustered: bool) -> RouteParts:
+def slice_route(route: DecompositionInput, stem_len: int, *, clustered: bool) -> RouteParts:
     path = route.path
     if not clustered:
         return RouteParts(
@@ -198,7 +198,7 @@ def _decompose_group(
         if len(anchor.stand_counts) < 2:
             assigned[seed_idx] = True
             _remove_route(root, seed_edges, seed_idx, seed.stand_ref)
-            parts.append(_slice_route(seed, len(seed_edges), clustered=False))
+            parts.append(slice_route(seed, len(seed_edges), clustered=False))
             continue
 
         lcp_node = anchor
@@ -212,7 +212,7 @@ def _decompose_group(
             member = ordered[member_idx]
             assigned[member_idx] = True
             _remove_route(root, aligned[member_idx], member_idx, member.stand_ref)
-            parts.append(_slice_route(member, stem_len, clustered=True))
+            parts.append(slice_route(member, stem_len, clustered=True))
 
     return parts
 

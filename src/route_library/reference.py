@@ -1,7 +1,7 @@
 """Current reference decomposition. Public views hide invalidated results."""
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from itertools import batched
 from typing import Any
@@ -10,7 +10,12 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
-from path_map.decomposition import DecompositionConfig, DecompositionInput, decompose_routes
+from path_map.decomposition import (
+    DecompositionConfig,
+    DecompositionInput,
+    RouteParts,
+    decompose_routes,
+)
 
 from .models import make_route_id, serialize_edges
 
@@ -27,11 +32,16 @@ def split_references(
     routes: Mapping[str, DecompositionInput],
     counts: Counter[str],
     cfg: DecompositionConfig,
+    *,
+    parts: Iterable[RouteParts] | None = None,
+    share_links: bool = False,
 ) -> Parts:
     stems = {}
     links = {}
     mappings = []
-    for part in decompose_routes([routes[k] for k in counts], cfg):
+    if parts is None:
+        parts = decompose_routes([routes[k] for k in counts], cfg)
+    for part in parts:
         r = routes[part.route_id]
         stem = serialize_edges(part.stem.edges)
         common = dict(graph=graph, movement=r.movement, runway=r.runway_ref, apron=r.apron_group)
@@ -44,11 +54,20 @@ def split_references(
             link = serialize_edges(part.link.edges)
             link_id = (
                 "l-"
-                + make_route_id(graph, r.movement, group + "|" + r.stand_ref, r.runway_ref, link)[
-                    2:
-                ]
+                + make_route_id(
+                    graph,
+                    r.movement,
+                    group + "|" + r.stand_ref,
+                    "*" if share_links else r.runway_ref,
+                    link,
+                )[2:]
             )
-            links[link_id] = dict(**common, link=link_id, stand=r.stand_ref, edges=link)
+            row = dict(**common, link=link_id, stand=r.stand_ref, edges=link)
+            # PEK make_trunk.py:26–38 keys links independently of the runway.
+            # The owning stem retains the actual runway for every route.
+            if link_id in links and links[link_id]["runway"] != r.runway_ref:
+                row["runway"] = "*"
+            links[link_id] = row
             full = full + part.link.edges if r.movement == "arrival" else part.link.edges + full
         if full != r.path.edges:
             raise ValueError("lossy reference decomposition")
@@ -69,17 +88,21 @@ def split_references(
 
 def validate_builds(session: Session) -> None:
     """Run in a fresh READ COMMITTED transaction after committing a build."""
-    session.execute(text("""
+    session.execute(
+        text("""
         LOCK TABLE flights, flight_match_results, route_library, flight_enrichments,
             flight_surface_timings, flight_turnarounds, _reference_build, _flight_match_quality
         IN SHARE MODE
-    """))
-    session.execute(text("""
+    """)
+    )
+    session.execute(
+        text("""
         INSERT INTO _reference_validity(graph_id,valid)
         SELECT b.graph_id,c.graph_id IS NOT NULL
         FROM _reference_build b LEFT JOIN _checked_reference_graphs c USING(graph_id)
         ON CONFLICT(graph_id) DO UPDATE SET valid=excluded.valid
-    """))
+    """)
+    )
 
 
 def start_build(
