@@ -7,7 +7,13 @@ from typing import Annotated
 
 import typer
 
-from airport_surface import graph_id, load_graph, save_graph
+from airport_surface import (
+    apply_stand_aprons,
+    graph_id,
+    load_graph,
+    load_stand_aprons_csv,
+    save_graph,
+)
 
 from .commands import WORKFLOW_HELP
 
@@ -150,6 +156,106 @@ def export_graph_od(
             )
         finally:
             connection.close()
+    except (OSError, TypeError, ValueError) as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from error
+
+
+@graph_app.command("import-aprons")
+def import_graph_aprons(
+    mapping: Annotated[
+        Path,
+        typer.Option(
+            "--mapping",
+            help="UTF-8 CSV file with header stand_ref,apron_group.",
+        ),
+    ],
+    graph: Annotated[
+        Path | None,
+        typer.Option(
+            "--graph",
+            help="Input airport graph JSON path (defaults to graph_path in config).",
+        ),
+    ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            help="Output graph JSON path (defaults to updating --graph in place).",
+        ),
+    ] = None,
+    strict: Annotated[
+        bool,
+        typer.Option(
+            "--strict",
+            help="Fail if any graph stand is unmapped or any CSV stand is missing from the graph.",
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="Validate and print import summary without modifying the graph file.",
+        ),
+    ] = False,
+) -> None:
+    """Import stand-to-apron mappings from CSV into an AirportGraph's stand_clusters."""
+    from .settings import load_settings
+
+    try:
+        input_path = (graph if graph is not None else load_settings().graph_path).resolve()
+        mapping_path = mapping.resolve()
+        if not input_path.is_file():
+            typer.secho(f"Input graph does not exist: {input_path}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=1)
+        if not mapping_path.is_file():
+            typer.secho(
+                f"Mapping CSV does not exist: {mapping_path}", fg=typer.colors.RED, err=True
+            )
+            raise typer.Exit(code=1)
+
+        airport_graph = load_graph(input_path)
+        original_id = graph_id(airport_graph)
+        stand_aprons = load_stand_aprons_csv(mapping_path)
+        summary = apply_stand_aprons(airport_graph, stand_aprons, strict=strict)
+        updated_id = graph_id(airport_graph)
+        if updated_id != original_id:
+            typer.secho(
+                f"Unexpected graph_id change after apron import: {original_id} -> {updated_id}",
+                fg=typer.colors.RED,
+                err=True,
+            )
+            raise typer.Exit(code=2)
+
+        target_path = (output if output is not None else input_path).resolve()
+        if not dry_run:
+            save_graph(airport_graph, target_path)
+            restored = load_graph(target_path, verify_hash=True)
+            restored_id = graph_id(restored)
+            if restored_id != original_id:
+                typer.secho(
+                    f"Saved graph verification failed: expected {original_id}, got {restored_id}",
+                    fg=typer.colors.RED,
+                    err=True,
+                )
+                raise typer.Exit(code=2)
+            typer.echo(f"Imported stand-apron mapping into: {target_path}")
+        else:
+            typer.echo(f"Dry run validated against: {input_path}")
+
+        typer.echo(
+            f"graph_id={original_id} "
+            f"aprons={summary.aprons} "
+            f"stands_matched={summary.stands_matched} "
+            f"edges_assigned={summary.edges_assigned} "
+            f"previous_clusters={summary.previous_clusters} "
+            f"unmapped_graph_stands={len(summary.unmapped_graph_stands)} "
+            f"unknown_csv_stands={len(summary.unknown_csv_stands)}"
+        )
+        if summary.unmapped_graph_stands:
+            typer.echo("unmapped_graph_stands: " + ", ".join(summary.unmapped_graph_stands))
+        if summary.unknown_csv_stands:
+            typer.echo("unknown_csv_stands: " + ", ".join(summary.unknown_csv_stands))
     except (OSError, TypeError, ValueError) as error:
         typer.secho(str(error), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2) from error

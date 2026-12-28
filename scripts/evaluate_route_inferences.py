@@ -260,10 +260,12 @@ if __name__ == "__main__":
                     "postgresql_readonly": True,
                 }
             )
+            graph = load_graph(settings.graph_path)
             report = run(
                 session,
-                load_graph(settings.graph_path),
-                load_aprons(Path("data/airports/ZBAA/aip_2026_12/stand_apron.csv")),
+                graph,
+                graph.stand_apron_map()
+                or load_aprons(Path("data/airports/ZBAA/aip_2026_12/stand_apron.csv")),
             )
         Path("docs/surface-enrichment/phase-3a-holdout.json").write_text(
             json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf8"

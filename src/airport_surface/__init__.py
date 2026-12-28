@@ -1,5 +1,10 @@
 """Build, validate, save, and load airport surface graphs."""
 
+from .aprons import (
+    StandApronImportSummary,
+    apply_stand_aprons,
+    load_stand_aprons_csv,
+)
 from .geometry import (
     DEFAULT_TANGENT_SAMPLE_M,
     Tangent,
@@ -63,8 +68,10 @@ __all__ = [
     "SourceEdge",
     "SourceNode",
     "SourceSegment",
+    "StandApronImportSummary",
     "StandCluster",
     "Tangent",
+    "apply_stand_aprons",
     "canonical_edge_id",
     "cumulative_distances",
     "edge_end_tangents",
@@ -74,6 +81,7 @@ __all__ = [
     "geometry_from_source_segments",
     "graph_id",
     "load_graph",
+    "load_stand_aprons_csv",
     "oriented_projected_line",
     "save_graph",
     "turn_angle_between_geometries",

@@ -32,19 +32,31 @@ def main() -> None:
     settings = load_settings()
     graph = load_graph(settings.graph_path)
     path = args.stand_aprons
-    if (
-        not path
-        and not args.no_stand_aprons
-        and args.airport == "北京首都"
+    source: str | None
+    mapping: dict[str, str] | None
+    if args.no_stand_aprons:
+        mapping = {}
+        source = None
+    elif path is not None:
+        mapping = load_aprons(path)
+        source = str(path)
+    elif graph.stand_apron_map():
+        mapping = None
+        source = f"graph:{settings.graph_path}"
+    elif (
+        args.airport == "北京首都"
         and graph_id(graph) in ZBAA_GRAPHS
         and DEFAULT_MAPPING.is_file()
     ):
-        path = DEFAULT_MAPPING
-    mapping = load_aprons(path) if path else {}
+        mapping = load_aprons(DEFAULT_MAPPING)
+        source = str(DEFAULT_MAPPING)
+    else:
+        mapping = {}
+        source = None
     db = PostgresConnection(settings.database.dsn)
     try:
         report = build_inferences(db, graph, args.airport, write=args.write, stand_aprons=mapping)
-        report["apron_mapping"]["source"] = str(path) if path else None
+        report["apron_mapping"]["source"] = source
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     finally:
         db.close()

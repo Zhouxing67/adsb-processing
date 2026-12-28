@@ -157,7 +157,8 @@ def build_inferences(
             }
         )
         library = load_candidates(session, graph, identity, airport)
-        fallback = Fallback(library, stand_aprons or {})
+        aprons = graph.stand_apron_map() if stand_aprons is None else stand_aprons
+        fallback = Fallback(library, aprons)
         pending = {t.match.flight_pk: t for t in targets(session, identity, airport)}
         expected = len(pending)
 

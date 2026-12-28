@@ -95,13 +95,15 @@ def build_references(
     )
     if pek:
         if stand_aprons is None:
-            stand_aprons = load_aprons(ZBAA_MAPPING)
+            stand_aprons = graph.stand_apron_map() or load_aprons(ZBAA_MAPPING)
         info = dict(
             algorithm="pek-july-route15",
             decomposition=asdict(config),
             stand_aprons=len(stand_aprons),
             missing_sources=["历史近远机位表", "历史来源复核表", "跨月专用点集"],
         )
+    else:
+        resolved_aprons = graph.stand_apron_map() if stand_aprons is None else stand_aprons
     with db.session(write=write) as session:
         session.connection(
             execution_options={
@@ -145,7 +147,14 @@ def build_references(
                 path = entry.resolve(graph, actual_graph_id=identity)
                 key = entry.route_id
                 move = "arrival" if entry.movement == "arrival" else "departure"
-                routes[key] = DecompositionInput(key, move, entry.runway_ref, entry.stand_ref, path)
+                routes[key] = DecompositionInput(
+                    key,
+                    move,
+                    entry.runway_ref,
+                    entry.stand_ref,
+                    path,
+                    apron_group=resolved_aprons.get(entry.stand_ref),
+                )
                 lengths[key] = path.total_length
                 risk: list[str] = []
                 assess_path_od(

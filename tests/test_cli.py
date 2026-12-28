@@ -56,6 +56,7 @@ def test_subcommand_help_pages():
     graph_help = runner.invoke(app, ["graph", "--help"]).output
     assert "build" in graph_help
     assert "export-od" in graph_help
+    assert "import-aprons" in graph_help
     assert "edit" not in graph_help
     match_help = runner.invoke(app, ["match", "--help"]).output
     assert "--limit" in match_help

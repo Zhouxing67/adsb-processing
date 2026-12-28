@@ -412,6 +412,15 @@ class AirportGraph:
         """Return all stand refs belonging to cluster ``c_id``."""
         return self.cluster_to_stand_refs.get(c_id, ())
 
+    def stand_apron_map(self) -> dict[str, str]:
+        """Return ``stand_ref -> apron_name`` derived from named StandClusters."""
+        mapping: dict[str, str] = {}
+        for stand_ref, c_id in sorted(self.stand_ref_to_cluster.items()):
+            cluster = self.stand_clusters.get(c_id)
+            if cluster is not None and cluster.name:
+                mapping[stand_ref] = cluster.name
+        return mapping
+
     def next_cluster_id(self) -> int:
         """Return the next unused positive integer cluster id."""
         return max(self.stand_clusters, default=0) + 1
