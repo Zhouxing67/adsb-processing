@@ -79,10 +79,9 @@ class StandRepository:
         *,
         stand: str | None | UnsetType = UNSET,
         runway: str | None | UnsetType = UNSET,
-        source: ODRevisionSource = "manual",
         error_message: str,
-        graph_id: str | None,
     ) -> list[tuple[str, str]]:
+        """Manual OD revisions invalidate the physical matches on every graph."""
         deduped = list(dict.fromkeys(pairs))
         if not deduped:
             return []
@@ -116,7 +115,7 @@ class StandRepository:
                 updates: list[ODUpdate] = []
                 for row in rows:
                     values = build_od_update(
-                        row, stand=stand, runway=runway, source=source, now=now
+                        row, stand=stand, runway=runway, source="manual", now=now
                     )
                     if values is not None:
                         changed_pairs.append((row.movement, row.flight_id))
@@ -124,31 +123,27 @@ class StandRepository:
                 write_od_updates(session, updates)
                 if changed_pairs:
                     FlightMatchResultRepository(TransactionConnection(session)).delete_many(
-                        graph_id, changed_pairs
+                        graph_id=None, pairs=changed_pairs
                     )
                 return changed_pairs
         except self._database.database_error as error:
             raise RuntimeError(error_message) from error
 
     def update_batch(
-        self, pairs: Sequence[tuple[str, str]], stand: str | None, *, graph_id: str | None
+        self, pairs: Sequence[tuple[str, str]], stand: str | None
     ) -> list[tuple[str, str]]:
         return self._update_od_batch(
             pairs,
             stand=stand,
-            source="manual",
-            graph_id=graph_id,
             error_message="机位批量更新事务失败",
         )
 
     def update_runway_batch(
-        self, pairs: Sequence[tuple[str, str]], runway: str | None, *, graph_id: str | None
+        self, pairs: Sequence[tuple[str, str]], runway: str | None
     ) -> list[tuple[str, str]]:
         return self._update_od_batch(
             pairs,
             runway=runway,
-            source="manual",
-            graph_id=graph_id,
             error_message="跑道批量更新事务失败",
         )
 

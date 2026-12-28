@@ -9,7 +9,7 @@ from pyproj import Proj
 from shapely.geometry import LineString
 from sqlalchemy import text
 
-from airport_surface import AirportGraph
+from airport_surface import AirportGraph, graph_id
 from flight.timing.models import (
     BlockPrediction,
     GroundPoint,
@@ -363,6 +363,12 @@ def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch
         start_time=at(3100),
     )
     db = flight_database_factory([arr, dep]).postgres
+    with db.session(write=True) as session:
+        session.execute(
+            text("""INSERT INTO surface_builds(graph_id, airport)
+                VALUES (:g, 'test'), ('previous', 'test'), ('elsewhere', 'other')"""),
+            {"g": graph_id(graph)},
+        )
 
     def run(**kw):
         return surface_batch(db, graph, "test", half_widths={"18": 30, "36": 30}, **kw)
@@ -383,7 +389,13 @@ def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch
     )
     assert run()["total"] == 2
     assert not read()
+    with db.session() as session:
+        assert not session.scalar(text("SELECT count(*) FROM surface_builds WHERE stale"))
     run(write=True, provider=True)
+    with db.session() as session:
+        assert dict(session.execute(text(
+            "SELECT graph_id, stale_reason FROM surface_builds WHERE stale"
+        )).all()) == {graph_id(graph): "timings_updated", "previous": "timings_updated"}
     first = read()
     assert len(first) == 2 and all(row[3] for row in first)
     assert {row[1] or row[2] for row in first} == {T, at(3600)}

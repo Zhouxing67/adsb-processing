@@ -65,15 +65,17 @@ uv run scripts/ingest_csv_to_postgres.py --config ingest.toml
 1. 先用 `--dry-run` 核对进/离港航班数、轨迹点数和主月份校验是否正常。
 2. 正式导入完成后，可在 DataGrip / `psql` 中查询 `public.ingest_batches` 核对每月的 `arr_flights`、`dep_flights`、`arr_rows`、`dep_rows`；也可运行 `sql/analysis/analyze_surface_thresholds.sql` 检查地速与高度分布。
 
-## 3. 重复导入、增量导入与持久化影响
+## 3. 初始化期间的重复导入与增量导入
+
+先完成各月 CSV 导入，再按需执行 [观测精细过滤](../../sql/maintenance/prune_surface_observations.sql)，最后开始[物理匹配](quickstart_matching.md)。导入和过滤仅维护原始数据与航班摘要，不会清除旧匹配、调整路径引用或标记地面增强结果待重算。
 
 | 场景 | 配置条件 | 实际写入与覆盖行为 | 是否可撤销 / 建议 |
 |---|---|---|---|
 | 增量导入新月份 | 新 `month` 不在 `public.ingest_batches` | 单事务写入当月 `adsb_observations`，按 `(movement, flight_id)` upsert `public.flights`，重算跨月航班起止时间与点数摘要，并在 `ingest_batches` 登记该月份。 | 可按 [sql/README.md](../../sql/README.md#2-回滚删除某个月份) 按 `source_month` 回滚。 |
 | 重复运行同一月份（默认） | `ingest.toml` 中 `skip_existing = true`（默认） | 检测到该 `month` 已存在于 `public.ingest_batches` 时直接跳过，不修改任何表。 | 无写入风险。 |
-| 强制重新导入已有月份 | 手动设置 `skip_existing = false` | 单事务内删除并重建该 `source_month` 的 `adsb_observations`；upsert `public.flights` 时会将新旧 `stand` / `org_runway` / `dst_runway` 合并去重（**若人工改过的机位与 CSV 原值不同，合并后会出现多值冲突，`stand` 会变为 `NULL` 并写入 `conflict_fields`**）；`od_review` 保留，**已有的 `flight_match_results` 不会自动清除。 | 不可自动撤销。对已做过人工机位编辑的库强制重导前，务必先执行 [`backup-workbench.bat`](../../backup-workbench.bat)。** |
+| 强制重新导入已有月份 | 手动设置 `skip_existing = false` | 单事务内删除并重建该 `source_month` 的 `adsb_observations`；upsert `public.flights` 时会将新旧 `stand` / `org_runway` / `dst_runway` 合并去重（**若人工改过的机位与 CSV 原值不同，合并后会出现多值冲突，`stand` 会变为 `NULL` 并写入 `conflict_fields`**）；`od_review` 保留，已有的 `flight_match_results` 不会自动清除。 | **不可自动撤销。对已做过人工机位编辑的库强制重导前，务必先执行 [`backup-workbench.bat`](../../backup-workbench.bat)。** |
 
-导入后核对匹配结果。重新导入或跨月补充观测点后，受影响航班的旧匹配可能已过时。请在工作台对这些航班强制重算，或重新运行完整批量匹配并省略 `--resume`，再核对路径库和导出结果。普通提交和断点续跑都可能跳过旧结果。
+如果匹配后需要重新导入或跨月补充观测，请先备份原始数据和审校结果，清除旧匹配、路径及地面增强数据，再重新初始化并完整构建。不要依赖 `--resume`，它可能跳过已有记录。
 
 ## 4. 本地连接配置
 

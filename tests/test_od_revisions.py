@@ -272,19 +272,20 @@ def test_original_null_stays_null_across_multiple_revisions() -> None:
     dep_key = database_flight_key("departure", "dep-null")
     wb = FlightWorkbench(airport_graph, flight_database=db)
     try:
-        _seed_match(
-            db,
-            gid,
-            "departure",
-            "dep-null",
-            stand_ref="009",
-            runway_ref="01/19",
-            decoded_stand="009",
-            decoded_runway="01",
-            decoded_runways=["01", "19"],
-            phase1_result="accepted",
-            stage="trajectory",
-        )
+        for identity in (gid, "other-graph"):
+            _seed_match(
+                db,
+                identity,
+                "departure",
+                "dep-null",
+                stand_ref="009",
+                runway_ref="01/19",
+                decoded_stand="009",
+                decoded_runway="01",
+                decoded_runways=["01", "19"],
+                phase1_result="accepted",
+                stage="trajectory",
+            )
         with db.postgres.session(write=True) as session:
             session.execute(text("""
                 INSERT INTO surface_builds(graph_id, airport)
@@ -297,6 +298,8 @@ def test_original_null_stays_null_across_multiple_revisions() -> None:
         with db.postgres.session() as session:
             stale = set(session.scalars(text("SELECT graph_id FROM surface_builds WHERE stale")))
             assert stale == {gid, "other-graph"}
+        for identity in (gid, "other-graph"):
+            assert dep_key in db.match_results.get_by_keys(identity, [dep_key])
 
         first = _fetch_flight("departure", "dep-null")["od_review"]
         assert first["stand"]["original_value"] is None
@@ -308,6 +311,8 @@ def test_original_null_stays_null_across_multiple_revisions() -> None:
 
         # Subsequent manual updates must NEVER overwrite original_value=None
         wb.update_stand(dep_key, "011")
+        for identity in (gid, "other-graph"):
+            assert not db.match_results.get_by_keys(identity, [dep_key])
         wb.update_runway(dep_key, "19")
         second = _fetch_flight("departure", "dep-null")["od_review"]
         assert second["stand"]["original_value"] is None

@@ -97,7 +97,7 @@ def test_references(flight_database_factory, monkeypatch):
     assert current() == original
 
     # Application-layer writes mark the build stale while preserving the workbench snapshot.
-    StandRepository(db).update_batch([("arrival", "b")], "S2", graph_id=identity)
+    StandRepository(db).update_batch([("arrival", "b")], "S2")
     assert stem_catalogue(db, graph, identity)["stale"] is True
     assert counts_for_routes(db, identity, ["route"]) == {"route": 2}
     assert run()["totals"]["admitted"] == 2

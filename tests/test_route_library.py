@@ -332,7 +332,8 @@ def test_rematch_lifecycle_updates_support_counts_and_deletes_zero_support_route
         database.close()
 
 
-def test_edit_releases_all_graphs_and_preserves_other_support(flight_database_factory):
+@pytest.mark.parametrize("edit", ["observation", "stand", "runway"])
+def test_edit_releases_all_graphs_and_preserves_other_support(flight_database_factory, edit):
     graph, _ = _persisted_od_graph()
     db = flight_database_factory([
         make_flight(fid, [(116.58, 40.07), (116.581, 40.07)], movement="departure", org_name="A")
@@ -358,7 +359,15 @@ def test_edit_releases_all_graphs_and_preserves_other_support(flight_database_fa
             SELECT min(o.observation_id) FROM adsb_observations o JOIN flights f USING (flight_pk)
             WHERE f.flight_id='F1'
         """))
-    db.observations.edit("departure", "F1", point)
+    if edit == "observation":
+        db.observations.edit("departure", "F1", point)
+    elif edit == "stand":
+        db.stands.update_batch([("departure", "F1")], "010")
+    else:
+        db.stands.update_runway_batch([("departure", "F1")], "19")
+    for gid in ("first", "second"):
+        assert "F1" not in db.match_results.existing_flight_ids(gid, "departure", {})
+
     with db.postgres.session() as session:
         assert session.execute(text("""
             SELECT r.graph_id, r.support_count, count(m.route_id), min(m.flight_id)

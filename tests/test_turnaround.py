@@ -208,6 +208,12 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
         "outside", xy, movement="arrival", dst_name="other", a_num="ABC", actual_arr=START
     )
     db = flight_database_factory([arr, dep, *duplicate, other])
+    with db.postgres.session(write=True) as session:
+        session.execute(
+            text("""INSERT INTO surface_builds(graph_id, airport)
+                VALUES (:g, 'test'), ('previous', 'test'), ('elsewhere', 'other')"""),
+            {"g": graph_id(graph)},
+        )
     result = preview_turnarounds(db.postgres, graph, "test")
     assert len(result.events) == 4
     assert len(result.shared) == 2
@@ -228,9 +234,14 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
 
     with pytest.raises(ValueError, match="cluster-enabled"):
         save_screening(db.postgres, graph, result)
+    with db.postgres.session() as session:
+        assert not session.scalar(text("SELECT count(*) FROM surface_builds WHERE stale"))
     for _ in range(2):
         save_screening(db.postgres, graph, audit)
     with db.postgres.session() as session:
+        assert dict(session.execute(text(
+            "SELECT graph_id, stale_reason FROM surface_builds WHERE stale"
+        )).all()) == {audit.graph_id: "screening_updated", "previous": "screening_updated"}
         assert (
             session.execute(text("SELECT count(*) FROM flight_surface_profiles")).scalar_one() == 4
         )
@@ -320,7 +331,7 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
     with pytest.raises(ValueError, match="stale"):
         with rehearse_stand(db.postgres, review):
             pytest.fail("old snapshot was accepted")
-    db.stands.update_batch([("arrival", "a")], stand="B", graph_id=review.graph_id)
+    db.stands.update_batch([("arrival", "a")], stand="B")
     assert queue() == {}
     with pytest.raises(ValueError, match="stale screening"):
         save_screening(db.postgres, graph, audit)

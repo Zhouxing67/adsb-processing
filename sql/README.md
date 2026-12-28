@@ -10,7 +10,7 @@
 | `schema/create_recovery_database.sql` | `adsb backup restore` 创建隔离恢复库时使用的可信 DDL 模板。 |
 | `analysis/analyze_surface_thresholds.sql` | 只读查询地速、高度分布和各阈值的保留率（仅统计未软删观测）。 |
 | `maintenance/add_observation_rk.sql` | 在线迁移：为现有 `adsb_observations` 增加逻辑点排序列 `rk`、按同坐标首次出现次序回填未删除点并替换排序索引。 |
-| `maintenance/prune_surface_observations.sql` | 全库软删除超阈值观测，并对剩余有效点少于 6 个的航班软删除残留观测、清零汇总并失效旧匹配结果，默认提交。 |
+| `maintenance/prune_surface_observations.sql` | 仅在 CSV 导入后、首次匹配前执行。软删除超阈值观测，剩余有效点少于 6 个时软删除残留点并清零摘要。默认提交，不处理匹配、路径或地面增强结果。 |
 | `export/list_distinct_stands.sql` | 查询去重机位清单，结果可导出为 CSV。 |
 
 初始化新库时，从仓库根目录执行以下命令，创建核心业务表和索引。

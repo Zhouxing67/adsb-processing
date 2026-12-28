@@ -337,12 +337,9 @@ class FlightWorkbench:
 
     def update_stands_batch(self, flight_keys: Sequence[str], stand: str | None) -> ODUpdateResult:
         deduped, pairs = self._resolve_od_update_targets(flight_keys)
-        graph_id = self.match_tasks.graph_id
         with self.lock:
             self._assert_not_actively_matching(deduped, "机位")
-            changed_pairs = self.flight_database.stands.update_batch(
-                pairs, stand, graph_id=graph_id
-            )
+            changed_pairs = self.flight_database.stands.update_batch(pairs, stand)
         return _od_update_result(changed_pairs)
 
     def update_runway(self, key: str, runway: str | None) -> None:
@@ -353,12 +350,9 @@ class FlightWorkbench:
     ) -> ODUpdateResult:
         normalized = self._validate_runway_value(runway)
         deduped, pairs = self._resolve_od_update_targets(flight_keys)
-        graph_id = self.match_tasks.graph_id
         with self.lock:
             self._assert_not_actively_matching(deduped, "跑道")
-            changed_pairs = self.flight_database.stands.update_runway_batch(
-                pairs, normalized, graph_id=graph_id
-            )
+            changed_pairs = self.flight_database.stands.update_runway_batch(pairs, normalized)
         return _od_update_result(changed_pairs)
 
     def _match_status_filter(self, filters: FlightFilter) -> FlightMatchStatusFilter | None:

@@ -19,7 +19,7 @@ from airport_workbench.flights import FlightWorkbench
 from airport_workbench.flights.application import create_flight_app
 from airport_workbench.shared.errors import ActiveMatchConflict
 from flight.database import database_flight_key
-from flight.match_results import FlightMatchResultRecord, FlightMatchResultRepository
+from flight.match_results import FlightMatchResultRepository
 from match_pipeline import MatchResultWriter
 from path_map import Path
 from route_library import RouteEntry, RouteLibraryRepository
@@ -212,7 +212,7 @@ def test_update_runway_respects_movement_direction_and_preserves_other_fields() 
         assert "runway" not in dep_row["conflict_fields"]  # type: ignore[operator]
         assert dep_row["conflict_fields"]["stand"] == ["009", "010"]  # type: ignore[index]
         assert dep_key not in db.match_results.get_by_keys(gid, [dep_key])
-        assert dep_key in db.match_results.get_by_keys("other-graph-v0", [dep_key])
+        assert dep_key not in db.match_results.get_by_keys("other-graph-v0", [dep_key])
         assert RouteLibraryRepository(db.postgres).get(dep_route.route_id) is None
 
         # Arrival updates runway only; raw org_runway/dst_runway remain unchanged
@@ -233,7 +233,7 @@ def test_update_runway_respects_movement_direction_and_preserves_other_fields() 
         assert "runway" not in arr_row["conflict_fields"]  # type: ignore[operator]
         assert arr_row["conflict_fields"]["stand"] == ["009", "010"]  # type: ignore[index]
         assert arr_key not in db.match_results.get_by_keys(gid, [arr_key])
-        assert arr_key in db.match_results.get_by_keys("other-graph-v0", [arr_key])
+        assert arr_key not in db.match_results.get_by_keys("other-graph-v0", [arr_key])
     finally:
         workbench.close()
         db.close()
@@ -382,7 +382,7 @@ def test_update_runway_rejects_active_match_and_rolls_back_on_db_failure(monkeyp
         injected_error = db.database_error("simulated runway tx failure")
 
         def _failing_delete(self, *args, **kwargs):
-            assert original_delete(self, *args, **kwargs) == 1
+            assert original_delete(self, *args, **kwargs) == 2
             raise injected_error
 
         monkeypatch.setattr(FlightMatchResultRepository, "delete_many", _failing_delete)
@@ -397,6 +397,7 @@ def test_update_runway_rejects_active_match_and_rolls_back_on_db_failure(monkeyp
             "runway": {"action": "rejected", "value": "19"},
         }
         assert dep_key in db.match_results.get_by_keys(gid, [dep_key])
+        assert dep_key in db.match_results.get_by_keys("other-graph-v0", [dep_key])
     finally:
         workbench.close()
         db.close()
