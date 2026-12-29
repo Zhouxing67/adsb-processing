@@ -8,9 +8,11 @@ from airport_surface import AirportGraph, graph_id
 from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
 from db.connection import TransactionConnection
-from flight.timing.models import RawFix, TimeFlight, TimingRow, missing
+from flight.models import TimedFix
+from flight.observations import time_tracks
+from flight.timing.models import TimeFlight, TimingRow, missing
 from flight.timing.pipeline import Context, Observations, Phase, RuleTrace, trace_turnaround
-from flight.timing.reader import time_flights, time_tracks
+from flight.timing.reader import time_flights
 from flight.timing.resolution import (
     Estimates,
     Priors,
@@ -50,7 +52,7 @@ def _roll_axes(axes: Mapping[str, DirectedAxis]) -> dict[str, tuple[XY, XY, floa
 
 def extract(
     f: TimeFlight,
-    fixes: list[RawFix],
+    fixes: list[TimedFix],
     graph: AirportGraph,
     anchors: Mapping[str, XY],
     axes: Mapping[str, DirectedAxis],
@@ -70,13 +72,13 @@ def extract(
     projected = []
     e = f.event
     for p, xy in zip(fixes, all_xy):
-        if p.deleted and not (include_fast and p.speed is not None and p.speed > 30):
+        if p.deleted and not (include_fast and p.speed_kt is not None and p.speed_kt > 30):
             continue
         if axis:
             track.append(axis.point(p, xy))
             deleted |= p.deleted
-        if e.time and p.altitude is not None:
-            projected.append(((p.timestamp - e.time).total_seconds(), *xy, p.altitude))
+        if e.time and p.altitude_m is not None:
+            projected.append(((p.timestamp - e.time).total_seconds(), *xy, p.altitude_m))
     method, offset = roll_evidence(
         roll_axes if roll_axes is not None else _roll_axes(axes),
         projected,
@@ -194,7 +196,9 @@ def surface_batch(
             and f.runway in axes
             and f.event.time
         }
-        for pk, fixes in time_tracks(session, airport, calibration_keys, calibration=True):
+        for pk, fixes in time_tracks(
+            session, airport, calibration_keys, active_only=False, min_speed_kt=60
+        ):
             f = flights[pk]
             if not f.runway or f.runway not in axes or not f.event.time:
                 continue
@@ -211,7 +215,7 @@ def surface_batch(
         priors = Priors()
         training = Training(anchors) if models else None
         results: dict[int, Estimates] = {}
-        for pk, fixes in time_tracks(session, airport, eligible):
+        for pk, fixes in time_tracks(session, airport, eligible, active_only=False):
             f = flights[pk]
             if changes:
                 changes.observe(f, fixes)

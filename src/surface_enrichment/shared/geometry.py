@@ -7,7 +7,8 @@ from math import hypot, isfinite
 
 from airport_surface import AirportGraph
 from airport_surface.runway.direction import RunwayAxis
-from flight.timing.models import RawFix, RunwayTimePoint
+from flight.models import TimedFix
+from flight.timing.models import RunwayTimePoint
 from flight.turnaround import XY
 
 
@@ -29,10 +30,12 @@ class DirectedAxis:
             dx, dy = -dx, -dy
         return cls((x, y), (dx / length, dy / length), length)
 
-    def point(self, fix: RawFix, xy: XY) -> RunwayTimePoint:
+    def point(self, fix: TimedFix, xy: XY) -> RunwayTimePoint:
         x, y = xy[0] - self.start[0], xy[1] - self.start[1]
         u, v = self.unit
-        return RunwayTimePoint(fix.timestamp, x * u + y * v, y * u - x * v, fix.altitude, fix.speed)
+        return RunwayTimePoint(
+            fix.timestamp, x * u + y * v, y * u - x * v, fix.altitude_m, fix.speed_kt
+        )
 
 
 def stand_anchors(graph: AirportGraph, *, geographic: bool = False) -> dict[str, XY]:

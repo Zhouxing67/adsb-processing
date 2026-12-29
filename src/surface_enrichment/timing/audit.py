@@ -10,10 +10,12 @@ from itertools import pairwise
 from airport_surface import AirportGraph
 from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
+from flight.models import TimedFix
+from flight.observations import time_tracks
 from flight.timing.assembly import assemble_times
 from flight.timing.block import estimate_block
-from flight.timing.models import EventEstimate, RawFix, TimeFlight
-from flight.timing.reader import time_flights, time_tracks
+from flight.timing.models import EventEstimate, TimeFlight
+from flight.timing.reader import time_flights
 from flight.timing.runway_edge import estimate_edge
 from flight.timing.wheel import estimate_wheel
 from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
@@ -58,25 +60,28 @@ def block_event(
     )
 
 
-def departure_source(fixes: Sequence[RawFix]) -> str:
+def departure_source(fixes: Sequence[TimedFix]) -> str:
     """Classify the first available evidence, without inferring deletion provenance."""
     first = next((p for p in fixes if not p.deleted), None)
     if first is None:
-        kept = [p for p in fixes if p.speed is None or p.speed <= 30]
+        kept = [p for p in fixes if p.speed_kt is None or p.speed_kt <= 30]
         if not kept:
             return "all_above_30"
         if len({(p.longitude, p.latitude) for p in kept}) >= 6:
             return "other_deletion"
         return (
             "sparse_with_stop"
-            if any(p.speed is not None and p.speed <= 2 for p in kept)
+            if any(p.speed_kt is not None and p.speed_kt <= 2 for p in kept)
             else "sparse_without_stop"
         )
-    if first.speed is None:
+    if first.speed_kt is None:
         return "unknown_start"
-    if first.speed <= 2:
+    if first.speed_kt <= 2:
         return "slow_start"
-    if any(p.timestamp < first.timestamp and p.speed is not None and p.speed <= 2 for p in fixes):
+    if any(
+        p.timestamp < first.timestamp and p.speed_kt is not None and p.speed_kt <= 2
+        for p in fixes
+    ):
         return "earlier_slow_deleted"
     return "moving_no_earlier_slow"
 
@@ -119,7 +124,9 @@ def audit_times(
                 selected.update((pair.arrival_pk, pair.departure_pk))
         totals.update(flights=len(flights), shared=len(shared), selected=len(selected))
         samples = []
-        for pk, fixes in time_tracks(session, airport, eligible, calibration=True):
+        for pk, fixes in time_tracks(
+            session, airport, eligible, active_only=False, min_speed_kt=60
+        ):
             f = flights[pk]
             if f.runway_conflict or not f.runway or f.runway not in axes or not f.event.time:
                 continue
@@ -131,7 +138,7 @@ def audit_times(
         blocks: dict[int, datetime] = {}
         complete: set[int] = set()
         seen: set[int] = set()
-        for pk, fixes in time_tracks(session, airport, selected):
+        for pk, fixes in time_tracks(session, airport, selected, active_only=False):
             seen.add(pk)
             f = flights[pk]
             movement = f.event.movement
@@ -144,7 +151,7 @@ def audit_times(
             for raw in fixes:
                 xy = graph.project.transform(raw.longitude, raw.latitude)
                 if not raw.deleted:
-                    active.append(StopPoint(raw.timestamp, *xy, raw.speed))
+                    active.append(StopPoint(raw.timestamp, *xy, raw.speed_kt))
                 if axis:
                     track.append(axis.point(raw, xy))
             block = block_event(f, active, anchors)
@@ -153,14 +160,16 @@ def audit_times(
                 for key in ("departure_source", f"{f.month}/departure_source"):
                     report[key][source] += 1
                 if not block.time and any(
-                    p.deleted and p.speed is not None and p.speed <= 2 for p in fixes
+                    p.deleted and p.speed_kt is not None and p.speed_kt <= 2 for p in fixes
                 ):
                     replay = [
                         StopPoint(
-                            p.timestamp, *graph.project.transform(p.longitude, p.latitude), p.speed
+                            p.timestamp,
+                            *graph.project.transform(p.longitude, p.latitude),
+                            p.speed_kt,
                         )
                         for p in fixes
-                        if p.speed is None or p.speed <= 30
+                        if p.speed_kt is None or p.speed_kt <= 30
                     ]
                     if block_event(f, replay, anchors).time:
                         report["departure_replay"]["additional_blocks"] += 1

@@ -11,7 +11,8 @@ from shapely.geometry import LineString
 from sqlalchemy import text
 
 from airport_surface import AirportGraph
-from flight.timing.models import RawFix, TimeFlight
+from flight.models import TimedFix
+from flight.timing.models import TimeFlight
 from flight.turnaround import Event, screen_turnarounds
 from flight.turnaround.refresh import refresh_turnarounds
 from flight.turnaround.stops import StopConfig
@@ -104,7 +105,7 @@ def test_raw_deleted_stops_and_revisions(monkeypatch):
     batch = StandChanges(None, flights, pairs, set())
 
     def point(t, lon, speed=0):
-        return RawFix(at(t), lon, 40.08, speed, 0, True)
+        return TimedFix(at(t), lon, 40.08, speed, 0, True)
 
     batch.observe(
         flights[1],

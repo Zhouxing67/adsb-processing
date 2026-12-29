@@ -6,7 +6,8 @@ from unittest.mock import Mock
 import pytest
 from flight_builders import make_flight
 
-from flight.timing.models import RawFix, TimeFlight
+from flight.models import TimedFix
+from flight.timing.models import TimeFlight
 from flight.timing.pipeline import Context, Phase
 from flight.timing.reader import time_flights
 from flight.timing.rules import resolve_phase
@@ -25,7 +26,7 @@ def observe(f, points, anchors, training=None, *, runway=False):
     baseline = Mock()
     baseline.at.return_value = 30
     fixes = [
-        RawFix(f.event.time + timedelta(seconds=t), x, y, kmh / 1.852, alt, deleted)
+        TimedFix(f.event.time + timedelta(seconds=t), x, y, kmh / 1.852, alt, deleted)
         for t, x, y, kmh, alt, deleted in points
     ]
     axes = {"36": DirectedAxis((0, 0), (1, 0), 3000)} if runway else {}

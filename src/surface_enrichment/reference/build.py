@@ -9,9 +9,9 @@ from airport_surface import AirportGraph, graph_id
 from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
 from db.connection import TransactionConnection
+from flight.models import TimedFix
+from flight.observations import time_tracks
 from flight.reference_quality import MatchInput, inputs, record, store_quality, timing_pool
-from flight.timing.models import RawFix
-from flight.timing.reader import time_tracks
 from path_map.decomposition import DecompositionConfig, DecompositionInput
 from path_map.quality.kinematic import TimedPoint
 from path_map.quality.recovery import assess_path_od
@@ -174,7 +174,7 @@ def build_references(
 
         timer.mark("inputs_and_catalog")
 
-        def evaluate(m: MatchInput, fixes: list[RawFix]) -> dict[str, Any]:
+        def evaluate(m: MatchInput, fixes: list[TimedFix]) -> dict[str, Any]:
             key = m.route_id or ""
             reasons = [] if catalog else blockers(m, window)
             metrics: dict[str, Any] = dict(

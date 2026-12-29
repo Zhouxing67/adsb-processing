@@ -5,8 +5,8 @@ from collections.abc import Iterable, Iterator, Mapping
 from datetime import timedelta, timezone
 from typing import Any
 
+from flight.models import TimedFix
 from flight.reference_quality import MatchInput, TimingEvidence
-from flight.timing.models import RawFix
 from flight.turnaround import XY
 from path_map.decomposition import DecompositionConfig, DecompositionInput, RouteParts, slice_route
 from pek_legacy.reference.admission import (
@@ -133,7 +133,7 @@ def locations(anchors: Mapping[str, XY]) -> Anchors:
 
 def assess_match(
     m: MatchInput,
-    fixes: list[RawFix],
+    fixes: list[TimedFix],
     anchors: Anchors,
     length: float | None,
     flags: tuple[str, ...],
@@ -162,9 +162,9 @@ def assess_match(
         w.same,
     )
     raw = (
-        (int(p.timestamp.timestamp()), p.longitude, p.latitude, p.altitude, p.speed * 1.852)
+        (int(p.timestamp.timestamp()), p.longitude, p.latitude, p.altitude_m, p.speed_kt * 1.852)
         for p in fixes
-        if p.altitude is not None and p.speed is not None
+        if p.altitude_m is not None and p.speed_kt is not None
     )
     return assess(sample, ground(raw, int(m.event_time.timestamp()), sample.sg), anchors)
 

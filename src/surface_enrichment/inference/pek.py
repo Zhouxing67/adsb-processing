@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from airport_surface import AirportGraph
 from flight.inference_store import Evidence, evidence, unprocessed
+from flight.observations import time_tracks
 from flight.reference_quality import timing_pool
-from flight.timing.reader import time_tracks
 from route_library.inference import physical_routes
 from route_library.models import deserialize_edges
 from surface_enrichment.reference.adapter import prepare_windows
@@ -75,7 +75,7 @@ def prepare_bank(
     timer.mark("evidence_and_windows")
     donors = {pk: r for pk, r in rows.items() if r.admitted}
     remaining = set(donors)
-    for pk, fixes in time_tracks(session, airport, remaining):
+    for pk, fixes in time_tracks(session, airport, remaining, active_only=False):
         bank.collect(donors[pk], fixes)
         remaining.remove(pk)
     if remaining:

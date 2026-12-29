@@ -7,10 +7,10 @@ from unittest.mock import Mock
 import pandas as pd
 import pytest
 
+from flight.models import TimedFix
 from flight.timing.models import (
     EventEstimate,
     GroundPoint,
-    RawFix,
     TimeFlight,
     TimingPrediction,
     missing,
@@ -200,8 +200,8 @@ def test_small_folds_include_low_quality_fits_in_clock_and_runway_training():
 def test_ground_filters_before_deduplicating():
     graph = Mock()
     graph.project.transform.side_effect = lambda x, y: (x, y)
-    p = RawFix(T, 1.0, 2.0, 0.0, 10.0, False)
-    assert ground_points([p, p, replace(p, deleted=True), replace(p, altitude=70)], graph) == [
+    p = TimedFix(T, 1.0, 2.0, 0.0, 10.0, False)
+    assert ground_points([p, p, replace(p, deleted=True), replace(p, altitude_m=70)], graph) == [
         GroundPoint(T, (1.0, 2.0), 0.0)
     ]
     assert ground_points([p, replace(p, longitude=2.0)], graph) == []

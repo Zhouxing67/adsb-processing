@@ -6,7 +6,8 @@ from datetime import datetime
 from typing import Any
 
 from airport_surface import AirportGraph
-from flight.timing.models import RawFix, TimeFlight
+from flight.models import TimedFix
+from flight.timing.models import TimeFlight
 from flight.turnaround import Event, Turnaround
 from pek_legacy.stand_change import End, StandIndex, decide, distance, dwell_minutes
 from pek_legacy.timing.proxies import ProjectedAnchors as ProjectedAnchors
@@ -47,15 +48,15 @@ class StandChanges:
             if left and right and left != right and left in anchors and right in anchors:
                 self.targets.update((a, d))
 
-    def observe(self, flight: TimeFlight, fixes: list[RawFix]) -> None:
+    def observe(self, flight: TimeFlight, fixes: list[TimedFix]) -> None:
         e = flight.event
         if e.pk not in self.targets or not self.index or not e.time or not e.stand:
             return
         # Original raw tracks precede project clipping. Database speed is in knots.
         pts = [
-            (p.timestamp.timestamp(), p.longitude, p.latitude, p.altitude, p.speed * 1.852)
+            (p.timestamp.timestamp(), p.longitude, p.latitude, p.altitude_m, p.speed_kt * 1.852)
             for p in fixes
-            if p.altitude is not None and p.speed is not None
+            if p.altitude_m is not None and p.speed_kt is not None
         ]
         original, source = stand_origin(flight)
         end = self.index.observe(

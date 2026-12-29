@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from airport_surface import AirportGraph, graph_id
 from db import ConnectionProvider
-from flight.timing.reader import time_tracks
+from flight.observations import time_tracks
 from flight.turnaround import (
     BlockEvidence,
     Event,
@@ -120,7 +120,7 @@ def screen_snapshot(
     track_keys = eligible.copy()
     if stop_config:
         track_keys.update(pk for pk in shared if events[pk].stop is not None)
-    for pk, fixes in time_tracks(session, airport, track_keys):
+    for pk, fixes in time_tracks(session, airport, track_keys, active_only=False):
         event = events[pk]
         projected = None
         if stop_config and event.stop is not None:

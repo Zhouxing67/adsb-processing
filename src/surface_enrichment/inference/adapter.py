@@ -9,7 +9,7 @@ from typing import Any, cast
 
 from airport_surface.routing_types import DirectedEdge
 from flight.inference_store import Evidence
-from flight.timing.models import RawFix
+from flight.models import TimedFix
 from path_map.inference.geometry import XY, Fit, Grade, Method, RouteInferenceResult
 from path_map.quality.kinematic import TimedPoint
 from pek_legacy.inference import rules
@@ -65,11 +65,11 @@ LEVELS = {"较高": "high", "中": "medium", "低": "low"}
 TOW = {"same_stand": "未见换位", "suspected_tow": "疑似拖拽", "mismatch_unconfirmed": "异位待核"}
 
 
-def _raw(fixes: list[RawFix]):
+def _raw(fixes: list[TimedFix]):
     return [
-        (int(p.timestamp.timestamp()), p.longitude, p.latitude, p.altitude, p.speed * 1.852)
+        (int(p.timestamp.timestamp()), p.longitude, p.latitude, p.altitude_m, p.speed_kt * 1.852)
         for p in fixes
-        if p.altitude is not None and p.speed is not None
+        if p.altitude_m is not None and p.speed_kt is not None
     ]
 
 
@@ -169,7 +169,7 @@ class FlightBank:
         self.bank = Bank()
         self.counts: Counter[str] = Counter()
 
-    def collect(self, row: Evidence, fixes: list[RawFix]):
+    def collect(self, row: Evidence, fixes: list[TimedFix]):
         d = _case(row, self.aprons)
         route = self.routes[row.route or ""]
         if not d.t or d.r not in RUNWAYS or d.start is None or d.end is None:
@@ -204,7 +204,7 @@ class FlightBank:
     def predict(
         self,
         row: Evidence,
-        fixes: list[RawFix],
+        fixes: list[TimedFix],
         metrics: dict[str, Any],
         *,
         peer: Evidence | None = None,

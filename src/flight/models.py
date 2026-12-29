@@ -54,6 +54,18 @@ class MatchTrack:
         return len(self.points)
 
 
+@dataclass(frozen=True, slots=True)
+class TimedFix:
+    """One real-time-ordered ADS-B fix with explicit physical units."""
+
+    timestamp: datetime
+    longitude: float
+    latitude: float
+    speed_kt: float | None
+    altitude_m: float | None
+    deleted: bool
+
+
 @dataclass(slots=True)
 class FlightObservation:
     """A trajectory point with its original observation attributes."""
@@ -86,7 +98,7 @@ class FlightObservation:
 
 @dataclass(slots=True)
 class Flight:
-    """One validated trajectory with UTC observations in stable time order."""
+    """One validated trajectory with UTC observations (order depends on loader)."""
 
     flight_id: str
     observations: tuple[FlightObservation, ...]

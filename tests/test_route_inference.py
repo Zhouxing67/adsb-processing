@@ -10,9 +10,9 @@ from sqlalchemy import text
 
 from airport_surface.runway.direction import RunwayAxis
 from flight.inference_store import Target
+from flight.models import TimedFix
 from flight.reference_quality import MatchInput
 from flight.surface_reader import read_surface
-from flight.timing.models import RawFix
 from path_map.inference.geometry import Candidate, RouteInferenceResult, compare
 from path_map.quality.kinematic import TimedPoint
 from surface_enrichment.inference import batch
@@ -94,7 +94,8 @@ def test_risks_precede_scoring_and_prior():
     )
     target = Target(match, ("match_failed",), "no_candidates", False, False, False, False)
     fixes = [
-        RawFix(T + timedelta(seconds=10 * i), x, y, 20, 0, False) for i, (x, y) in enumerate(coords)
+        TimedFix(T + timedelta(seconds=10 * i), x, y, 20, 0, False)
+        for i, (x, y) in enumerate(coords)
     ]
     library = {("arrival", "S1", "18R"): [Candidate.from_path("s", "r", None, 10, path)]}
     axes = {"18R": RunwayAxis("18R", "36L", (450000, 4430000), (0, -2000))}
@@ -114,7 +115,7 @@ def test_risks_precede_scoring_and_prior():
     )
     assert run(points=list(reversed(fixes))).reason == "excessive_jumps"
     assert (
-        run(points=[replace(p, longitude=coords[-1][0], speed=0) for p in fixes[9:]]).reason
+        run(points=[replace(p, longitude=coords[-1][0], speed_kt=0) for p in fixes[9:]]).reason
         == "local_activity"
     )
     assert (

@@ -6,8 +6,8 @@ from dataclasses import replace
 from typing import Any
 
 from airport_surface import AirportGraph
+from flight.models import TimedFix
 from flight.reference_quality import MatchInput, TimingEvidence
-from flight.timing.models import RawFix
 from path_map.decomposition import DecompositionConfig, DecompositionInput
 from route_library.models import RouteEntry
 from route_library.reference import Parts, split_references
@@ -61,7 +61,7 @@ class Catalog:
             return "shared_or_unchecked"
         return None
 
-    def evaluate(self, m: MatchInput, fixes: list[RawFix], metrics: dict[str, Any]) -> list[str]:
+    def evaluate(self, m: MatchInput, fixes: list[TimedFix], metrics: dict[str, Any]) -> list[str]:
         if reason := self.early_rejection(m):
             return [reason]
         if not m.stand_ref or not m.runway_ref:

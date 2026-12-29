@@ -9,7 +9,8 @@ from sqlalchemy import text
 
 from airport_surface import AirportGraph
 from airport_surface.runway.direction import RunwayAxis
-from flight.timing.reader import RawFix, TimeFlight
+from flight.models import TimedFix
+from flight.timing.models import TimeFlight
 from flight.timing.runway import EventEstimate
 from flight.turnaround import Event
 from flight.turnaround.stops import StopPoint
@@ -29,7 +30,7 @@ DEP = TimeFlight(Event(2, "ABC", "departure", START, "A"), "2024-07", "18", Fals
 
 def test_departure_source_uses_distinct_positions_and_time_order():
     def fix(i, speed, deleted=True):
-        return RawFix(START + timedelta(seconds=i), 116 + i / 1000, 40, speed, 0, deleted)
+        return TimedFix(START + timedelta(seconds=i), 116 + i / 1000, 40, speed, 0, deleted)
 
     assert departure_source([fix(0, 31)]) == "all_above_30"
     assert departure_source([fix(0, 30)] * 6) == "sparse_without_stop"
@@ -42,7 +43,7 @@ def test_departure_source_uses_distinct_positions_and_time_order():
 
 def test_project_both_directions_and_retain_extensions():
     axis = RunwayAxis("36", "18", (1, 5), (0, 3000))
-    raw = RawFix(START, 116, 40, 100, 12, True)
+    raw = TimedFix(START, 116, 40, 100, 12, True)
     a = DirectedAxis.orient(axis, "36").point(raw, (21, -995))
     b = DirectedAxis.orient(axis, "18").point(raw, (21, -995))
     assert (a.along_m, a.lateral_m, b.along_m, b.lateral_m) == (-1000, -20, 4000, 20)
@@ -70,7 +71,7 @@ def test_height_vote_is_a_single_median_excluding_zero_and_conflict():
     axis = DirectedAxis((450000, 4428000), (0, 1), 3000)
     lon, lat = graph.to_wgs84.transform(450000, 4428800)
     points = [
-        RawFix(START + timedelta(seconds=t), lon, lat, 100, h, True)
+        TimedFix(START + timedelta(seconds=t), lon, lat, 100, h, True)
         for t, h in [(0, 0), (1, 12), (2, 14), (3, 90), (3, 80)]
     ]
     assert height_sample(graph, axis, ARR, points) == 13

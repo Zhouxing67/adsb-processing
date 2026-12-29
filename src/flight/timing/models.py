@@ -150,16 +150,6 @@ class ProxyPredictor(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class RawFix:
-    timestamp: datetime
-    longitude: float
-    latitude: float
-    speed: float | None
-    altitude: float | None
-    deleted: bool
-
-
-@dataclass(frozen=True, slots=True)
 class TimingRow:
     flight: TimeFlight
     times: SurfaceTimes

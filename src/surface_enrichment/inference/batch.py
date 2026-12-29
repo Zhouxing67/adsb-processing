@@ -9,8 +9,8 @@ from airport_surface import AirportGraph, graph_id
 from airport_surface.runway.direction import RunwayAxis, build_runway_axes
 from db import ConnectionProvider
 from flight.inference_store import Evidence, Target, replace_results, targets
-from flight.timing.models import RawFix
-from flight.timing.reader import time_tracks
+from flight.models import TimedFix
+from flight.observations import time_tracks
 from path_map.inference.geometry import XY, RouteInferenceResult
 from path_map.quality.kinematic import TimedPoint
 from path_map.quality.window import Window, assess_endpoints
@@ -29,7 +29,7 @@ VERSION = "route-3a2"
 
 def evaluate(
     target: Target,
-    fixes: list[RawFix],
+    fixes: list[TimedFix],
     graph: AirportGraph,
     anchors: dict[str, XY],
     axes: dict[str, RunwayAxis],
@@ -111,7 +111,7 @@ def evaluate(
         return RouteInferenceResult("tow_endpoints")
     if m.tow_status == "mismatch_unconfirmed" and (gap > 350 or ds > 180):
         return RouteInferenceResult("tow_endpoints")
-    peak = max(((p.speed or 0) * 1.852 for p in local), default=0)
+    peak = max(((p.speed_kt or 0) * 1.852 for p in local), default=0)
     if local and (
         (gap > 210 and (track.radius < 250 or peak <= 12)) or (track.radius < 150 and peak <= 20)
     ):
@@ -180,7 +180,7 @@ def build_inferences(
         timer.mark("inputs_and_donors")
         expected = len(pending)
 
-        def row(t: Target | Evidence, fixes: list[RawFix]) -> dict[str, Any]:
+        def row(t: Target | Evidence, fixes: list[TimedFix]) -> dict[str, Any]:
             m = t.match
             metrics = dict[str, Any](
                 version=version,

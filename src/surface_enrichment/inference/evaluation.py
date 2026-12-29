@@ -18,8 +18,8 @@ from airport_surface import AirportGraph, graph_id
 from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
 from flight.inference_store import Evidence, evidence
+from flight.models import TimedFix
 from flight.reference_quality import MatchInput, timing_pool
-from flight.timing.models import RawFix
 from flight.timing.pipeline import Context, Phase
 from flight.timing.reader import time_flights
 from flight.timing.resolution import Priors
@@ -50,7 +50,7 @@ def fold(pk: int, peer: int | None) -> str:
     return "test" if value == 0 else "validation" if value == 1 else "train"
 
 
-def degrade(points: list[RawFix], pk: int, arrival: bool) -> Iterator[tuple[str, list[RawFix]]]:
+def degrade(points: list[TimedFix], pk: int, arrival: bool) -> Iterator[tuple[str, list[TimedFix]]]:
     # Mask whole timestamps, including soft-deleted observations used by July.
     times = sorted({p.timestamp for p in points})
     n = len(times)
@@ -65,7 +65,7 @@ def degrade(points: list[RawFix], pk: int, arrival: bool) -> Iterator[tuple[str,
         yield name, [p for p in points if p.timestamp not in mask]
 
 
-def tracks(session: Session, ids: Iterable[int]) -> Iterator[tuple[int, list[RawFix]]]:
+def tracks(session: Session, ids: Iterable[int]) -> Iterator[tuple[int, list[TimedFix]]]:
     rows = session.execute(
         text("""
         SELECT flight_pk,ts,longitude,latitude,groundspeed,altitude,deleted
@@ -75,7 +75,7 @@ def tracks(session: Session, ids: Iterable[int]) -> Iterator[tuple[int, list[Raw
         dict(ids=sorted(ids)),
     )
     for pk, group in groupby(rows, key=lambda row: row[0]):
-        yield pk, [RawFix(*r[1:]) for r in group]
+        yield pk, [TimedFix(*r[1:]) for r in group]
 
 
 def training(

@@ -5,22 +5,25 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from itertools import groupby
+from itertools import batched, groupby
 from typing import Any, Literal
 
-from sqlalchemy import BigInteger, Select, Text, any_, cast, func, select, update
+from sqlalchemy import BigInteger, Select, Text, any_, cast, func, select, text, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.engine import RowMapping
+from sqlalchemy.orm import Session
 
 from db import ConnectionProvider
 from db.connection import TransactionConnection
 
 from .match_results import FlightMatchResultRepository
-from .models import Flight, FlightObservation, MatchPoint, MatchTrack
+from .models import Flight, FlightObservation, MatchPoint, MatchTrack, TimedFix
 from .surface_builds import mark_surface_stale
 from .tables import FlightRow, adsb_observations_table
 
 FLIGHT_READ_BATCH_SIZE = 1000
+TIME_TRACK_BATCH_SIZE = 4000
+TIME_TRACK_YIELD_PER = 8192
 RK_STEP = 1024
 _OBS = adsb_observations_table.c
 
@@ -143,6 +146,42 @@ def _ordered_coordinates(pks: Sequence[int]) -> Select:
         )
         .order_by(_OBS.flight_pk, _OBS.rk, _OBS.ts, _OBS.observation_id)
     )
+
+
+def time_tracks(
+    session: Session,
+    airport: str,
+    keys: set[int],
+    *,
+    active_only: bool,
+    min_speed_kt: float | None = None,
+) -> Iterator[tuple[int, list[TimedFix]]]:
+    """Stream real-time-ordered fixes for one airport, preserving duplicates and timezone."""
+    if not keys:
+        return
+    # Batch sorted flight_pks so PostgreSQL uses idx_adsb_observations_raw_flight_ts
+    # without sorting the entire observations table.
+    clauses = [
+        "o.flight_pk = ANY(:keys)",
+        "CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END=:airport",
+    ]
+    if min_speed_kt is not None:
+        clauses.append("o.groundspeed >= :min_speed_kt")
+    if active_only:
+        clauses.append("NOT o.deleted")
+    query = text(
+        "SELECT o.flight_pk,o.ts,o.longitude,o.latitude,o.groundspeed,o.altitude,o.deleted "
+        "FROM public.adsb_observations o JOIN public.flights f USING (flight_pk) "
+        f"WHERE {' AND '.join(clauses)} "
+        "ORDER BY o.flight_pk,o.ts,o.observation_id"
+    ).execution_options(yield_per=TIME_TRACK_YIELD_PER)
+    for chunk in batched(sorted(keys), TIME_TRACK_BATCH_SIZE):
+        params: dict[str, Any] = {"keys": list(chunk), "airport": airport}
+        if min_speed_kt is not None:
+            params["min_speed_kt"] = min_speed_kt
+        rows = session.execute(query, params)
+        for pk, group in groupby(rows, key=lambda row: row[0]):
+            yield pk, [TimedFix(*row[1:]) for row in group]
 
 
 class FlightObservationRepository:

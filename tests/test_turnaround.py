@@ -13,9 +13,9 @@ from sqlalchemy import text
 
 from airport_surface import AirportGraph, graph_id
 from flight import MatchPoint, MatchTrack
+from flight.models import TimedFix
 from flight.observations import FlightObservationRepository
 from flight.recovery.rehearsal import rehearse_stand
-from flight.timing.models import RawFix
 from flight.turnaround import Event, Stop, TurnaroundConfig, mask_arrival_stand, screen_turnarounds
 from flight.turnaround.stops import StopCluster, StopConfig
 from flight.turnaround.store import stand_reviews
@@ -358,12 +358,12 @@ def test_streamed_stop_cluster_preserves_active_order_and_ties(movement):
         observation_metadata=[{"groundspeed": 0}] * 3,
     )
     fixes = [
-        RawFix(o.timestamp, o.longitude, o.latitude, o.groundspeed, None, False)
+        TimedFix(o.timestamp, o.longitude, o.latitude, o.groundspeed, None, False)
         for o in flight.observations
     ]
     expected = terminal_cluster(flight, graph, StopConfig())
     assert expected is not None
-    extra = replace(fixes[1], speed=100, deleted=True)
+    extra = replace(fixes[1], speed_kt=100, deleted=True)
     stream = [fixes[0], extra, *fixes[1:]]
     assert (
         cluster_from_fixes(stream, movement, project_fixes(stream, graph), StopConfig()) == expected

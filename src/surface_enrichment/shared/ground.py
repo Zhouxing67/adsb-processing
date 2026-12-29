@@ -6,10 +6,11 @@ from itertools import groupby
 import numpy as np
 
 from airport_surface import AirportGraph
-from flight.timing.models import GroundPoint, RawFix
+from flight.models import TimedFix
+from flight.timing.models import GroundPoint
 
 
-def project_fixes(fixes: Sequence[RawFix], graph: AirportGraph) -> list[tuple[float, float]]:
+def project_fixes(fixes: Sequence[TimedFix], graph: AirportGraph) -> list[tuple[float, float]]:
     """Project a flight's raw fixes in one vectorized pyproj call."""
     n = len(fixes)
     if not n:
@@ -21,27 +22,27 @@ def project_fixes(fixes: Sequence[RawFix], graph: AirportGraph) -> list[tuple[fl
 
 
 def ground_points(
-    fixes: list[RawFix],
+    fixes: list[TimedFix],
     graph: AirportGraph,
     *,
     projected: Sequence[tuple[float, float]] | None = None,
 ) -> list[GroundPoint]:
     # boundary.py:5-9 filters ground fixes before rejecting conflicting timestamps.
-    selected: list[tuple[RawFix, tuple[float, float] | None]] = []
+    selected: list[tuple[TimedFix, tuple[float, float] | None]] = []
     indexed = (
         zip(fixes, projected)
         if projected is not None
         else ((p, None) for p in fixes)
     )
     for _, group in groupby(indexed, key=lambda item: item[0].timestamp):
-        valid: dict[RawFix, tuple[float, float] | None] = {}
+        valid: dict[TimedFix, tuple[float, float] | None] = {}
         for p, xy in group:
             if (
                 not p.deleted
-                and p.speed is not None
-                and 0 <= p.speed * 1.852 <= 120
-                and p.altitude is not None
-                and -30 <= p.altitude <= 65
+                and p.speed_kt is not None
+                and 0 <= p.speed_kt * 1.852 <= 120
+                and p.altitude_m is not None
+                and -30 <= p.altitude_m <= 65
             ):
                 valid[p] = xy
         if len(valid) != 1:
@@ -53,11 +54,11 @@ def ground_points(
     if projected is None:
         coords = project_fixes([p for p, _ in selected], graph)
         return [
-            GroundPoint(p.timestamp, xy, (p.speed or 0.0) * 1.852)
+            GroundPoint(p.timestamp, xy, (p.speed_kt or 0.0) * 1.852)
             for (p, _), xy in zip(selected, coords)
         ]
     return [
-        GroundPoint(p.timestamp, xy, (p.speed or 0.0) * 1.852)
+        GroundPoint(p.timestamp, xy, (p.speed_kt or 0.0) * 1.852)
         for p, xy in selected
         if xy is not None
     ]
