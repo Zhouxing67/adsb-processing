@@ -8,7 +8,8 @@ from datetime import datetime
 from itertools import pairwise
 
 from airport_surface import AirportGraph
-from airport_surface.runway.direction import build_runway_axes
+from airport_surface.geometry import stand_anchors
+from airport_surface.runway.direction import DirectedAxis, build_runway_axes
 from db import ConnectionProvider
 from flight.models import TimedFix
 from flight.observations import time_tracks
@@ -22,7 +23,7 @@ from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
 from flight.turnaround.reader import shared_tracks
 from flight.turnaround.stops import StopPoint, find_stop_clusters
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
-from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
+from surface_enrichment.shared.geometry import runway_time_point
 from surface_enrichment.turnaround.evidence import cluster_support
 
 
@@ -153,7 +154,7 @@ def audit_times(
                 if not raw.deleted:
                     active.append(StopPoint(raw.timestamp, *xy, raw.speed_kt))
                 if axis:
-                    track.append(axis.point(raw, xy))
+                    track.append(runway_time_point(axis, raw, xy))
             block = block_event(f, active, anchors)
             if movement == "departure":
                 source = departure_source(fixes)

@@ -15,7 +15,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from airport_surface import AirportGraph, graph_id
-from airport_surface.runway.direction import build_runway_axes
+from airport_surface.geometry import stand_anchors
+from airport_surface.runway.direction import DirectedAxis, build_runway_axes
 from db import ConnectionProvider
 from flight.inference_store import Evidence, evidence
 from flight.models import TimedFix
@@ -36,7 +37,6 @@ from surface_enrichment.inference.pek import VERSION, donor_order
 from surface_enrichment.reference.adapter import HoldoutWindows, apron, decompose
 from surface_enrichment.shared.aprons import ZBAA_MAPPING
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
-from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
 from surface_enrichment.timing.batch import PEK_WIDTHS, extract
 from surface_enrichment.timing.prediction import ProjectedAnchors, ShortTimes, classify
 

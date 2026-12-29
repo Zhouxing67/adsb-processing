@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from airport_surface import AirportGraph
+from airport_surface.geometry import stand_anchors
 from flight.inference_store import Evidence, evidence, unprocessed
 from flight.observations import time_tracks
 from flight.reference_quality import timing_pool
@@ -14,7 +15,6 @@ from route_library.inference import physical_routes
 from route_library.models import deserialize_edges
 from surface_enrichment.reference.adapter import prepare_windows
 from surface_enrichment.shared.aprons import ZBAA_MAPPING, load_aprons
-from surface_enrichment.shared.geometry import stand_anchors
 from surface_enrichment.shared.performance import StageTimer
 
 from .adapter import FlightBank, route_spec

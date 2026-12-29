@@ -4,9 +4,9 @@ from collections.abc import Iterator
 from dataclasses import asdict
 
 from airport_surface import AirportGraph, graph_id
+from airport_surface.geometry import stand_anchors
 from db import ConnectionProvider
 from flight.turnaround.store import Enrichment, replace_screening
-from surface_enrichment.shared.geometry import stand_anchors
 from surface_enrichment.shared.performance import StageTimer
 
 from .evidence import cluster_support

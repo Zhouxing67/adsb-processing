@@ -9,12 +9,12 @@ import pytest
 from flight_builders import DEFAULT_START_UTC, make_flight
 from sqlalchemy import Engine, event, text
 
+from airport_surface.runway.direction import DirectedAxis
 from flight import observations as observations_module
 from flight.models import TimedFix
 from flight.observations import time_tracks
 from flight.timing.models import GroundPoint, TimeFlight
 from flight.turnaround import Event
-from surface_enrichment.shared.geometry import DirectedAxis
 from surface_enrichment.shared.ground import ground_points
 from surface_enrichment.timing.batch import extract
 from surface_enrichment.timing.prediction import ShortTimes

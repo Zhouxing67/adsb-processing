@@ -3,22 +3,19 @@
 from collections.abc import Sequence
 from itertools import groupby
 
-import numpy as np
-
 from airport_surface import AirportGraph
+from airport_surface.geometry import project_lonlat
 from flight.models import TimedFix
 from flight.timing.models import GroundPoint
 
 
 def project_fixes(fixes: Sequence[TimedFix], graph: AirportGraph) -> list[tuple[float, float]]:
     """Project a flight's raw fixes in one vectorized pyproj call."""
-    n = len(fixes)
-    if not n:
-        return []
-    lons = np.fromiter((p.longitude for p in fixes), dtype=np.float64, count=n)
-    lats = np.fromiter((p.latitude for p in fixes), dtype=np.float64, count=n)
-    xs, ys = graph.project.transform(lons, lats)
-    return list(zip(xs.tolist(), ys.tolist()))
+    return project_lonlat(
+        graph,
+        (p.longitude for p in fixes),
+        (p.latitude for p in fixes),
+    )
 
 
 def ground_points(

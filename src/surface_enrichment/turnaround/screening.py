@@ -7,6 +7,7 @@ from math import isfinite
 from sqlalchemy.orm import Session
 
 from airport_surface import AirportGraph, graph_id
+from airport_surface.geometry import stand_anchors
 from db import ConnectionProvider
 from flight.observations import time_tracks
 from flight.turnaround import (
@@ -20,7 +21,6 @@ from flight.turnaround import (
 from flight.turnaround.reader import EventRow, read_events, shared_tracks
 from flight.turnaround.shared import TrackRole, classify_tracks
 from flight.turnaround.stops import StopConfig
-from surface_enrichment.shared.geometry import stand_anchors
 from surface_enrichment.shared.ground import ground_points, project_fixes
 from surface_enrichment.shared.performance import StageTimer
 

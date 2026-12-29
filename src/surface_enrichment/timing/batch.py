@@ -5,7 +5,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import replace
 
 from airport_surface import AirportGraph, graph_id
-from airport_surface.runway.direction import build_runway_axes
+from airport_surface.geometry import stand_anchors
+from airport_surface.runway.direction import DirectedAxis, build_runway_axes
 from db import ConnectionProvider
 from db.connection import TransactionConnection
 from flight.models import TimedFix
@@ -25,7 +26,7 @@ from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
 from flight.turnaround.reader import shared_tracks
 from flight.turnaround.stops import StopConfig
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
-from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
+from surface_enrichment.shared.geometry import runway_time_point
 from surface_enrichment.shared.ground import ground_points, project_fixes
 from surface_enrichment.shared.performance import StageTimer
 from surface_enrichment.turnaround.adapter import StandChanges
@@ -75,7 +76,7 @@ def extract(
         if p.deleted and not (include_fast and p.speed_kt is not None and p.speed_kt > 30):
             continue
         if axis:
-            track.append(axis.point(p, xy))
+            track.append(runway_time_point(axis, p, xy))
             deleted |= p.deleted
         if e.time and p.altitude_m is not None:
             projected.append(((p.timestamp - e.time).total_seconds(), *xy, p.altitude_m))

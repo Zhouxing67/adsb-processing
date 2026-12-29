@@ -12,6 +12,7 @@ from shapely.geometry import LineString
 from sqlalchemy import text
 
 from airport_surface import AirportGraph, graph_id
+from airport_surface.geometry import stand_anchors
 from flight import MatchPoint, MatchTrack
 from flight.models import TimedFix
 from flight.observations import FlightObservationRepository
@@ -31,7 +32,6 @@ from surface_enrichment.turnaround.preview import (
     Preview,
     preview_turnarounds,
     replay_supported_arrivals,
-    stand_anchors,
 )
 
 START = datetime(2024, 7, 31, 15, 30, tzinfo=UTC)

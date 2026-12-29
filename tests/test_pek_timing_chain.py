@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 from flight_builders import make_flight
 
+from airport_surface.runway.direction import DirectedAxis
 from flight.models import TimedFix
 from flight.timing.models import TimeFlight
 from flight.timing.pipeline import Context, Phase
@@ -13,7 +14,6 @@ from flight.timing.reader import time_flights
 from flight.timing.rules import resolve_phase
 from flight.timing.store import values
 from flight.turnaround import Event
-from surface_enrichment.shared.geometry import DirectedAxis
 from surface_enrichment.timing.batch import extract
 from surface_enrichment.timing.prediction import ShortTimes, Training, classify
 

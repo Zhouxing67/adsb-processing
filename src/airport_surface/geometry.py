@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from math import acos, degrees, hypot
+from collections.abc import Iterable
+from math import acos, degrees, hypot, isfinite
 from typing import TYPE_CHECKING
 
+import numpy as np
 from shapely.geometry import LineString, Point
 
 if TYPE_CHECKING:
@@ -13,6 +15,7 @@ if TYPE_CHECKING:
 DEFAULT_TANGENT_SAMPLE_M = 2.0
 
 type Tangent = tuple[float, float]
+type XY = tuple[float, float]
 
 
 def edge_end_tangents(
@@ -77,3 +80,34 @@ def turn_angle_between_geometries(
     _, incoming = edge_end_tangents(line_a, sample_m)
     outgoing, _ = edge_end_tangents(line_b, sample_m)
     return turn_angle_between_tangents(incoming, outgoing)
+
+
+def stand_anchors(graph: AirportGraph, *, geographic: bool = False) -> dict[str, XY]:
+    """Use only stands with a single unambiguous dead end in the graph."""
+    anchors: dict[str, XY] = {}
+    for ref, edges in graph.stand_to_edges.items():
+        ends = {n for edge in edges for n in edge[:2] if graph.graph.degree(n) == 1}
+        if len(ends) != 1:
+            continue
+        pos = graph.graph.nodes[ends.pop()].get("pos")
+        if pos is not None:
+            xy = (pos[0], pos[1]) if geographic else graph.project.transform(*pos[:2])
+            if all(map(isfinite, xy)):
+                anchors[ref] = xy
+    return anchors
+
+
+def project_lonlat(
+    graph: AirportGraph,
+    longitudes: Iterable[float],
+    latitudes: Iterable[float],
+) -> list[XY]:
+    """Project equal-length WGS84 longitude/latitude sequences into metric coordinates once."""
+    lons = np.fromiter(longitudes, dtype=np.float64)
+    lats = np.fromiter(latitudes, dtype=np.float64)
+    if lons.size != lats.size:
+        raise ValueError("longitudes and latitudes must have equal length")
+    if lons.size == 0:
+        return []
+    xs, ys = graph.project.transform(lons, lats)
+    return list(zip(xs.tolist(), ys.tolist()))

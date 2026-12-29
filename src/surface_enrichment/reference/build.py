@@ -6,6 +6,7 @@ from dataclasses import asdict
 from typing import Any
 
 from airport_surface import AirportGraph, graph_id
+from airport_surface.geometry import stand_anchors
 from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
 from db.connection import TransactionConnection
@@ -19,7 +20,6 @@ from path_map.quality.window import Window, WindowConfig, assess_window
 from route_library.reference import save_parts, split_references, start_build
 from route_library.repository import RouteLibraryRepository
 from surface_enrichment.shared.aprons import ZBAA_MAPPING, load_aprons
-from surface_enrichment.shared.geometry import stand_anchors
 from surface_enrichment.shared.ground import project_fixes
 from surface_enrichment.shared.performance import StageTimer
 

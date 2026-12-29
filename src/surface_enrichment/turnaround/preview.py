@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from airport_surface import AirportGraph, graph_id
+from airport_surface.geometry import stand_anchors
 from db import ConnectionProvider
 from db.connection import TransactionConnection
 from flight.observations import FlightObservationRepository
@@ -13,7 +14,6 @@ from flight.turnaround.stops import StopConfig
 from path_map import MatchConfig, Matcher, match_batch
 from path_map.quality.recovery import assess_recovery
 from surface_enrichment.recovery.assessment import record_quality, review_tier
-from surface_enrichment.shared.geometry import stand_anchors as stand_anchors
 
 from .adapter import stand_rule
 from .evidence import cluster_support, terminal_cluster

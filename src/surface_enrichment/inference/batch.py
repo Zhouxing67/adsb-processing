@@ -6,6 +6,7 @@ from dataclasses import asdict
 from typing import Any
 
 from airport_surface import AirportGraph, graph_id
+from airport_surface.geometry import stand_anchors
 from airport_surface.runway.direction import RunwayAxis, build_runway_axes
 from db import ConnectionProvider
 from flight.inference_store import Evidence, Target, replace_results, targets
@@ -15,7 +16,6 @@ from path_map.inference.geometry import XY, RouteInferenceResult
 from path_map.quality.kinematic import TimedPoint
 from path_map.quality.window import Window, assess_endpoints
 from route_library.inference import Library, load_candidates
-from surface_enrichment.shared.geometry import stand_anchors
 from surface_enrichment.shared.ground import project_fixes
 from surface_enrichment.shared.performance import StageTimer
 

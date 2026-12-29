@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from airport_surface import AirportGraph
+from airport_surface.geometry import stand_anchors
 from flight.models import TimedFix
 from flight.timing.models import TimeFlight
 from flight.turnaround import Event, Turnaround
@@ -13,7 +14,6 @@ from pek_legacy.stand_change import End, StandIndex, decide, distance, dwell_min
 from pek_legacy.timing.proxies import ProjectedAnchors as ProjectedAnchors
 from pek_legacy.timing.proxies import block_evidence as block_evidence
 from pek_legacy.turnaround import stand_rule as stand_rule
-from surface_enrichment.shared.geometry import stand_anchors
 
 
 def stand_origin(flight: TimeFlight) -> tuple[bool, str]:

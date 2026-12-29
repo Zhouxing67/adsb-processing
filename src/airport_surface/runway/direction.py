@@ -9,7 +9,12 @@ from typing import TYPE_CHECKING
 
 from shapely.geometry import LineString
 
-from airport_surface.geometry import Tangent, edge_end_tangents, turn_angle_between_tangents
+from airport_surface.geometry import (
+    XY,
+    Tangent,
+    edge_end_tangents,
+    turn_angle_between_tangents,
+)
 from airport_surface.identifiers import EdgeId, NodeId
 
 if TYPE_CHECKING:
@@ -37,6 +42,32 @@ class RunwayAxis:
         x, y = point
         dx, dy = self.vector
         return ((x - self.start[0]) * dx + (y - self.start[1]) * dy) / (dx * dx + dy * dy)
+
+
+@dataclass(frozen=True, slots=True)
+class DirectedAxis:
+    """Oriented runway axis in projected meters with signed along/lateral offsets."""
+
+    start: XY
+    unit: XY
+    length: float
+
+    @classmethod
+    def orient(cls, axis: RunwayAxis, ref: str) -> DirectedAxis:
+        x, y = axis.start
+        dx, dy = axis.vector
+        length = hypot(dx, dy)
+        if ref not in (axis.forward, axis.reverse) or length <= 0:
+            raise ValueError("invalid runway direction or length")
+        if ref == axis.reverse:
+            x, y = x + dx, y + dy
+            dx, dy = -dx, -dy
+        return cls((x, y), (dx / length, dy / length), length)
+
+    def offsets(self, xy: XY) -> tuple[float, float]:
+        dx, dy = xy[0] - self.start[0], xy[1] - self.start[1]
+        u, v = self.unit
+        return dx * u + dy * v, dy * u - dx * v
 
 
 def _axis(graph: AirportGraph, refs: frozenset[str], nodes: set[NodeId]) -> RunwayAxis | None:

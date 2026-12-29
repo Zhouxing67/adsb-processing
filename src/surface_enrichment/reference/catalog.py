@@ -6,12 +6,12 @@ from dataclasses import replace
 from typing import Any
 
 from airport_surface import AirportGraph
+from airport_surface.geometry import stand_anchors
 from flight.models import TimedFix
 from flight.reference_quality import MatchInput, TimingEvidence
 from path_map.decomposition import DecompositionConfig, DecompositionInput
 from route_library.models import RouteEntry
 from route_library.reference import Parts, split_references
-from surface_enrichment.shared.geometry import stand_anchors
 
 from . import adapter
 

@@ -8,14 +8,14 @@ from shapely.geometry import LineString
 from sqlalchemy import text
 
 from airport_surface import AirportGraph
-from airport_surface.runway.direction import RunwayAxis
+from airport_surface.runway.direction import DirectedAxis, RunwayAxis
 from flight.models import TimedFix
 from flight.timing.models import TimeFlight
 from flight.timing.runway import EventEstimate
 from flight.turnaround import Event
 from flight.turnaround.stops import StopPoint
+from surface_enrichment.shared.geometry import runway_time_point
 from surface_enrichment.timing.audit import (
-    DirectedAxis,
     HeightBaseline,
     audit_times,
     block_event,
@@ -44,8 +44,8 @@ def test_departure_source_uses_distinct_positions_and_time_order():
 def test_project_both_directions_and_retain_extensions():
     axis = RunwayAxis("36", "18", (1, 5), (0, 3000))
     raw = TimedFix(START, 116, 40, 100, 12, True)
-    a = DirectedAxis.orient(axis, "36").point(raw, (21, -995))
-    b = DirectedAxis.orient(axis, "18").point(raw, (21, -995))
+    a = runway_time_point(DirectedAxis.orient(axis, "36"), raw, (21, -995))
+    b = runway_time_point(DirectedAxis.orient(axis, "18"), raw, (21, -995))
     assert (a.along_m, a.lateral_m, b.along_m, b.lateral_m) == (-1000, -20, 4000, 20)
     assert a.speed_kt == 100 and a.altitude_m == 12
     with pytest.raises(ValueError):
