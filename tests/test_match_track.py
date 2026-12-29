@@ -257,17 +257,40 @@ def test_matcher_and_parallel_workers_match_identically_on_match_track() -> None
     assert round_tripped == arr_track
 
     inputs = [("a", arr_track), ("d", dep_track), ("blocked", blocked_track)]
+    expected_tracks = dict(inputs)
     with ParallelBatchMatcher(g, CONFIG, workers=1, chunk_size=1) as serial_pool:
-        serial = {
-            o.key: (o.path.edge_ids if o.path else o.failure_type, o.diagnostics)
-            for o in serial_pool.match_iter(inputs)
-        }
+        serial_list = list(serial_pool.match_iter(inputs))
     with ParallelBatchMatcher(g, CONFIG, workers=2, chunk_size=1) as worker_pool:
-        parallel = {
-            o.key: (o.path.edge_ids if o.path else o.failure_type, o.diagnostics)
-            for o in worker_pool.match_iter(inputs)
-        }
-    assert parallel == serial
-    assert edge("2-5") in serial["a"][0]
-    assert edge("9-3") in serial["d"][0]
-    assert serial["blocked"][0] == "no_candidates"
+        parallel_list = list(worker_pool.match_iter(inputs))
+
+    assert len(serial_list) == len(inputs)
+    assert len(parallel_list) == len(inputs)
+    assert [o.key for o in serial_list] == ["a", "d", "blocked"]
+    assert {o.key for o in parallel_list} == {"a", "d", "blocked"}
+
+    serial = {o.key: o for o in serial_list}
+    parallel = {o.key: o for o in parallel_list}
+    for key, track in expected_tracks.items():
+        s_out, p_out = serial[key], parallel[key]
+        assert p_out.status == s_out.status
+        assert (p_out.path.edge_ids if p_out.path else None) == (
+            s_out.path.edge_ids if s_out.path else None
+        )
+        assert p_out.failure_type == s_out.failure_type
+        assert p_out.diagnostics == s_out.diagnostics
+        assert s_out.observation_count == track.point_count
+        assert p_out.observation_count == track.point_count
+        assert (s_out.stand_ref, s_out.runway_ref) == ("P", "09")
+        assert (p_out.stand_ref, p_out.runway_ref) == ("P", "09")
+        if s_out.status == "success":
+            assert s_out.coverage_ratio is not None and p_out.coverage_ratio is not None
+            assert s_out.max_gap_m is not None and p_out.max_gap_m is not None
+            assert p_out.coverage_ratio == pytest.approx(s_out.coverage_ratio, rel=0, abs=1e-9)
+            assert p_out.max_gap_m == pytest.approx(s_out.max_gap_m, rel=0, abs=1e-6)
+        else:
+            assert s_out.coverage_ratio is None and p_out.coverage_ratio is None
+            assert s_out.max_gap_m is None and p_out.max_gap_m is None
+
+    assert serial["a"].path is not None and edge("2-5") in serial["a"].path.edge_ids
+    assert serial["d"].path is not None and edge("9-3") in serial["d"].path.edge_ids
+    assert serial["blocked"].failure_type == "no_candidates"

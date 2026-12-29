@@ -101,11 +101,12 @@ def test_time_tracks_scope_speed_thresholds_and_batching(
     flights = [
         make_flight(
             "arr_pek",
-            [(116.0, 40.0), (116.1, 40.0), (116.2, 40.0), (116.3, 40.0)],
+            [(116.0, 40.0), (116.05, 40.0), (116.1, 40.0), (116.2, 40.0), (116.3, 40.0)],
             movement="arrival",
             dst_name="PEK",
             observation_metadata=[
                 {"groundspeed": None},
+                {"groundspeed": 0.0},
                 {"groundspeed": 59.9},
                 {"groundspeed": 60.0},
                 {"groundspeed": 60.1},
@@ -165,26 +166,49 @@ def test_time_tracks_scope_speed_thresholds_and_batching(
             assert list(time_tracks(session, "PEK", set(), active_only=False)) == []
             assert statements == []
 
-            # Calibration >= 60 kt includes 60.0 and 60.1, excludes 59.9 and None.
-            cal = dict(
-                time_tracks(
-                    session, "PEK", set(pks.values()), active_only=False, min_speed_kt=60
-                )
-            )
-            assert set(cal) == {pks["arr_pek"], pks["dep_pek"], pks["all_deleted"]}
-            assert [p.speed_kt for p in cal[pks["arr_pek"]]] == [60.0, 60.1]
+            all_keys = set(pks.values())
 
-            # active_only=True excludes all_deleted and other_airport and no_points.
-            active = dict(time_tracks(session, "PEK", set(pks.values()), active_only=True))
-            assert set(active) == {pks["arr_pek"], pks["dep_pek"]}
-            assert [p.speed_kt for p in active[pks["arr_pek"]]] == [None, 59.9, 60.0, 60.1]
+            # active_only=True, min_speed_kt=None: keeps NULL and 0.0, excludes deleted/other/empty.
+            active_all = dict(time_tracks(session, "PEK", all_keys, active_only=True))
+            assert set(active_all) == {pks["arr_pek"], pks["dep_pek"]}
+            assert [p.speed_kt for p in active_all[pks["arr_pek"]]] == [
+                None,
+                0.0,
+                59.9,
+                60.0,
+                60.1,
+            ]
+            assert [p.speed_kt for p in active_all[pks["dep_pek"]]] == [60.0]
+
+            # active_only=True, min_speed_kt=0: excludes NULL speed, keeps 0.0 and above.
+            active_nonneg = dict(
+                time_tracks(session, "PEK", all_keys, active_only=True, min_speed_kt=0)
+            )
+            assert set(active_nonneg) == {pks["arr_pek"], pks["dep_pek"]}
+            assert [p.speed_kt for p in active_nonneg[pks["arr_pek"]]] == [0.0, 59.9, 60.0, 60.1]
+            assert [p.speed_kt for p in active_nonneg[pks["dep_pek"]]] == [60.0]
+
+            # active_only=True, min_speed_kt=60: >= 60 kt active only, excludes all_deleted.
+            active_fast = dict(
+                time_tracks(session, "PEK", all_keys, active_only=True, min_speed_kt=60)
+            )
+            assert set(active_fast) == {pks["arr_pek"], pks["dep_pek"]}
+            assert [p.speed_kt for p in active_fast[pks["arr_pek"]]] == [60.0, 60.1]
+            assert [p.speed_kt for p in active_fast[pks["dep_pek"]]] == [60.0]
+
+            # active_only=False, min_speed_kt=60: includes soft-deleted 80 kt, excludes < 60 & NULL.
+            all_fast = dict(
+                time_tracks(session, "PEK", all_keys, active_only=False, min_speed_kt=60)
+            )
+            assert set(all_fast) == {pks["arr_pek"], pks["dep_pek"], pks["all_deleted"]}
+            assert [p.speed_kt for p in all_fast[pks["arr_pek"]]] == [60.0, 60.1]
+            assert [p.speed_kt for p in all_fast[pks["dep_pek"]]] == [60.0]
+            assert [p.speed_kt for p in all_fast[pks["all_deleted"]]] == [80.0]
 
             # Cross-batch streaming: 5 keys with batch size 2 -> 3 SQL queries, sorted by pk.
             monkeypatch.setattr(observations_module, "TIME_TRACK_BATCH_SIZE", 2)
             statements.clear()
-            streamed = list(
-                time_tracks(session, "PEK", set(pks.values()), active_only=False)
-            )
+            streamed = list(time_tracks(session, "PEK", all_keys, active_only=False))
             assert [pk for pk, _ in streamed] == sorted(
                 [pks["arr_pek"], pks["dep_pek"], pks["all_deleted"]]
             )

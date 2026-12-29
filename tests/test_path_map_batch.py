@@ -403,17 +403,27 @@ def test_prefetch_iter_streams_and_propagates_errors():
 def test_parallel_batch_matcher_recovers_from_broken_process_pool(monkeypatch):
     from concurrent.futures import Future
     from concurrent.futures.process import BrokenProcessPool
-    from pathlib import Path as FilePath
 
-    from airport_surface import load_graph
+    from flight_builders import make_flight
+
     from path_map.batch import ParallelBatchMatcher
+    from tests.test_path_map import straight_od_graph
 
-    graph_path = FilePath("data/graphs/zbaa_final.json")
-    if not graph_path.exists():
-        pytest.skip("zbaa_final.json not present")
+    airport_graph, to_wgs84 = straight_od_graph()
+    config = MatchConfig(candidate_radius=20.0, max_candidates=4, gps_sigma=5.0)
+    pts = [to_wgs84.transform(450_000.0 + x, 4_428_000.0) for x in (2.0, 12.0, 22.0)]
+    good = make_flight(
+        "good", pts, movement="departure", step_seconds=60, stand="009", runway="01"
+    )
+    bad = make_flight("bad", [(116.0, 40.0)], movement="departure")
+    flights = [("k0", good), ("k1", bad)]
 
-    airport_graph = load_graph(graph_path)
-    flights = [(f"k{i}", flight) for i, flight in enumerate(flights_with_two_flights())]
+    serial_list = list(
+        match_batch(Matcher(airport_graph, config), flights, capture_system_errors=True)
+    )
+    serial = {o.key: o for o in serial_list}
+    assert serial["k0"].status == "success"
+    assert serial["k1"].status == "failed" and serial["k1"].failure_type == "no_candidates"
 
     class BrokenSubmitPool:
         def __init__(self) -> None:
@@ -439,14 +449,35 @@ def test_parallel_batch_matcher_recovers_from_broken_process_pool(monkeypatch):
 
     monkeypatch.setattr(ParallelBatchMatcher, "_ensure_pool", fake_ensure_pool)
 
-    with ParallelBatchMatcher(airport_graph, workers=2, chunk_size=1) as runner:
+    with ParallelBatchMatcher(airport_graph, config, workers=2, chunk_size=1) as runner:
         outcomes = list(runner.match_iter(flights, capture_system_errors=True))
 
     # Exhausts pool recoveries and falls back to serial matching without losing any flight.
     assert len(created_pools) == 4  # initial + 3 recoveries
     assert all(pool.shutdown_calls == 1 for pool in created_pools)
-    assert {outcome.key for outcome in outcomes} == {"k0", "k1"}
     assert len(outcomes) == 2
+    assert {outcome.key for outcome in outcomes} == {"k0", "k1"}
+
+    recovered = {o.key: o for o in outcomes}
+    for key, s_out in serial.items():
+        r_out = recovered[key]
+        assert r_out.status == s_out.status
+        assert (r_out.path.edge_ids if r_out.path else None) == (
+            s_out.path.edge_ids if s_out.path else None
+        )
+        assert r_out.failure_type == s_out.failure_type
+        assert r_out.failure_type != "system"
+        assert r_out.diagnostics == s_out.diagnostics
+        assert r_out.observation_count == s_out.observation_count
+        assert (r_out.stand_ref, r_out.runway_ref) == (s_out.stand_ref, s_out.runway_ref)
+        if s_out.status == "success":
+            assert s_out.coverage_ratio is not None and r_out.coverage_ratio is not None
+            assert s_out.max_gap_m is not None and r_out.max_gap_m is not None
+            assert r_out.coverage_ratio == pytest.approx(s_out.coverage_ratio, rel=0, abs=1e-9)
+            assert r_out.max_gap_m == pytest.approx(s_out.max_gap_m, rel=0, abs=1e-6)
+        else:
+            assert s_out.coverage_ratio is None and r_out.coverage_ratio is None
+            assert s_out.max_gap_m is None and r_out.max_gap_m is None
 
 
 def test_async_match_result_writer_batches_and_propagates_errors():
@@ -551,7 +582,11 @@ def test_pipeline_progress_is_independent_of_transaction_size(monkeypatch, inter
     sizes = []
     progress = []
 
-    monkeypatch.setattr(MatchResultWriter, "write_batch", lambda _self, items: sizes.append(len(items)) or len(items))
+    monkeypatch.setattr(
+        MatchResultWriter,
+        "write_batch",
+        lambda _self, items: sizes.append(len(items)) or len(items),
+    )
 
     def outcomes(_matcher, inputs, **_kwargs):
         for key, _flight in inputs:
