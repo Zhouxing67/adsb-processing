@@ -3,6 +3,7 @@
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from flight.header import RUNWAY_SQL, STAND_SQL
 from flight.turnaround.pairing import Event
 
 from .models import TimeFlight as TimeFlight
@@ -10,17 +11,19 @@ from .models import TimeFlight as TimeFlight
 
 def time_flights(session: Session, airport: str) -> dict[int, TimeFlight]:
     rows = session.execute(
-        text("""
-        SELECT flight_pk,coalesce(a_num,''),movement,
-               CASE WHEN movement='arrival' THEN actual_arr ELSE actual_dep END,
-               CASE WHEN NOT (conflict_fields ? 'stand') THEN nullif(upper(trim(stand)),'') END,
-               coalesce(source_month,'unknown'),nullif(upper(trim(runway)),''),
-               conflict_fields ? 'runway',updated_at,coalesce(number,''),coalesce(r_type,''),
-               coalesce(CASE WHEN movement='arrival' THEN org_name ELSE dst_name END,''),
-               CASE WHEN movement='arrival' THEN sche_arr ELSE sche_dep END, od_review->'stand',
-               conflict_fields ? 'stand'
-        FROM public.flights
-        WHERE CASE WHEN movement='arrival' THEN dst_name ELSE org_name END=:airport
+        text(f"""
+        SELECT f.flight_pk,coalesce(f.a_num,''),f.movement,
+               CASE WHEN f.movement='arrival' THEN f.actual_arr ELSE f.actual_dep END,
+               CASE WHEN NOT (f.conflict_fields ? 'stand') THEN {STAND_SQL} END,
+               coalesce(f.source_month,'unknown'),{RUNWAY_SQL},
+               f.conflict_fields ? 'runway',f.updated_at,
+               coalesce(f.number,''),coalesce(f.r_type,''),
+               coalesce(CASE WHEN f.movement='arrival' THEN f.org_name ELSE f.dst_name END,''),
+               CASE WHEN f.movement='arrival' THEN f.sche_arr ELSE f.sche_dep END,
+               f.od_review->'stand',
+               f.conflict_fields ? 'stand'
+        FROM public.flights f
+        WHERE CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END=:airport
     """),
         {"airport": airport},
     )

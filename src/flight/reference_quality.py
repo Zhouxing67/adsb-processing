@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 
 from db.record_batch import execute_batch
 
+from .header import RUNWAY_SQL, STAND_SQL
+
 
 @dataclass(frozen=True, slots=True)
 class MatchInput:
@@ -52,7 +54,7 @@ class MatchInput:
     matched_runway: str | None = None
 
 
-_MATCH_INPUT_SQL = """
+_MATCH_INPUT_SQL = f"""
 SELECT
     m.movement,
     m.flight_id,
@@ -61,8 +63,8 @@ SELECT
     m.status,
     m.route_id,
     coalesce(m.diagnostics->>'stage', 'unknown') AS stage,
-    nullif(upper(trim(f.stand)), '') AS stand_ref,
-    nullif(upper(trim(f.runway)), '') AS runway_ref,
+    {STAND_SQL} AS stand_ref,
+    {RUNWAY_SQL} AS runway_ref,
     (f.conflict_fields ?| array['stand', 'runway']
         OR m.diagnostics->>'phase1_result' = 'label_conflict'
         OR coalesce(m.diagnostics->'conflicts', '[]'::jsonb) <> '[]'::jsonb) AS conflict,
@@ -236,14 +238,14 @@ def timing_pool(session: Session, graph: str, airport: str) -> tuple[str, Iterat
     revision = f"{count}:{latest.isoformat() if latest else ''}"
     records = session.execute(
         text(
-            """
+            f"""
         SELECT p.flight_pk,
                p.movement,
                CASE WHEN p.movement = 'arrival'
                     THEN f.actual_arr ELSE f.actual_dep END AS event_time,
-               nullif(upper(trim(f.stand)), '') AS stand,
+               {STAND_SQL} AS stand,
                coalesce(
-                   nullif(upper(trim(f.runway)), ''),
+                   {RUNWAY_SQL},
                    nullif(upper(trim(p.timing_evidence->>'runway')), '')
                ) AS runway,
                coalesce(p.aldt, p.atot) AS wheel,

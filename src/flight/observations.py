@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from itertools import batched, groupby
@@ -16,8 +17,9 @@ from sqlalchemy.orm import Session
 from db import ConnectionProvider
 from db.connection import TransactionConnection
 
+from .header import header_from_row
 from .match_results import FlightMatchResultRepository
-from .models import Flight, FlightObservation, MatchPoint, MatchTrack, TimedFix
+from .models import Flight, FlightHeader, FlightObservation, MatchPoint, MatchTrack, TimedFix
 from .surface_builds import mark_surface_stale
 from .tables import FlightRow, adsb_observations_table
 
@@ -66,42 +68,40 @@ _FULL_OBS_COLUMNS = (
 )
 
 
-def _flight_base_fields(row: FlightRow) -> dict[str, Any]:
+def _flight_base_fields(header: FlightHeader) -> dict[str, Any]:
     return {
-        "flight_id": row.flight_id,
-        "number": row.number,
-        "a_num": row.a_num,
-        "r_type": row.r_type,
-        "org_name": row.org_name,
-        "dst_name": row.dst_name,
-        "runway": row.runway,
-        "stand": row.stand,
-        "sche_dep": row.sche_dep,
-        "sche_arr": row.sche_arr,
-        "actual_dep": row.actual_dep,
-        "actual_arr": row.actual_arr,
+        "flight_id": header.flight_id,
+        "number": header.number,
+        "a_num": header.a_num,
+        "r_type": header.r_type,
+        "org_name": header.org_name,
+        "dst_name": header.dst_name,
+        "runway": header.runway,
+        "stand": header.stand,
+        "sche_dep": header.sche_dep,
+        "sche_arr": header.sche_arr,
+        "actual_dep": header.actual_dep,
+        "actual_arr": header.actual_arr,
     }
 
 
-def _active_conflicts(row: FlightRow) -> dict[str, list[Any]]:
+def _active_conflicts(header: FlightHeader) -> dict[str, list[Any]]:
     result: dict[str, list[Any]] = {}
-    if isinstance(row.conflict_fields, Mapping):
-        for field_name in ("stand", "runway"):
-            values = row.conflict_fields.get(field_name)
-            if isinstance(values, list) and len(values) > 1:
-                result[field_name] = list(values)
+    for field_name in ("stand", "runway"):
+        values = header.conflict_fields.get(field_name)
+        if isinstance(values, list) and len(values) > 1:
+            result[field_name] = deepcopy(values)
     return result
 
 
-def _od_error_for_row(row: FlightRow) -> str | None:
-    active = _active_conflicts(row)
+def _od_error_for_header(header: FlightHeader) -> str | None:
+    active = _active_conflicts(header)
     conflicting = [field for field in ("stand", "runway") if field in active]
     return f"Conflicting OD fields: {', '.join(conflicting)}" if conflicting else None
 
 
-def _build_flight(flight_row: FlightRow, obs_rows: Iterable[RowMapping]) -> Flight:
-    movement = flight_row.movement
-    flight_id = flight_row.flight_id
+def _build_flight(header: FlightHeader, obs_rows: Iterable[RowMapping]) -> Flight:
+    flight_id = header.flight_id
     observations = tuple(
         FlightObservation(
             flight_id=flight_id,
@@ -120,20 +120,20 @@ def _build_flight(flight_row: FlightRow, obs_rows: Iterable[RowMapping]) -> Flig
     )
     return Flight(
         flight_id=flight_id,
-        movement=movement,
+        movement=header.movement,
         observations=observations,
-        number=flight_row.number,
-        org_name=flight_row.org_name,
-        dst_name=flight_row.dst_name,
-        r_type=flight_row.r_type,
-        a_num=flight_row.a_num,
-        stand=flight_row.stand,
-        runway=flight_row.runway,
-        sche_dep=flight_row.sche_dep,
-        sche_arr=flight_row.sche_arr,
-        actual_dep=flight_row.actual_dep,
-        actual_arr=flight_row.actual_arr,
-        od_error=_od_error_for_row(flight_row),
+        number=header.number,
+        org_name=header.org_name,
+        dst_name=header.dst_name,
+        r_type=header.r_type,
+        a_num=header.a_num,
+        stand=header.stand,
+        runway=header.runway,
+        sche_dep=header.sche_dep,
+        sche_arr=header.sche_arr,
+        actual_dep=header.actual_dep,
+        actual_arr=header.actual_arr,
+        od_error=_od_error_for_header(header),
     )
 
 
@@ -198,12 +198,13 @@ class FlightObservationRepository:
             )
             if flight_row is None:
                 raise ValueError(f"Flight not found: {movement}/{identifier}")
+            header = header_from_row(flight_row)
             obs_rows = session.execute(
                 select(*_FULL_OBS_COLUMNS)
-                .where(_OBS.flight_pk == flight_row.flight_pk, ~_OBS.deleted)
+                .where(_OBS.flight_pk == header.flight_pk, ~_OBS.deleted)
                 .order_by(_OBS.rk, _OBS.ts, _OBS.observation_id)
             ).mappings()
-            return _build_flight(flight_row, obs_rows)
+            return _build_flight(header, obs_rows)
 
     def chronological_flights_batch(
         self, movement: str, identifiers: Sequence[str]
@@ -223,7 +224,7 @@ class FlightObservationRepository:
                     FlightRow.flight_id == any_(cast(unique_ids, ARRAY(Text))),
                 )
             )
-            by_pk = {row.flight_pk: row for row in flights}
+            by_pk = {row.flight_pk: header_from_row(row) for row in flights}
             if not by_pk:
                 return {}
             query = (
@@ -258,13 +259,13 @@ class FlightObservationRepository:
             ).all()
             if not flight_rows:
                 return {}
-            pk_to_row = {row.flight_pk: row for row in flight_rows}
-            query = _ordered_coordinates(list(pk_to_row)).add_columns(_OBS.track)
+            pk_to_header = {row.flight_pk: header_from_row(row) for row in flight_rows}
+            query = _ordered_coordinates(list(pk_to_header)).add_columns(_OBS.track)
             result: dict[str, MatchTrack] = {}
             for fpk, points in groupby(session.execute(query), key=lambda r: int(r[0])):
-                row = pk_to_row[fpk]
-                result[row.flight_id] = MatchTrack(
-                    flight_id=row.flight_id,
+                header = pk_to_header[fpk]
+                result[header.flight_id] = MatchTrack(
+                    flight_id=header.flight_id,
                     movement=movement,
                     points=tuple(
                         MatchPoint(
@@ -274,9 +275,9 @@ class FlightObservationRepository:
                         )
                         for _, lon, lat, track in points
                     ),
-                    stand=row.stand,
-                    runway=row.runway,
-                    od_error=_od_error_for_row(row),
+                    stand=header.stand,
+                    runway=header.runway,
+                    od_error=_od_error_for_header(header),
                 )
             return result
 
@@ -320,16 +321,17 @@ class FlightObservationRepository:
             )
             if flight_row is None:
                 return list(OBSERVATION_COLUMNS), {}, {}, [], 0
+            header = header_from_row(flight_row)
 
-        return self.detail_for_row(flight_row, raw=raw)
+        return self.detail_for_header(header, raw=raw)
 
-    def detail_for_row(self, flight_row: FlightRow, *, raw: bool) -> ObservationDetail:
+    def detail_for_header(self, header: FlightHeader, *, raw: bool) -> ObservationDetail:
         with self._database.session() as session:
-            fields = _flight_base_fields(flight_row)
-            fields["source_month"] = flight_row.source_month
+            fields = _flight_base_fields(header)
+            fields["source_month"] = header.source_month
 
             query = select(*_FULL_OBS_COLUMNS, _OBS.deleted).where(
-                _OBS.flight_pk == flight_row.flight_pk
+                _OBS.flight_pk == header.flight_pk
             )
             if raw:
                 query = query.order_by(_OBS.ts, _OBS.observation_id)
@@ -365,7 +367,7 @@ class FlightObservationRepository:
                 ["deleted", *OBSERVATION_COLUMNS]
                 if raw else [*OBSERVATION_COLUMNS, "record_count"],
                 fields,
-                _active_conflicts(flight_row),
+                _active_conflicts(header),
                 observations,
                 len(observations),
             )

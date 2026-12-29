@@ -165,8 +165,8 @@ class FlightDatabase:
         result = self.catalogue.detail_row(flight_key, result_graph_id)
         if result is None:
             return None
-        entry, flight = result
-        return entry, self.observations.detail_for_row(flight, raw=raw)
+        entry, header = result
+        return entry, self.observations.detail_for_header(header, raw=raw)
 
     @property
     def postgres(self) -> PostgresConnection:

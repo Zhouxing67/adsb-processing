@@ -1,5 +1,21 @@
 """Validated ADS-B flight trajectory models."""
 
-from .models import Flight, FlightObservation, MatchInput, MatchPoint, MatchTrack, MovementType
+from .models import (
+    Flight,
+    FlightHeader,
+    FlightObservation,
+    MatchInput,
+    MatchPoint,
+    MatchTrack,
+    MovementType,
+)
 
-__all__ = ["Flight", "FlightObservation", "MatchInput", "MatchPoint", "MatchTrack", "MovementType"]
+__all__ = [
+    "Flight",
+    "FlightHeader",
+    "FlightObservation",
+    "MatchInput",
+    "MatchPoint",
+    "MatchTrack",
+    "MovementType",
+]

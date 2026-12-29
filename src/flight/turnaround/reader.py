@@ -8,6 +8,8 @@ from typing import Literal
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from flight.header import STAND_SQL
+
 from .pairing import TurnaroundConfig
 
 
@@ -29,13 +31,13 @@ class EventRow:
     speed_kt: float | None
 
 
-_EVENTS = text("""
+_EVENTS = text(f"""
     SELECT f.flight_pk, f.flight_id, f.updated_at,
            CASE WHEN f.movement='arrival' THEN f.start_time ELSE f.end_time END,
            coalesce(f.a_num,''), f.movement,
            CASE WHEN f.movement='arrival' THEN f.actual_arr ELSE f.actual_dep END,
-           nullif(upper(trim(f.stand)), ''),
-           f.od_review IS NOT NULL OR f.conflict_fields <> '{}'::jsonb,
+           {STAND_SQL},
+           f.od_review IS NOT NULL OR f.conflict_fields <> '{{}}'::jsonb,
            coalesce(m.status='failed' AND m.failure_type='missing_od', false),
            coalesce(ea.ts, ed.ts),
            coalesce(ea.longitude, ed.longitude),
@@ -58,7 +60,7 @@ _EVENTS = text("""
     ) ed ON true
     LEFT JOIN public.flight_match_results m
       ON m.graph_id=:graph AND m.movement=f.movement AND m.flight_id=f.flight_id
-      AND NOT (m.config_json @> '{"trajectory_only": true}'::jsonb)
+      AND NOT (m.config_json @> '{{"trajectory_only": true}}'::jsonb)
     WHERE CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END = :airport
 """)
 

@@ -126,13 +126,22 @@ def _seed_match_result(
     )
 
 
+_created_workbenches: list[DatabaseFlightWorkbench] = []
+
+
 @pytest.fixture(autouse=True)
 def configure_flight_database_factory(flight_database_factory, monkeypatch, tmp_path):
     monkeypatch.setattr("airport_workbench.flights.match_tasks.DEFAULT_OUTPUT_DIR", tmp_path)
     global _flight_database_factory
     _flight_database_factory = flight_database_factory
-    yield
-    _flight_database_factory = None
+    _created_workbenches.clear()
+    try:
+        yield
+    finally:
+        for wb in reversed(_created_workbenches):
+            wb.close()
+        _created_workbenches.clear()
+        _flight_database_factory = None
 
 
 def FlightWorkbench(
@@ -144,7 +153,9 @@ def FlightWorkbench(
     **kwargs,
 ):
     database = flight_database or _flight_database_factory(flights, movement_types)
-    return DatabaseFlightWorkbench(airport_graph, database, **kwargs)
+    wb = DatabaseFlightWorkbench(airport_graph, database, **kwargs)
+    _created_workbenches.append(wb)
+    return wb
 
 
 def flight(
@@ -296,14 +307,17 @@ def test_batch_submission_is_not_limited_by_map_capacity_and_conflicts_are_expli
     flights = [flight(str(index)) for index in range(5)]
     flights.append(flight("5", ("CCA1", "CCA2")))
     workbench = FlightWorkbench(SmallGraph(), flights)
-    keys = _all_keys(workbench)
+    try:
+        keys = _all_keys(workbench)
 
-    submitted = workbench.submit(keys)
-    assert submitted["queued_count"] == 6
+        submitted = workbench.submit(keys)
+        assert submitted["queued_count"] == 6
 
-    detail = workbench.detail(keys[-1])
-    assert detail["fields"]["number"] is None
-    assert detail["inconsistent_fields"] == {}
+        detail = workbench.detail(keys[-1])
+        assert detail["fields"]["number"] is None
+        assert detail["inconsistent_fields"] == {}
+    finally:
+        workbench.close()
 
 
 def test_partial_match_failure_keeps_other_success(monkeypatch: pytest.MonkeyPatch) -> None:

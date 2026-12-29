@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -52,6 +53,30 @@ class MatchTrack:
     @property
     def point_count(self) -> int:
         return len(self.points)
+
+
+@dataclass(frozen=True, slots=True)
+class FlightHeader:
+    """Flight identity and raw reported metadata decoupled from ORM and observations."""
+
+    flight_pk: int
+    movement: str
+    flight_id: str
+    number: str | None
+    a_num: str | None
+    r_type: str | None
+    org_name: str | None
+    dst_name: str | None
+    stand: str | None
+    runway: str | None
+    sche_dep: datetime | None
+    sche_arr: datetime | None
+    actual_dep: datetime | None
+    actual_arr: datetime | None
+    source_month: str | None
+    updated_at: datetime
+    conflict_fields: Mapping[str, object]
+    od_review: Mapping[str, object] | None
 
 
 @dataclass(frozen=True, slots=True)

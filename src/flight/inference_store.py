@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from db.record_batch import execute_batch
 
+from .header import RUNWAY_SQL, STAND_SQL
 from .reference_quality import MatchInput, _row_to_match_input, inputs
 
 
@@ -26,7 +27,7 @@ class Target:
 
 def targets(session: Session, graph: str, airport: str) -> Iterator[Target]:
     # A successful match with only a donor eligibility restriction stays untouched.
-    sql = text("""
+    sql = text(f"""
         SELECT
             m.movement,
             m.flight_id,
@@ -35,8 +36,8 @@ def targets(session: Session, graph: str, airport: str) -> Iterator[Target]:
             m.status,
             m.route_id,
             coalesce(m.diagnostics->>'stage', 'unknown') AS stage,
-            nullif(upper(trim(f.stand)), '') AS stand_ref,
-            nullif(upper(trim(f.runway)), '') AS runway_ref,
+            {STAND_SQL} AS stand_ref,
+            {RUNWAY_SQL} AS runway_ref,
             (f.conflict_fields ?| array['stand', 'runway']
                 OR m.diagnostics->>'phase1_result' = 'label_conflict'
                 OR coalesce(m.diagnostics->'conflicts', '[]'::jsonb) <> '[]'::jsonb) AS conflict,
@@ -81,9 +82,9 @@ def targets(session: Session, graph: str, airport: str) -> Iterator[Target]:
                   ELSE p.timing_evidence->'runway_entry' END)->'reasons'
                 ?| ARRAY['multiple_crossings', 'disagreeing_bounds']) AS timing_conflict,
             (((p.timing_evidence ? 'stand') AND
-               p.timing_evidence->>'stand' IS DISTINCT FROM nullif(upper(trim(f.stand)), ''))
+               p.timing_evidence->>'stand' IS DISTINCT FROM {STAND_SQL})
              OR ((p.timing_evidence ? 'runway') AND
-               p.timing_evidence->>'runway' IS DISTINCT FROM nullif(upper(trim(f.runway)), '')))
+               p.timing_evidence->>'runway' IS DISTINCT FROM {RUNWAY_SQL}))
                 AS timing_mismatch,
             (p.timing_evidence->'reasons' <> '[]'::jsonb) AS timing_risk
         FROM public.flight_surface_routes q

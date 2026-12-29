@@ -7,6 +7,7 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from flight.header import RUNWAY_SQL
 from flight.turnaround.pairing import Event
 
 
@@ -67,11 +68,11 @@ def deleted_runway_rows(
     session: Session, airport: str, *, pk: int | None = None
 ) -> Iterator[RunwayRow]:
     """Keep flights without observations in the denominator. Active fixes take precedence."""
-    query = text("""
-        SELECT f.flight_pk, f.movement, nullif(upper(trim(f.runway)), ''),
+    query = text(f"""
+        SELECT f.flight_pk, f.movement, {RUNWAY_SQL},
                CASE WHEN f.movement='arrival' THEN f.actual_arr ELSE f.actual_dep END,
                o.ts, o.longitude, o.latitude, o.groundspeed, o.track,
-               f.flight_id, f.od_review IS NOT NULL OR f.conflict_fields <> '{}'::jsonb,
+               f.flight_id, f.od_review IS NOT NULL OR f.conflict_fields <> '{{}}'::jsonb,
                coalesce(o.block_id,0)
         FROM public.flights f
         LEFT JOIN (

@@ -36,9 +36,10 @@ from sqlalchemy.orm import Session, aliased
 from db import PostgresConnection
 from db.snapshot import SnapshotCache, snapshot_marker
 
+from .header import header_from_row
 from .keys import parse_flight_key, split_flight_keys
 from .match_results import FlightMatchSummary
-from .models import FlightSummary
+from .models import FlightHeader, FlightSummary
 from .tables import (
     FlightMatchResultRow,
     FlightRow,
@@ -617,7 +618,7 @@ class FlightCatalogueRepository:
 
     def detail_row(
         self, flight_key: str, result_graph_id: str
-    ) -> tuple[CataloguePageRow, FlightRow] | None:
+    ) -> tuple[CataloguePageRow, FlightHeader] | None:
         identity = parse_flight_key(flight_key)
         if identity is None:
             return None
@@ -633,7 +634,7 @@ class FlightCatalogueRepository:
             if row is None:
                 return None
             flight = row[FlightRow]
-            return _catalogue_item(row, _row_to_summary(flight)), flight
+            return _catalogue_item(row, _row_to_summary(flight)), header_from_row(flight)
 
     def query_catalogue_page(
         self,
