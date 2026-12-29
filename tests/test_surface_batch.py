@@ -510,3 +510,136 @@ def test_only_empty_quarantined_tracks_are_exempt(monkeypatch):
     monkeypatch.setattr(batch, "resolve_phase", partial)
     with pytest.raises(ValueError, match="missing_edge"):
         run()
+
+
+def test_save_times_failure_rolls_back_profiles_turnarounds_and_builds(
+    flight_database_factory, monkeypatch
+):
+    """Scenario 3: failure after save_times rolls back profiles, turnarounds, and surface_builds."""
+    from flight.timing.store import save_times as real_save_times
+    from flight.turnaround.stops import StopConfig
+    from surface_enrichment.turnaround.batch import save_screening
+    from surface_enrichment.turnaround.screening import preview_turnarounds
+
+    g = nx.MultiGraph()
+    pts = [(116.60, 40.08), (116.6015, 40.08), (116.603, 40.08)]
+    for i, pos in enumerate(pts, 1):
+        g.add_node(str(i), pos=pos)
+    for i, stand in enumerate(("501", "503")):
+        g.add_edge(
+            str(i + 1),
+            str(i + 2),
+            aeroway="parking_position",
+            ref=stand,
+            geometry=LineString(pts[i : i + 2]),
+        )
+    graph = AirportGraph(g, Proj("EPSG:32650"))
+    identity = graph_id(graph)
+    airport = "北京首都"
+
+    def metadata(seq: list[int]) -> list[dict[str, int]]:
+        return [dict(groundspeed=v, altitude=0) for v in seq]
+
+    arr = make_flight(
+        "a",
+        [pts[1], pts[0], pts[0]],
+        movement="arrival",
+        stand="501",
+        a_num="AB",
+        actual_arr=T,
+        dst_name=airport,
+        start_time=at(300),
+        observation_metadata=metadata([8, 0, 0]),
+    )
+    dep = make_flight(
+        "b",
+        [pts[2], pts[2], pts[1]],
+        movement="departure",
+        stand="503",
+        a_num="AB",
+        actual_dep=at(3600),
+        org_name=airport,
+        start_time=at(2800),
+        observation_metadata=metadata([0, 0, 8]),
+    )
+    db = flight_database_factory([arr, dep]).postgres
+
+    edges = {"arrival": obs(60, "crossing"), "departure": obs(3540, "crossing")}
+    original_extract = batch.extract
+
+    def with_edge(f, *args, **kwargs):
+        result = original_extract(f, *args, **kwargs)
+        result.edge = edges[f.event.movement]
+        return result
+
+    monkeypatch.setattr(batch, "extract", with_edge)
+
+    preview = preview_turnarounds(db, graph, airport, stop_config=StopConfig())
+    save_screening(db, graph, preview)
+    surface_batch(db, graph, airport, half_widths={}, write=True)
+
+    # Seed non-stale surface_builds and clear dwell_min so the next save_times visibly mutates
+    # all three tables (profiles, turnarounds, surface_builds) inside the transaction.
+    with db.session(write=True) as s:
+        s.execute(
+            text("INSERT INTO surface_builds(graph_id, airport) VALUES (:g, :a)"),
+            {"g": identity, "a": airport},
+        )
+        s.execute(text("UPDATE flight_turnarounds SET dwell_min = NULL"))
+
+    def read_state(session):
+        profiles = session.execute(
+            text("""
+                SELECT flight_pk, aldt, runway_exit, aibt, aobt, runway_entry, atot,
+                       runway_occupancy_s, taxi_in_s, taxi_out_s, surface_taxi_s,
+                       block_source_tier, sample_tier, uses_post_hoc_track,
+                       uses_paired_turnaround, timing_evidence
+                FROM flight_surface_profiles ORDER BY flight_pk
+            """)
+        ).all()
+        turnarounds = session.execute(
+            text("""
+                SELECT arrival_flight_pk, departure_flight_pk,
+                       dwell_min, tow_status, tow_confidence, reason
+                FROM flight_turnarounds ORDER BY arrival_flight_pk
+            """)
+        ).all()
+        builds = session.execute(
+            text("SELECT graph_id, stale, stale_reason FROM surface_builds ORDER BY graph_id")
+        ).all()
+        return profiles, turnarounds, builds
+
+    with db.session() as s:
+        before = read_state(s)
+    assert before[1][0][2] is None  # dwell_min pre-cleared
+    assert before[2] == [(identity, False, None)]  # build not stale before call
+
+    edges["arrival"] = obs(70, "crossing")
+    in_tx: dict[str, object] = {}
+
+    def broken_save_times(session, ap, gid, keys, rows):
+        real_save_times(session, ap, gid, keys, rows)
+        in_tx["runway_exit"] = session.scalar(
+            text("SELECT runway_exit FROM flight_surface_profiles WHERE movement='arrival'")
+        )
+        in_tx["dwell_min"] = session.scalar(text("SELECT dwell_min FROM flight_turnarounds"))
+        in_tx["build"] = session.execute(
+            text("SELECT stale, stale_reason FROM surface_builds WHERE graph_id=:g"),
+            {"g": identity},
+        ).one()
+        raise RuntimeError("simulated post-save failure")
+
+    monkeypatch.setattr(batch, "save_times", broken_save_times)
+
+    with pytest.raises(RuntimeError, match="simulated post-save failure"):
+        surface_batch(db, graph, airport, half_widths={}, write=True)
+
+    # Confirm all three tables genuinely changed inside the aborted transaction.
+    assert in_tx["runway_exit"] == at(70)
+    assert in_tx["dwell_min"] is not None
+    assert in_tx["build"] == (True, "timings_updated")
+
+    # Confirm a fresh session observes the exact pre-call snapshot across all three tables.
+    with db.session() as s:
+        after = read_state(s)
+    assert after == before

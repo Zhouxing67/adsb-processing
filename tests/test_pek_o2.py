@@ -248,3 +248,295 @@ def test_pek_timing_and_rescreen(flight_database_factory, monkeypatch):
             )
             is None
         )
+
+
+def _pek_two_stand_graph() -> tuple[AirportGraph, list[tuple[float, float]]]:
+    network = nx.MultiGraph()
+    pts = [(116.60, 40.08), (116.6015, 40.08), (116.603, 40.08)]
+    for i, pos in enumerate(pts, 1):
+        network.add_node(str(i), pos=pos)
+    for i, stand in enumerate(("501", "503")):
+        network.add_edge(
+            str(i + 1),
+            str(i + 2),
+            aeroway="parking_position",
+            ref=stand,
+            geometry=LineString(pts[i : i + 2]),
+        )
+    return AirportGraph(network, Proj("EPSG:32650")), pts
+
+
+def _patch_stand_only_edges(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flight.timing.models import EventEstimate
+    from surface_enrichment.timing import batch
+
+    original_extract = batch.extract
+
+    def with_edge(f, *args, **kwargs):
+        result = original_extract(f, *args, **kwargs)
+        assert f.event.time is not None
+        delta = timedelta(seconds=60 if f.event.movement == "arrival" else -60)
+        result.edge = EventEstimate(
+            f.event.time + delta, "crossing", "track_observed", "medium", None, None
+        )
+        return result
+
+    monkeypatch.setattr(batch, "extract", with_edge)
+
+
+def test_pek_repair_and_scoped_matches_full_recompute(flight_database_factory, monkeypatch):
+    """Scenario 1: re-pairing A from B to C clears old O2 state; scoped write == full write."""
+    _patch_stand_only_edges(monkeypatch)
+    airport = "北京首都"
+    start = datetime(2024, 7, 1, tzinfo=UTC)
+    graph, pts = _pek_two_stand_graph()
+
+    def at(sec: int) -> datetime:
+        return start + timedelta(seconds=sec)
+
+    def metadata(seq: list[int]) -> list[dict[str, int]]:
+        return [dict(groundspeed=v, altitude=0) for v in seq]
+
+    def build_after_repair():
+        arr = make_flight(
+            "a",
+            [pts[1], pts[0], pts[0]],
+            movement="arrival",
+            stand="501",
+            a_num="AA",
+            actual_arr=start,
+            dst_name=airport,
+            start_time=at(300),
+            observation_metadata=metadata([8, 0, 0]),
+        )
+        dep_b = make_flight(
+            "b",
+            [pts[2], pts[2], pts[1]],
+            movement="departure",
+            stand="503",
+            a_num="AA",
+            actual_dep=at(3600),
+            org_name=airport,
+            start_time=at(2800),
+            observation_metadata=metadata([0, 0, 8]),
+        )
+        dep_c = make_flight(
+            "c",
+            [pts[2], pts[2], pts[1]],
+            movement="departure",
+            stand="503",
+            a_num="CC",
+            actual_dep=at(4200),
+            org_name=airport,
+            start_time=at(3400),
+            observation_metadata=metadata([0, 0, 8]),
+        )
+        db = flight_database_factory([arr, dep_b, dep_c]).postgres
+        preview = preview_turnarounds(db, graph, airport, stop_config=StopConfig())
+        save_screening(db, graph, preview)
+        surface_batch(db, graph, airport, half_widths={}, write=True)
+
+        with db.session() as s:
+            pks = dict(s.execute(text("SELECT flight_id, flight_pk FROM flights")).all())
+            initial = s.execute(
+                text(
+                    "SELECT arrival_flight_pk, departure_flight_pk, "
+                    "dwell_min, tow_status, tow_confidence, reason "
+                    "FROM flight_turnarounds"
+                )
+            ).all()
+        assert len(initial) == 1
+        assert initial[0][:2] == (pks["a"], pks["b"])
+        assert initial[0][2] is not None
+        assert initial[0][3:5] == ("suspected_tow", "high")
+        assert initial[0][5].startswith("o2/")
+
+        # Reassign registration so A pairs with C and B becomes unpaired.
+        with db.session(write=True) as s:
+            s.execute(
+                text(
+                    "UPDATE flights SET a_num='BB', updated_at=updated_at + interval '1 second' "
+                    "WHERE flight_id='b'"
+                )
+            )
+            s.execute(
+                text(
+                    "UPDATE flights SET a_num='AA', updated_at=updated_at + interval '1 second' "
+                    "WHERE flight_id='c'"
+                )
+            )
+
+        rescreened = preview_turnarounds(db, graph, airport, stop_config=StopConfig())
+        save_screening(db, graph, rescreened)
+        return db, pks
+
+    def snapshot(db):
+        with db.session() as s:
+            id_by_pk = dict(s.execute(text("SELECT flight_pk, flight_id FROM flights")).all())
+            profiles = {}
+            for row in s.execute(
+                text("""
+                    SELECT flight_pk, aldt, runway_exit, aibt, aobt, runway_entry, atot,
+                           runway_occupancy_s, taxi_in_s, taxi_out_s, surface_taxi_s,
+                           block_source_tier, sample_tier, uses_post_hoc_track,
+                           uses_paired_turnaround, timing_evidence
+                    FROM flight_surface_profiles
+                """)
+            ).mappings():
+                ev = dict(row["timing_evidence"])
+                if ev.get("peer") is not None:
+                    ev["peer"] = id_by_pk[int(ev["peer"])]
+                profiles[id_by_pk[row["flight_pk"]]] = (
+                    row["aldt"],
+                    row["runway_exit"],
+                    row["aibt"],
+                    row["aobt"],
+                    row["runway_entry"],
+                    row["atot"],
+                    row["runway_occupancy_s"],
+                    row["taxi_in_s"],
+                    row["taxi_out_s"],
+                    row["surface_taxi_s"],
+                    row["block_source_tier"],
+                    row["sample_tier"],
+                    row["uses_post_hoc_track"],
+                    row["uses_paired_turnaround"],
+                    ev,
+                )
+            turnarounds = {
+                (id_by_pk[r[0]], id_by_pk[r[1]]): tuple(r[2:])
+                for r in s.execute(
+                    text(
+                        "SELECT arrival_flight_pk, departure_flight_pk, "
+                        "dwell_min, tow_status, tow_confidence, reason "
+                        "FROM flight_turnarounds"
+                    )
+                ).all()
+            }
+        return profiles, turnarounds
+
+    # 1. Verify rescreen alone drops A-B and creates fresh A-C without inheriting old O2 state.
+    db_scoped, pks_scoped = build_after_repair()
+    with db_scoped.session() as s:
+        after_screen = s.execute(
+            text(
+                "SELECT arrival_flight_pk, departure_flight_pk, "
+                "dwell_min, tow_status, tow_confidence, reason "
+                "FROM flight_turnarounds"
+            )
+        ).all()
+    assert after_screen == [
+        (pks_scoped["a"], pks_scoped["c"], None, "mismatch_unconfirmed", None, "awaiting_timing")
+    ]
+
+    # 2. Scoped timing write specifying only A must expand to A, B, and C.
+    scoped_counts = surface_batch(
+        db_scoped, graph, airport, half_widths={}, write=True, keys={pks_scoped["a"]}
+    )
+    assert scoped_counts["total"] == 3
+    scoped_profiles, scoped_turnarounds = snapshot(db_scoped)
+    assert scoped_profiles["a"][-1]["peer"] == "c"
+    assert scoped_profiles["c"][-1]["peer"] == "a"
+    assert scoped_profiles["b"][-1]["peer"] is None
+    assert scoped_profiles["b"][-2] is False  # uses_paired_turnaround
+    assert set(scoped_turnarounds) == {("a", "c")}
+    assert scoped_turnarounds[("a", "c")][1:3] == ("suspected_tow", "high")
+    assert scoped_turnarounds[("a", "c")][0] is not None
+    assert scoped_turnarounds[("a", "c")][3].startswith("o2/")
+
+    # 3. Full timing write from the same post-rescreen state must match field-by-field.
+    db_full, _ = build_after_repair()
+    full_counts = surface_batch(db_full, graph, airport, half_widths={}, write=True)
+    assert full_counts["total"] == 3
+    full_profiles, full_turnarounds = snapshot(db_full)
+    assert scoped_profiles == full_profiles
+    assert scoped_turnarounds == full_turnarounds
+
+
+@pytest.mark.parametrize("clear_col,clear_movement", [("aibt", "arrival"), ("aobt", "departure")])
+def test_pek_refresh_distinguishes_graph_mismatch_from_missing_block(
+    flight_database_factory, monkeypatch, clear_col, clear_movement
+):
+    """Scenario 2: graph mismatch clears O2 state; missing block clears only dwell_min."""
+    _patch_stand_only_edges(monkeypatch)
+    airport = "北京首都"
+    start = datetime(2024, 7, 1, tzinfo=UTC)
+    graph, pts = _pek_two_stand_graph()
+
+    def at(sec: int) -> datetime:
+        return start + timedelta(seconds=sec)
+
+    def metadata(seq: list[int]) -> list[dict[str, int]]:
+        return [dict(groundspeed=v, altitude=0) for v in seq]
+
+    def seed_valid_pair():
+        arr = make_flight(
+            "a",
+            [pts[1], pts[0], pts[0]],
+            movement="arrival",
+            stand="501",
+            a_num="AA",
+            actual_arr=start,
+            dst_name=airport,
+            start_time=at(300),
+            observation_metadata=metadata([8, 0, 0]),
+        )
+        dep = make_flight(
+            "b",
+            [pts[2], pts[2], pts[1]],
+            movement="departure",
+            stand="503",
+            a_num="AA",
+            actual_dep=at(3600),
+            org_name=airport,
+            start_time=at(2800),
+            observation_metadata=metadata([0, 0, 8]),
+        )
+        db = flight_database_factory([arr, dep]).postgres
+        preview = preview_turnarounds(db, graph, airport, stop_config=StopConfig())
+        save_screening(db, graph, preview)
+        surface_batch(db, graph, airport, half_widths={}, write=True)
+        with db.session() as s:
+            pks = dict(s.execute(text("SELECT movement, flight_pk FROM flights")).all())
+            identity = s.scalar(text("SELECT timing_graph_id FROM flight_surface_profiles LIMIT 1"))
+            before = s.execute(
+                text(
+                    "SELECT dwell_min, tow_status, tow_confidence, reason "
+                    "FROM flight_turnarounds"
+                )
+            ).one()
+        assert before[0] is not None
+        assert before[1:3] == ("suspected_tow", "high")
+        assert before[3].startswith("o2/")
+        return db, pks, identity, before
+
+    # 2a. Graph mismatch on one side invalidates O2 decision and dwell_min.
+    db_graph, pks_g, identity_g, _ = seed_valid_pair()
+    with db_graph.session(write=True) as s:
+        s.execute(
+            text(
+                "UPDATE flight_surface_profiles SET timing_graph_id='stale-graph' "
+                "WHERE flight_pk=:pk"
+            ),
+            {"pk": pks_g["departure"]},
+        )
+        refresh_turnarounds(s, airport, identity_g, set(pks_g.values()))
+    with db_graph.session() as s:
+        after_graph = s.execute(
+            text("SELECT dwell_min, tow_status, tow_confidence, reason FROM flight_turnarounds")
+        ).one()
+    assert after_graph == (None, "mismatch_unconfirmed", None, "awaiting_timing")
+
+    # 2b. Missing aibt/aobt only clears dwell_min while preserving valid O2 verdict.
+    db_block, pks_b, identity_b, before_b = seed_valid_pair()
+    with db_block.session(write=True) as s:
+        s.execute(
+            text(f"UPDATE flight_surface_profiles SET {clear_col}=NULL WHERE flight_pk=:pk"),
+            {"pk": pks_b[clear_movement]},
+        )
+        refresh_turnarounds(s, airport, identity_b, set(pks_b.values()))
+    with db_block.session() as s:
+        after_block = s.execute(
+            text("SELECT dwell_min, tow_status, tow_confidence, reason FROM flight_turnarounds")
+        ).one()
+    assert after_block == (None, before_b[1], before_b[2], before_b[3])
