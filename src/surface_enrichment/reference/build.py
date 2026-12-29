@@ -21,6 +21,7 @@ from route_library.repository import RouteLibraryRepository
 from surface_enrichment.shared.aprons import ZBAA_MAPPING, load_aprons
 from surface_enrichment.shared.geometry import stand_anchors
 from surface_enrichment.shared.ground import project_fixes
+from surface_enrichment.shared.performance import StageTimer
 
 from .catalog import Catalog
 
@@ -80,6 +81,7 @@ def build_references(
     write: bool = False,
     stand_aprons: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
+    timer = StageTimer("reference")
     identity = graph_id(graph)
     pek = airport == "北京首都"
     anchors = {} if pek else stand_anchors(graph)
@@ -170,6 +172,8 @@ def build_references(
         if write:
             start_build(session, identity, airport, info, len(matches))
 
+        timer.mark("inputs_and_catalog")
+
         def evaluate(m: MatchInput, fixes: list[RawFix]) -> dict[str, Any]:
             key = m.route_id or ""
             reasons = [] if catalog else blockers(m, window)
@@ -236,7 +240,12 @@ def build_references(
 
         def rows() -> Iterator[dict[str, Any]]:
             pending = set(matches)
-            for pk, fixes in time_tracks(session, airport, set(matches), active_only=not pek):
+            track_keys = (
+                {pk for pk, m in matches.items() if catalog.early_rejection(m) is None}
+                if catalog
+                else set(matches)
+            )
+            for pk, fixes in time_tracks(session, airport, track_keys, active_only=not pek):
                 pending.remove(pk)
                 yield evaluate(matches[pk], fixes)
             for pk in sorted(pending):
@@ -247,15 +256,18 @@ def build_references(
         else:
             for _ in rows():
                 pass
+        timer.mark("assessment_and_persistence")
         parts = (
             catalog.parts(identity, counts, config)
             if catalog
             else split_references(identity, routes, counts, config)
         )
+        timer.mark("decomposition")
         if sum(counts.values()) != totals["admitted"] or totals["raw"] != len(matches):
             raise RuntimeError("inconsistent reference frequencies")
         if write:
             save_parts(session, parts)
+            timer.mark("save_parts")
         return dict(
             graph=identity,
             airport=airport,

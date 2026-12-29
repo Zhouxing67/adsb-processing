@@ -4,10 +4,10 @@ from collections.abc import Iterable
 from itertools import batched
 from typing import Any
 
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from db.record_batch import execute_batch
 from flight.surface_builds import mark_surface_stale
 from flight.turnaround.refresh import refresh_turnarounds
 
@@ -73,9 +73,14 @@ _UPSERT_TIMINGS = text("""
   runway_entry,atot,runway_occupancy_s,taxi_in_s,taxi_out_s,surface_taxi_s,
   block_source_tier,sample_tier,uses_post_hoc_track,uses_paired_turnaround,
   timing_evidence,timing_computed_at)
- VALUES (:pk,:airport,:movement,:graph,:updated,:aldt,:runway_exit,:aibt,:aobt,
-  :runway_entry,:atot,:occupancy,:taxi_in,:taxi_out,:surface,:source,:tier,:post,:paired,
-  :evidence,now())
+ SELECT r.*, now()
+ FROM json_to_recordset(CAST(:rows AS json)) AS r(
+    pk bigint, airport text, movement text, graph text, updated timestamptz,
+    aldt timestamptz, runway_exit timestamptz, aibt timestamptz, aobt timestamptz,
+    runway_entry timestamptz, atot timestamptz, occupancy double precision,
+    taxi_in double precision, taxi_out double precision, surface double precision,
+    source text, tier text, post boolean, paired boolean, evidence jsonb
+ )
  ON CONFLICT (flight_pk) DO UPDATE SET
   airport = EXCLUDED.airport,
   movement = EXCLUDED.movement,
@@ -97,7 +102,7 @@ _UPSERT_TIMINGS = text("""
   uses_paired_turnaround = EXCLUDED.uses_paired_turnaround,
   timing_evidence = EXCLUDED.timing_evidence,
   timing_computed_at = now()
-""").bindparams(bindparam("evidence", type_=JSONB))
+""")
 
 
 def previous_peers(session: Session, airport: str) -> dict[int, int]:
@@ -143,7 +148,7 @@ def save_times(
             if pk not in keys or pk in seen or locked.get(pk) != r["updated"]:
                 raise ValueError("stale or duplicate timing record")
             seen.add(pk)
-        session.execute(_UPSERT_TIMINGS, data)
+        execute_batch(session, _UPSERT_TIMINGS, data)
     if seen != keys:
         raise ValueError("incomplete timing batch")
     refresh_turnarounds(session, airport, graph, keys)

@@ -6,9 +6,10 @@ from datetime import datetime
 from itertools import batched
 from typing import Any, Literal
 
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+from db.record_batch import execute_batch
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,11 +182,13 @@ def store_quality(session: Session, records: Iterable[dict[str, Any]]) -> None:
         INSERT INTO public.flight_surface_routes
         (graph_id,movement,flight_id,flight_pk,source_month,stage,physical_route_id,
          admitted,reject_reasons,quality_metrics)
-        VALUES (:graph,:movement,:flight,:pk,:month,:stage,:route,:admitted,
-                :reasons,:metrics)
-    """).bindparams(bindparam("metrics", type_=JSONB))
+        SELECT * FROM json_to_recordset(CAST(:rows AS json)) AS r(
+            graph text, movement text, flight text, pk bigint, month text, stage text,
+            route text, admitted boolean, reasons text[], metrics jsonb
+        )
+    """)
     for batch in batched(records, 1000):
-        session.execute(sql, list(batch))
+        execute_batch(session, sql, batch)
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,9 +227,7 @@ WHERE p.timing_graph_id = :graph
 def timing_pool(session: Session, graph: str, airport: str) -> tuple[str, Iterator[TimingEvidence]]:
     scope = dict(graph=graph, airport=airport)
     summary = session.execute(
-        text(
-            "SELECT count(*), max(p.timing_computed_at) " + _TIMING_POOL_WHERE
-        ),
+        text("SELECT count(*), max(p.timing_computed_at) " + _TIMING_POOL_WHERE),
         scope,
     ).one()
     count, latest = summary

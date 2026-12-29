@@ -50,13 +50,20 @@ class Catalog:
             if m.route_id and m.same_path:
                 self.order.setdefault(m.route_id, len(self.order))
 
-    def evaluate(self, m: MatchInput, fixes: list[RawFix], metrics: dict[str, Any]) -> list[str]:
+    @staticmethod
+    def early_rejection(m: MatchInput) -> str | None:
+        """These checks precede both endpoint fallback and track assessment."""
         if m.status != "success":
-            return ["match_failed"]
+            return "match_failed"
         if not m.fresh:
-            return ["stale_evidence"]
+            return "stale_evidence"
         if m.track_role != "single":
-            return ["shared_or_unchecked"]
+            return "shared_or_unchecked"
+        return None
+
+    def evaluate(self, m: MatchInput, fixes: list[RawFix], metrics: dict[str, Any]) -> list[str]:
+        if reason := self.early_rejection(m):
+            return [reason]
         if not m.stand_ref or not m.runway_ref:
             metrics["matched_endpoint_fallback"] = True
             m = replace(

@@ -14,12 +14,18 @@ from sqlalchemy import text
 from airport_surface import AirportGraph, graph_id
 from flight.observations import FlightObservationRepository
 from flight.recovery.rehearsal import rehearse_stand
+from flight.timing.models import RawFix
 from flight.turnaround import Event, Stop, TurnaroundConfig, mask_arrival_stand, screen_turnarounds
 from flight.turnaround.stops import StopCluster, StopConfig
 from flight.turnaround.store import stand_reviews
+from surface_enrichment.shared.ground import project_fixes
 from surface_enrichment.turnaround.adapter import stand_rule
 from surface_enrichment.turnaround.batch import save_screening
-from surface_enrichment.turnaround.evidence import cluster_support, terminal_cluster
+from surface_enrichment.turnaround.evidence import (
+    cluster_from_fixes,
+    cluster_support,
+    terminal_cluster,
+)
 from surface_enrichment.turnaround.preview import (
     Preview,
     preview_turnarounds,
@@ -239,9 +245,11 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
     for _ in range(2):
         save_screening(db.postgres, graph, audit)
     with db.postgres.session() as session:
-        assert dict(session.execute(text(
-            "SELECT graph_id, stale_reason FROM surface_builds WHERE stale"
-        )).all()) == {audit.graph_id: "screening_updated", "previous": "screening_updated"}
+        assert dict(
+            session.execute(
+                text("SELECT graph_id, stale_reason FROM surface_builds WHERE stale")
+            ).all()
+        ) == {audit.graph_id: "screening_updated", "previous": "screening_updated"}
         assert (
             session.execute(text("SELECT count(*) FROM flight_surface_profiles")).scalar_one() == 4
         )
@@ -337,3 +345,27 @@ def test_database_preview_isolated_by_airport_and_uses_chronological_endpoints(
         save_screening(db.postgres, graph, audit)
     reviewed = preview_turnarounds(db.postgres, graph, "test")
     assert reviewed.screening.pairs[0].reason == "review_or_conflict"
+
+
+@pytest.mark.parametrize("movement", ["arrival", "departure"])
+def test_streamed_stop_cluster_preserves_active_order_and_ties(movement):
+    graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
+    flight = make_flight(
+        "stop",
+        [(116.0, 40.0)] * 3,
+        movement=movement,
+        observation_metadata=[{"groundspeed": 0}] * 3,
+    )
+    fixes = [
+        RawFix(o.timestamp, o.longitude, o.latitude, o.groundspeed, None, False)
+        for o in flight.observations
+    ]
+    expected = terminal_cluster(flight, graph, StopConfig())
+    assert expected is not None
+    extra = replace(fixes[1], speed=100, deleted=True)
+    stream = [fixes[0], extra, *fixes[1:]]
+    assert (
+        cluster_from_fixes(stream, movement, project_fixes(stream, graph), StopConfig()) == expected
+    )
+    stream[1] = replace(extra, deleted=False)
+    assert cluster_from_fixes(stream, movement, project_fixes(stream, graph), StopConfig()) is None

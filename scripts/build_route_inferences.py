@@ -10,6 +10,7 @@ from db import PostgresConnection
 from surface_enrichment.inference.aprons import load_aprons
 from surface_enrichment.inference.batch import build_inferences
 from surface_enrichment.shared.aprons import ZBAA_MAPPING as DEFAULT_MAPPING
+from surface_enrichment.shared.performance import enable_timings
 
 
 def main() -> None:
@@ -21,7 +22,10 @@ def main() -> None:
         "--no-stand-aprons", action="store_true", help="Disable adjacent stand inference"
     )
     parser.add_argument("--write", action="store_true", help="Replace offline inference rows")
+    parser.add_argument("--timings", action="store_true", help="Log elapsed times to stderr")
     args = parser.parse_args()
+    if args.timings:
+        enable_timings()
     settings = load_settings()
     graph = load_graph(settings.graph_path)
     path = args.stand_aprons

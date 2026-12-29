@@ -4,10 +4,10 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from math import isfinite
 
+from sqlalchemy.orm import Session
+
 from airport_surface import AirportGraph, graph_id
 from db import ConnectionProvider
-from db.connection import TransactionConnection
-from flight.observations import FlightObservationRepository
 from flight.timing.reader import time_tracks
 from flight.turnaround import (
     BlockEvidence,
@@ -21,9 +21,11 @@ from flight.turnaround.reader import EventRow, read_events, shared_tracks
 from flight.turnaround.shared import TrackRole, classify_tracks
 from flight.turnaround.stops import StopConfig
 from surface_enrichment.shared.geometry import stand_anchors
+from surface_enrichment.shared.ground import ground_points, project_fixes
+from surface_enrichment.shared.performance import StageTimer
 
-from .adapter import ProjectedAnchors, observed_block, stand_rule
-from .evidence import terminal_cluster
+from .adapter import ProjectedAnchors, block_evidence, stand_rule
+from .evidence import cluster_from_fixes
 
 
 @dataclass(slots=True)
@@ -65,29 +67,6 @@ def _event(row: EventRow, graph: AirportGraph, config: TurnaroundConfig) -> Even
     )
 
 
-def _attach_clusters(
-    observations: FlightObservationRepository,
-    graph: AirportGraph,
-    events: dict[int, Event],
-    flight_ids: dict[int, str],
-    config: StopConfig,
-) -> None:
-    # A terminal cluster must include the same low-speed fix as the baseline.
-    for movement in ("arrival", "departure"):
-        keys = [pk for pk, e in events.items() if e.movement == movement and e.stop is not None]
-        for start in range(0, len(keys), 500):
-            batch = keys[start : start + 500]
-            flights = observations.chronological_flights_batch(
-                movement, [flight_ids[pk] for pk in batch]
-            )
-            for pk in batch:
-                event = events[pk]
-                assert event.stop is not None
-                cluster = terminal_cluster(flights[flight_ids[pk]], graph, config)
-                if cluster is not None:
-                    events[pk] = replace(event, stop=replace(event.stop, cluster=cluster))
-
-
 def preview_turnarounds(
     database: ConnectionProvider,
     graph: AirportGraph,
@@ -97,11 +76,6 @@ def preview_turnarounds(
     stop_config: StopConfig | None = None,
     mask_arrivals: bool = False,
 ) -> Preview:
-    if not airport.strip():
-        raise ValueError("airport name is required")
-    if stop_config and stop_config.max_speed_kt != config.slow_kt:
-        raise ValueError("endpoint and cluster speed limits must agree")
-    identity = graph_id(graph)
     with database.session() as session:
         session.connection(
             execution_options={
@@ -109,40 +83,71 @@ def preview_turnarounds(
                 "postgresql_readonly": True,
             }
         )
-        source_times: dict[int, datetime] = {}
-        events: dict[int, Event] = {}
-        flight_ids: dict[int, str] = {}
-        for row in read_events(session, airport, identity):
-            events[row.pk] = _event(row, graph, config)
-            flight_ids[row.pk] = row.flight_id
-            source_times[row.pk] = row.updated_at
-        shared = classify_tracks(events, shared_tracks(session, airport, config), config)
-        anchors = ProjectedAnchors(stand_anchors(graph))
-        masked_blocks: dict[int, BlockEvidence] = {}
-        eligible = events.keys() - shared.keys()
-        for pk, fixes in time_tracks(session, airport, eligible):
-            event = events[pk]
-            if mask_arrivals and event.movement == "arrival" and event.stand:
-                masked_blocks[pk] = observed_block(
-                    replace(event, stand=None), fixes, graph, anchors
-                )
-            events[pk] = replace(event, block=observed_block(event, fixes, graph, anchors))
-        for pk in eligible:
-            if events[pk].block is None:
-                events[pk] = replace(events[pk], block=BlockEvidence(None, "missing", None, None))
-        if stop_config is not None:
-            _attach_clusters(
-                FlightObservationRepository(TransactionConnection(session)),
-                graph,
-                events,
-                flight_ids,
-                stop_config,
-            )
+        return screen_snapshot(
+            session, graph, airport, config, stop_config=stop_config, mask_arrivals=mask_arrivals
+        )
+
+
+def screen_snapshot(
+    session: Session,
+    graph: AirportGraph,
+    airport: str,
+    config: TurnaroundConfig,
+    *,
+    stop_config: StopConfig | None,
+    mask_arrivals: bool = False,
+) -> Preview:
+    """Read one repeatable snapshot, optionally shared with the timing build."""
+    if not airport.strip():
+        raise ValueError("airport name is required")
+    if stop_config and stop_config.max_speed_kt != config.slow_kt:
+        raise ValueError("endpoint and cluster speed limits must agree")
+    timer = StageTimer("screening")
+    identity = graph_id(graph)
+    source_times: dict[int, datetime] = {}
+    events: dict[int, Event] = {}
+    flight_ids: dict[int, str] = {}
+    for row in read_events(session, airport, identity):
+        events[row.pk] = _event(row, graph, config)
+        flight_ids[row.pk] = row.flight_id
+        source_times[row.pk] = row.updated_at
+    timer.mark("events")
+    shared = classify_tracks(events, shared_tracks(session, airport, config), config)
+    timer.mark("overlaps")
+    anchors = ProjectedAnchors(stand_anchors(graph))
+    masked_blocks: dict[int, BlockEvidence] = {}
+    eligible = events.keys() - shared.keys()
+    track_keys = eligible.copy()
+    if stop_config:
+        track_keys.update(pk for pk in shared if events[pk].stop is not None)
+    for pk, fixes in time_tracks(session, airport, track_keys):
+        event = events[pk]
+        projected = None
+        if stop_config and event.stop is not None:
+            # Both consumers exclude deleted fixes. Cluster detection still sees active
+            # ties and moving points that PEK ground filtering may later discard.
+            fixes = [p for p in fixes if not p.deleted]
+            projected = project_fixes(fixes, graph)
+            cluster = cluster_from_fixes(fixes, event.movement, projected, stop_config)
+            if cluster is not None:
+                event = replace(event, stop=replace(event.stop, cluster=cluster))
+                events[pk] = event
+        if pk in shared:
+            continue
+        ground = ground_points(fixes, graph, projected=projected)
+        if mask_arrivals and event.movement == "arrival" and event.stand:
+            masked_blocks[pk] = block_evidence(replace(event, stand=None), ground, anchors)
+        events[pk] = replace(event, block=block_evidence(event, ground, anchors))
+    for pk in eligible:
+        if events[pk].block is None:
+            events[pk] = replace(events[pk], block=BlockEvidence(None, "missing", None, None))
+    timer.mark("tracks_and_clusters")
     if not events:
         raise ValueError(f"No events for airport {airport!r}")
     screening = screen_turnarounds(
         events.values(), anchors, shared=shared, config=config, stand_rule=stand_rule
     )
+    timer.mark("pairs")
     return Preview(
         identity,
         events,

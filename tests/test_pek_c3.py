@@ -4,6 +4,7 @@ import pytest
 from reference_builders import seeded_references
 from sqlalchemy import text
 
+from flight.inference_store import replace_results
 from pek_legacy.inference.comparison import distance, july_fit
 from pek_legacy.inference.engine import Bank
 from pek_legacy.inference.splice import Route, splice
@@ -75,8 +76,26 @@ def test_c2_to_inference(flight_database_factory, monkeypatch):
           FROM flights a,flights b WHERE a.flight_id='i' AND b.flight_id='peer'""")
         )
         s.execute(text("""UPDATE flights SET source_month='2024-12' WHERE flight_id='e'"""))
+    from surface_enrichment.inference import batch as inference
+    from surface_enrichment.reference import build as reference
+
+    with db.session() as s:
+        ids = dict(s.execute(text("SELECT flight_id,flight_pk FROM flights")).all())
+    requested = set()
+    tracks = reference.time_tracks
+
+    def record_reads(session, airport, keys, **kwargs):
+        requested.update(keys)
+        return tracks(session, airport, keys, **kwargs)
+
+    monkeypatch.setattr(reference, "time_tracks", record_reads)
     build_references(db, graph, airport, write=True, stand_aprons=aprons)
+    assert ids["a"] in requested
+    assert requested.isdisjoint(ids[k] for k in "ehi")
+    requested.clear()
+    monkeypatch.setattr(inference, "time_tracks", record_reads)
     preview = build_inferences(db, graph, airport, stand_aprons=aprons)
+    assert ids["i"] in requested  # OD resolved by paired stand fallback
     assert preview["donors"] == 4 and preview["unmatched_jobs"] == 2, preview
     assert preview["totals"]["targets"] == 4
     assert preview["totals"]["high"] == 2, preview
@@ -109,6 +128,39 @@ def test_c2_to_inference(flight_database_factory, monkeypatch):
         )
         assert not s.scalar(
             text("SELECT count(*) FROM public.flight_surface_routes WHERE is_released_candidate")
+        )
+
+    with db.session(write=True) as s:
+        s.execute(
+            text(
+                "UPDATE flight_surface_profiles SET stand_candidate=NULL, "
+                "stand_source=NULL WHERE flight_pk=:pk"
+            ),
+            {"pk": ids["i"]},
+        )
+        before = s.scalar(text("SELECT xmin::text FROM flight_surface_routes WHERE flight_id='a'"))
+    requested.clear()
+    report = build_inferences(db, graph, airport, write=True, stand_aprons=aprons)
+    assert ids["i"] not in requested and report["totals"]["od_unresolved"] == 1
+    with db.session() as s:
+        assert (
+            s.scalar(text("SELECT xmin::text FROM flight_surface_routes WHERE flight_id='a'"))
+            == before
+        )
+        assert s.execute(
+            text(
+                "SELECT inference_reason, inference_method FROM flight_surface_routes "
+                "WHERE flight_id='i'"
+            )
+        ).one() == ("od_unresolved", None)
+
+    with db.session(write=True) as s:
+        replace_results(s, report["graph"], [])
+        assert not s.scalar(
+            text("""
+            SELECT count(*) FROM flight_surface_routes WHERE inference_computed_at IS NOT NULL
+            OR inference_reason IS NOT NULL OR inference_metrics <> '{}'::jsonb
+        """)
         )
 
 

@@ -10,6 +10,7 @@ from db import PostgresConnection
 from path_map.decomposition import DecompositionConfig
 from surface_enrichment.reference.build import build_references
 from surface_enrichment.shared.aprons import load_aprons
+from surface_enrichment.shared.performance import enable_timings
 
 
 def main() -> None:
@@ -19,7 +20,10 @@ def main() -> None:
     parser.add_argument("--ratio", type=float, default=0.8)
     parser.add_argument("--max-tail-edges", type=int)
     parser.add_argument("--write", action="store_true")
+    parser.add_argument("--timings", action="store_true", help="Log elapsed times to stderr")
     args = parser.parse_args()
+    if args.timings:
+        enable_timings()
     settings = load_settings()
     db = PostgresConnection(settings.database.dsn)
     try:

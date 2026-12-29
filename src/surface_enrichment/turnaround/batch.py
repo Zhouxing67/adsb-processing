@@ -7,6 +7,7 @@ from airport_surface import AirportGraph, graph_id
 from db import ConnectionProvider
 from flight.turnaround.store import Enrichment, replace_screening
 from surface_enrichment.shared.geometry import stand_anchors
+from surface_enrichment.shared.performance import StageTimer
 
 from .evidence import cluster_support
 from .screening import Preview
@@ -71,6 +72,7 @@ def save_screening(database: ConnectionProvider, graph: AirportGraph, preview: P
     """Explicit opt-in for derived records. The preview CLI never invokes this."""
     if graph_id(graph) != preview.graph_id or preview.stop_config is None:
         raise ValueError("a cluster-enabled preview of the same graph is required")
+    timer = StageTimer("screening")
     replace_screening(
         database,
         airport=preview.airport,
@@ -79,3 +81,4 @@ def save_screening(database: ConnectionProvider, graph: AirportGraph, preview: P
         records=_records(preview, graph),
         pairs=preview.screening.pairs,
     )
+    timer.mark("persistence")

@@ -8,11 +8,17 @@ from airport_surface import load_graph
 from cli.settings import load_settings
 from db import PostgresConnection
 from flight.timing.pipeline import RuleTrace
+from surface_enrichment.shared.performance import enable_timings
 from surface_enrichment.timing.batch import PEK_WIDTHS, surface_batch
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--screen-first",
+        action="store_true",
+        help="Build turnaround screening in the same full write transaction",
+    )
     parser.add_argument("--models", action="store_true", help="Fit PEK models using held-out dates")
     parser.add_argument(
         "--write", action="store_true", help="Replace derived rows in one transaction"
@@ -34,7 +40,12 @@ def main() -> None:
     parser.add_argument(
         "--trace", action="store_true", help="Include decisions for each explicit --flight-pk"
     )
+    parser.add_argument("--timings", action="store_true", help="Log elapsed times to stderr")
     args = parser.parse_args()
+    if args.timings:
+        enable_timings()
+    if args.screen_first and (not args.write or args.flight_pk):
+        parser.error("--screen-first requires --write and no --flight-pk")
     if args.trace and not args.flight_pk:
         parser.error("--trace requires --flight-pk")
     traces: dict[int, list[RuleTrace]] | None = (
@@ -54,6 +65,7 @@ def main() -> None:
             write=args.write,
             models=args.models,
             traces=traces,
+            screen_first=args.screen_first,
         )
         print(
             json.dumps(

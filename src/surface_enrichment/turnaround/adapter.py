@@ -7,19 +7,12 @@ from typing import Any
 
 from airport_surface import AirportGraph
 from flight.timing.models import RawFix, TimeFlight
-from flight.turnaround import XY, BlockEvidence, Event, Turnaround
+from flight.turnaround import Event, Turnaround
 from pek_legacy.stand_change import End, StandIndex, decide, distance, dwell_minutes
 from pek_legacy.timing.proxies import ProjectedAnchors as ProjectedAnchors
-from pek_legacy.timing.proxies import block_evidence
+from pek_legacy.timing.proxies import block_evidence as block_evidence
 from pek_legacy.turnaround import stand_rule as stand_rule
 from surface_enrichment.shared.geometry import stand_anchors
-from surface_enrichment.shared.ground import ground_points
-
-
-def observed_block(
-    event: Event, fixes: list[RawFix], graph: AirportGraph, anchors: Mapping[str, XY]
-) -> BlockEvidence:
-    return block_evidence(event, ground_points(fixes, graph), anchors)
 
 
 def stand_origin(flight: TimeFlight) -> tuple[bool, str]:

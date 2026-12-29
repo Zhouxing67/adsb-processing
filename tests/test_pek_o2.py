@@ -13,6 +13,7 @@ from sqlalchemy import text
 from airport_surface import AirportGraph
 from flight.timing.models import RawFix, TimeFlight
 from flight.turnaround import Event, screen_turnarounds
+from flight.turnaround.refresh import refresh_turnarounds
 from flight.turnaround.stops import StopConfig
 from pek_legacy.stand_change import End, StandIndex, decide, dwell_minutes
 from surface_enrichment.timing.batch import surface_batch
@@ -194,8 +195,25 @@ def test_pek_timing_and_rescreen(flight_database_factory, monkeypatch):
     assert read()[1] is None
     assert run()["stand_change/high"] == 1
     assert read()[1] is None
-    run(write=True)
+    standalone = run(write=True)
     assert read()[:2] == ("suspected_tow", "high")
+    expected_pair = read()
+    with db.session(write=True) as s:
+        dep_pk = s.scalar(
+            text("UPDATE flight_turnarounds SET dwell_min=NULL RETURNING departure_flight_pk")
+        )
+        identity = s.scalar(text("SELECT timing_graph_id FROM flight_surface_profiles LIMIT 1"))
+        refresh_turnarounds(s, airport, identity, {dep_pk})
+    assert read() == expected_pair
+    with monkeypatch.context() as patch:
+        patch.setattr(batch, "shared_tracks", lambda *_: pytest.fail("second overlap scan"))
+        patch.setattr(batch, "previous_peers", lambda *_: pytest.fail("full build peer lookup"))
+        assert run(write=True, screen_first=True) == standalone
+        assert read() == expected_pair
+    with pytest.raises(ValueError, match="full write"):
+        run(screen_first=True)
+    with pytest.raises(ValueError, match="full write"):
+        run(screen_first=True, write=True, keys={1})
     screen()
     assert read()[:2] == ("suspected_tow", "high") and read()[2] is not None
     with db.session(write=True) as s:

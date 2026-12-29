@@ -7,6 +7,7 @@ from dataclasses import replace
 from airport_surface import AirportGraph, graph_id
 from airport_surface.runway.direction import build_runway_axes
 from db import ConnectionProvider
+from db.connection import TransactionConnection
 from flight.timing.models import RawFix, TimeFlight, TimingRow, missing
 from flight.timing.pipeline import Context, Observations, Phase, RuleTrace, trace_turnaround
 from flight.timing.reader import time_flights, time_tracks
@@ -20,10 +21,14 @@ from flight.timing.rules import resolve_phase
 from flight.timing.store import previous_peers, save_times
 from flight.turnaround import XY, TurnaroundConfig, screen_turnarounds
 from flight.turnaround.reader import shared_tracks
+from flight.turnaround.stops import StopConfig
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
 from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
 from surface_enrichment.shared.ground import ground_points, project_fixes
+from surface_enrichment.shared.performance import StageTimer
 from surface_enrichment.turnaround.adapter import StandChanges
+from surface_enrichment.turnaround.batch import save_screening
+from surface_enrichment.turnaround.screening import screen_snapshot
 
 from .prediction import (
     ProjectedAnchors,
@@ -39,6 +44,10 @@ from .prediction import (
 PEK_WIDTHS = {"01": 30, "19": 30, "18L": 30, "36R": 30, "18R": 25, "36L": 25}
 
 
+def _roll_axes(axes: Mapping[str, DirectedAxis]) -> dict[str, tuple[XY, XY, float]]:
+    return {ref: (a.start, a.unit, a.length) for ref, a in axes.items()}
+
+
 def extract(
     f: TimeFlight,
     fixes: list[RawFix],
@@ -51,6 +60,7 @@ def extract(
     include_fast: bool,
     training: Training | None = None,
     trace: list[RuleTrace] | None = None,
+    roll_axes: Mapping[str, tuple[XY, XY, float]] | None = None,
 ) -> Estimates:
     axis = axes.get(f.runway or "") if not f.runway_conflict else None
     all_xy = project_fixes(fixes, graph)
@@ -68,7 +78,7 @@ def extract(
         if e.time and p.altitude is not None:
             projected.append(((p.timestamp - e.time).total_seconds(), *xy, p.altitude))
     method, offset = roll_evidence(
-        {ref: (a.start, a.unit, a.length) for ref, a in axes.items()},
+        roll_axes if roll_axes is not None else _roll_axes(axes),
         projected,
         e.movement == "arrival",
     )
@@ -121,17 +131,20 @@ def surface_batch(
     provider: bool = True,
     include_fast: bool = False,
     models: bool = False,
+    screen_first: bool = False,
     traces: dict[int, list[RuleTrace]] | None = None,
 ) -> dict[str, int]:
     """Append optional rule decisions only to the explicitly supplied flight_pk buckets."""
     if not airport.strip() or keys == set():
         raise ValueError("empty selection")
+    timer = StageTimer("timing")
     identity = graph_id(graph)
     axes = {
         ref: DirectedAxis.orient(a, ref)
         for a in build_runway_axes(graph).values()
         for ref in (a.forward, a.reverse)
     }
+    roll_axes = _roll_axes(axes)
     anchors = ProjectedAnchors(stand_anchors(graph))
     counts: Counter[str] = Counter()
     with database.session(write=write) as session:
@@ -141,7 +154,23 @@ def surface_batch(
                 "postgresql_readonly": not write,
             }
         )
-        previous = previous_peers(session, airport) if write else {}
+        if screen_first:
+            if keys is not None or not write:
+                raise ValueError("joint screening requires a full write")
+            preview = screen_snapshot(
+                session, graph, airport, TurnaroundConfig(), stop_config=StopConfig()
+            )
+            save_screening(TransactionConnection(session), graph, preview)
+            # classify_tracks includes every vertex, even unresolved shared groups.
+            # Timing still computes its own pairs from TimeFlight events.
+            shared = set(preview.shared)
+            del preview
+            timer.mark("screening_total")
+        else:
+            shared = {
+                k for a, b, _ in shared_tracks(session, airport, TurnaroundConfig()) for k in (a, b)
+            }
+        previous = previous_peers(session, airport) if write and keys is not None else {}
         flights = time_flights(session, airport)
         if not flights or (keys and not keys.issubset(flights)):
             raise ValueError("unknown airport or flight_pk")
@@ -149,18 +178,25 @@ def surface_batch(
             raise ValueError("unknown trace flight_pk")
         selected = set(keys if keys is not None else flights)
         trace_by_pk = traces if traces is not None else {}
-        shared = {
-            k for a, b, _ in shared_tracks(session, airport, TurnaroundConfig()) for k in (a, b)
-        }
         eligible = flights.keys() - shared
         pairs = screen_turnarounds(
             (f.event for f in flights.values()), anchors, shared=dict.fromkeys(shared)
         ).pairs
         changes = StandChanges(graph, flights, pairs, shared) if airport == "北京首都" else None
+        timer.mark("inputs_and_pairs")
         samples = []
-        for pk, fixes in time_tracks(session, airport, eligible, calibration=True):
+        calibration_keys = {
+            pk
+            for pk, f in flights.items()
+            if pk in eligible
+            and not f.runway_conflict
+            and f.runway
+            and f.runway in axes
+            and f.event.time
+        }
+        for pk, fixes in time_tracks(session, airport, calibration_keys, calibration=True):
             f = flights[pk]
-            if f.runway_conflict or not f.runway or f.runway not in axes or not f.event.time:
+            if not f.runway or f.runway not in axes or not f.event.time:
                 continue
             if not include_fast:
                 fixes = [p for p in fixes if not p.deleted]
@@ -170,6 +206,7 @@ def surface_batch(
             if sample is not None:
                 samples.append((f.event.time, sample))
         baseline = HeightBaseline(samples)
+        timer.mark("elevation")
         short = ShortTimes()
         priors = Priors()
         training = Training(anchors) if models else None
@@ -190,6 +227,7 @@ def surface_batch(
                 include_fast,
                 training,
                 trace_by_pk.get(pk),
+                roll_axes,
             )
             results[pk] = r
         # Include no-track flights in clock calibration and PEK model fallbacks.
@@ -207,7 +245,9 @@ def surface_batch(
                 include_fast,
                 training,
                 trace_by_pk.get(pk),
+                roll_axes,
             )
+        timer.mark("tracks_and_features")
         short.fit()
         counts["enabled_bins"] = len(short.enabled)
         for pk, r in results.items():
@@ -246,13 +286,16 @@ def surface_batch(
                         )
         for pk, r in results.items():
             priors.learn(flights[pk], r)
+        timer.mark("extrapolation")
         if training:
             offsets = training.calibrate_edges()
             for pk, r in results.items():
                 if pk in offsets or pk in trace_by_pk:
                     ctx = Context(flights[pk], r, offset=offsets.get(pk))
                     resolve_phase(Phase.CALIBRATE, ctx, trace_by_pk.get(pk))
+            timer.mark("calibration")
             predictions = training.predict_batch(results, peers=peers)
+            timer.mark("model_prediction")
             for pk, r in results.items():
                 if pk in predictions or pk in trace_by_pk:
                     ctx = Context(flights[pk], r, provider, prediction=predictions.get(pk))
@@ -332,6 +375,8 @@ def surface_batch(
             counts["isolated_shared"] = len(isolated)
         validate_times(selected - isolated, flights, results, peers)
 
+        timer.mark("resolution_and_validation")
+
         def rows() -> Iterator[TimingRow]:
             for pk in sorted(selected):
                 r = results[pk]
@@ -359,4 +404,5 @@ def surface_batch(
         else:
             for _ in rows():
                 pass
+    timer.mark("classification_and_persistence")
     return dict(counts)

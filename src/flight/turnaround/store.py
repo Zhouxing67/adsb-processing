@@ -6,10 +6,10 @@ from datetime import datetime
 from itertools import batched
 from typing import Any
 
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import text
 
 from db import ConnectionProvider
+from db.record_batch import execute_batch
 from flight.surface_builds import mark_surface_stale
 
 from .pairing import Turnaround
@@ -32,8 +32,11 @@ _UPSERT_SCREENING = text("""
         (flight_pk, airport, movement, screening_graph_id, screening_updated_at,
          track_role, shared_with_flight_pk, unpaired_reason,
          stand_candidate, stand_source, screening_evidence, screening_computed_at)
-    VALUES (:pk, :airport, :movement, :graph, :updated,
-            :role, :peer, :reason, :stand, :source, :evidence, now())
+    SELECT r.*, now()
+    FROM json_to_recordset(CAST(:rows AS json)) AS r(
+        pk bigint, airport text, movement text, graph text, updated timestamptz,
+        role text, peer bigint, reason text, stand text, source text, evidence jsonb
+    )
     ON CONFLICT (flight_pk) DO UPDATE SET
         airport = EXCLUDED.airport,
         movement = EXCLUDED.movement,
@@ -46,12 +49,15 @@ _UPSERT_SCREENING = text("""
         stand_source = EXCLUDED.stand_source,
         screening_evidence = EXCLUDED.screening_evidence,
         screening_computed_at = now()
-""").bindparams(bindparam("evidence", type_=JSONB))
+""")
 
 _PAIR = text("""
     INSERT INTO public.flight_turnarounds
         (arrival_flight_pk, departure_flight_pk, event_gap_min, tow_status, tow_confidence, reason)
-    VALUES (:arrival_pk, :departure_pk, :event_gap_min, :tow_status, :confidence, :reason)
+    SELECT * FROM json_to_recordset(CAST(:rows AS json)) AS r(
+        arrival_pk bigint, departure_pk bigint, event_gap_min double precision,
+        tow_status text, confidence text, reason text
+    )
 """)
 
 
@@ -119,7 +125,7 @@ def replace_screening(
                         evidence=r.evidence,
                     )
                 )
-            session.execute(_UPSERT_SCREENING, values)
+            execute_batch(session, _UPSERT_SCREENING, values)
         if seen != movements.keys():
             raise ValueError("missing enrichment records")
         for group in batched(pairs, 1000):
@@ -133,7 +139,7 @@ def replace_screening(
                     raise ValueError("invalid turnaround membership")
                 paired.remove(p.arrival_pk)
                 paired.remove(p.departure_pk)
-            session.execute(_PAIR, [asdict(p) for p in group])
+            execute_batch(session, _PAIR, [asdict(p) for p in group])
         if paired:
             raise ValueError("missing turnaround records")
         if airport == "北京首都":

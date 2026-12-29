@@ -10,6 +10,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
+from db.record_batch import execute_batch
 from path_map.decomposition import (
     DecompositionConfig,
     DecompositionInput,
@@ -131,20 +132,28 @@ def save_parts(session: Session, parts: Parts) -> None:
         (
             """INSERT INTO public.route_stems
             (graph_id,stem_id,movement,runway_ref,apron_group,edges_json)
-            VALUES (:graph,:stem,:movement,:runway,:apron,:edges)""",
+            SELECT * FROM json_to_recordset(CAST(:rows AS json)) AS r(
+                graph text, stem text, movement text, runway text, apron text, edges text
+            )""",
             parts.stems,
         ),
         (
             """INSERT INTO public.route_links(graph_id,link_id,movement,stand_ref,runway_ref,
               apron_group,edges_json)
-            VALUES (:graph,:link,:movement,:stand,:runway,:apron,:edges)""",
+            SELECT * FROM json_to_recordset(CAST(:rows AS json)) AS r(
+                graph text, link text, movement text, stand text,
+                runway text, apron text, edges text
+            )""",
             parts.links,
         ),
         (
             """INSERT INTO public.route_decompositions(graph_id,route_id,stem_id,link_id,
-             junction_node,reference_count) VALUES(:graph,:route,:stem,:link,:junction,:n)""",
+             junction_node,reference_count)
+            SELECT * FROM json_to_recordset(CAST(:rows AS json)) AS r(
+                graph text, route text, stem text, link text, junction text, n integer
+            )""",
             parts.mappings,
         ),
     ]:
         for batch in batched(rows, 1000):
-            session.execute(text(sql), list(batch))
+            execute_batch(session, text(sql), batch)

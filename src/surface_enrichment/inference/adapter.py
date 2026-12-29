@@ -185,6 +185,22 @@ class FlightBank:
 
         self.bank.splices = splice(list(self.routes.values()), self.counts)
 
+    @staticmethod
+    def _early_reason(row: Evidence, d: SimpleNamespace) -> str | None:
+        if not row.match.fresh:
+            return "stale_evidence"
+        if not d.s or not d.r:
+            return "od_unresolved"
+        if d.r not in RUNWAYS:
+            return "unknown_runway"
+        if not d.t:
+            return "missing_event"
+        return None
+
+    def needs_track(self, row: Evidence) -> bool:
+        # Resolve candidate stand, timing axis and diagnostic runway before testing OD.
+        return self._early_reason(row, _case(row, self.aprons)) is None
+
     def predict(
         self,
         row: Evidence,
@@ -208,14 +224,8 @@ class FlightBank:
             boundary_epoch=d.ed,
             block_epoch=d.bl,
         )
-        if not m.fresh:
-            return RouteInferenceResult("stale_evidence")
-        if not d.s or not d.r:
-            return RouteInferenceResult("od_unresolved")
-        if d.r not in RUNWAYS:
-            return RouteInferenceResult("unknown_runway")
-        if not d.t:
-            return RouteInferenceResult("missing_event")
+        if reason := self._early_reason(row, d):
+            return RouteInferenceResult(reason)
         if d.mid in self.bank.ref:
             raise ValueError("target also present in donor pool")
         key = (d.op, d.s, d.r, d.ap)

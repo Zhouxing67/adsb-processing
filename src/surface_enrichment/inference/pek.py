@@ -15,6 +15,7 @@ from route_library.models import deserialize_edges
 from surface_enrichment.reference.adapter import prepare_windows
 from surface_enrichment.shared.aprons import ZBAA_MAPPING, load_aprons
 from surface_enrichment.shared.geometry import stand_anchors
+from surface_enrichment.shared.performance import StageTimer
 
 from .adapter import FlightBank, route_spec
 
@@ -53,6 +54,7 @@ def prepare_bank(
         for r in physical_routes(session, identity, airport)
     }
     bank = FlightBank(stand_anchors(graph, geographic=True), aprons, routes)
+    timer = StageTimer("donors")
     rows = evidence(session, identity, airport)
     # Failed matches exit C2 before assessment. Reuse C2's in-memory completion for them.
     if any("boundary_epoch" not in r.review for r in rows.values()):
@@ -70,6 +72,7 @@ def prepare_bank(
             if pk in windows and "boundary_epoch" not in r.review:
                 w = windows[pk]
                 r.review.update(boundary_epoch=w.ed, block_epoch=w.bl)
+    timer.mark("evidence_and_windows")
     donors = {pk: r for pk, r in rows.items() if r.admitted}
     remaining = set(donors)
     for pk, fixes in time_tracks(session, airport, remaining):
@@ -77,7 +80,9 @@ def prepare_bank(
         remaining.remove(pk)
     if remaining:
         raise ValueError(f"Missing C2 donor tracks: {sorted(remaining)[:10]}")
+    timer.mark("tracks")
     bank.finish(donor_order(donors))
+    timer.mark("indexes")
     return (
         bank,
         rows,

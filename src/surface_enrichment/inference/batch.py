@@ -17,6 +17,7 @@ from path_map.quality.window import Window, assess_endpoints
 from route_library.inference import Library, load_candidates
 from surface_enrichment.shared.geometry import stand_anchors
 from surface_enrichment.shared.ground import project_fixes
+from surface_enrichment.shared.performance import StageTimer
 
 from . import pek
 from .adapter import prepare
@@ -144,6 +145,7 @@ def build_inferences(
     write: bool = False,
     stand_aprons: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
+    timer = StageTimer("inference")
     identity = graph_id(graph)
     totals: Counter[str] = Counter()
     groups: dict[str, Counter[str]] = defaultdict(Counter)
@@ -175,6 +177,7 @@ def build_inferences(
             fallback = Fallback(library, aprons)
             summary = fallback.summary
             pending.update({t.match.flight_pk: t for t in targets(session, identity, airport)})
+        timer.mark("inputs_and_donors")
         expected = len(pending)
 
         def row(t: Target | Evidence, fixes: list[RawFix]) -> dict[str, Any]:
@@ -211,7 +214,13 @@ def build_inferences(
             )
 
         def rows() -> Iterator[dict[str, Any]]:
-            for pk, fixes in time_tracks(session, airport, set(pending), active_only=not is_pek):
+            # Keep skipped cases in pending: predict still emits their evidence and reason.
+            track_keys = {
+                pk
+                for pk, target in pending.items()
+                if not isinstance(target, Evidence) or bank.needs_track(target)
+            }
+            for pk, fixes in time_tracks(session, airport, track_keys, active_only=not is_pek):
                 yield row(pending.pop(pk), fixes)
             for t in pending.values():
                 yield row(t, [])
@@ -221,6 +230,7 @@ def build_inferences(
         else:
             for _ in rows():
                 pass
+        timer.mark("targets_and_persistence")
         if totals["targets"] != expected or totals["inferred"] + totals["abstained"] != expected:
             raise RuntimeError("inconsistent inference counts")
     return dict(

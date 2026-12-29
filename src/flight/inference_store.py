@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from itertools import batched
 from typing import Any
 
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+from db.record_batch import execute_batch
 
 from .reference_quality import MatchInput, _row_to_match_input, inputs
 
@@ -116,9 +117,35 @@ def targets(session: Session, graph: str, airport: str) -> Iterator[Target]:
 def replace_results(
     session: Session, graph: str, rows: Iterable[dict[str, Any]], *, algorithm: str | None = None
 ) -> None:
+    update = text("""
+        UPDATE public.flight_surface_routes q
+        SET inferred_stem_id = r.stem_id,
+            inferred_route_id = r.route_id,
+            inferred_link_id = r.link_id,
+            inference_method = r.method,
+            confidence_grade = r.grade,
+            inference_reason = r.reason,
+            inference_metrics = r.metrics,
+            is_released_candidate = false,
+            inference_computed_at = now()
+        FROM json_to_recordset(CAST(:rows AS json)) AS r(
+            graph text, movement text, flight_id text, stem_id text, route_id text,
+            link_id text, method text, grade text, reason text, metrics jsonb
+        )
+        WHERE q.graph_id = r.graph AND q.movement = r.movement AND q.flight_id = r.flight_id
+        RETURNING q.flight_pk
+    """)
+    inferred_version: str | None = algorithm
+    written: list[int] = []
+    for batch in batched(rows, 1000):
+        if inferred_version is None:
+            inferred_version = batch[0]["metrics"].get("version")
+        written.extend(execute_batch(session, update, batch).scalars())
+    # A repeat run may have lost targets, including all of them. Clear only those
+    # old results, leaving untouched reference rows and freshly written rows alone.
     session.execute(
         text("""
-        UPDATE public.flight_surface_routes
+        UPDATE public.flight_surface_routes q
         SET inferred_stem_id = NULL,
             inferred_route_id = NULL,
             inferred_link_id = NULL,
@@ -128,29 +155,18 @@ def replace_results(
             inference_metrics = '{}'::jsonb,
             is_released_candidate = false,
             inference_computed_at = NULL
-        WHERE graph_id = :g
+        WHERE graph_id = :g AND NOT EXISTS (
+            SELECT FROM unnest(CAST(:written AS bigint[])) AS w(pk) WHERE w.pk = q.flight_pk
+        ) AND (
+            inference_computed_at IS NOT NULL OR is_released_candidate
+            OR inferred_stem_id IS NOT NULL OR inferred_route_id IS NOT NULL
+            OR inferred_link_id IS NOT NULL OR inference_method IS NOT NULL
+            OR confidence_grade IS NOT NULL OR inference_reason IS NOT NULL
+            OR inference_metrics <> '{}'::jsonb
+        )
         """),
-        {"g": graph},
+        {"g": graph, "written": written},
     )
-    update = text("""
-        UPDATE public.flight_surface_routes
-        SET inferred_stem_id = :stem_id,
-            inferred_route_id = :route_id,
-            inferred_link_id = :link_id,
-            inference_method = :method,
-            confidence_grade = :grade,
-            inference_reason = :reason,
-            inference_metrics = :metrics,
-            is_released_candidate = false,
-            inference_computed_at = now()
-        WHERE graph_id = :graph AND movement = :movement AND flight_id = :flight_id
-    """).bindparams(bindparam("metrics", type_=JSONB))
-    inferred_version: str | None = algorithm
-    for batch in batched(rows, 1000):
-        items = list(batch)
-        if inferred_version is None and items:
-            inferred_version = items[0]["metrics"].get("version")
-        session.execute(update, items)
     session.execute(
         text("""
         UPDATE public.surface_builds

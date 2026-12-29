@@ -65,6 +65,20 @@ CLI 和工作台共用 `[batch].output_dir`，默认目录为 `outputs/path_map`
 
 读取、计算和写入同时进行，以上耗时不能相加。比较不同运行时，先核对路网、航班数和进程设置。读取等待长时检查输入加载，写入等待长时检查数据库提交。
 
+### 已有匹配时全量重建首都机场地面增强
+
+确认当前图已有匹配且数据库使用当前表结构，再依次运行以下命令。每一步成功后再进入下一步。
+
+```powershell
+.venv\Scripts\python.exe scripts/build_surface_times.py --screen-first --models --include-fast --write --timings
+.venv\Scripts\python.exe scripts/build_reference_library.py --write --timings
+.venv\Scripts\python.exe scripts/build_route_inferences.py --write --timings
+```
+
+`--screen-first` 将过站预筛与六时刻放在同一个可重复读事务里。两者复用共轨航班集合，各自按原有事件输入配对。任一步失败时两者一起回滚。该选项只适用于全量写入，不能与 `--flight-pk` 合用。仍可单独运行 `scripts/build_turnarounds.py --write` 或不带 `--screen-first` 的六时刻命令。参考库和离线推断各自提交，推断重建后保持未发布。
+
+四个脚本都支持 `--timings`，分段耗时输出到标准错误，标准输出保留 JSON。联合运行的 `timing.screening_total` 已包含预筛子项，`turnaround.refresh` 包含在相应的持久化耗时内，`inference.inputs_and_donors` 已包含供体准备子项。比较总耗时请用各进程的实际经过时间，避免重复累加。
+
 ## 2. 路径库生成与维护
 
 CSV 导入与 `sql/maintenance/prune_surface_observations.sql` 仅用于初始化。先导入，再按需过滤，最后执行首次匹配。两种工具都不维护派生数据。替换已匹配的原始数据时，先备份审校结果，清除旧匹配、路径及地面增强数据，再从头构建。仅使用 `--resume` 会跳过已有匹配。
