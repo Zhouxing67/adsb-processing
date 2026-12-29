@@ -17,7 +17,7 @@ export function formatGraphFeatureTooltip(
   const identity = node ? properties.id : formatEdgeId(properties.id);
   const rawClusterId = properties.cluster_id;
   const clusterLabel = rawClusterId != null
-    ? (clusterLabelById?.get(Number(rawClusterId)) ?? `机位组 #${rawClusterId}`)
+    ? (clusterLabelById?.get(Number(rawClusterId)) ?? `机坪 #${rawClusterId}`)
     : null;
   const details = [
     properties.aeroway,

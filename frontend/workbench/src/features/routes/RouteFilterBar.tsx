@@ -130,9 +130,9 @@ export function RouteFilterBar({
             options={clusterOptions}
             value={draft.clusterIds.map(String)}
             onChange={next => onDraftChange(current => ({ ...current, clusterIds: next.map(Number) }))}
-            placeholder="全部机位组"
-            searchPlaceholder="搜索机位组…"
-            ariaLabel="路径机位组"
+            placeholder="全部机坪"
+            searchPlaceholder="搜索机坪…"
+            ariaLabel="路径机坪"
             className="w-[132px] shrink-0"
           />
         )}

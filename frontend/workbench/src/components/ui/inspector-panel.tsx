@@ -25,7 +25,7 @@ export function InspectorPanel({
       <ViewHeader>
         <div className="flex min-w-0 items-center gap-2">
           {onBack && (
-            <IconActionButton label={backLabel ? '返回 ' + backLabel : '返回机位组列表'} onClick={onBack}>
+            <IconActionButton label={backLabel ? '返回 ' + backLabel : '返回机坪列表'} onClick={onBack}>
               <ArrowLeft />
             </IconActionButton>
           )}

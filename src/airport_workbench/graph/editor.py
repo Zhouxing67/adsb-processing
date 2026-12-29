@@ -197,7 +197,7 @@ class EditorSession:
         with self._checked(expected_revision):
             resolved = self._resolve_stand_cluster_edges(edges)
             if c_id is not None and c_id not in self.airport_graph.stand_clusters:
-                raise GraphObjectNotFound(f"机位类别不存在: {c_id!r}")
+                raise GraphObjectNotFound(f"机坪不存在: {c_id!r}")
             target_canon = {canonical_edge_id(edge) for edge in resolved}
             with self._edit():
                 self._remove_edges_from_clusters(target_canon)
@@ -219,7 +219,7 @@ class EditorSession:
     ) -> CommandResult[StandCluster]:
         with self._checked(expected_revision):
             if c_id not in self.airport_graph.stand_clusters:
-                raise GraphObjectNotFound(f"机位类别不存在: {c_id!r}")
+                raise GraphObjectNotFound(f"机坪不存在: {c_id!r}")
             with self._edit():
                 existing = self.airport_graph.stand_clusters[c_id]
                 self.airport_graph.stand_clusters[c_id] = StandCluster(
@@ -237,7 +237,7 @@ class EditorSession:
     ) -> CommandResult[None]:
         with self._checked(expected_revision):
             if c_id not in self.airport_graph.stand_clusters:
-                raise GraphObjectNotFound(f"机位类别不存在: {c_id!r}")
+                raise GraphObjectNotFound(f"机坪不存在: {c_id!r}")
             with self._edit():
                 del self.airport_graph.stand_clusters[c_id]
             return CommandResult(None, self.revision)

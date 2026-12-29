@@ -201,7 +201,7 @@ export function TopologyPanel({
     count: standClusters.length,
     cursor: Math.max(0, clusterReviewIndex),
     active: Boolean(topologyOpen && topology && clusterReviewIndex >= 0),
-    category: '机位组巡检',
+    category: '机坪巡检',
     onSelect: showClusterReview,
     onExit: () => {
       if (selectedFeature) {
@@ -432,7 +432,7 @@ export function TopologyPanel({
           </section>
 
           <SequentialReviewSection
-            title="逐机位组检查"
+            title="逐机坪检查"
             total={standClusters.length}
             currentIndex={clusterReviewIndex}
             currentLabel={

@@ -221,8 +221,8 @@ export function useGraphEditorMachine() {
         : [...machine.selection, feature];
       send({ type: 'SELECT', selection });
       showStatus(selection.length
-          ? `已选 ${selection.length} 条机位边，选择或新建机位组`
-          : '点击多条机位边加入机位组');
+          ? `已选 ${selection.length} 条机位边，选择或新建机坪`
+          : '点击多条机位边加入机坪');
       return;
     }
   }, [editorTool, workbenchState, machine.phase, machine.selection, machine.drawPoints, machine.dialog, collapsePickingHub, drawAeroway, drawRef, previewGraphCommand, runGraphCommand, openDialog, previewCollapse, reset]);

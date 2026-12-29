@@ -72,7 +72,7 @@ export function Inspector({
         },
         { label: '最大分量', value: topology.largest_component.toLocaleString(), warn: false },
         { label: '度为 1', value: topology.dangling_count.toLocaleString(), warn: false },
-        { label: '机位组', value: standClusters.length.toLocaleString(), warn: false },
+        { label: '机坪', value: standClusters.length.toLocaleString(), warn: false },
       ]
     : [];
 

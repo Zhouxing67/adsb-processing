@@ -73,7 +73,7 @@ export function StandClusterReviewPanel({
     <InspectorPanel title={formatClusterLabel(cluster)}
       marker={<i className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: clusterColor }} aria-hidden="true" />}
       badge={<Badge variant="secondary" className="shrink-0 tabular-nums">{sortedEdges.length} 机位</Badge>}
-      closeLabel="关闭机位组检查" onClose={onClose} scrollBody={false}>
+      closeLabel="关闭机坪检查" onClose={onClose} scrollBody={false}>
       {stats && (
         <PanelSection className="shrink-0">
           <MetricGrid>
@@ -114,7 +114,7 @@ export function StandClusterReviewPanel({
 
         {sortedEdges.length === 0 ? (
           <Empty className="py-12">
-            <EmptyDescription>当前机位组无匹配边</EmptyDescription>
+            <EmptyDescription>当前机坪无匹配边</EmptyDescription>
           </Empty>
         ) : visibleEdges.length === 0 ? (
           <Empty className="py-12">

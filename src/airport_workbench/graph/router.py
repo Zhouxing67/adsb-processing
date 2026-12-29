@@ -523,7 +523,7 @@ def build_graph_router(
         cluster = result.value
         label = f" #{cluster.c_id}（{cluster.name}）" if cluster.name else f" #{cluster.c_id}"
         return GraphCommandResponse(
-            message=f"已新建机位类别{label}，包含 {len(cluster.stands)} 条机位边",
+            message=f"已新建机坪{label}，包含 {len(cluster.stands)} 条机位边",
             revision=result.revision,
         )
 
@@ -538,9 +538,9 @@ def build_graph_router(
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         if item.c_id is None:
-            message = f"已将 {len(item.edges)} 条机位边移出类别"
+            message = f"已将 {len(item.edges)} 条机位边移出机坪"
         else:
-            message = f"已将 {len(item.edges)} 条机位边归入类别 #{item.c_id}"
+            message = f"已将 {len(item.edges)} 条机位边归入机坪 #{item.c_id}"
         return GraphCommandResponse(message=message, revision=result.revision)
 
     @router.post("/api/stand-clusters/rename")
@@ -555,7 +555,7 @@ def build_graph_router(
             raise HTTPException(400, str(error)) from error
         label = result.value.name or f"Cluster #{item.c_id}"
         return GraphCommandResponse(
-            message=f"已更新类别 #{item.c_id} 名称为 {label}",
+            message=f"已更新机坪 #{item.c_id} 名称为 {label}",
             revision=result.revision,
         )
 
@@ -566,7 +566,7 @@ def build_graph_router(
             expected_revision=item.expected_revision,
         )
         return GraphCommandResponse(
-            message=f"已删除机位类别 #{item.c_id}",
+            message=f"已删除机坪 #{item.c_id}",
             revision=result.revision,
         )
 

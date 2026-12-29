@@ -21,7 +21,7 @@ const fieldLabels: Record<string, string> = {
   aeroway: '类型',
   name: '名称',
   ref: '编号',
-  cluster_id: '机位组',
+  cluster_id: '机坪',
   source_type: '来源',
   u: '起点',
   v: '终点',
@@ -87,7 +87,7 @@ export function FeatureDetails({ feature, backLabel, onBack }: FeatureDetailsPro
     if (key === 'geometry_length_m' && value != null) return `${value} m`;
     if (key === 'source_type' && typeof value === 'string') return value.toUpperCase();
     if (key === 'cluster_id') {
-      if (typeof value !== 'number') return '未归组';
+      if (typeof value !== 'number') return '未归入机坪';
       const found = standClusters.find(cluster => cluster.c_id === value);
       return found ? formatClusterLabel(found) : `#${value}`;
     }
@@ -160,15 +160,15 @@ export function FeatureDetails({ feature, backLabel, onBack }: FeatureDetailsPro
 
         {editing && workbenchState?.capabilities.can_edit_graph && isParkingEdge && (
           <section className="grid gap-3 border-t border-border py-4">
-            <h3 className="m-0 text-xs font-semibold text-foreground">机位组</h3>
+            <h3 className="m-0 text-xs font-semibold text-foreground">机坪</h3>
             <div className="grid gap-1 text-xs text-muted-foreground">
-              <span>所属机位组</span>
+              <span>所属机坪</span>
               <Select value={effectiveClusterValue} onValueChange={setClusterIdValue}>
-                <SelectTrigger aria-label="所属机位组" className="w-full">
+                <SelectTrigger aria-label="所属机坪" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__none__">未归组</SelectItem>
+                  <SelectItem value="__none__">未归入机坪</SelectItem>
                   {standClusters.map(cluster => (
                     <SelectItem key={cluster.c_id} value={String(cluster.c_id)}>
                       {formatClusterLabel(cluster)}
@@ -178,7 +178,7 @@ export function FeatureDetails({ feature, backLabel, onBack }: FeatureDetailsPro
               </Select>
             </div>
             <Button variant="outline" disabled={graphBusy || clusterUnchanged} onClick={() => void saveCluster()}>
-              更新机位组
+              更新机坪
             </Button>
           </section>
         )}

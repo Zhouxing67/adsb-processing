@@ -91,8 +91,8 @@ export function useStandFocusActions({
     focusEdgesOnMap(
       matched,
       matched.length
-        ? `已在地图高亮机位组 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`
-        : `机位组 ${formatClusterLabel(cluster)} 在当前图上没有匹配的机位边`,
+        ? `已在地图高亮机坪 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`
+        : `机坪 ${formatClusterLabel(cluster)} 在当前图上没有匹配的机位边`,
     );
   };
 
@@ -110,8 +110,8 @@ export function useStandFocusActions({
     }
     showStatus(
       matched.length
-        ? `机位组 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`
-        : `机位组 ${formatClusterLabel(cluster)} 在当前图上没有匹配的机位边`,
+        ? `机坪 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`
+        : `机坪 ${formatClusterLabel(cluster)} 在当前图上没有匹配的机位边`,
     );
   };
 
@@ -133,7 +133,7 @@ export function useStandFocusActions({
     if (matched.length > 0) {
       surfaceBrowseActions.focusFeature(matched[0]);
     }
-    showStatus(`机位聚类检查 ${index + 1} / ${clusters.length}，当前为 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`);
+    showStatus(`机坪检查 ${index + 1} / ${clusters.length}，当前为 ${formatClusterLabel(cluster)}（${matched.length} 条机位边）`);
   };
 
   return {

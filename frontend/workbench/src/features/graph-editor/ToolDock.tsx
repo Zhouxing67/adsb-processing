@@ -18,7 +18,7 @@ const tools: Array<{ key: EditorTool; shortcut: ShortcutAction; label: string; i
   { key: 'draw', shortcut: 'toolDraw', label: '绘制连接', icon: PenLine },
   { key: 'derive', shortcut: 'toolDerive', label: '来源构造', icon: Route },
   { key: 'collapse', shortcut: 'toolCollapse', label: '简化拓扑', icon: Minimize2 },
-  { key: 'cluster', shortcut: 'toolCluster', label: '机位分组', icon: Layers },
+  { key: 'cluster', shortcut: 'toolCluster', label: '机坪', icon: Layers },
   { key: 'delete', shortcut: 'toolDelete', label: '删除', icon: Trash2 },
 ];
 

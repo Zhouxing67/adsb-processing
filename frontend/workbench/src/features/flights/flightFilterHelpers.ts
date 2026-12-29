@@ -161,7 +161,7 @@ export function buildFlightFilterChips(
     });
     chips.push({
       id: 'clusters',
-      label: `机位组: ${labels.join(', ')}`,
+      label: `机坪: ${labels.join(', ')}`,
       clear: () => applyFilterPatch({ clusterIds: [] }),
     });
   }

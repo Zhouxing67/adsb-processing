@@ -9,7 +9,7 @@ const commands = {
   toolDraw: { hotkey: '3', meta: { name: '绘制连接', group: '图编辑' } },
   toolDerive: { hotkey: '4', meta: { name: '来源构造', group: '图编辑' } },
   toolCollapse: { hotkey: '5', meta: { name: '简化拓扑', group: '图编辑' } },
-  toolCluster: { hotkey: '6', meta: { name: '机位分组', group: '图编辑' } },
+  toolCluster: { hotkey: '6', meta: { name: '机坪', group: '图编辑' } },
   toolDelete: { hotkey: '7', meta: { name: '删除', group: '图编辑' } },
   toggleHeader: { hotkey: 'F8', meta: { name: '显示或隐藏顶部栏', group: '导航' } },
   help: { hotkey: '?', meta: { name: '快捷键', group: '导航' } },

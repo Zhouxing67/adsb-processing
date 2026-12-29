@@ -134,8 +134,8 @@ export function EditorToolOverlay({
             已选 {clusterEdges.length}
           </Badge>
           <Input
-            aria-label="新机位组名称"
-            placeholder="机位组名称"
+            aria-label="新机坪名称"
+            placeholder="机坪名称"
             className="h-7 w-32 text-xs"
             value={newClusterName}
             onChange={event => setNewClusterName(event.target.value)}
@@ -146,13 +146,13 @@ export function EditorToolOverlay({
             disabled={graphBusy || clusterEdges.length === 0}
             onClick={() => void handleCreateCluster()}
           >
-            新建机位组
+            新建机坪
           </Button>
           {standClusters.length > 0 && (
             <>
               <Select value={effectiveTargetClusterId} onValueChange={setTargetClusterId}>
-                <SelectTrigger aria-label="选择已有机位组" className="h-7 w-[140px] text-xs">
-                  <SelectValue placeholder="已有机位组" />
+                <SelectTrigger aria-label="选择已有机坪" className="h-7 w-[140px] text-xs">
+                  <SelectValue placeholder="已有机坪" />
                 </SelectTrigger>
                 <SelectContent>
                   {standClusters.map(cluster => (
@@ -178,7 +178,7 @@ export function EditorToolOverlay({
             disabled={graphBusy || clusterEdges.length === 0}
             onClick={() => void onAssignCluster(null)}
           >
-            移出机位组
+            移出机坪
           </Button>
           <Button variant="ghost" size="sm" disabled={graphBusy || clusterEdges.length === 0} onClick={onReset}>
             清空

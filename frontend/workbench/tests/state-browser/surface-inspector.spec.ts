@@ -55,7 +55,7 @@ for (const flight of [true, false]) {
     await expect(toggle).toHaveCount(0);
     await page.keyboard.press('Escape');
     await button('拓扑检查').click();
-    await page.getByRole('heading', { name: '逐机位组检查' }).locator('../..').getByRole('button', { name: '开始' }).click();
+    await page.getByRole('heading', { name: '逐机坪检查' }).locator('../..').getByRole('button', { name: '开始' }).click();
     const filter = rail.getByLabel('筛选机位');
     await filter.fill('A09');
     await toggle.click();
@@ -66,11 +66,11 @@ for (const flight of [true, false]) {
       .evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
     await rail.getByTitle('机位详情').click();
     await rail.getByRole('button', { name: /返回 A/ }).click();
-    await expect(button('关闭机位组检查')).toBeVisible();
+    await expect(button('关闭机坪检查')).toBeVisible();
     await toggle.click();
-    await button('下一个逐机位组检查').click();
-    await expect(rail.getByText('当前机位组无匹配边')).toBeVisible();
-    await button('关闭机位组检查').click();
+    await button('下一个逐机坪检查').click();
+    await expect(rail.getByText('当前机坪无匹配边')).toBeVisible();
+    await button('关闭机坪检查').click();
     await expect(rail).toHaveCount(0);
     await expect(toggle).toHaveCount(0);
   });

@@ -71,7 +71,7 @@ function RouteCoveragePanel({
           tone: 'text-foreground',
         },
         {
-          label: '聚类后 OD',
+          label: '机坪级 OD',
           value: formatPercent(coverage.effective_od_rate),
           sub: `${coverage.effective_covered_ods} / ${coverage.total_ods}`,
           tone: 'text-primary',
@@ -79,7 +79,7 @@ function RouteCoveragePanel({
         {
           label: '机位覆盖',
           value: `${coverage.effective_covered_stands} / ${coverage.total_stands}`,
-          sub: `${coverage.clustered_stands} 个机位已归入 ${coverage.cluster_count} 组`,
+          sub: `${coverage.clustered_stands} 个机位已归入 ${coverage.cluster_count} 个机坪`,
           tone: 'text-accent-teal',
         },
         {
@@ -209,7 +209,7 @@ function RouteCoveragePanel({
                           )}
                         />
                       )}
-                      未覆盖机位组
+                      未覆盖机坪
                     </span>
                     <span
                       className={cn(

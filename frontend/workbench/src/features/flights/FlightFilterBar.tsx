@@ -260,9 +260,9 @@ export const FlightFilterBar = memo(function FlightFilterBar({
             options={clusterOptions}
             value={draft.clusterIds.map(String)}
             onChange={next => setDraft(current => ({ ...current, clusterIds: next.map(Number) }))}
-            placeholder="全部机位组"
-            searchPlaceholder="搜索机位组…"
-            ariaLabel="机位组"
+            placeholder="全部机坪"
+            searchPlaceholder="搜索机坪…"
+            ariaLabel="机坪"
             className="w-[132px] shrink-0"
           />
         )}
