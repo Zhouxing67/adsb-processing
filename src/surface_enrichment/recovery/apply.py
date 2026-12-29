@@ -53,7 +53,7 @@ def apply_review(
             raise ValueError("invalid direction")
         movement = "arrival" if row.movement == "arrival" else "departure"
         repo = FlightObservationRepository(tx)
-        original = repo.flights_batch(movement, [key]).get(key)
+        original = repo.match_tracks_batch(movement, [key]).get(key)
         timed = repo.chronological_flights_batch(movement, [key]).get(key)
         if not original or not timed or original.od_error:
             raise ValueError("unavailable observations")

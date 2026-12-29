@@ -17,6 +17,43 @@ class MovementType(str, Enum):
     DEPARTURE = "departure"
 
 
+@dataclass(frozen=True, slots=True)
+class MatchPoint:
+    """One logical-order spatial point for map matching without timestamps."""
+
+    longitude: float
+    latitude: float
+    track: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MatchTrack:
+    """Non-empty logical-order trajectory and OD metadata for map matching."""
+
+    flight_id: str
+    points: tuple[MatchPoint, ...]
+    movement: str | None = None
+    stand: str | None = None
+    runway: str | None = None
+    od_error: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.points:
+            raise ValueError("MatchTrack must contain at least one point")
+
+    @property
+    def stand_ref(self) -> str | None:
+        return self.stand
+
+    @property
+    def runway_ref(self) -> str | None:
+        return self.runway
+
+    @property
+    def point_count(self) -> int:
+        return len(self.points)
+
+
 @dataclass(slots=True)
 class FlightObservation:
     """A trajectory point with its original observation attributes."""
@@ -90,6 +127,9 @@ class Flight:
     @property
     def effective_point_count(self) -> int:
         return len({(obs.longitude, obs.latitude) for obs in self.observations})
+
+
+type MatchInput = MatchTrack | Flight
 
 
 @dataclass(frozen=True, slots=True)

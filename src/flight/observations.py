@@ -16,13 +16,12 @@ from db import ConnectionProvider
 from db.connection import TransactionConnection
 
 from .match_results import FlightMatchResultRepository
-from .models import Flight, FlightObservation
+from .models import Flight, FlightObservation, MatchPoint, MatchTrack
 from .surface_builds import mark_surface_stale
 from .tables import FlightRow, adsb_observations_table
 
 FLIGHT_READ_BATCH_SIZE = 1000
 RK_STEP = 1024
-_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _OBS = adsb_observations_table.c
 
 
@@ -172,7 +171,7 @@ class FlightObservationRepository:
     ) -> dict[str, Flight]:
         """Read active observations in event order, retaining repeated positions.
 
-        Like flights_batch, omit unknown flights and those with no active points.
+        Like match_tracks_batch, omit unknown flights and those with no active points.
         Unlike the matcher feed, use real timestamps and ignore logical point ranks.
         """
         unique_ids = list(dict.fromkeys(identifiers))
@@ -202,12 +201,12 @@ class FlightObservationRepository:
                 for pk, points in groupby(rows, key=lambda row: row["flight_pk"])
             }
 
-    def flights_batch(
+    def match_tracks_batch(
         self,
         movement: str,
         identifiers: Sequence[str],
-    ) -> dict[str, Flight]:
-        """Load multiple flights for one movement with lightweight coordinates for map matching."""
+    ) -> dict[str, MatchTrack]:
+        """Load multiple logical-order spatial tracks for map matching."""
         unique_ids = list(dict.fromkeys(identifiers))
         if not unique_ids:
             return {}
@@ -222,19 +221,17 @@ class FlightObservationRepository:
                 return {}
             pk_to_row = {row.flight_pk: row for row in flight_rows}
             query = _ordered_coordinates(list(pk_to_row)).add_columns(_OBS.track)
-            result: dict[str, Flight] = {}
+            result: dict[str, MatchTrack] = {}
             for fpk, points in groupby(session.execute(query), key=lambda r: int(r[0])):
                 row = pk_to_row[fpk]
-                result[row.flight_id] = Flight(
+                result[row.flight_id] = MatchTrack(
                     flight_id=row.flight_id,
                     movement=movement,
-                    observations=tuple(
-                        FlightObservation(
-                            flight_id=row.flight_id,
-                            timestamp=_EPOCH_UTC,
+                    points=tuple(
+                        MatchPoint(
                             longitude=float(lon),
                             latitude=float(lat),
-                            metadata={"track": track} if track is not None else {},
+                            track=float(track) if track is not None else None,
                         )
                         for _, lon, lat, track in points
                     ),
@@ -424,7 +421,7 @@ class FlightObservationRepository:
         limit: int | None,
         *,
         exclude_flight_ids: set[str] | frozenset[str] | None = None,
-    ) -> Iterator[Flight]:
+    ) -> Iterator[MatchTrack]:
         for batch in self.iterate_batches(movement, limit, exclude_flight_ids=exclude_flight_ids):
             yield from batch
 
@@ -434,7 +431,7 @@ class FlightObservationRepository:
         limit: int | None,
         *,
         exclude_flight_ids: set[str] | frozenset[str] | None = None,
-    ) -> Iterator[list[Flight]]:
+    ) -> Iterator[list[MatchTrack]]:
         batch_size = FLIGHT_READ_BATCH_SIZE
         with self._database.session() as session:
             stmt = (
@@ -459,7 +456,7 @@ class FlightObservationRepository:
 
         for start in range(0, len(flight_ids), batch_size):
             chunk_ids = flight_ids[start : start + batch_size]
-            loaded = self.flights_batch(movement, chunk_ids)
+            loaded = self.match_tracks_batch(movement, chunk_ids)
             yield [loaded[fid] for fid in chunk_ids if fid in loaded]
 
 

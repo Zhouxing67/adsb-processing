@@ -12,6 +12,7 @@ from shapely.geometry import LineString
 from sqlalchemy import text
 
 from airport_surface import AirportGraph, graph_id
+from flight import MatchPoint, MatchTrack
 from flight.observations import FlightObservationRepository
 from flight.recovery.rehearsal import rehearse_stand
 from flight.timing.models import RawFix
@@ -106,14 +107,14 @@ def test_replay_checks_path_od_and_leaves_input_unchanged(monkeypatch, actual, e
     graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
     arr = replace(ARR, missing_od=True, stop=Stop(START, (0, 0), 0))
     preview = Preview(graph_id(graph), {1: arr, 2: DEP}, {1: "a", 2: "d"}, {}, screen(arr, DEP))
-    item = make_flight("a", [(116, 40)], movement="arrival", runway="36")
+    item = MatchTrack("a", (MatchPoint(116.0, 40.0),), movement="arrival", runway="36")
     repo = Mock()
-    repo.flights_batch.return_value = {"a": item}
+    repo.match_tracks_batch.return_value = {"a": item}
     repo.chronological_flights_batch.return_value = {}
 
     def match(matcher, batch):
         assert [flight.stand for _, flight in batch] == [None, "A"]
-        assert batch[0][1].observations is batch[1][1].observations
+        assert batch[0][1].points is batch[1][1].points
         yield SimpleNamespace(failure_type="missing_od")
         path = MagicMock(has_closed_loop=False, reversals=())
         path.__len__.return_value = 2

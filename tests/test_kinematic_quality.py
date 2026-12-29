@@ -6,6 +6,7 @@ from flight_builders import DEFAULT_START_UTC, make_flight
 from pyproj import Proj, Transformer
 
 from airport_surface import AirportGraph
+from flight import MatchTrack
 from path_map.quality.kinematic import (
     KinematicConfig,
     KinematicSummary,
@@ -103,8 +104,9 @@ def test_chronological_batch_keeps_ties_repeats_and_excludes_deleted(flight_data
     assert batch["f"].stand == "S1"
     assert [o.timestamp for o in batch["f"].observations] == sorted(times)
     assert [o.longitude for o in batch["f"].observations] == [116, 116.1, 116.2, 116]
-    matcher = repo.flights_batch("arrival", ["f"])["f"]
-    assert [o.longitude for o in matcher.observations] == [116, 116, 116.1, 116.2]
+    matcher = repo.match_tracks_batch("arrival", ["f"])["f"]
+    assert isinstance(matcher, MatchTrack)
+    assert [p.longitude for p in matcher.points] == [116, 116, 116.1, 116.2]
     obs_id = repo.detail("arrival", "g", raw=True)[3][0]["observation_id"]
     repo.edit("arrival", "g", int(obs_id))
     assert [o.longitude for o in read("arrival", ["g"])["g"].observations] == [116.2]

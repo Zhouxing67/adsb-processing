@@ -11,7 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from airport_surface import AirportGraph
-from flight import Flight
+from flight import MatchTrack
 from flight.database import parse_flight_key
 from flight.match_results import FlightMatchResultRepository
 from flight.observations import FLIGHT_READ_BATCH_SIZE
@@ -35,7 +35,7 @@ class FlightMatchTasks:
         lock: Any,
         config: MatchConfig,
         validate_keys: Callable[[Sequence[str]], set[str]],
-        load_flights_batch: Callable[[Sequence[str]], dict[str, Flight]],
+        load_flights_batch: Callable[[Sequence[str]], dict[str, MatchTrack]],
         result_repository: FlightMatchResultRepository,
         workers: int | None = None,
         output_dir: Path | None = None,
@@ -131,7 +131,7 @@ class FlightMatchTasks:
         with self.lock:
             return {"graph_id": self.graph_id, "progress": self._tracker.public()}
 
-    def _batches(self, keys: tuple[str, ...]) -> Iterator[list[tuple[str, Flight]]]:
+    def _batches(self, keys: tuple[str, ...]) -> Iterator[list[tuple[str, MatchTrack]]]:
         """Read-only batch loading on the prefetch thread; no workbench locks or state."""
         for offset in range(0, len(keys), FLIGHT_READ_BATCH_SIZE):
             if self._closing.is_set():

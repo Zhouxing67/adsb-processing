@@ -17,6 +17,7 @@ from airport_surface import AirportGraph
 from airport_surface.runway.direction import RunwayAxis
 from airport_surface.runway.evidence import RunwayFix
 from airport_surface.runway.segments import runway_segments
+from flight import MatchPoint, MatchTrack
 from flight.recovery.runway_reader import RunwayRow, failed_runway_targets
 from surface_enrichment.recovery.runway import (
     audit_direction,
@@ -72,14 +73,14 @@ def test_discontinuous_fixes_never_form_a_run(points):
     ],
 )
 def test_replay_verifies_path_instead_of_echoed_input(monkeypatch, refs, direction, expected):
-    item = make_flight("a", [(116.0, 40.0)], movement="arrival", stand="A")
+    item = MatchTrack("a", (MatchPoint(116.0, 40.0),), movement="arrival", stand="A")
     repo = Mock()
-    repo.flights_batch.return_value = {"a": item}
+    repo.match_tracks_batch.return_value = {"a": item}
     repo.chronological_flights_batch.return_value = {}
 
     def match(matcher, batch):
         assert batch[0][1] is item and batch[1][1].runway == "36"
-        assert batch[1][1].observations is item.observations
+        assert batch[1][1].points is item.points
         yield SimpleNamespace(failure_type="missing_od")
         od = SimpleNamespace(
             stand_ref="A", runway_refs=refs, movement="arrival", runway_direction=direction

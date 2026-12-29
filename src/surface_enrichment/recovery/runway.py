@@ -36,7 +36,7 @@ def replay_runways(
     diagnostics: Counter[str] | None = None,
 ) -> Counter[str]:
     counts: Counter[str] = Counter()
-    flights = repo.flights_batch(movement, list(candidates))
+    flights = repo.match_tracks_batch(movement, list(candidates))
     if movement not in ("arrival", "departure"):
         raise ValueError("invalid movement")
     timed = repo.chronological_flights_batch(movement, list(candidates))

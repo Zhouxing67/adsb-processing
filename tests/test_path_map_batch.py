@@ -355,21 +355,21 @@ def test_raw_match_input_roundtrip_preserves_matching_fields():
         runway="36R",
         observation_metadata=[{"altitude": 120.0}, {"altitude": 125.0}],
     )
-    rebuilt = _RawMatchInput.from_flight("k1", dep).to_flight()
+    rebuilt = _RawMatchInput.from_flight("k1", dep).to_match_track()
     assert rebuilt.flight_id == "CA100"
     assert rebuilt.movement == "departure"
     assert rebuilt.stand_ref == "301"
     assert rebuilt.runway_ref == "36R"
     assert rebuilt.od_error is None
     assert rebuilt.point_count == 2
-    assert [(p.longitude, p.latitude) for p in rebuilt.observations] == [
+    assert [(p.longitude, p.latitude) for p in rebuilt.points] == [
         (116.591234, 40.072345),
         (116.592345, 40.073456),
     ]
-    assert all(p.metadata == {} for p in rebuilt.observations)
+    assert all(p.track is None for p in rebuilt.points)
 
     no_movement = make_flight("NONE1", [(116.6, 40.07)], movement=None)
-    rebuilt_none = _RawMatchInput.from_flight("k2", no_movement).to_flight()
+    rebuilt_none = _RawMatchInput.from_flight("k2", no_movement).to_match_track()
     assert rebuilt_none.movement is None
     assert rebuilt_none.stand_ref is None
     assert rebuilt_none.runway_ref is None
@@ -639,8 +639,8 @@ def test_worker_and_serial_ignore_runway_end_track(movement):
     flight.runway = None
     for obs in flight.observations:
         obs.metadata["track"] = 190
-    worker = _RawMatchInput.from_flight("test", flight).to_flight()
-    assert all("track" not in obs.metadata for obs in worker.observations)
+    worker = _RawMatchInput.from_flight("test", flight).to_match_track()
+    assert [p.track for p in worker.points] == [190.0, 190.0]
     matcher = Matcher(airport, MatchConfig(candidate_radius=1.0))
     for sample in (flight, worker):
         outcome, = match_batch(matcher, [("test", sample)])

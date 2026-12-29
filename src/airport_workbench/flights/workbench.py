@@ -13,7 +13,7 @@ from typing import Any, Literal, Sequence, TypedDict
 from zoneinfo import ZoneInfo
 
 from airport_surface import AirportGraph, extract_airport_od
-from flight import Flight
+from flight import Flight, MatchTrack
 from flight.catalogue import (
     DECODED_OD_FILTER_TYPES,
     ROUTE_LIBRARY_FILTER_STATUSES,
@@ -621,21 +621,21 @@ class FlightWorkbench:
             raise KeyError("未知 flight_key")
         return self.flight_database.observations.flight(item.movement_type, item.flight_id)
 
-    def _flights_batch(self, flight_keys: Sequence[str]) -> dict[str, Flight]:
+    def _flights_batch(self, flight_keys: Sequence[str]) -> dict[str, MatchTrack]:
         by_movement: dict[str, list[tuple[str, str]]] = {}
         for key in flight_keys:
             identity = parse_flight_key(key)
             if identity is not None:
                 movement, flight_id = identity
                 by_movement.setdefault(movement, []).append((key, flight_id))
-        loaded: dict[str, Flight] = {}
+        loaded: dict[str, MatchTrack] = {}
         for movement, pairs in by_movement.items():
-            flights_by_id = self.flight_database.observations.flights_batch(
+            tracks_by_id = self.flight_database.observations.match_tracks_batch(
                 movement,
                 [flight_id for _, flight_id in pairs],
             )
             for key, flight_id in pairs:
-                flight = flights_by_id.get(flight_id)
-                if flight is not None:
-                    loaded[key] = flight
+                track = tracks_by_id.get(flight_id)
+                if track is not None:
+                    loaded[key] = track
         return loaded

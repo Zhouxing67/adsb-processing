@@ -13,7 +13,7 @@ from shapely.geometry import LineString, Point
 from airport_surface import AirportGraph, RoutingConfig
 from airport_surface.routing import RoutingGraph
 from airport_surface.routing_types import Movement
-from flight import Flight, MovementType
+from flight import MatchInput, MovementType
 
 from .engine.candidates import Candidate, CandidateIndex
 from .engine.edge_dtw import decode_arrival_route, decode_departure_route
@@ -107,7 +107,7 @@ class Matcher:
     # Public entry points
     # ------------------------------------------------------------------
 
-    def get_od(self, flight: Flight, movetype: MovementType | str | None = None) -> FlightOD:
+    def get_od(self, flight: MatchInput, movetype: MovementType | str | None = None) -> FlightOD:
         """Resolve business endpoints without computing a taxi path."""
         if movetype is not None:
             if movetype not in ("arrival", "departure") or (
@@ -148,12 +148,12 @@ class Matcher:
                 )
         return self._flight_runway_spec(flight, candidates, is_departure, end_point=end_point).od
 
-    def map_flight(self, flight: Flight) -> Path:
+    def map_flight(self, flight: MatchInput) -> Path:
         """Match a flight: pure turn-constrained trajectory first, OD prior fallback second."""
         path, _ = self.match_with_diagnostics(flight)
         return path
 
-    def match_with_diagnostics(self, flight: Flight) -> tuple[Path, MatchDiagnostics]:
+    def match_with_diagnostics(self, flight: MatchInput) -> tuple[Path, MatchDiagnostics]:
         is_departure = self._validate_flight_direction(flight)
         try:
             layers, matched_observations = self._prepare_observation_layers(flight)
@@ -161,7 +161,7 @@ class Matcher:
         except MapMatchingError:
             self._validate_reported_od(flight)
             raise
-        count = len(flight.observations)
+        count = flight.point_count
         assessment = self._with_gaps(self._assess_endpoints(flight, pure_path), layers, count)
         if pure_path is not None and assessment.phase1_result != "direction_mismatch":
             assessment = replace(assessment, decoded_od=self._decode_od(pure_path, is_departure))
@@ -240,7 +240,7 @@ class Matcher:
         )
 
     def _prepare_observation_layers(
-        self, flight: Flight
+        self, flight: MatchInput
     ) -> tuple[list[list[Candidate]], list[ProjectedPoint]]:
         """Project observations, batch-query candidates, and drop frames with no hits."""
         observations = project_observations(self.airport_graph, flight)
@@ -309,7 +309,7 @@ class Matcher:
 
     def _match_phase2_od_bounded(
         self,
-        flight: Flight,
+        flight: MatchInput,
         layers: list[list[Candidate]],
         matched_observations: list[ProjectedPoint],
         is_departure: bool,
@@ -404,7 +404,7 @@ class Matcher:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _validate_reported_od(flight: Flight) -> None:
+    def _validate_reported_od(flight: MatchInput) -> None:
         if flight.od_error:
             raise MapMatchingError(
                 MapMatchingFailure.INVALID_OD,
@@ -413,7 +413,7 @@ class Matcher:
             )
 
     @staticmethod
-    def _validate_flight_direction(flight: Flight) -> bool:
+    def _validate_flight_direction(flight: MatchInput) -> bool:
         if flight.movement not in ("departure", "arrival"):
             raise MapMatchingError(
                 MapMatchingFailure.MISSING_OD,
@@ -423,7 +423,7 @@ class Matcher:
         return flight.movement == "departure"
 
     @staticmethod
-    def _assess_endpoints(flight: Flight, path: Path | None) -> MatchDiagnostics:
+    def _assess_endpoints(flight: MatchInput, path: Path | None) -> MatchDiagnostics:
         if path is None:
             return MatchDiagnostics("no_path")
         od = path.od if path else None
@@ -450,7 +450,7 @@ class Matcher:
 
     def _is_valid_phase2_path(
         self,
-        flight: Flight,
+        flight: MatchInput,
         path: Path,
         runway: _RunwaySpec,
     ) -> bool:
@@ -469,7 +469,7 @@ class Matcher:
     # OD & runway boundary resolution
     # ------------------------------------------------------------------
 
-    def _flight_stand_edges(self, flight: Flight) -> frozenset[DirectedEdgeId]:
+    def _flight_stand_edges(self, flight: MatchInput) -> frozenset[DirectedEdgeId]:
         if not flight.stand_ref:
             raise MapMatchingError(
                 MapMatchingFailure.MISSING_OD,
@@ -489,7 +489,7 @@ class Matcher:
 
     def _flight_runway_spec(
         self,
-        flight: Flight,
+        flight: MatchInput,
         end_candidates: list[Candidate],
         is_departure: bool,
         *,
@@ -593,7 +593,7 @@ class Matcher:
 
 def get_od(
     airport_graph: AirportGraph,
-    flight: Flight,
+    flight: MatchInput,
     movetype: MovementType | str | None = None,
     *,
     config: MatchConfig = MatchConfig(),

@@ -41,7 +41,7 @@ def replay_supported_arrivals(
     ids = list(proposals)
     for start in range(0, len(ids), 500):
         batch = ids[start : start + 500]
-        flights = observations.flights_batch("arrival", batch)
+        flights = observations.match_tracks_batch("arrival", batch)
         timed = observations.chronological_flights_batch("arrival", batch)
         for key in batch:
             flight = flights.get(key)

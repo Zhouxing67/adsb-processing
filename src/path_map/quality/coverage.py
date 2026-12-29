@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from flight import Flight
+from flight import MatchInput, MatchTrack
 from path_map.path import EdgeId, Path
 
 type EdgeXYLookup = Callable[[EdgeId], tuple[np.ndarray, np.ndarray] | None]
@@ -30,9 +30,9 @@ class PathCoverage:
 
 def _projected_observation_xy(
     path: Path,
-    flight: Flight,
+    flight: MatchInput,
 ) -> tuple[np.ndarray, np.ndarray]:
-    obs = flight.observations
+    obs = flight.points if isinstance(flight, MatchTrack) else flight.observations
     if not obs:
         return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
     lons = [point.longitude for point in obs]
@@ -76,7 +76,7 @@ def projected_path_xy(
 
 def evaluate_path_coverage(
     path: Path,
-    flight: Flight,
+    flight: MatchInput,
     *,
     buffer_m: float = DEFAULT_COVERAGE_BUFFER_M,
     edge_xy_lookup: EdgeXYLookup | None = None,

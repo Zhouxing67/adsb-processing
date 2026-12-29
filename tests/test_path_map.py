@@ -9,7 +9,7 @@ from pyproj import Proj, Transformer
 from shapely.geometry import LineString, Point
 
 from airport_surface import AirportGraph, graph_id, load_graph, save_graph
-from flight import Flight, MovementType
+from flight import Flight, MatchTrack, MovementType
 from path_map import (
     MapMatchingError,
     MapMatchingFailure,
@@ -255,7 +255,8 @@ def test_database_flight_matches_using_its_od(tmp_path, movement, suffix):
         assert matcher.map_flight(full_flight).edge_ids == expected
 
         flight = next(database.observations.iterate(movement, None))
-        assert flight.observations[1].metadata["track"] == 190.0
+        assert isinstance(flight, MatchTrack)
+        assert flight.points[1].track == 190.0
         assert (flight.stand_ref, flight.runway_ref) == ("009", "01")
         assert matcher.map_flight(flight).edge_ids == expected
     finally:

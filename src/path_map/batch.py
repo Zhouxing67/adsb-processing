@@ -11,7 +11,6 @@ from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, wait
 from concurrent.futures.process import BrokenProcessPool as StdlibBrokenProcessPool
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 from time import perf_counter
 from typing import Any
 
@@ -20,7 +19,7 @@ from loky import ProcessPoolExecutor as LokyProcessPoolExecutor
 from pyproj import Proj
 
 from airport_surface import AirportGraph
-from flight import Flight, FlightObservation
+from flight import MatchInput, MatchPoint, MatchTrack
 
 from .matcher import Matcher
 from .models import MapMatchingError, MatchConfig, MatchDiagnostics
@@ -30,7 +29,6 @@ from .quality import evaluate_path_coverage
 DEFAULT_MAX_WORKERS = 12
 DEFAULT_CHUNK_SIZE = 32
 MAX_POOL_RECOVERIES = 3
-_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _POOL_BROKEN_ERRORS = (LokyBrokenProcessPool, StdlibBrokenProcessPool)
 _WORKER_THREAD_ENV = {
     "OPENBLAS_NUM_THREADS": "1",
@@ -206,7 +204,7 @@ class BatchStats:
 def _match_one(
     matcher: Matcher,
     key: str,
-    flight: Flight,
+    flight: MatchInput,
     *,
     capture_system_errors: bool,
 ) -> MatchOutcome:
@@ -266,7 +264,7 @@ def _match_one(
 
 def match_batch(
     matcher: Matcher,
-    flights: Iterable[tuple[str, Flight]],
+    flights: Iterable[tuple[str, MatchInput]],
     *,
     capture_system_errors: bool = False,
     should_stop: StopCheck | None = None,
@@ -364,10 +362,21 @@ class _RawMatchInput:
     od_error: str | None
     longitudes: array[float]
     latitudes: array[float]
+    tracks: tuple[float | None, ...]
 
     @classmethod
-    def from_flight(cls, key: str, flight: Flight) -> _RawMatchInput:
-        obs = flight.observations
+    def from_flight(cls, key: str, flight: MatchInput) -> _RawMatchInput:
+        if isinstance(flight, MatchTrack):
+            points = flight.points
+            tracks = tuple(point.track for point in points)
+        else:
+            points = flight.observations
+            tracks = tuple(
+                float(value)
+                if isinstance((value := point.metadata.get("track")), (int, float))
+                else None
+                for point in points
+            )
         return cls(
             key=key,
             flight_id=flight.flight_id,
@@ -375,25 +384,20 @@ class _RawMatchInput:
             stand=flight.stand,
             runway=flight.runway,
             od_error=flight.od_error,
-            longitudes=array("d", (point.longitude for point in obs)),
-            latitudes=array("d", (point.latitude for point in obs)),
+            longitudes=array("d", (point.longitude for point in points)),
+            latitudes=array("d", (point.latitude for point in points)),
+            tracks=tracks,
         )
 
-    def to_flight(self) -> Flight:
-        flight_id = self.flight_id
-        observations = tuple(
-            FlightObservation(
-                flight_id=flight_id,
-                timestamp=_EPOCH_UTC,
-                longitude=lon,
-                latitude=lat,
-            )
-            for lon, lat in zip(self.longitudes, self.latitudes)
+    def to_match_track(self) -> MatchTrack:
+        points = tuple(
+            MatchPoint(longitude=lon, latitude=lat, track=trk)
+            for lon, lat, trk in zip(self.longitudes, self.latitudes, self.tracks, strict=True)
         )
-        return Flight(
-            flight_id=flight_id,
+        return MatchTrack(
+            flight_id=self.flight_id,
             movement=self.movement,
-            observations=observations,
+            points=points,
             stand=self.stand,
             runway=self.runway,
             od_error=self.od_error,
@@ -421,7 +425,7 @@ def _match_worker_chunk(
 ) -> list[_RawMatchOutcome]:
     matcher = _WORKER_MATCHER
     assert matcher is not None
-    flights = ((item.key, item.to_flight()) for item in items)
+    flights = ((item.key, item.to_match_track()) for item in items)
     return [
         _RawMatchOutcome.from_outcome(outcome)
         for outcome in match_batch(
@@ -462,7 +466,7 @@ class ParallelBatchMatcher:
 
     def match_iter(
         self,
-        flights: Iterable[tuple[str, Flight]],
+        flights: Iterable[tuple[str, MatchInput]],
         *,
         capture_system_errors: bool = False,
         should_stop: StopCheck | None = None,
@@ -511,7 +515,7 @@ class ParallelBatchMatcher:
 
     def _match_iter_serial(
         self,
-        flights: Iterable[tuple[str, Flight]],
+        flights: Iterable[tuple[str, MatchInput]],
         *,
         capture_system_errors: bool,
         should_stop: StopCheck | None,
@@ -527,7 +531,7 @@ class ParallelBatchMatcher:
 
     def _match_iter_parallel(
         self,
-        flights: Iterable[tuple[str, Flight]],
+        flights: Iterable[tuple[str, MatchInput]],
         *,
         chunk_size: int,
         capture_system_errors: bool,
@@ -597,7 +601,7 @@ class ParallelBatchMatcher:
             while retry_queue and not (should_stop is not None and should_stop()):
                 pending = retry_queue.popleft()
                 yield from self._match_iter_serial(
-                    ((item.key, item.to_flight()) for item in pending),
+                    ((item.key, item.to_match_track()) for item in pending),
                     capture_system_errors=capture_system_errors,
                     should_stop=should_stop,
                 )

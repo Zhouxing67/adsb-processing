@@ -25,7 +25,7 @@ def rehearse_recovery(
     key = review.flight_id
     with rehearse_stand(database, review) as tx:
         repo = FlightObservationRepository(tx)
-        item = repo.flights_batch("arrival", [key]).get(key)
+        item = repo.match_tracks_batch("arrival", [key]).get(key)
         if not item or item.stand != review.stand or item.od_error:
             raise ValueError("provisional OD unavailable")
         timed = repo.chronological_flights_batch("arrival", [key]).get(key)

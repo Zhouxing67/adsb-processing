@@ -13,7 +13,7 @@ from time import perf_counter
 from typing import cast
 
 from airport_surface import AirportGraph, EdgeId, graph_id
-from flight import Flight
+from flight import MatchInput
 from flight.match_results import (
     BATCH_UPSERT_SIZE,
     FlightMatchResultRepository,
@@ -167,7 +167,7 @@ class MatchPipelineSession:
 
     def run(
         self,
-        inputs: Iterator[tuple[str, Flight]],
+        inputs: Iterator[tuple[str, MatchInput]],
         *,
         resolve_identity: Callable[[str], tuple[str, str]],
         total_hint: int | None = None,

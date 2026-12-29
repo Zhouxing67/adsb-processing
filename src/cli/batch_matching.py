@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from airport_surface import EdgeId, load_graph
-from flight import Flight, MovementType
+from flight import MatchTrack, MovementType
 from flight.database import FlightDatabase, flight_source_name
 from match_pipeline import MatchPipelineSession
 from match_pipeline.report import MatchReport, PipelineStats
@@ -31,7 +31,7 @@ class DatabaseDataset:
         *,
         exclude_flight_ids: set[str] | frozenset[str] | None = None,
         performance: PipelineStats,
-    ) -> Iterator[Flight]:
+    ) -> Iterator[MatchTrack]:
         batches = self.database.observations.iterate_batches(
             self.movement_type.value,
             limit,
