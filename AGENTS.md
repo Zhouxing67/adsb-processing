@@ -2,7 +2,7 @@
 
 ## Domain Ownership and PEK
 
-PEK is a source of business knowledge. Project rules can evolve beyond the historical implementation. Apply the following guidance per workflow or rule, including its input selection and downstream use. See [domain architecture and current work](docs/surface-enrichment/pek-domain-architecture.md).
+PEK is a source of business knowledge. Project rules can evolve beyond the historical implementation. Apply the following guidance per workflow or rule, including its input selection and downstream use. See [domain architecture](docs/surface-enrichment/domain-architecture.md).
 
 - **Porting.** For new ports or unresolved historical behavior, trace the applicable entry point, preprocessing, callers and final decision in `src/PEK_202407_12_portable/`. Cite the original file and function or lines for the rule. Keep differing workflows separate. Prefer direct ports with thin adapters. Verify representative decisions, reasons and boundaries on equivalent inputs. The archive is read-only and must never be a runtime or test dependency.
 - **Acceptance.** Reuse existing domain documentation, regression cases and frozen evidence. Record the scope, expected behavior, relevant evidence and any agreed differences or gaps. A completed port alone does not establish acceptance for every rule. If a historical question remains open, identify the affected rule and continue independent work.

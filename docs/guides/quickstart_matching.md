@@ -65,19 +65,9 @@ CLI 和工作台共用 `[batch].output_dir`，默认目录为 `outputs/path_map`
 
 读取、计算和写入同时进行，以上耗时不能相加。比较不同运行时，先核对路网、航班数和进程设置。读取等待长时检查输入加载，写入等待长时检查数据库提交。
 
-### 已有匹配时全量重建首都机场地面增强
+### 已有匹配时重建地面增强
 
-确认当前图已有匹配且数据库使用当前表结构，再依次运行以下命令。每一步成功后再进入下一步。
-
-```powershell
-.venv\Scripts\adsb.exe surface timing --screen-first --models --include-fast --write --timings
-.venv\Scripts\adsb.exe surface reference --write --timings
-.venv\Scripts\adsb.exe surface infer --write --timings
-```
-
-`--screen-first` 将过站预筛与六时刻放在同一个可重复读事务里。两者复用共轨航班集合，各自按原有事件输入配对。任一步失败时两者一起回滚。该选项只适用于全量写入，不能与 `--flight-pk` 合用。仍可单独运行 `.venv\Scripts\adsb.exe surface turnaround --write` 或不带 `--screen-first` 的六时刻命令。参考库和离线推断各自提交，推断重建后保持未发布。
-
-四个构建命令都支持 `--timings`，分段耗时输出到标准错误，标准输出保留 JSON。联合运行的 `timing.screening_total` 已包含预筛子项，`turnaround.refresh` 包含在相应的持久化耗时内，`inference.inputs_and_donors` 已包含供体准备子项。比较总耗时请用各进程的实际经过时间，避免重复累加。可通过 `.venv\Scripts\adsb.exe surface status` 查看当前图的 `surface_builds` 构建状态。
+匹配与路径绑定完成后，按[地面业务指南](quickstart_surface.md)依次运行预筛与六时刻、参考库和离线推断，最后核对当前图状态。重建不会自动发布推断结果。
 
 ## 2. 路径库生成与维护
 

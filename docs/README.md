@@ -2,11 +2,11 @@
 
 ## surface-enrichment（地面数据补全与路径推断）
 
-- [PEK 地面滑行业务与架构沉淀](surface-enrichment/pek-domain-architecture.md)
-- [路线图与数据契约](surface-enrichment/roadmap.md)
-- [PEK 原版业务规则研究](surface-enrichment/pek-business-rules.md)
-- [PEK 一致性纠偏基准](surface-enrichment/pek-fidelity-plan.md)
+- [机场地面运行领域架构](surface-enrichment/domain-architecture.md)
+- [六时刻与计算规则](surface-enrichment/timing.md)
 - [PostgreSQL 数据基线](surface-enrichment/data-baseline.md)
+
+历史档案保留当时的规则来源、验证范围和差异。查阅 [PEK 业务考据](surface-enrichment/archive/pek-business-rules.md)、[C1 六时刻与过站](surface-enrichment/archive/phase-c1.md)、[C2 参考库与路径分解](surface-enrichment/archive/phase-c2.md)、[C3 路径推断与留出评估](surface-enrichment/archive/phase-c3.md)。
 
 ## guides（快速上手与运维）
 
@@ -14,6 +14,7 @@
 - [quickstart_airport_surface.md](guides/quickstart_airport_surface.md)：机场图构建与人工修订
 - [quickstart_data_source.md](guides/quickstart_data_source.md)：数据源搭建与航班导入
 - [quickstart_matching.md](guides/quickstart_matching.md)：路径匹配、人工审校与科研导出
+- [quickstart_surface.md](guides/quickstart_surface.md)：地面业务预览、重建、诊断与评估
 - [operations.md](guides/operations.md)：环境重建、数据迁移与故障恢复
 
 ## algorithm（路网模型与匹配算法）
