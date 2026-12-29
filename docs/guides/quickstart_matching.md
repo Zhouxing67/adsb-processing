@@ -8,7 +8,7 @@
 
 ### 1.1 运行命令与主要参数
 
-本分支默认使用进离港双图。CLI 和工作台都读取 TOML 的 `[matching]` 段，设置 `routing_mode = "legacy"` 可对照旧结果。双图目前处于[试运行](../dual-routing/airport_dual_routing_stage4.md)，请使用独立测试库或先备份。切换模式后，即使传入 `--resume`，配置不同的记录也会重算并覆盖原结果。
+本分支默认使用进离港双图。CLI 和工作台都读取 TOML 的 `[matching]` 段，设置 `routing_mode = "legacy"` 可对照旧结果。双图目前处于试运行（方案见[双运行图实施方案](../dual-routing/airport_dual_routing.md)），请使用独立测试库或先备份。切换模式后，即使传入 `--resume`，配置不同的记录也会重算并覆盖原结果。
 
 ```powershell
 # 全量匹配进港与离港航班
@@ -70,14 +70,14 @@ CLI 和工作台共用 `[batch].output_dir`，默认目录为 `outputs/path_map`
 确认当前图已有匹配且数据库使用当前表结构，再依次运行以下命令。每一步成功后再进入下一步。
 
 ```powershell
-.venv\Scripts\python.exe scripts/build_surface_times.py --screen-first --models --include-fast --write --timings
-.venv\Scripts\python.exe scripts/build_reference_library.py --write --timings
-.venv\Scripts\python.exe scripts/build_route_inferences.py --write --timings
+.venv\Scripts\adsb.exe surface timing --screen-first --models --include-fast --write --timings
+.venv\Scripts\adsb.exe surface reference --write --timings
+.venv\Scripts\adsb.exe surface infer --write --timings
 ```
 
-`--screen-first` 将过站预筛与六时刻放在同一个可重复读事务里。两者复用共轨航班集合，各自按原有事件输入配对。任一步失败时两者一起回滚。该选项只适用于全量写入，不能与 `--flight-pk` 合用。仍可单独运行 `scripts/build_turnarounds.py --write` 或不带 `--screen-first` 的六时刻命令。参考库和离线推断各自提交，推断重建后保持未发布。
+`--screen-first` 将过站预筛与六时刻放在同一个可重复读事务里。两者复用共轨航班集合，各自按原有事件输入配对。任一步失败时两者一起回滚。该选项只适用于全量写入，不能与 `--flight-pk` 合用。仍可单独运行 `.venv\Scripts\adsb.exe surface turnaround --write` 或不带 `--screen-first` 的六时刻命令。参考库和离线推断各自提交，推断重建后保持未发布。
 
-四个脚本都支持 `--timings`，分段耗时输出到标准错误，标准输出保留 JSON。联合运行的 `timing.screening_total` 已包含预筛子项，`turnaround.refresh` 包含在相应的持久化耗时内，`inference.inputs_and_donors` 已包含供体准备子项。比较总耗时请用各进程的实际经过时间，避免重复累加。
+四个构建命令都支持 `--timings`，分段耗时输出到标准错误，标准输出保留 JSON。联合运行的 `timing.screening_total` 已包含预筛子项，`turnaround.refresh` 包含在相应的持久化耗时内，`inference.inputs_and_donors` 已包含供体准备子项。比较总耗时请用各进程的实际经过时间，避免重复累加。可通过 `.venv\Scripts\adsb.exe surface status` 查看当前图的 `surface_builds` 构建状态。
 
 ## 2. 路径库生成与维护
 

@@ -1,6 +1,6 @@
 # 六时刻声明式规则管道设计与分阶段重构计划
 
-**R3.1～R3.3 已完成。** 当前业务取值见 [C1 纠偏记录](phase-c1.md)。 本文以 [2B 正式批处理](phase-2b.md) 为行为基线。事件定义见[机场地面运行六时刻](six-event-times.md)。R3.1～R3.3 是本文的重构步骤，独立于业务阶段 3A、3B。
+**R3.1～R3.3 已完成。** 当前业务取值见 [C1 纠偏记录](phase-c1.md)。事件定义见[机场地面运行六时刻](six-event-times.md)。R3.1～R3.3 是本文的重构步骤，独立于业务阶段 3A、3B。
 
 ## 1. 设计目标与边界
 
@@ -147,7 +147,7 @@ BLOCK = EventPipeline(
 在项目根目录运行以下命令，将示例主键 12345 换成实际 `flight_pk`。可重复指定 `--flight-pk`。不加 `--write` 时只预览。
 
 ```powershell
-.venv\Scripts\python.exe scripts/build_surface_times.py --include-fast --models --flight-pk 12345 --trace
+.venv\Scripts\adsb.exe surface timing --include-fast --models --flight-pk 12345 --trace
 ```
 
 `--trace` 必须与 `--flight-pk` 一起使用。输出 JSON 的 `traces` 按主键分组，仅记录显式指定的航班。每条记录包含阶段、事件、规则、结果、原因、采用前后 UTC 时间及执行后方法。`accept` 表示采用，`refine` 表示校正，`skip` 表示跳过，`miss` 表示未得到有效时间，`reject` 表示拒绝候选，`withdraw` 和 `flag` 分别表示过站撤销和风险标记。禁用模型时不会出现校正和模型阶段。追踪只解释项目层决策，不展开模型内部训练细节。

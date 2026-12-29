@@ -2,9 +2,11 @@
 
 ## surface-enrichment（地面数据补全与路径推断）
 
+- [PEK 地面滑行业务与架构沉淀](surface-enrichment/pek-domain-architecture.md)
 - [路线图与数据契约](surface-enrichment/roadmap.md)
-- [参考库与推断发布](surface-enrichment/phase-3a.md)
-- [工作台使用与部署](surface-enrichment/phase-3b.md)
+- [PEK 原版业务规则研究](surface-enrichment/pek-business-rules.md)
+- [PEK 一致性纠偏基准](surface-enrichment/pek-fidelity-plan.md)
+- [PostgreSQL 数据基线](surface-enrichment/data-baseline.md)
 
 ## guides（快速上手与运维）
 
@@ -25,10 +27,6 @@
 ## dual-routing（进离港双运行图专题）
 
 - [airport_dual_routing.md](dual-routing/airport_dual_routing.md)：进离港双运行图实施方案
-- [airport_dual_routing_validation.md](dual-routing/airport_dual_routing_validation.md)：阶段 0 和 1 迁移验收记录
-- [airport_dual_routing_stage2.md](dual-routing/airport_dual_routing_stage2.md)：阶段 2 双运行图构建与验收
-- [airport_dual_routing_stage3.md](dual-routing/airport_dual_routing_stage3.md)：阶段 3 运行图与用途标注
-- [airport_dual_routing_stage4.md](dual-routing/airport_dual_routing_stage4.md)：阶段 4 匹配接入与试运行记录
 
 ## workbench（工作台交互与设计规范）
 
@@ -40,6 +38,4 @@
 ## maintenance（维护、变更与排查）
 
 - [maintenance.md](maintenance/maintenance.md)：长期维护与 AI 接手指南
-- [release-2026-12-13.md](maintenance/release-2026-12-13.md)：工作台封版验收记录（2026-12-13）
-- [warehouse_refactor_2026_12_16.md](maintenance/warehouse_refactor_2026_12_16.md)：数据仓库重构与业务变更说明（2026-12-16）
 - [windows_access_violation.md](maintenance/windows_access_violation.md)：Windows 间歇性 Access Violation 排查记录

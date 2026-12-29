@@ -4,7 +4,7 @@
 
 ## 入口与执行范围
 
-沿用 [build_reference_library.py](../../scripts/build_reference_library.py) 和 [build_references](../../src/surface_enrichment/reference/build.py)。北京首都走 `pek-july-route15`，其他机场保留原流程。默认只读，显式写入才替换参考结果。构建依赖[核心表](../../sql/schema/create_core_tables.sql)中的路径绑定与构建状态。机坪默认读取项目 `data/airports/ZBAA/aip_2026_12/stand_apron.csv`，可通过 `--stand-aprons` 指定。默认 80% 且不限制尾段，修改原有 CLI 参数属于自定义实验。
+沿用原 `scripts/build_reference_library.py`（现已收口为 `adsb surface reference`）和 [build_references](../../src/surface_enrichment/reference/build.py)。北京首都走 `pek-july-route15`，其他机场保留原流程。默认只读，显式写入才替换参考结果。构建依赖[核心表](../../sql/schema/create_core_tables.sql)中的路径绑定与构建状态。机坪默认读取项目 `data/airports/ZBAA/aip_2026_12/stand_apron.csv`，可通过 `--stand-aprons` 指定。默认 80% 且不限制尾段，修改原有 CLI 参数属于自定义实验。
 
 原包以七月建库，后续月份推断。按用户确认，本地首都机场各月采用七月常规分支，补时按北京时间报送自然月分池，参考库按当前图合并。原版文件以下相对 `src/PEK_202407_12_portable/`。算法在 [pek_legacy/reference](../../src/pek_legacy/reference/)，[适配器](../../src/surface_enrichment/reference/adapter.py) 转换时刻、点和路径，[目录](../../src/surface_enrichment/reference/catalog.py) 负责匹配与项目发布条件。未引入便携包运行依赖。
 

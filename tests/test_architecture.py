@@ -50,6 +50,7 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
         "match_pipeline",
         "path_map",
         "route_library",
+        "surface_enrichment",
         "utils",
     },
 }
@@ -192,11 +193,17 @@ def test_enrichment_production_code_does_not_import_diagnostics():
         "surface_enrichment.turnaround.preview",
         "surface_enrichment.recovery.runway",
         "surface_enrichment.recovery.rehearsal",
+        "surface_enrichment.inference.evaluation",
     }
     for path in (SRC_DIR / "surface_enrichment").rglob("*.py"):
         module = ".".join(path.relative_to(SRC_DIR).with_suffix("").parts)
         if module not in diagnostics:
             assert not _module_imports(path) & diagnostics, path
+    for name in ("build.py", "recover.py", "status.py"):
+        path = SRC_DIR / "cli" / "surface" / name
+        assert not _module_imports(path) & diagnostics, path
+    for path in (SRC_DIR / "cli").rglob("*.py"):
+        assert "scripts" not in _imported_top_modules(path), path
     for path in SCRIPTS_DIR.glob("*.py"):
         if path.name.startswith(("build_", "apply_")):
             assert not _module_imports(path) & diagnostics, path

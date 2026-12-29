@@ -1,13 +1,14 @@
 """Cross-phase behaviour and opt-in diagnostics for surface timing."""
 
 import json
-import sys
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from typer.testing import CliRunner
 
+from cli import app
 from flight.timing.models import (
     BlockPrediction,
     EventEstimate,
@@ -20,7 +21,6 @@ from flight.timing.pipeline import Context, Phase, trace_turnaround
 from flight.timing.resolution import Estimates, Limits, Priors, reconcile_turnaround
 from flight.timing.rules import resolve_phase
 from flight.turnaround import Event
-from scripts import build_surface_times as cli
 
 T = datetime(2024, 6, 1, tzinfo=UTC)
 F = TimeFlight(Event(57, "AB", "arrival", T, "A"), "2024-06", "36", False)
@@ -113,25 +113,24 @@ def test_trace_refinement_and_final_inversion():
     assert trace[-1].reason == "turnaround_inversion"
 
 
-def test_cli_trace_requires_explicit_selection(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", ["build_surface_times.py", "--trace"])
-    with pytest.raises(SystemExit) as error:
-        cli.main()
-    assert error.value.code == 2
-    assert "requires --flight-pk" in capsys.readouterr().err
+def test_cli_trace_requires_explicit_selection():
+    result = CliRunner().invoke(app, ["surface", "timing", "--trace"])
+    assert result.exit_code == 2
+    assert "requires --flight-pk" in result.output
 
 
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize(
     "extra,provider", [([], True), (["--no-provider"], False), (["--provider"], True)]
 )
-def test_cli_trace_is_opt_in_and_json_serializable(monkeypatch, capsys, enabled, extra, provider):
-    args = ["build_surface_times.py", "--flight-pk", "57"]
-    monkeypatch.setattr(sys, "argv", args + extra + (["--trace"] if enabled else []))
+def test_cli_trace_is_opt_in_and_json_serializable(monkeypatch, enabled, extra, provider):
+    from surface_enrichment.timing import batch as timing_batch
+
+    args = ["surface", "timing", "--flight-pk", "57"] + extra + (["--trace"] if enabled else [])
     settings = SimpleNamespace(database=SimpleNamespace(dsn="unused"), graph_path="unused")
-    monkeypatch.setattr(cli, "load_settings", lambda: settings)
-    monkeypatch.setattr(cli, "PostgresConnection", MagicMock())
-    monkeypatch.setattr(cli, "load_graph", MagicMock())
+    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
+    monkeypatch.setattr("airport_surface.load_graph", MagicMock())
+    monkeypatch.setattr("db.PostgresConnection", MagicMock())
 
     def preview(*args, traces, keys, write, **kwargs):
         assert keys == {57} and not write
@@ -144,9 +143,10 @@ def test_cli_trace_is_opt_in_and_json_serializable(monkeypatch, capsys, enabled,
             assert traces is None
         return {"total": 1}
 
-    monkeypatch.setattr(cli, "surface_batch", preview)
-    cli.main()
-    data = json.loads(capsys.readouterr().out)
+    monkeypatch.setattr(timing_batch, "surface_batch", preview)
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
     assert data["counts"] == {"total": 1}
     assert ("traces" in data) == enabled
     if enabled:

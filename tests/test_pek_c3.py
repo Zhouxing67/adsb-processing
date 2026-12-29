@@ -165,7 +165,7 @@ def test_c2_to_inference(flight_database_factory, monkeypatch):
 
 
 def test_holdout(flight_database_factory, monkeypatch):
-    from scripts import evaluate_route_inferences as evaluation
+    from surface_enrichment.inference import evaluation
 
     graph, db, airport, aprons = seed(
         flight_database_factory, monkeypatch, [str(i) for i in range(50)]

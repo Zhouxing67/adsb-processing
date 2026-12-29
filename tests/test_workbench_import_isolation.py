@@ -156,18 +156,45 @@ from cli import app
 from typer.testing import CliRunner
 result = CliRunner().invoke(app, ['--help'])
 assert result.exit_code == 0, result.output
-for name in ('workbench', 'match', 'graph'):
+for name in ('workbench', 'match', 'graph', 'surface'):
     assert name in result.output
     assert 'cli.' + name not in sys.modules
 assert not any(name.startswith('airport_workbench') for name in sys.modules)
 assert not any(name == prefix or name.startswith(prefix + '.')
-    for name in sys.modules for prefix in ('flight', 'path_map', 'match_pipeline'))
+    for name in sys.modules for prefix in (
+        'flight', 'path_map', 'match_pipeline', 'surface_enrichment', 'pandas', 'lightgbm'
+    ))
 """], cwd=ROOT, capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("prefix", ["", "w", "g", "m", "--"])
+def test_cli_surface_help_does_not_load_heavy_dependencies() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", """
+import sys
+from cli import app
+from typer.testing import CliRunner
+runner = CliRunner()
+commands = (
+    ['surface', '--help'],
+    ['surface', 'audit', '--help'],
+    ['surface', 'status', '--help'],
+)
+for argv in commands:
+    res = runner.invoke(app, argv)
+    assert res.exit_code == 0, res.output
+assert not any(name == prefix or name.startswith(prefix + '.')
+    for name in sys.modules for prefix in (
+        'airport_surface', 'db', 'flight', 'path_map', 'surface_enrichment', 'pek_legacy',
+        'pandas', 'lightgbm'
+    ))
+"""], cwd=ROOT, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("prefix", ["", "w", "g", "m", "s", "--"])
 def test_cli_root_completion_uses_metadata_only(prefix: str) -> None:
     script = f"prefix = {prefix!r}\n" + """
 import importlib.abc
@@ -175,8 +202,8 @@ import sys
 
 class Guard(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        prefixes = ('cli.workbench', 'cli.graph', 'cli.match', 'airport_workbench',
-            'flight', 'path_map', 'match_pipeline')
+        prefixes = ('cli.workbench', 'cli.graph', 'cli.match', 'cli.surface', 'airport_workbench',
+            'flight', 'path_map', 'match_pipeline', 'surface_enrichment', 'pandas', 'lightgbm')
         if any(fullname == item or fullname.startswith(item + '.') for item in prefixes):
             raise AssertionError('Completion imported workflow: ' + fullname)
 sys.meta_path.insert(0, Guard())

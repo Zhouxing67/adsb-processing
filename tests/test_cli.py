@@ -7,7 +7,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from sqlalchemy.exc import SQLAlchemyError
 from typer.testing import CliRunner
 
 from cli import app
@@ -44,7 +43,7 @@ port = 8080""",
 def test_root_help_lists_all_subcommands():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
-    for name in ("workbench", "match", "graph", "doctor", "backup"):
+    for name in ("workbench", "match", "graph", "surface", "doctor", "backup"):
         assert name in result.output
     assert "routes" not in result.output
 

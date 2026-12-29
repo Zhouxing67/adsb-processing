@@ -1,7 +1,10 @@
-"""Read-only 3A evaluation. Never use full-track timing or route IDs for prediction."""
+"""Read-only 3A holdout evaluation. Never use full-track timing or route IDs for prediction."""
+
+from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator, Mapping
 from hashlib import sha256
 from itertools import groupby
 from pathlib import Path
@@ -9,11 +12,11 @@ from random import Random
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from airport_surface import graph_id, load_graph
+from airport_surface import AirportGraph, graph_id
 from airport_surface.runway.direction import build_runway_axes
-from cli.settings import load_settings
-from db import PostgresConnection
+from db import ConnectionProvider
 from flight.inference_store import Evidence, evidence
 from flight.reference_quality import MatchInput, timing_pool
 from flight.timing.models import RawFix
@@ -22,6 +25,7 @@ from flight.timing.reader import time_flights
 from flight.timing.resolution import Priors
 from flight.timing.rules import resolve_phase
 from path_map.decomposition import DecompositionConfig, DecompositionInput
+from path_map.path import DirectedEdge
 from path_map.path import Path as Walk
 from route_library.inference import require_c2
 from route_library.models import deserialize_edges
@@ -30,10 +34,14 @@ from surface_enrichment.inference.adapter import FlightBank, route_spec
 from surface_enrichment.inference.aprons import load_aprons
 from surface_enrichment.inference.pek import VERSION, donor_order
 from surface_enrichment.reference.adapter import HoldoutWindows, apron, decompose
+from surface_enrichment.shared.aprons import ZBAA_MAPPING
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
 from surface_enrichment.shared.geometry import DirectedAxis, stand_anchors
 from surface_enrichment.timing.batch import PEK_WIDTHS, extract
 from surface_enrichment.timing.prediction import ProjectedAnchors, ShortTimes, classify
+
+DEFAULT_HOLDOUT_REPORT = Path("docs/surface-enrichment/phase-c3-holdout.json")
+DEFAULT_RELATIVE_APRONS = Path("data/airports/ZBAA/aip_2026_12/stand_apron.csv")
 
 
 def fold(pk: int, peer: int | None) -> str:
@@ -42,7 +50,7 @@ def fold(pk: int, peer: int | None) -> str:
     return "test" if value == 0 else "validation" if value == 1 else "train"
 
 
-def degrade(points: list[RawFix], pk: int, arrival: bool):
+def degrade(points: list[RawFix], pk: int, arrival: bool) -> Iterator[tuple[str, list[RawFix]]]:
     # Mask whole timestamps, including soft-deleted observations used by July.
     times = sorted({p.timestamp for p in points})
     n = len(times)
@@ -57,7 +65,7 @@ def degrade(points: list[RawFix], pk: int, arrival: bool):
         yield name, [p for p in points if p.timestamp not in mask]
 
 
-def tracks(session, ids):
+def tracks(session: Session, ids: Iterable[int]) -> Iterator[tuple[int, list[RawFix]]]:
     rows = session.execute(
         text("""
         SELECT flight_pk,ts,longitude,latitude,groundspeed,altitude,deleted
@@ -70,7 +78,11 @@ def tracks(session, ids):
         yield pk, [RawFix(*r[1:]) for r in group]
 
 
-def training(identity, paths, counts):
+def training(
+    identity: str,
+    paths: Mapping[str, DecompositionInput],
+    counts: Counter[str],
+) -> tuple[dict[str, Any], dict[str, tuple[DirectedEdge, ...]]]:
     cfg = DecompositionConfig()
     parts = split_references(
         identity,
@@ -80,15 +92,17 @@ def training(identity, paths, counts):
         parts=decompose([paths[k] for k in counts], cfg),
         share_links=True,
     )
-    stems = {p["stem"]: deserialize_edges(p["edges"]) for p in parts.stems}
-    routes = {}
+    stems: dict[str, tuple[DirectedEdge, ...]] = {
+        str(p["stem"]): deserialize_edges(p["edges"]) for p in parts.stems
+    }
+    routes: dict[str, Any] = {}
     for m in parts.mappings:
         r = paths[m["route"]]
         routes[r.route_id] = route_spec(
             r.movement,
             r.stand_ref,
             r.runway_ref,
-            r.apron_group,
+            r.apron_group or "",
             m["stem"],
             r.route_id,
             m["link"],
@@ -99,10 +113,17 @@ def training(identity, paths, counts):
     return routes, stems
 
 
-def score(stats, scenario, result, truth, known, stems):
+def score(
+    stats: dict[str, dict[str, Counter[str]]],
+    scenario: str,
+    result: Any,
+    truth: DecompositionInput,
+    known: bool,
+    stems: Mapping[str, tuple[DirectedEdge, ...]],
+) -> None:
     bucket = f"{result.method}/{result.grade}" if result.method else "abstain"
     edges = truth.path.edges
-    stem = stems.get(result.stem_id, ())
+    stem = stems.get(result.stem_id, ()) if result.stem_id else ()
     correct = bool(stem) and stem == (
         edges[: len(stem)] if truth.movement == "arrival" else edges[-len(stem) :]
     )
@@ -120,7 +141,7 @@ def score(stats, scenario, result, truth, known, stems):
         )
 
 
-def summarize(stats):
+def summarize(stats: dict[str, dict[str, dict[str, Any]]]) -> None:
     for buckets in stats.values():
         n = sum(row["n"] for row in buckets.values())
         rejected = buckets.get("abstain", {}).get("n", 0)
@@ -133,12 +154,12 @@ def summarize(stats):
         buckets["total"] = dict(n=n, coverage=1 - rejected / n, rejection=rejected / n)
 
 
-def run(s, g, aprons):
+def run(s: Session, g: AirportGraph, aprons: Mapping[str, str]) -> dict[str, Any]:
     identity = graph_id(g)
     airport = "北京首都"
     require_c2(s, identity, airport)
     flights = time_flights(s, airport)
-    paths = {}
+    paths: dict[str, DecompositionInput] = {}
     for rid, m, st, rw, e in s.execute(
         text("""
         SELECT route_id,movement,stand_ref,runway_ref,edges_json FROM route_library
@@ -150,8 +171,8 @@ def run(s, g, aprons):
             rid, m, rw, st, Walk(g, deserialize_edges(e)), apron(st, aprons)
         )
     # Only individual 1B physical quality flags. No global decomposition or frequencies.
-    groups = defaultdict(dict)
-    peers = {}
+    groups: dict[str, dict[int, str]] = defaultdict(dict)
+    peers: dict[int, int | None] = {}
     for pk, rid, peer, stage, coverage in s.execute(
         text("""
         SELECT q.flight_pk,q.physical_route_id,coalesce(a.departure_flight_pk,b.arrival_flight_pk),
@@ -221,13 +242,13 @@ def run(s, g, aprons):
     for part in ("validation", "test"):
         cases = groups[part]
         assert cases
-        stats = defaultdict(lambda: defaultdict(Counter))
-        reasons = Counter()
+        stats: dict[str, dict[str, Any]] = defaultdict(lambda: defaultdict(Counter))
+        reasons: Counter[str] = Counter()
         selected = Random(33).sample(sorted(cases), min(2000, len(cases)))
         for pk, points in tracks(s, selected):
             f = flights[pk]
             e = f.event
-            other = flights.get(peers[pk])
+            other = flights.get(peers[pk]) if peers[pk] is not None else None
             tow = None
             if other and other.event.stand and e.stand:
                 tow = "same_stand" if other.event.stand == e.stand else "mismatch_unconfirmed"
@@ -287,26 +308,30 @@ def run(s, g, aprons):
     return report
 
 
-if __name__ == "__main__":
-    settings = load_settings()
-    db = PostgresConnection(settings.database.dsn)
-    try:
-        with db.session() as session:
-            session.connection(
-                execution_options={
-                    "isolation_level": "REPEATABLE READ",
-                    "postgresql_readonly": True,
-                }
-            )
-            graph = load_graph(settings.graph_path)
-            report = run(
-                session,
-                graph,
-                graph.stand_apron_map()
-                or load_aprons(Path("data/airports/ZBAA/aip_2026_12/stand_apron.csv")),
-            )
-        Path("docs/surface-enrichment/phase-c3-holdout.json").write_text(
-            json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf8"
+def evaluate_holdout(
+    db: ConnectionProvider,
+    graph: AirportGraph,
+    *,
+    output_path: Path = DEFAULT_HOLDOUT_REPORT,
+) -> dict[str, Any]:
+    """Run read-only repeatable-read holdout evaluation and write the JSON report."""
+    with db.session() as session:
+        session.connection(
+            execution_options={
+                "isolation_level": "REPEATABLE READ",
+                "postgresql_readonly": True,
+            }
         )
-    finally:
-        db.close()
+        aprons = graph.stand_apron_map()
+        if not aprons:
+            fallback = (
+                DEFAULT_RELATIVE_APRONS if DEFAULT_RELATIVE_APRONS.is_file() else ZBAA_MAPPING
+            )
+            aprons = load_aprons(fallback)
+        report = run(session, graph, aprons)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n",
+        encoding="utf8",
+    )
+    return report
