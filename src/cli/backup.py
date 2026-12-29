@@ -25,7 +25,7 @@ from .settings import load_settings
 
 backup_app = typer.Typer(help=WORKFLOW_HELP["backup"], no_args_is_help=True)
 SCHEMA = Path(__file__).resolve().parents[2] / "sql/schema"
-TABLES = (
+CORE_TABLES = (
     "flights",
     "adsb_observations",
     "ingest_batches",
@@ -34,6 +34,21 @@ TABLES = (
     "flight_match_results",
     "airports_od",
 )
+SURFACE_TABLES = (
+    "surface_builds",
+    "flight_surface_profiles",
+    "flight_turnarounds",
+    "route_stems",
+    "route_links",
+    "route_decompositions",
+    "flight_surface_routes",
+)
+TABLES = (*CORE_TABLES, *SURFACE_TABLES)
+MANIFEST_VERSION = 2
+SNAPSHOT_TABLES_BY_VERSION: dict[int, tuple[str, ...]] = {
+    1: CORE_TABLES,
+    MANIFEST_VERSION: TABLES,
+}
 SERIAL = {"flights": "flight_pk", "adsb_observations": "observation_id", "airports_od": "odid"}
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
 BLOCK = 1024 * 1024
@@ -51,7 +66,7 @@ class TableInfo(BaseModel):
 
 
 class Manifest(BaseModel):
-    version: int = 1
+    version: int = MANIFEST_VERSION
     created_utc: datetime
     graph_id: str
     graph_sha256: str
@@ -108,12 +123,23 @@ def _graph_id(path: Path) -> str:
     return graph_id(load_graph(path, verify_hash=True))
 
 
+def _snapshot_tables(version: int) -> tuple[str, ...]:
+    tables = SNAPSHOT_TABLES_BY_VERSION.get(version)
+    if tables is None:
+        raise SnapshotError("不支持的备份版本或表清单。")
+    return tables
+
+
 def verify_snapshot(archive: ZipFile, graph: Path) -> Manifest:
-    expected = {"manifest.json", "graph.json", *(f"{t}.copy" for t in TABLES)}
-    if sorted(archive.namelist()) != sorted(expected):
+    names = archive.namelist()
+    if names.count("manifest.json") != 1:
         raise SnapshotError("备份文件缺失、重复或包含未知内容。")
     manifest = Manifest.model_validate_json(archive.read("manifest.json"), strict=True)
-    if manifest.version != 1 or set(manifest.tables) != set(TABLES):
+    tables = _snapshot_tables(manifest.version)
+    expected = {"manifest.json", "graph.json", *(f"{t}.copy" for t in tables)}
+    if sorted(names) != sorted(expected):
+        raise SnapshotError("备份文件缺失、重复或包含未知内容。")
+    if set(manifest.tables) != set(tables):
         raise SnapshotError("不支持的备份版本或表清单。")
     data = archive.read("graph.json")
     if hashlib.sha256(data).hexdigest() != manifest.graph_sha256:
@@ -121,7 +147,7 @@ def verify_snapshot(archive: ZipFile, graph: Path) -> Manifest:
     graph.write_bytes(data)
     if _graph_id(graph) != manifest.graph_id:
         raise SnapshotError("机场图标识不一致。")
-    for table in TABLES:
+    for table in tables:
         info = manifest.tables[table]
         digest = hashlib.sha256()
         rows = 0
@@ -259,7 +285,7 @@ def _populate_database(
             raise SnapshotError("恢复目标与指定库名不符，已停止。")
         conn.execute("SET LOCAL DateStyle = 'ISO, YMD'")
         conn.execute(ddl)
-        for table in TABLES:
+        for table in _snapshot_tables(manifest.version):
             typer.echo(f"恢复 {table}")
             _restore_table(conn, archive, table, manifest.tables[table])
 
@@ -412,7 +438,7 @@ def verify(bundle: Path) -> None:
         with ZipFile(bundle) as archive, TemporaryDirectory() as tmp:
             manifest = verify_snapshot(archive, Path(tmp) / "graph.json")
         typer.echo(f"校验通过：{manifest.created_utc} {manifest.graph_id}")
-        for table in TABLES:
+        for table in _snapshot_tables(manifest.version):
             typer.echo(f"{table}: {manifest.tables[table].rows}")
     except Exception as error:
         _fail(error)

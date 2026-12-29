@@ -76,7 +76,7 @@ flowchart LR
 .venv\Scripts\adsb.exe backup restore outputs/backups/<文件名>.zip --new-db adsb --force-cover
 ```
 
-备份包含当前 `graph_path` 指向的机场图及 PostgreSQL 全部 7 张核心业务表（含机位、跑道、路径库状态与备注），**不含** `config.local.toml`、原始 CSV 与导出文件，且文件未加密。完整恢复、配置切换、回退与换机迁移步骤见 [部署与运维指南](docs/guides/operations.md#3-日常备份与恢复)。
+备份包含当前 `graph_path` 指向的机场图及 PostgreSQL 全部 14 张业务表（7 张核心基础表 + 7 张地面增强表，含机位、跑道、路径库状态与备注及推断发布状态），**不含** `config.local.toml`、原始 CSV 与导出文件，且文件未加密。完整恢复、配置切换、回退与换机迁移步骤见 [部署与运维指南](docs/guides/operations.md#3-日常备份与恢复)。
 
 ## 常用命令
 
@@ -91,7 +91,7 @@ flowchart LR
 | 路径库 | 匹配成功自动入库 | 最后一个支撑航班解绑时，路径及审校备注一并删除 |
 | 导出机场 OD | `.venv\Scripts\adsb.exe graph export-od` | 将机场图机位与跑道编号同步至 `public.airports_od` |
 | 导入原始 CSV | `uv run scripts/ingest_csv_to_postgres.py --config ingest.toml` | 独立单文件脚本（DuckDB `spatial` + `psycopg`；支持 `--dry-run`） |
-| 创建/校验备份 | `.venv\Scripts\adsb.exe backup create` / `verify <zip>` | 打包并校验机场图与 7 张业务表 |
+| 创建/校验备份 | `.venv\Scripts\adsb.exe backup create` / `verify <zip>` | 打包并校验机场图与 14 张业务表 |
 | 重新构建前端 | `pnpm --dir frontend/workbench build` | 仅前端源码更新后需要执行，输出至 `src/airport_workbench/web_dist/` |
 
 ## 文档索引

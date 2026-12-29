@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from datetime import UTC, datetime
 from uuid import uuid4
 from zipfile import ZipFile
@@ -58,12 +59,46 @@ def _bundle(tmp_path, contents):
     return bundle
 
 
+def test_backup_tables_match_core_schema_ddl():
+    ddl = backup._schema_sql("create_core_tables.sql")
+    schema_tables = re.findall(r"CREATE TABLE IF NOT EXISTS public\.([a-z_]+)\b", ddl)
+    assert len(backup.TABLES) == len(set(backup.TABLES))
+    assert set(backup.TABLES) == set(schema_tables)
+
+
 def test_verify_offline_without_config(tmp_path, contents, monkeypatch):
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["backup", "verify", str(_bundle(tmp_path, contents))])
     assert result.exit_code == 0
     assert "校验通过" in result.output
     assert all(f"{table}: 0" in result.output for table in backup.TABLES)
+
+
+def test_verify_offline_supports_v1_core_snapshot(tmp_path, graph, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    files = {"graph.json": graph.read_bytes()}
+    tables = {}
+    for table in backup.CORE_TABLES:
+        files[f"{table}.copy"] = b""
+        tables[table] = backup.TableInfo(
+            columns=["id"],
+            rows=0,
+            sha256=hashlib.sha256(b"").hexdigest(),
+            sequence=0 if table in backup.SERIAL else None,
+        )
+    manifest = backup.Manifest(
+        version=1,
+        created_utc=datetime.now(UTC),
+        graph_id=backup._graph_id(graph),
+        graph_sha256=hashlib.sha256(files["graph.json"]).hexdigest(),
+        tables=tables,
+    )
+    files["manifest.json"] = manifest.model_dump_json().encode()
+    result = runner.invoke(app, ["backup", "verify", str(_bundle(tmp_path, files))])
+    assert result.exit_code == 0
+    assert "校验通过" in result.output
+    assert all(f"{table}: 0" in result.output for table in backup.CORE_TABLES)
+    assert "surface_builds:" not in result.output
 
 
 @pytest.mark.parametrize("fault", ["graph", "data", "missing", "extra", "rows", "version"])
@@ -134,10 +169,44 @@ def test_postgres_roundtrip_and_rollback(tmp_path, graph, monkeypatch):
                 conn.execute(backup._schema_sql("create_core_tables.sql"))
                 conn.execute(
                     "INSERT INTO public.flights (movement,flight_id,stand,od_review)"
-                    " VALUES ('arrival','A',%s,'{}')",
+                    " VALUES ('arrival','A',%s,'{}'), ('departure','D','02','{}')",
                     ("停机位\n01\t",),
                 )
                 conn.execute("SELECT setval('public.flights_flight_pk_seq',90)")
+                conn.execute(
+                    "INSERT INTO public.surface_builds (graph_id, airport, inference_released)"
+                    " VALUES ('g1', '北京首都', true)"
+                )
+                conn.execute(
+                    "INSERT INTO public.flight_surface_profiles (flight_pk, airport, movement)"
+                    " VALUES (1, '北京首都', 'arrival'), (2, '北京首都', 'departure')"
+                )
+                conn.execute(
+                    "INSERT INTO public.flight_turnarounds"
+                    " (arrival_flight_pk, departure_flight_pk, event_gap_min, tow_status, reason)"
+                    " VALUES (1, 2, 45.0, 'same_stand', 'ok')"
+                )
+                conn.execute(
+                    "INSERT INTO public.route_stems"
+                    " (graph_id, stem_id, movement, runway_ref, edges_json)"
+                    " VALUES ('g1', 's1', 'arrival', '36L', '[]')"
+                )
+                conn.execute(
+                    "INSERT INTO public.route_links"
+                    " (graph_id, link_id, movement, stand_ref, runway_ref, edges_json)"
+                    " VALUES ('g1', 'l1', 'arrival', '01', '36L', '[]')"
+                )
+                conn.execute(
+                    "INSERT INTO public.route_decompositions"
+                    " (graph_id, route_id, stem_id, link_id, junction_node, reference_count)"
+                    " VALUES ('g1', 'r1', 's1', 'l1', 'n1', 3)"
+                )
+                conn.execute(
+                    "INSERT INTO public.flight_surface_routes"
+                    " (graph_id, movement, flight_id, flight_pk, source_month, stage,"
+                    "  physical_route_id, admitted, reject_reasons)"
+                    " VALUES ('g1', 'arrival', 'A', 1, '2024-06', 'trajectory', 'r1', true, '{}')"
+                )
             connect = backup._connect
             with monkeypatch.context() as patch:
                 patch.setattr(backup, "_connect", lambda _: connect(dsn, source))
@@ -147,12 +216,23 @@ def test_postgres_roundtrip_and_rollback(tmp_path, graph, monkeypatch):
             restored = backup.restore_snapshot(dsn, bundle, target, tmp_path)
             assert restored.read_bytes() == graph.read_bytes()
             with connect(dsn, target) as conn:
-                assert conn.execute("SELECT stand,od_review FROM flights").fetchone() == (
+                assert conn.execute(
+                    "SELECT stand,od_review FROM flights WHERE flight_id = 'A'"
+                ).fetchone() == (
                     "停机位\n01\t",
                     {},
                 )
                 assert conn.execute("SELECT nextval('flights_flight_pk_seq')").fetchone() == (91,)
                 assert conn.execute("SELECT nextval('airports_od_odid_seq')").fetchone() == (1,)
+                assert conn.execute(
+                    "SELECT inference_released FROM surface_builds WHERE graph_id = 'g1'"
+                ).fetchone() == (True,)
+                assert conn.execute(
+                    "SELECT tow_status FROM flight_turnarounds WHERE arrival_flight_pk = 1"
+                ).fetchone() == ("same_stand",)
+                assert conn.execute(
+                    "SELECT admitted FROM flight_surface_routes WHERE flight_id = 'A'"
+                ).fetchone() == (True,)
             restore = backup._restore_table
 
             def interrupt(conn, archive, table, info):
@@ -170,7 +250,9 @@ def test_postgres_roundtrip_and_rollback(tmp_path, graph, monkeypatch):
             with pytest.raises(backup.SnapshotError, match="interrupted"):
                 backup.restore_snapshot(dsn, bundle, target, tmp_path, force_cover=True)
             with connect(dsn, target) as conn:
-                assert conn.execute("SELECT stand FROM flights").fetchone() == ("停机位\n01\t",)
+                assert conn.execute(
+                    "SELECT stand FROM flights WHERE flight_id = 'A'"
+                ).fetchone() == ("停机位\n01\t",)
 
             # Force-cover succeeds even with an active connection open and skips identical graph.
             monkeypatch.setattr(backup, "_restore_table", restore)
@@ -187,7 +269,9 @@ def test_postgres_roundtrip_and_rollback(tmp_path, graph, monkeypatch):
             assert covered == restored
             assert restored.stat().st_mtime_ns == graph_mtime_before
             with connect(dsn, target) as conn:
-                assert conn.execute("SELECT stand FROM flights").fetchone() == ("停机位\n01\t",)
+                assert conn.execute(
+                    "SELECT stand FROM flights WHERE flight_id = 'A'"
+                ).fetchone() == ("停机位\n01\t",)
         finally:
             for name in (source, target, broken):
                 if admin.execute("SELECT 1 FROM pg_database WHERE datname=%s", (name,)).fetchone():

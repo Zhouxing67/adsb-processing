@@ -59,8 +59,8 @@
 |---|---|---|---|
 | 原始 ADS-B 数据 | 用户自存的月度 `.csv` 与 `airport_boundary.geojson` | 否（外部采集原始源） | 必须单独长期归档（不包含在工作台备份包内） |
 | 机场图（修订版） | `config.local.toml` 的 `graph_path`（默认 `data/graphs/zbaa_final.json`） | 部分可从 OSM 重建，但人工拓扑修复不可逆 | 包含在工作台备份包内；其他草稿图需单独保存 |
-| PostgreSQL 业务数据 | PostgreSQL 7 张核心表（航班、观测点、导入台账、匹配结果等） | 原始轨迹可重导，匹配结果可重算（耗时长） | 包含在工作台备份包内 |
-| 人工修改与回填的 OD 标签 | `public.flights`（`stand`、`org_runway`、`dst_runway`、`od_review`）与 `public.match_issues` | 否（不可逆人工劳动） | 包含在工作台备份包内（强烈建议异盘副本） |
+| PostgreSQL 业务数据 | PostgreSQL 全部 14 张业务表（7 张核心基础表 + 7 张地面增强表） | 原始轨迹可重导，匹配与地面增强可重算（耗时长；`surface_builds.inference_released` 为发布状态） | 包含在工作台备份包内 |
+| 人工修改与回填的 OD 标签 | `public.flights`（`stand`、`runway`、`od_review`）与 `public.issues` | 否（不可逆人工劳动） | 包含在工作台备份包内（强烈建议异盘副本） |
 | 路径库与审核备注 | `public.route_library`（`status`、`note`、手动路径等） | 否（审核状态与备注不可逆） | 包含在工作台备份包内（强烈建议异盘副本） |
 | 本地配置 | 仓库根目录 `config.local.toml`（及导入用的 `ingest.toml`） | 可按模板重写，但需记住连接与参数 | 需单独安全保存（不含在备份包内，含密码请勿入 Git） |
 | 科研导出成果 | 浏览器下载目录（SVG/PNG）与 `outputs/path_map/`（批处理报告） | 可重新导出或重跑 | 论文定稿成果建议单独归档（不含在备份包内） |
@@ -85,7 +85,7 @@
 ```
 
 备份内容与边界：
-- 包含：同一 `REPEATABLE READ READ ONLY` 数据库快照中的全部 7 张业务表（`flights`、`adsb_observations`、`ingest_batches`、`match_issues`、`route_library`、`flight_match_results`、`airports_od`，含自增序列状态与每表 SHA-256/行数校验）、当前 `graph_path` 对应的 `graph.json`（含 `graph_id` 与 SHA-256 校验）以及 `manifest.json`。创建完成后会自动重新校验一次，备份期间若机场图被修改则中止并报错。
+- 包含：同一 `REPEATABLE READ READ ONLY` 数据库快照中的全部 14 张业务表（7 张核心表：`flights`、`adsb_observations`、`ingest_batches`、`issues`、`route_library`、`flight_match_results`、`airports_od`；7 张地面增强表：`surface_builds`、`flight_surface_profiles`、`flight_turnarounds`、`route_stems`、`route_links`、`route_decompositions`、`flight_surface_routes`，含自增序列状态与每表 SHA-256/行数校验）、当前 `graph_path` 对应的 `graph.json`（含 `graph_id` 与 SHA-256 校验）以及 `manifest.json`（v2；`verify`/`restore` 亦兼容表结构一致的 v1 7 表快照）。创建完成后会自动重新校验一次，备份期间若机场图被修改则中止并报错。
 - 不包含：`config.local.toml`、原始 CSV、其他未激活的机场图、未保存的编辑、导出文件、数据库角色/权限及项目源码。
 - 安全与异盘提醒：
   - 备份文件未经加密，内含完整航班与轨迹数据，请勿上传至公开网盘或提交到 Git。
@@ -111,8 +111,8 @@
 ```
 
 恢复行为与安全保护：
-1. 先离线校验备份包中的 `manifest.json`、机场图哈希/标识与 7 张表哈希/行数；默认模式下若目标库名或 `data/recovered/<new_db>.json` 已存在，直接拒绝覆盖；无论是否开启 `--force-cover`，一律拒绝覆盖系统库（`postgres`/`template0`/`template1`）。
-2. 默认模式直接新建 `<new_db>` 并导入全部 7 张表；`--force-cover` 模式先在独立临时库建表、导入全部 7 张表、校验行数并重置自增序列，提交成功后再踢掉目标库活跃连接、将旧库重命名挪开、把临时库重命名为目标库（若改名失败立刻把旧库改回原名），最后才删除旧库，确保中途失败不伤原库。
+1. 先离线校验备份包中的 `manifest.json`、机场图哈希/标识与全部表哈希/行数；默认模式下若目标库名或 `data/recovered/<new_db>.json` 已存在，直接拒绝覆盖；无论是否开启 `--force-cover`，一律拒绝覆盖系统库（`postgres`/`template0`/`template1`）。
+2. 默认模式直接新建 `<new_db>` 并导入全部业务表；`--force-cover` 模式先在独立临时库建表、导入全部业务表、校验行数并重置自增序列，提交成功后再踢掉目标库活跃连接、将旧库重命名挪开、把临时库重命名为目标库（若改名失败立刻把旧库改回原名），最后才删除旧库，确保中途失败不伤原库。
 3. 将备份中的机场图独立写入 `data/recovered/<new_db>.json`（开启 `--force-cover` 且目标图文件已存在时，先比对 SHA-256，一致则静默跳过，不一致则同盘原子替换）。
 4. **不修改当前 `config.local.toml`**。
 
