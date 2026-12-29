@@ -34,7 +34,7 @@ export function RailFlightStandPopover({
   const saving = process.isPending;
 
   const picker = useStandPicker({ open, value, standOptions, flightKey });
-  const { search, setSearch, showRecommendations, toggleRecommendations } = picker;
+  const { search, setSearch } = picker;
 
   const handleSave = async () => {
     if (value === null || saving) return;
@@ -81,20 +81,15 @@ export function RailFlightStandPopover({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-foreground">修改机位</span>
-            <Button variant="outline" size="xs" onClick={() => toggleRecommendations()}>
-              {showRecommendations ? '返回机位搜索' : '推荐机位'}
-            </Button>
           </div>
-          {!showRecommendations && (
-            <Input
-              autoFocus
-              type="search"
-              aria-label="搜索可选机位"
-              placeholder="搜索机位"
-              value={search}
-              onChange={event => setSearch(event.target.value)}
-            />
-          )}
+          <Input
+            autoFocus
+            type="search"
+            aria-label="搜索可选机位"
+            placeholder="搜索机位"
+            value={search}
+            onChange={event => setSearch(event.target.value)}
+          />
           <StandOptionList picker={picker} value={value === null ? '__unset__' : value || '__empty__'}
             restoreStand={value} onSelect={setValue} />
           <PopoverFooter>

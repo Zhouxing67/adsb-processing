@@ -1,7 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ArrowsClockwise, Crosshair, PushPin, PushPinSlash } from '@phosphor-icons/react';
 import type { StemItem } from '@/api/types';
-import { useWorkbenchGraph } from '@/api/useWorkbenchQueries';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FilterRow, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
@@ -16,9 +15,8 @@ import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, Sort
 import { stemColor, MOVEMENT_LABELS } from '@/domain/palette';
 import { SubviewCountCell, TableSubview } from '@/features/shared/TableSubview';
 import { useCatalogueShortcuts } from '@/features/shared/useCatalogueShortcuts';
-import { useTableMemory } from '@/features/shared/useTableMemory';
 import { setStemMode, showStemDetail, useStemMode } from '@/state/routes/useStemMode';
-import type { Stems } from './StemWorkspace';
+import { STEM_FILTER_DEFAULTS, STEM_SORT_COLUMNS, type Stems } from './StemWorkspace';
 import { StemDetailPanel } from './StemDetailPanel';
 
 export function RouteModes() {
@@ -29,41 +27,17 @@ export function RouteModes() {
   </SegmentedFilter>;
 }
 
-const defaults = { query: '', movement: '', runways: [] as string[], stands: [] as string[], minimum: '' };
-const columns = ['reference_count', 'routeCount', 'standCount', 'total_length_m'] as const;
 const labels = ['参考架次', '完整路径', '覆盖机位', '长度 (m)'];
-const options = (values: string[]) => [...new Set(values)].sort().map(value => ({ value, label: value }));
 
 export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDetail(key: string): void }) {
-  const { graphId } = useWorkbenchGraph();
-  const { filters, setFilters, page, pageSize, setPage, setPageSize, sort, setSort } =
-    useTableMemory('stems', graphId, defaults, columns);
+  const { filters, setFilters, pageSize, setPage, setPageSize, sort, setSort } = stems.tableMemory;
   const detail = useStemMode(state => state.detail);
   const [checked, setChecked] = useState(new Set<string>());
-  const { items } = stems;
-  const runways = useMemo(() => options(items.map(item => item.runway_ref)), [items]);
-  const stands = useMemo(() => options(items.flatMap(item => item.routes.map(route => route.stand_ref))), [items]);
-  const filtered = useMemo(() => {
-    const text = filters.query.trim().toLowerCase();
-    const key = sort.sortBy ?? 'reference_count';
-    const order = sort.sortDir === 'asc' ? 1 : -1;
-    return items.filter(item =>
-      (!filters.movement || item.movement === filters.movement) &&
-      (!filters.runways.length || filters.runways.includes(item.runway_ref)) &&
-      (!filters.stands.length || item.routes.some(route => filters.stands.includes(route.stand_ref))) &&
-      item.reference_count >= Number(filters.minimum) &&
-      (!text || [item.stem_id, item.runway_ref, ...item.routes.flatMap(r => [r.route_id, r.stand_ref])]
-        .some(value => value.toLowerCase().includes(text)))
-    ).map(item => ({ ...item, standCount: new Set(item.routes.map(route => route.stand_ref)).size,
-      routeCount: item.routes.length }))
-      .sort((a, b) => order * (a[key] - b[key]) || a.stem_id.localeCompare(b.stem_id));
-  }, [filters, items, sort]);
-  const pages = Math.ceil(filtered.length / pageSize);
-  const current = Math.min(page, pages || 1);
-  const rows = filtered.slice((current - 1) * pageSize, current * pageSize);
+  const { filtered, pageRows: rows, totalPages: pages, currentPage: current, runways, stands } = stems;
   const selected = filtered.filter(item => checked.has(item.stem_id));
-  const slots = new Map(stems.mapped.map((item, slot) => [item.stem_id, slot]));
-  function patch(next: Partial<typeof defaults>) {
+  const slots = new Map(stems.displayedItems.map(entry => [entry.item.stem_id, entry.slot]));
+
+  function patch(next: Partial<typeof STEM_FILTER_DEFAULTS>) {
     setFilters({ ...filters, ...next });
     setPage(1);
     setChecked(new Set());
@@ -106,13 +80,15 @@ export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDet
             placeholder="全部机位" searchPlaceholder="搜索机位" ariaLabel="主路径机位" className="w-32" />
           <Input type="number" min={0} className="w-36" aria-label="最少参考架次" placeholder="最少参考架次"
             value={filters.minimum} onChange={event => patch({ minimum: event.target.value })} />
-          <Button variant="ghost" size="sm" onClick={() => patch(defaults)}>重置</Button>
+          <Button variant="ghost" size="sm" onClick={() => patch(STEM_FILTER_DEFAULTS)}>重置</Button>
         </FilterRow>
         <FilterRow>
           <Button size="sm" variant="outline" disabled={!selected.length}
             onClick={() => stems.add(selected)}>加入地图 {selected.length || ''}</Button>
           <Button size="sm" variant="outline" disabled={!filtered.length}
-            onClick={() => stems.start(selected.length ? selected : filtered)}>巡检{selected.length ? '所选' : '筛选结果'}</Button>
+            onClick={() => selected.length ? stems.add(selected, true) : stems.startTableInspection()}>
+            巡检{selected.length ? '所选' : '筛选结果'}
+          </Button>
           <Button size="sm" variant="outline" disabled={!filtered.length}
             onClick={() => stems.add(filtered, true)}>显示全部筛选结果 {filtered.length}</Button>
           {checked.size > 0 && <Button size="sm" variant="ghost" onClick={() => setChecked(new Set())}>取消选择</Button>}
@@ -128,7 +104,7 @@ export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDet
               checked={!!rows.length && rows.every(item => checked.has(item.stem_id))}
               onCheckedChange={value => check(rows, value === true)} /></TableHead>
             <TableHead kind="identifier">主路径</TableHead><TableHead>方向</TableHead><TableHead kind="identifier">跑道</TableHead>
-            {columns.map((key, i) => <SortableTableHead key={key} kind="numeric" label={labels[i]}
+            {STEM_SORT_COLUMNS.map((key, i) => <SortableTableHead key={key} kind="numeric" label={labels[i]}
               active={(sort.sortBy ?? 'reference_count') === key} direction={sort.sortDir}
               onToggle={() => { setSort(previous => cycleTableSort({ ...previous, sortBy: previous.sortBy ?? 'reference_count' }, key)); setPage(1); }} />)}
             <TableActionHead>操作</TableActionHead>
@@ -136,7 +112,8 @@ export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDet
           <TableBody>{rows.map(item => {
             const id = item.stem_id;
             const slot = slots.get(id);
-            return <TableRow key={id} data-stem-id={id} data-current={stems.current?.stem_id === id}
+            const pinned = stems.manualSet.has(id);
+            return <TableRow key={id} data-stem-id={id} data-current={stems.navigation.currentKey === id}
               className="group workbench-state-item" onClick={event => {
                 if (!(event.target as HTMLElement).closest('button,input,[role="checkbox"]')) stems.inspect(item);
               }}>
@@ -153,9 +130,9 @@ export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDet
               <TableCell kind="numeric">{item.standCount}</TableCell>
               <TableCell kind="numeric">{Math.round(item.total_length_m)}</TableCell>
               <TableActionCell><TableActions>
-                <IconActionButton inline active={slot !== undefined} label={slot === undefined ? '加入地图' : '移出地图'}
-                  onClick={() => slot === undefined ? stems.add([item]) : stems.remove(id)}>
-                  {slot === undefined ? <PushPin /> : <PushPinSlash />}
+                <IconActionButton inline active={pinned} label={pinned ? '移出地图' : '加入地图'}
+                  onClick={() => pinned ? stems.remove(id) : stems.add([item])}>
+                  {pinned ? <PushPinSlash /> : <PushPin />}
                 </IconActionButton>
                 <IconActionButton inline label="定位" onClick={() => stems.inspect(item)}><Crosshair /></IconActionButton>
               </TableActions></TableActionCell>

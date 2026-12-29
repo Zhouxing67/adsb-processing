@@ -81,6 +81,10 @@ def _flight_filter(item: FlightFilterRequest) -> FlightFilter:
         issues_only=item.issues_only,
         route_library_status=item.route_library_status,
         invalid_stand_only=item.invalid_stand_only,
+        sample_tier=item.sample_tier,
+        turnaround_status=item.turnaround_status,
+        released_inference_only=item.released_inference_only,
+        stand_candidate_only=item.stand_candidate_only,
     )
 
 

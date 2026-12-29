@@ -112,3 +112,48 @@ export function InspectionSourceSwitch({ source, label, onTable, onManual }: {
     <SegmentedFilterItem pressed={source === 'manual'} aria-pressed={source === 'manual'} onClick={onManual}>自选列表</SegmentedFilterItem>
   </SegmentedFilter>;
 }
+
+interface MapRailPaginationFooterProps {
+  source: 'table' | 'manual';
+  loading?: boolean;
+  page: number;
+  totalPages: number;
+  onChangePage(delta: -1 | 1): void;
+  manualEmpty: boolean;
+  fitLabel: string;
+  clearLabel: string;
+  onFitAll(): void;
+  onClear(): void;
+}
+
+/** Shared bottom footer switching between table-page navigation and manual-map actions. */
+export function MapRailPaginationFooter({
+  source,
+  loading = false,
+  page,
+  totalPages,
+  onChangePage,
+  manualEmpty,
+  fitLabel,
+  clearLabel,
+  onFitAll,
+  onClear,
+}: MapRailPaginationFooterProps) {
+  if (source === 'table') {
+    return (
+      <div className="flex justify-between border-t border-border p-2">
+        <Button size="sm" variant="outline" disabled={loading || page <= 1} onClick={() => onChangePage(-1)}>上一页</Button>
+        <Button size="sm" variant="outline" disabled={loading || page >= totalPages} onClick={() => onChangePage(1)}>下一页</Button>
+      </div>
+    );
+  }
+  return (
+    <MapRailFooter
+      disabled={manualEmpty}
+      fitLabel={fitLabel}
+      clearLabel={clearLabel}
+      onFitAll={onFitAll}
+      onClear={onClear}
+    />
+  );
+}

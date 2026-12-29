@@ -11,6 +11,7 @@ import {
   ROUTE_LIBRARY_FILTER_LABELS,
   MATCH_STATUS_LABELS as statusLabels,
 } from '@/domain/palette';
+import { surfaceTurnaroundFilterLabels, timingTiers } from '@/domain/statusPresentation';
 import type { FlightFilters, FlightSortColumn } from '@/state/flights/storage';
 import type { DraftFilters } from './FlightFilterBar';
 
@@ -51,6 +52,10 @@ export function buildFlightQueryParams(
     issues_only: filters.issues || undefined,
     route_library_status: filters.routeLibraryStatus || undefined,
     invalid_stand_only: filters.invalidStand || undefined,
+    sample_tier: filters.sampleTier || undefined,
+    turnaround_status: filters.turnaroundStatus || undefined,
+    released_inference_only: filters.releasedInferenceOnly || undefined,
+    stand_candidate_only: filters.standCandidateOnly || undefined,
     sort_by: page !== undefined ? (sort?.sortBy ?? undefined) : undefined,
     sort_dir: page !== undefined && sort?.sortBy ? sort.sortDir : undefined,
     page,
@@ -102,6 +107,10 @@ export function countAdvancedFlightFilters(filters: FlightFilters, datasetMax: n
   if (filters.issues) count += 1;
   if (filters.routeLibraryStatus) count += 1;
   if (filters.invalidStand) count += 1;
+  if (filters.sampleTier) count += 1;
+  if (filters.turnaroundStatus) count += 1;
+  if (filters.releasedInferenceOnly) count += 1;
+  if (filters.standCandidateOnly) count += 1;
   return count;
 }
 
@@ -179,6 +188,34 @@ export function buildFlightFilterChips(
   }
   if (filters.invalidStand) {
     chips.push({ id: 'invalidStand', label: '非图内或多值机位', clear: () => applyFilterPatch({ invalidStand: false }) });
+  }
+  if (filters.sampleTier) {
+    chips.push({
+      id: 'sampleTier',
+      label: `时刻等级: ${timingTiers[filters.sampleTier] ?? filters.sampleTier}`,
+      clear: () => applyFilterPatch({ sampleTier: '' }),
+    });
+  }
+  if (filters.turnaroundStatus) {
+    chips.push({
+      id: 'turnaroundStatus',
+      label: `过站状态: ${surfaceTurnaroundFilterLabels[filters.turnaroundStatus]}`,
+      clear: () => applyFilterPatch({ turnaroundStatus: '' }),
+    });
+  }
+  if (filters.releasedInferenceOnly) {
+    chips.push({
+      id: 'releasedInferenceOnly',
+      label: '有已发布推断候选',
+      clear: () => applyFilterPatch({ releasedInferenceOnly: false }),
+    });
+  }
+  if (filters.standCandidateOnly) {
+    chips.push({
+      id: 'standCandidateOnly',
+      label: '有过站机位候选',
+      clear: () => applyFilterPatch({ standCandidateOnly: false }),
+    });
   }
   return chips;
 }

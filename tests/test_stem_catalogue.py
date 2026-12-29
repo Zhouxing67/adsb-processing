@@ -23,7 +23,7 @@ def test_stems_only_include_current_admitted_routes_and_flights(flight_database_
     (stem,) = result.items
     (route,) = stem.routes
     assert route.route_id == "route" and route.link_id is None
-    assert stem.total_length_m > 0 and len(stem.coordinates) >= 2
+    assert stem.total_length_m > 0 and len(stem.edges) >= 1
     assert stem.reference_count == route.reference_count > 0
     criteria = FlightQuery(stem_id=stem.stem_id, route_graph_id=identity)
     keys = catalogue.query_flight_keys(criteria)

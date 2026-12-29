@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     and_,
     any_,
+    case,
     cast,
     exists,
     false,
@@ -142,6 +143,34 @@ ROUTE_LIBRARY_FILTER_STATUSES: frozenset[str] = frozenset(
 DecodedODFilterType = Literal["stand", "runway", "both", "stand_only", "runway_only", "none"]
 DECODED_OD_FILTER_TYPES: frozenset[str] = frozenset(
     {"stand", "runway", "both", "stand_only", "runway_only", "none"}
+)
+SurfaceSampleTierFilter = Literal[
+    "priority",
+    "estimated",
+    "turnaround_check",
+    "block_check",
+    "missing_duration",
+    "shared_track",
+]
+SURFACE_SAMPLE_TIER_FILTERS: frozenset[str] = frozenset(
+    {
+        "priority",
+        "estimated",
+        "turnaround_check",
+        "block_check",
+        "missing_duration",
+        "shared_track",
+    }
+)
+SurfaceTurnaroundFilter = Literal[
+    "suspected_tow",
+    "mismatch_unconfirmed",
+    "same_stand",
+    "insufficient",
+    "unpaired",
+]
+SURFACE_TURNAROUND_FILTERS: frozenset[str] = frozenset(
+    {"suspected_tow", "mismatch_unconfirmed", "same_stand", "insufficient", "unpaired"}
 )
 
 
@@ -289,6 +318,10 @@ class FlightQuery:
     start_date: date | None = None
     end_date: date | None = None
     issues_only: bool = False
+    sample_tier: SurfaceSampleTierFilter | None = None
+    turnaround_status: SurfaceTurnaroundFilter | None = None
+    released_inference_only: bool = False
+    stand_candidate_only: bool = False
     route_graph_id: str | None = None
     od_field: str | None = None
     route_library_filter: FlightRouteLibraryFilter | None = None
@@ -440,6 +473,160 @@ def _build_filter_clauses(criteria: FlightQuery) -> list[ColumnElement[bool]]:
                 )
             )
         )
+
+    if (
+        criteria.sample_tier
+        or criteria.turnaround_status
+        or criteria.released_inference_only
+        or criteria.stand_candidate_only
+    ):
+        if not criteria.route_graph_id:
+            raise ValueError("surface filter requires a graph")
+        graph_id = criteria.route_graph_id
+        flight_airport = case(
+            (FlightRow.movement == "arrival", FlightRow.dst_name),
+            else_=FlightRow.org_name,
+        )
+        profiles = table(
+            "flight_surface_profiles",
+            sql_column("flight_pk"),
+            sql_column("airport"),
+            sql_column("movement"),
+            sql_column("screening_graph_id"),
+            sql_column("screening_updated_at"),
+            sql_column("track_role"),
+            sql_column("unpaired_reason"),
+            sql_column("stand_candidate"),
+            sql_column("timing_graph_id"),
+            sql_column("timing_updated_at"),
+            sql_column("sample_tier"),
+        )
+        if criteria.sample_tier:
+            clauses.append(
+                exists(
+                    select(literal(1)).where(
+                        profiles.c.flight_pk == FlightRow.flight_pk,
+                        profiles.c.timing_graph_id == graph_id,
+                        profiles.c.movement == FlightRow.movement,
+                        profiles.c.timing_updated_at == FlightRow.updated_at,
+                        profiles.c.airport == flight_airport,
+                        profiles.c.sample_tier == criteria.sample_tier,
+                    )
+                )
+            )
+        if criteria.stand_candidate_only:
+            clauses.append(
+                exists(
+                    select(literal(1)).where(
+                        profiles.c.flight_pk == FlightRow.flight_pk,
+                        profiles.c.screening_graph_id == graph_id,
+                        profiles.c.screening_updated_at == FlightRow.updated_at,
+                        profiles.c.airport == flight_airport,
+                        profiles.c.stand_candidate.is_not(None),
+                    )
+                )
+            )
+        if criteria.turnaround_status == "unpaired":
+            clauses.append(
+                exists(
+                    select(literal(1)).where(
+                        profiles.c.flight_pk == FlightRow.flight_pk,
+                        profiles.c.screening_graph_id == graph_id,
+                        profiles.c.screening_updated_at == FlightRow.updated_at,
+                        profiles.c.airport == flight_airport,
+                        profiles.c.track_role == "single",
+                        profiles.c.unpaired_reason.is_not(None),
+                    )
+                )
+            )
+        elif criteria.turnaround_status:
+            turnarounds = table(
+                "flight_turnarounds",
+                sql_column("arrival_flight_pk"),
+                sql_column("departure_flight_pk"),
+                sql_column("tow_status"),
+            )
+            peer_profile = profiles.alias("peer_profile")
+            peer_flight = FlightRow.__table__.alias("peer_flight")
+            peer_airport = case(
+                (peer_flight.c.movement == "arrival", peer_flight.c.dst_name),
+                else_=peer_flight.c.org_name,
+            )
+            peer_pk = case(
+                (FlightRow.movement == "arrival", turnarounds.c.departure_flight_pk),
+                else_=turnarounds.c.arrival_flight_pk,
+            )
+            clauses.append(
+                exists(
+                    select(literal(1))
+                    .select_from(
+                        profiles.join(
+                            turnarounds,
+                            or_(
+                                and_(
+                                    FlightRow.movement == "arrival",
+                                    turnarounds.c.arrival_flight_pk == FlightRow.flight_pk,
+                                ),
+                                and_(
+                                    FlightRow.movement == "departure",
+                                    turnarounds.c.departure_flight_pk == FlightRow.flight_pk,
+                                ),
+                            ),
+                        )
+                        .join(
+                            peer_profile,
+                            and_(
+                                peer_profile.c.flight_pk == peer_pk,
+                                peer_profile.c.screening_graph_id == profiles.c.screening_graph_id,
+                                peer_profile.c.airport == profiles.c.airport,
+                            ),
+                        )
+                        .join(
+                            peer_flight,
+                            and_(
+                                peer_flight.c.flight_pk == peer_profile.c.flight_pk,
+                                peer_flight.c.updated_at == peer_profile.c.screening_updated_at,
+                                peer_airport == peer_profile.c.airport,
+                            ),
+                        )
+                    )
+                    .where(
+                        profiles.c.flight_pk == FlightRow.flight_pk,
+                        profiles.c.screening_graph_id == graph_id,
+                        profiles.c.screening_updated_at == FlightRow.updated_at,
+                        profiles.c.airport == flight_airport,
+                        turnarounds.c.tow_status == criteria.turnaround_status,
+                    )
+                )
+            )
+        if criteria.released_inference_only:
+            routes = table(
+                "flight_surface_routes",
+                sql_column("graph_id"),
+                sql_column("flight_pk"),
+                sql_column("is_released_candidate"),
+            )
+            clauses.append(
+                exists(
+                    select(literal(1)).where(
+                        routes.c.graph_id == graph_id,
+                        routes.c.flight_pk == FlightRow.flight_pk,
+                        routes.c.is_released_candidate.is_(True),
+                    )
+                )
+            )
+            clauses.append(
+                exists(
+                    select(literal(1)).where(
+                        FlightMatchResultRow.graph_id == graph_id,
+                        FlightMatchResultRow.movement == FlightRow.movement,
+                        FlightMatchResultRow.flight_id == FlightRow.flight_id,
+                        FlightMatchResultRow.status == "success",
+                        FlightMatchResultRow.route_id.is_not(None),
+                        FlightMatchResultRow.is_standard(),
+                    )
+                )
+            )
 
     if criteria.route_library_filter is not None:
         clauses.append(_build_route_library_clause(criteria.route_library_filter))

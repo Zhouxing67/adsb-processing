@@ -148,7 +148,7 @@ class StemItem(ApiModel):
     runway_ref: str
     total_length_m: float
     reference_count: int
-    coordinates: list[tuple[float, float]]
+    edges: list[tuple[str, str, int]]
     routes: list[StemRoute]
 
 
@@ -157,7 +157,7 @@ class StemCatalogue(ApiModel):
     available: bool
     stale: bool = False
     items: list[StemItem]
-    links: dict[str, list[tuple[float, float]]]
+    links: dict[str, list[tuple[str, str, int]]]
 
 
 class PathPartsResponse(ApiModel):

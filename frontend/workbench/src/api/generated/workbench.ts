@@ -1710,7 +1710,11 @@ export interface components {
             candidate: components["schemas"]["SurfaceCandidate"] | null;
             /** Graph Id */
             graph_id: string;
+            /** Inference Reason */
+            inference_reason?: string | null;
             physical: components["schemas"]["SurfacePath"] | null;
+            /** Reference Reasons */
+            reference_reasons?: string[] | null;
             relations: components["schemas"]["SurfaceRelations"] | null;
             /**
              * Stale
@@ -2513,6 +2517,7 @@ export interface components {
         StandRecommendations: {
             /** High */
             high: components["schemas"]["SpatialStandCandidate"][];
+            turnaround?: components["schemas"]["TurnaroundStandCandidate"] | null;
         };
         /** StemCatalogue */
         StemCatalogue: {
@@ -2525,7 +2530,8 @@ export interface components {
             /** Links */
             links: {
                 [key: string]: [
-                    number,
+                    string,
+                    string,
                     number
                 ][];
             };
@@ -2537,9 +2543,10 @@ export interface components {
         };
         /** StemItem */
         StemItem: {
-            /** Coordinates */
-            coordinates: [
-                number,
+            /** Edges */
+            edges: [
+                string,
+                string,
                 number
             ][];
             /** Movement */
@@ -2611,10 +2618,20 @@ export interface components {
             departure_stand: string | null;
             /** Dwell Min */
             dwell_min: number | null;
+            /** Event Gap Min */
+            event_gap_min?: number | null;
             /** Paired Flight */
             paired_flight: string | null;
+            /** Paired Flight Key */
+            paired_flight_key?: string | null;
             /** Shared Flight */
             shared_flight: string | null;
+            /** Shared Flight Key */
+            shared_flight_key?: string | null;
+            /** Stand Candidate */
+            stand_candidate?: string | null;
+            /** Stand Source */
+            stand_source?: string | null;
             /** Tow Confidence */
             tow_confidence: ("high" | "medium" | "low") | null;
             /** Tow Status */
@@ -2624,6 +2641,10 @@ export interface components {
              * @enum {string}
              */
             track_role: "single" | "primary" | "secondary" | "unresolved";
+            /** Turnaround Reason */
+            turnaround_reason?: string | null;
+            /** Unpaired Reason */
+            unpaired_reason?: string | null;
         };
         /** SurfaceTiming */
         SurfaceTiming: {
@@ -2673,6 +2694,19 @@ export interface components {
             dangling_count: number;
             /** Largest Component */
             largest_component: number;
+        };
+        /** TurnaroundStandCandidate */
+        TurnaroundStandCandidate: {
+            /** Dwell Min */
+            dwell_min?: number | null;
+            /** Event Gap Min */
+            event_gap_min?: number | null;
+            /** Paired Flight */
+            paired_flight?: string | null;
+            /** Source */
+            source: string;
+            /** Stand */
+            stand: string;
         };
         /** UncoveredClusterSummary */
         UncoveredClusterSummary: {
@@ -3255,6 +3289,10 @@ export interface operations {
                 issues_only?: boolean;
                 route_library_status?: ("unimported" | "imported" | "not_rejected" | "rejected") | null;
                 invalid_stand_only?: boolean;
+                sample_tier?: ("priority" | "estimated" | "turnaround_check" | "block_check" | "missing_duration" | "shared_track") | null;
+                turnaround_status?: ("suspected_tow" | "mismatch_unconfirmed" | "same_stand" | "insufficient" | "unpaired") | null;
+                released_inference_only?: boolean;
+                stand_candidate_only?: boolean;
             };
             header?: never;
             path?: never;
@@ -3312,6 +3350,10 @@ export interface operations {
                 issues_only?: boolean;
                 route_library_status?: ("unimported" | "imported" | "not_rejected" | "rejected") | null;
                 invalid_stand_only?: boolean;
+                sample_tier?: ("priority" | "estimated" | "turnaround_check" | "block_check" | "missing_duration" | "shared_track") | null;
+                turnaround_status?: ("suspected_tow" | "mismatch_unconfirmed" | "same_stand" | "insufficient" | "unpaired") | null;
+                released_inference_only?: boolean;
+                stand_candidate_only?: boolean;
                 page?: number;
                 page_size?: number;
                 sort_by?: ("flight_number" | "stand" | "runway" | "point_count" | "effective_point_count" | "start_time") | null;

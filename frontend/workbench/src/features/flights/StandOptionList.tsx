@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Separator } from '@/components/ui/separator';
 import { standAssignActions } from '@/state/flights/useStandAssignStore';
 
 interface StandOptionListProps {
@@ -16,8 +17,7 @@ interface StandOptionListProps {
 }
 
 export function StandOptionList({ picker, value, restoreStand, onSelect, previewFor = stand => stand || null, children }: StandOptionListProps) {
-  const { stands, showRecommendations, recommendation } = picker;
-  const recommendations = recommendation.isFetching || recommendation.isError ? undefined : recommendation.data;
+  const { stands, recommendations } = picker;
   return (
     <ScrollArea className="h-44">
       <RadioGroup
@@ -31,31 +31,29 @@ export function StandOptionList({ picker, value, restoreStand, onSelect, preview
         className="gap-0.5 pr-2"
       >
         {children}
-        {showRecommendations && !recommendations && (
-          <small role="status" className="px-2 text-muted-foreground">
-            {recommendation.error
-              ? (recommendation.error instanceof Error && recommendation.error.message) || '推荐读取失败'
-              : '正在查找推荐机位…'}
-          </small>
-        )}
-        {showRecommendations && recommendations && (recommendations.high.length === 0 ? (
-          <small role="status" className="px-2 text-muted-foreground">暂无推荐机位</small>
-        ) : (
+        {recommendations.length > 0 && (
           <div className="space-y-1 py-1">
-            <Badge variant="secondary">高置信度</Badge>
-            {recommendations.high.map(candidate => (
+            <div className="px-2 text-xs font-medium text-muted-foreground">推荐机位</div>
+            {recommendations.map(candidate => (
               <Label key={candidate.stand}
                 onMouseEnter={() => standAssignActions.setPreviewStand(candidate.stand)}
-                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal hover:bg-accent">
-                <RadioGroupItem value={candidate.stand} aria-label={candidate.stand} />
-                <span>{candidate.stand}<small className="block text-muted-foreground">
-                  {`停靠端 ${candidate.consecutive_points} 个点，最近 ${candidate.nearest_m.toFixed(1)} 米`}
-                </small></span>
+                className="flex cursor-pointer items-start gap-2 rounded px-2 py-1 font-normal hover:bg-accent">
+                <RadioGroupItem value={candidate.stand} aria-label={candidate.stand} className="mt-0.5" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span>{candidate.stand}</span>
+                    <Badge variant="secondary" className="px-1.5 py-0 text-xs font-normal">
+                      {candidate.kind === 'turnaround' ? '过站' : '轨迹'}
+                    </Badge>
+                  </span>
+                  <small className="block text-muted-foreground">{candidate.detail}</small>
+                </span>
               </Label>
             ))}
+            {stands.length > 0 && <Separator className="my-1" />}
           </div>
-        ))}
-        {!showRecommendations && stands.map(stand => (
+        )}
+        {stands.map(stand => (
           <Label key={stand || '__empty'}
             onMouseEnter={() => standAssignActions.setPreviewStand(stand || null)}
             className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-normal text-foreground hover:bg-accent">

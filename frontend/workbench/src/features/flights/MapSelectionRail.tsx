@@ -20,7 +20,7 @@ import { useMatchIssueMutation } from './useMatchIssueMutation';
 
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
-import { InspectionStepper, InspectionSourceSwitch, MapRailFooter } from '@/components/ui/inspection-stepper';
+import { InspectionStepper, InspectionSourceSwitch, MapRailPaginationFooter } from '@/components/ui/inspection-stepper';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { IconActionButton } from '@/components/ui/workbench-shell';
 import { extractGraphRunwayOptions, formatFlightLabel, isParkingEdgeFeature } from '@/domain/features';
@@ -63,7 +63,7 @@ export function MapSelectionRail({
   const exactVisible = useRouteTableInspectionStore(store => store.visible);
   const inspectionRoutesVisible = stems?.visible ?? exactVisible;
   const routeInspection = useRouteWorkspaceInspection();
-  const routeCount = stems?.mapped.length ?? routeInspection?.keys.length ?? 0;
+  const routeCount = stems?.displayedItems.length ?? routeInspection?.keys.length ?? 0;
   const { issueKeys } = useMatchIssues();
   const { pinFlight } = useMapEntries();
   const { updateIssues } = useMatchIssueMutation();
@@ -193,7 +193,7 @@ export function MapSelectionRail({
               tooltip={inspectionRoutesVisible ? '隐藏路径图层' : '显示路径图层'}
               active={inspectionRoutesVisible}
               aria-pressed={inspectionRoutesVisible}
-              onClick={() => stems ? stems.setVisible(!inspectionRoutesVisible) : useRouteTableInspectionStore.getState().toggleVisible()}
+              onClick={() => stems ? stems.toggleVisible() : useRouteTableInspectionStore.getState().toggleVisible()}
             >
               {inspectionRoutesVisible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 opacity-60" />}
             </IconActionButton>
@@ -205,10 +205,12 @@ export function MapSelectionRail({
         graph={state.graph_id} id={routeInspection.isolatedKey} />}
       {tab === 'flights' && state.graph_id && isolatedKey && inspection.keys.includes(isolatedKey) &&
         <PathOverlayControls graph={state.graph_id} id={isolatedKey} flight />}
-      {(tab === 'flights' || (tab === 'routes' && !stems)) && <div className="shrink-0 border-b border-border px-3 py-2">
+      {(tab === 'flights' || tab === 'routes') && <div className="shrink-0 border-b border-border px-3 py-2">
         {tab === 'flights'
           ? <InspectionSourceSwitch source={inspection.source} label="航班地图来源" onTable={() => inspection.start()} onManual={inspection.stop} />
-          : routeInspection && <InspectionSourceSwitch source={routeInspection.source} label="路径地图来源" onTable={() => routeInspection.start()} onManual={routeInspection.stop} />}
+          : stems
+            ? <InspectionSourceSwitch source={stems.navigation.source} label="主路径地图来源" onTable={() => stems.startTableInspection()} onManual={stems.navigation.stop} />
+            : routeInspection && <InspectionSourceSwitch source={routeInspection.source} label="路径地图来源" onTable={() => routeInspection.start()} onManual={routeInspection.stop} />}
       </div>}
 
       {tab === 'flights' && (
@@ -267,16 +269,18 @@ export function MapSelectionRail({
             </div>
           </ScrollArea>
 
-          {inspection.source === 'table' ? <div className="flex justify-between border-t border-border p-2">
-            <Button size="sm" variant="outline" disabled={inspection.loading || inspection.page <= 1} onClick={() => inspection.changePage(-1)}>上一页</Button>
-            <Button size="sm" variant="outline" disabled={inspection.loading || inspection.page >= inspection.totalPages} onClick={() => inspection.changePage(1)}>下一页</Button>
-          </div> : <MapRailFooter
-            disabled={!flightsLayer.entries.size}
+          <MapRailPaginationFooter
+            source={inspection.source}
+            loading={inspection.loading}
+            page={inspection.page}
+            totalPages={inspection.totalPages}
+            onChangePage={inspection.changePage}
+            manualEmpty={!flightsLayer.entries.size}
             fitLabel="适配全部航班"
             clearLabel="清空地图航班"
             onFitAll={() => mapActions.fitFlights({ preserveView: splitView })}
             onClear={() => mapActions.clearFlights()}
-          />}
+          />
         </>
       )}
 

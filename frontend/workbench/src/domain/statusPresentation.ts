@@ -33,6 +33,25 @@ export const trackRoles = {
 export const towStatuses = {
   same_stand: '未见换位', suspected_tow: '疑似拖拽', mismatch_unconfirmed: '异位待核', insufficient: '信息不足',
 };
+export const surfaceTurnaroundFilterLabels = {
+  suspected_tow: '疑似拖拽',
+  mismatch_unconfirmed: '异位待核',
+  same_stand: '未见换位',
+  insufficient: '信息不足',
+  unpaired: '未配对',
+} as const;
+export const unpairedReasons: Record<string, string> = {
+  shared: '共轨隔离',
+  no_registration: '缺注册号',
+  no_counterpart: '无对侧航班',
+  ambiguous_timestamp: '同机同秒歧义',
+  no_time: '缺事件时刻',
+  orphan_departure: '无前置进港',
+  orphan_arrival: '无后续离港',
+};
+export const standCandidateSources: Record<string, string> = {
+  paired_turnaround: '过站配对',
+};
 export const inferencePresentation = {
   same_od_track: '同 OD 轨迹', high: '高置信度', medium: '中置信度', low: '低置信度',
 };

@@ -17,12 +17,16 @@ from flight import Flight, MatchTrack
 from flight.catalogue import (
     DECODED_OD_FILTER_TYPES,
     ROUTE_LIBRARY_FILTER_STATUSES,
+    SURFACE_SAMPLE_TIER_FILTERS,
+    SURFACE_TURNAROUND_FILTERS,
     CataloguePageRow,
     DecodedODFilterType,
     FlightMatchStatusFilter,
     FlightQuery,
     FlightRouteLibraryFilter,
     RouteLibraryFilterStatus,
+    SurfaceSampleTierFilter,
+    SurfaceTurnaroundFilter,
 )
 from flight.database import (
     FlightDatabase,
@@ -34,7 +38,7 @@ from flight.database import (
 from flight.models import FlightSummary
 from flight.observations import FlightObservationRepository
 from flight.od_backfill import ODBackfill, ODBackfillOutcome, ODField
-from flight.surface_reader import read_surface, support_reasons
+from flight.surface_reader import read_stand_candidate, read_surface, support_reasons
 from path_map import MapMatchingFailure, MatchConfig
 from utils.json_value import to_json_value
 
@@ -44,7 +48,7 @@ from ..shared.errors import ActiveMatchConflict, CataloguePageOutOfRange
 from ..shared.serializers import flight_geojson, path_geojson
 from .match_result_store import public_match
 from .match_tasks import FlightMatchTasks
-from .schemas import StandRecommendations
+from .schemas import StandRecommendations, TurnaroundStandCandidate
 from .stand_recommendations import StandGeometryIndex
 
 logger = logging.getLogger(__name__)
@@ -88,6 +92,10 @@ class FlightFilter:
     issues_only: bool = False
     route_library_status: RouteLibraryFilterStatus | None = None
     invalid_stand_only: bool = False
+    sample_tier: SurfaceSampleTierFilter | None = None
+    turnaround_status: SurfaceTurnaroundFilter | None = None
+    released_inference_only: bool = False
+    stand_candidate_only: bool = False
 
     def validate(
         self,
@@ -118,6 +126,14 @@ class FlightFilter:
             raise ValueError("unknown decoded_od_type")
         if self.decoded_od_type and self.status == "unmatched":
             raise ValueError("轨迹解码不能与未匹配组合")
+        if self.sample_tier and self.sample_tier not in SURFACE_SAMPLE_TIER_FILTERS:
+            raise ValueError("unknown sample_tier")
+        if self.turnaround_status and self.turnaround_status not in SURFACE_TURNAROUND_FILTERS:
+            raise ValueError("unknown turnaround_status")
+        if self.released_inference_only and (
+            self.status not in (None, "success") or self.failure_type
+        ):
+            raise ValueError("已发布推断候选筛选只能与匹配成功组合")
         if self.min_points < 0:
             raise ValueError("min_points must be a non-negative integer")
         maximum = dataset_max_points if self.max_points is None else self.max_points
@@ -263,7 +279,22 @@ class FlightWorkbench:
         movement = flight.movement
         if movement not in ("departure", "arrival"):
             return StandRecommendations(high=[])
-        return StandRecommendations(high=self._stand_geometry.candidates(flight))
+        raw_turnaround = read_stand_candidate(
+            self.flight_database.postgres,
+            self.match_tasks.graph_id,
+            movement,
+            flight.flight_id,
+            self._graph_stand_options,
+        )
+        turnaround = (
+            TurnaroundStandCandidate.model_validate(raw_turnaround)
+            if raw_turnaround is not None
+            else None
+        )
+        return StandRecommendations(
+            high=self._stand_geometry.candidates(flight),
+            turnaround=turnaround,
+        )
 
     def edit_observation(
         self,
@@ -391,6 +422,10 @@ class FlightWorkbench:
             start_date=filters.start_date,
             end_date=filters.end_date,
             issues_only=filters.issues_only,
+            sample_tier=filters.sample_tier,
+            turnaround_status=filters.turnaround_status,
+            released_inference_only=filters.released_inference_only,
+            stand_candidate_only=filters.stand_candidate_only,
             route_graph_id=self.match_tasks.graph_id,
             route_library_filter=(
                 FlightRouteLibraryFilter(

@@ -1,10 +1,13 @@
 """Read one flight's current timing, relationships and published path evidence."""
 
+from collections.abc import Container
 from typing import Any
 
 from sqlalchemy import text
 
 from db import ConnectionProvider
+
+from .keys import database_flight_key
 
 
 def support_reasons(
@@ -30,11 +33,15 @@ _RELATIONS = text("""
            END AS shared_flight,
            CASE WHEN t.arrival_flight_pk IS NOT NULL THEN coalesce(nullif(p.number,''),p.flight_id)
            END AS paired_flight,
+           p.movement AS peer_movement,
+           p.flight_id AS peer_flight_id,
            CASE WHEN t.arrival_flight_pk=f.flight_pk THEN f.stand
                 WHEN t.departure_flight_pk=f.flight_pk THEN p.stand END AS arrival_stand,
            CASE WHEN t.departure_flight_pk=f.flight_pk THEN f.stand
                 WHEN t.arrival_flight_pk=f.flight_pk THEN p.stand END AS departure_stand,
-           t.dwell_min,t.tow_status,t.tow_confidence
+           t.dwell_min,t.event_gap_min,t.tow_status,t.tow_confidence,
+           t.reason AS turnaround_reason,
+           e.unpaired_reason,e.stand_candidate,e.stand_source
     FROM public.flights f
     JOIN public.flight_surface_profiles e ON e.flight_pk=f.flight_pk
       AND e.screening_graph_id=:g AND e.screening_updated_at=f.updated_at
@@ -55,6 +62,50 @@ _RELATIONS = text("""
 """)
 
 
+_STAND_CANDIDATE = text("""
+    SELECT e.stand_candidate AS stand,
+           e.stand_source AS source,
+           coalesce(nullif(p.number,''),p.flight_id) AS paired_flight,
+           t.dwell_min,
+           t.event_gap_min
+    FROM public.flights f
+    JOIN public.flight_surface_profiles e ON e.flight_pk=f.flight_pk
+      AND e.screening_graph_id=:g AND e.screening_updated_at=f.updated_at
+      AND e.stand_candidate IS NOT NULL AND e.stand_source IS NOT NULL
+      AND e.airport=CASE WHEN f.movement='arrival' THEN f.dst_name ELSE f.org_name END
+    LEFT JOIN public.flight_turnarounds t ON
+      (f.movement='arrival' AND t.arrival_flight_pk=f.flight_pk) OR
+      (f.movement='departure' AND t.departure_flight_pk=f.flight_pk)
+    LEFT JOIN public.flight_surface_profiles peer ON peer.screening_graph_id=e.screening_graph_id
+      AND peer.airport=e.airport
+      AND peer.flight_pk=CASE WHEN f.movement='arrival'
+          THEN t.departure_flight_pk ELSE t.arrival_flight_pk END
+    LEFT JOIN public.flights p ON p.flight_pk=peer.flight_pk
+      AND p.updated_at=peer.screening_updated_at
+      AND peer.airport=CASE WHEN p.movement='arrival' THEN p.dst_name ELSE p.org_name END
+    WHERE f.movement=:m AND f.flight_id=:f
+      AND (e.stand_source <> 'paired_turnaround' OR p.flight_pk IS NOT NULL)
+""")
+
+
+def read_stand_candidate(
+    db: ConnectionProvider,
+    graph: str,
+    movement: str,
+    flight_id: str,
+    valid_stands: Container[str],
+) -> dict[str, Any] | None:
+    with db.session() as session:
+        row = (
+            session.execute(_STAND_CANDIDATE, dict(g=graph, m=movement, f=flight_id))
+            .mappings()
+            .one_or_none()
+        )
+    if row is None or row["stand"] not in valid_stands:
+        return None
+    return dict(row)
+
+
 def read_surface(
     db: ConnectionProvider,
     graph: str,
@@ -63,7 +114,14 @@ def read_surface(
 ) -> dict[str, Any]:
     scope = dict(g=graph, m=movement, f=flight_id)
     result: dict[str, Any] = dict(
-        graph_id=graph, stale=False, timing=None, physical=None, candidate=None, relations=None
+        graph_id=graph,
+        stale=False,
+        timing=None,
+        physical=None,
+        candidate=None,
+        relations=None,
+        reference_reasons=None,
+        inference_reason=None,
     )
     with db.session() as session:
         session.connection(
@@ -112,27 +170,50 @@ def read_surface(
             )
         relations = session.execute(_RELATIONS, scope).mappings().one_or_none()
         if relations:
-            result["relations"] = dict(relations)
+            rel = dict(relations)
+            peer_movement = rel.pop("peer_movement")
+            peer_flight_id = rel.pop("peer_flight_id")
+            peer_key = (
+                database_flight_key(peer_movement, peer_flight_id)
+                if peer_movement and peer_flight_id
+                else None
+            )
+            rel["shared_flight_key"] = peer_key if rel["shared_flight"] else None
+            rel["paired_flight_key"] = peer_key if rel["paired_flight"] else None
+            result["relations"] = rel
         if row["route_id"]:
             result["physical"] = dict(
                 route_id=row["route_id"], stem_id=row["stem_id"], link_id=row["link_id"]
             )
-            candidate = (
-                session.execute(
-                    text("""
-                SELECT inferred_route_id AS route_id,
+        surface_route = (
+            session.execute(
+                text("""
+                SELECT reject_reasons,
+                       inference_reason,
+                       is_released_candidate,
+                       inferred_route_id AS route_id,
                        inferred_stem_id AS stem_id,
                        inferred_link_id AS link_id,
                        inference_method,
                        confidence_grade
                 FROM public.flight_surface_routes
-                WHERE graph_id=:g AND movement=:m AND flight_id=:f AND is_released_candidate
+                WHERE graph_id=:g AND movement=:m AND flight_id=:f
             """),
-                    scope,
-                )
-                .mappings()
-                .one_or_none()
+                scope,
             )
-            if candidate:
-                result["candidate"] = dict(candidate)
+            .mappings()
+            .one_or_none()
+        )
+        if surface_route:
+            result["reference_reasons"] = list(surface_route["reject_reasons"])
+            if row["route_id"] and surface_route["is_released_candidate"]:
+                result["candidate"] = dict(
+                    route_id=surface_route["route_id"],
+                    stem_id=surface_route["stem_id"],
+                    link_id=surface_route["link_id"],
+                    inference_method=surface_route["inference_method"],
+                    confidence_grade=surface_route["confidence_grade"],
+                )
+            elif surface_route["inference_reason"]:
+                result["inference_reason"] = surface_route["inference_reason"]
     return result

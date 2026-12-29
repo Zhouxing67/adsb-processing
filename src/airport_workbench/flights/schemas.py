@@ -7,7 +7,12 @@ from typing import Literal
 
 from pydantic import Field, JsonValue, field_validator
 
-from flight.catalogue import DecodedODFilterType, RouteLibraryFilterStatus
+from flight.catalogue import (
+    DecodedODFilterType,
+    RouteLibraryFilterStatus,
+    SurfaceSampleTierFilter,
+    SurfaceTurnaroundFilter,
+)
 from path_map import MatchDiagnostics
 
 from ..shared.schemas import (
@@ -67,6 +72,10 @@ class FlightFilterRequest(ApiModel):
     issues_only: bool = False
     route_library_status: RouteLibraryFilterStatus | None = None
     invalid_stand_only: bool = False
+    sample_tier: SurfaceSampleTierFilter | None = None
+    turnaround_status: SurfaceTurnaroundFilter | None = None
+    released_inference_only: bool = False
+    stand_candidate_only: bool = False
 
     @field_validator("q")
     @classmethod
@@ -171,8 +180,17 @@ class SpatialStandCandidate(ApiModel):
     nearest_m: float
 
 
+class TurnaroundStandCandidate(ApiModel):
+    stand: str
+    source: str
+    paired_flight: str | None = None
+    dwell_min: float | None = None
+    event_gap_min: float | None = None
+
+
 class StandRecommendations(ApiModel):
     high: list[SpatialStandCandidate]
+    turnaround: TurnaroundStandCandidate | None = None
 
 
 class BatchUpdateStandRequest(ApiModel):
@@ -231,14 +249,21 @@ class SurfaceCandidate(SurfacePath):
 class SurfaceRelations(ApiModel):
     track_role: Literal["single", "primary", "secondary", "unresolved"]
     shared_flight: str | None
+    shared_flight_key: str | None = None
     paired_flight: str | None
+    paired_flight_key: str | None = None
     arrival_stand: str | None
     departure_stand: str | None
     dwell_min: float | None
+    event_gap_min: float | None = None
     tow_status: (
         Literal["same_stand", "suspected_tow", "mismatch_unconfirmed", "insufficient"] | None
     )
     tow_confidence: Literal["high", "medium", "low"] | None
+    turnaround_reason: str | None = None
+    unpaired_reason: str | None = None
+    stand_candidate: str | None = None
+    stand_source: str | None = None
 
 
 class FlightSurfaceResponse(ApiModel):
@@ -248,6 +273,8 @@ class FlightSurfaceResponse(ApiModel):
     timing: SurfaceTiming | None
     physical: SurfacePath | None
     candidate: SurfaceCandidate | None
+    reference_reasons: list[str] | None = None
+    inference_reason: str | None = None
 
 
 class FlightDetailResponse(ApiModel):

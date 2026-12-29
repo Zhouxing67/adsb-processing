@@ -2590,6 +2590,17 @@
             "title": "Graph Id",
             "type": "string"
           },
+          "inference_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inference Reason"
+          },
           "physical": {
             "anyOf": [
               {
@@ -2599,6 +2610,20 @@
                 "type": "null"
               }
             ]
+          },
+          "reference_reasons": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Reasons"
           },
           "relations": {
             "anyOf": [
@@ -4965,6 +4990,16 @@
             },
             "title": "High",
             "type": "array"
+          },
+          "turnaround": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnaroundStandCandidate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4994,14 +5029,17 @@
           "links": {
             "additionalProperties": {
               "items": {
-                "maxItems": 2,
-                "minItems": 2,
+                "maxItems": 3,
+                "minItems": 3,
                 "prefixItems": [
                   {
-                    "type": "number"
+                    "type": "string"
                   },
                   {
-                    "type": "number"
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
                   }
                 ],
                 "type": "array"
@@ -5029,21 +5067,24 @@
       "StemItem": {
         "additionalProperties": false,
         "properties": {
-          "coordinates": {
+          "edges": {
             "items": {
-              "maxItems": 2,
-              "minItems": 2,
+              "maxItems": 3,
+              "minItems": 3,
               "prefixItems": [
                 {
-                  "type": "number"
+                  "type": "string"
                 },
                 {
-                  "type": "number"
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
                 }
               ],
               "type": "array"
             },
-            "title": "Coordinates",
+            "title": "Edges",
             "type": "array"
           },
           "movement": {
@@ -5080,7 +5121,7 @@
           "runway_ref",
           "total_length_m",
           "reference_count",
-          "coordinates",
+          "edges",
           "routes"
         ],
         "title": "StemItem",
@@ -5299,6 +5340,17 @@
             ],
             "title": "Dwell Min"
           },
+          "event_gap_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Gap Min"
+          },
           "paired_flight": {
             "anyOf": [
               {
@@ -5310,6 +5362,17 @@
             ],
             "title": "Paired Flight"
           },
+          "paired_flight_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Flight Key"
+          },
           "shared_flight": {
             "anyOf": [
               {
@@ -5320,6 +5383,39 @@
               }
             ],
             "title": "Shared Flight"
+          },
+          "shared_flight_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Flight Key"
+          },
+          "stand_candidate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stand Candidate"
+          },
+          "stand_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stand Source"
           },
           "tow_confidence": {
             "anyOf": [
@@ -5363,6 +5459,28 @@
             ],
             "title": "Track Role",
             "type": "string"
+          },
+          "turnaround_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnaround Reason"
+          },
+          "unpaired_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unpaired Reason"
           }
         },
         "required": [
@@ -5532,6 +5650,58 @@
           "components"
         ],
         "title": "TopologySummary",
+        "type": "object"
+      },
+      "TurnaroundStandCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "dwell_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dwell Min"
+          },
+          "event_gap_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Gap Min"
+          },
+          "paired_flight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Flight"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "stand": {
+            "title": "Stand",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stand",
+          "source"
+        ],
+        "title": "TurnaroundStandCandidate",
         "type": "object"
       },
       "UncoveredClusterSummary": {
@@ -6609,6 +6779,73 @@
               "title": "Invalid Stand Only",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "sample_tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "priority",
+                    "estimated",
+                    "turnaround_check",
+                    "block_check",
+                    "missing_duration",
+                    "shared_track"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sample Tier"
+            }
+          },
+          {
+            "in": "query",
+            "name": "turnaround_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "suspected_tow",
+                    "mismatch_unconfirmed",
+                    "same_stand",
+                    "insufficient",
+                    "unpaired"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Turnaround Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "released_inference_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Released Inference Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stand_candidate_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Stand Candidate Only",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -6922,6 +7159,73 @@
             "schema": {
               "default": false,
               "title": "Invalid Stand Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sample_tier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "priority",
+                    "estimated",
+                    "turnaround_check",
+                    "block_check",
+                    "missing_duration",
+                    "shared_track"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sample Tier"
+            }
+          },
+          {
+            "in": "query",
+            "name": "turnaround_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "suspected_tow",
+                    "mismatch_unconfirmed",
+                    "same_stand",
+                    "insufficient",
+                    "unpaired"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Turnaround Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "released_inference_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Released Inference Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stand_candidate_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Stand Candidate Only",
               "type": "boolean"
             }
           },

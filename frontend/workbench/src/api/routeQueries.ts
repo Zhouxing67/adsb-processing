@@ -26,7 +26,9 @@ export function stemOptions(graph: string) {
       return data;
     },
     retry: false,
-    gcTime: 0,
+    staleTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 

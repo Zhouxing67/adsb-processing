@@ -22,6 +22,7 @@ import {
   MATCH_STATUS_LABELS as statusLabels,
   ROUTE_LIBRARY_FILTER_LABELS,
 } from '@/domain/palette';
+import { surfaceTurnaroundFilterLabels, timingTiers } from '@/domain/statusPresentation';
 import { DateRangeFilterPopover } from './DateRangeFilterPopover';
 import { toFlightDraft, validateFlightDraft } from './flightFilterHelpers';
 
@@ -45,6 +46,10 @@ export interface DraftFilters {
   issues: boolean;
   routeLibraryStatus: FlightFilters['routeLibraryStatus'];
   invalidStand: boolean;
+  sampleTier: FlightFilters['sampleTier'];
+  turnaroundStatus: FlightFilters['turnaroundStatus'];
+  releasedInferenceOnly: boolean;
+  standCandidateOnly: boolean;
 }
 
 export interface ActiveFilterChip {
@@ -381,6 +386,77 @@ export const FlightFilterBar = memo(function FlightFilterBar({
                 onCheckedChange={checked => setDraft(current => ({ ...current, invalidStand: checked === true }))}
               />
               <span>非图内或多值机位</span>
+            </Label>
+
+            <div className="space-y-1">
+              <span className="text-xs text-muted-foreground">时刻样本等级</span>
+              <Select
+                value={draft.sampleTier || ALL_VALUE}
+                onValueChange={value =>
+                  setDraft(current => ({
+                    ...current,
+                    sampleTier: value === ALL_VALUE ? '' : (value as FlightFilters['sampleTier']),
+                  }))
+                }
+              >
+                <SelectTrigger aria-label="时刻样本等级" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>不限</SelectItem>
+                  {Object.entries(timingTiers).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <span className="text-xs text-muted-foreground">过站与拖拽</span>
+              <Select
+                value={draft.turnaroundStatus || ALL_VALUE}
+                onValueChange={value =>
+                  setDraft(current => ({
+                    ...current,
+                    turnaroundStatus:
+                      value === ALL_VALUE ? '' : (value as FlightFilters['turnaroundStatus']),
+                  }))
+                }
+              >
+                <SelectTrigger aria-label="过站与拖拽" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>不限</SelectItem>
+                  {Object.entries(surfaceTurnaroundFilterLabels).map(([key, label]) => (
+                    <SelectItem key={key} value={key}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
+              <Checkbox
+                checked={draft.releasedInferenceOnly}
+                onCheckedChange={checked =>
+                  setDraft(current => ({ ...current, releasedInferenceOnly: checked === true }))
+                }
+              />
+              <span>有已发布推断候选</span>
+            </Label>
+
+            <Label className="flex cursor-pointer items-center gap-2 font-normal text-foreground">
+              <Checkbox
+                checked={draft.standCandidateOnly}
+                onCheckedChange={checked =>
+                  setDraft(current => ({ ...current, standCandidateOnly: checked === true }))
+                }
+              />
+              <span>有过站机位候选</span>
             </Label>
 
             <PopoverFooter>

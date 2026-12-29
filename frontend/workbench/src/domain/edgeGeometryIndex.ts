@@ -196,6 +196,27 @@ function sameCoord(a: [number, number], b: [number, number]): boolean {
 }
 
 /**
+ * Stitches compact `(u, v, key)` edge tuples into a single contiguous `[lng, lat][]` polyline
+ * using the loaded airport graph geometry index.
+ */
+export function buildPolylineFromEdges(
+  edges: ReadonlyArray<CompactEdgeTuple>,
+  index: EdgeGeometryIndex,
+): Array<[number, number]> {
+  const result: Array<[number, number]> = [];
+  for (const [u, v, key] of edges) {
+    const coords = index.get(directedEdgeKey(u, v, key));
+    if (!coords || coords.length < 2) continue;
+    if (result.length > 0 && sameCoord(result[result.length - 1], coords[0])) {
+      for (let i = 1; i < coords.length; i += 1) result.push(coords[i]);
+    } else {
+      for (let i = 0; i < coords.length; i += 1) result.push(coords[i]);
+    }
+  }
+  return result;
+}
+
+/**
  * Flattens a multi-edge path `FeatureCollection` into contiguous `[lng, lat][]` polyline(s),
  * merging consecutive connected edges into a single polyline for fast WebGL rendering.
  */

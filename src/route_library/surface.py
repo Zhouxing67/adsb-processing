@@ -153,7 +153,7 @@ def stem_catalogue(db: ConnectionProvider, graph: AirportGraph, identity: str) -
             stem_id=stem,
             movement=movement,
             runway_ref=runway,
-            coordinates=list(Path(graph, edges).geometry.coords),
+            edges=[(edge.from_, edge.to_, edge.key_) for edge in edges],
             total_length_m=path_total_length(graph, edges, lengths),
             reference_count=0,
             routes=[],
@@ -175,6 +175,7 @@ def stem_catalogue(db: ConnectionProvider, graph: AirportGraph, identity: str) -
         stale=is_stale,
         items=list(items.values()),
         links={
-            key: list(Path(graph, deserialize_edges(edges)).geometry.coords) for key, edges in links
+            key: [(edge.from_, edge.to_, edge.key_) for edge in deserialize_edges(encoded)]
+            for key, encoded in links
         },
     )

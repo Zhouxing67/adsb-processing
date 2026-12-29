@@ -14,7 +14,7 @@ import { Prohibit as Ban, Check, Eye, Airplane as Plane, PushPin, PushPinSlash }
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription } from '@/components/ui/empty';
-import { InspectionStepper, MapRailFooter } from '@/components/ui/inspection-stepper';
+import { InspectionStepper, MapRailPaginationFooter } from '@/components/ui/inspection-stepper';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { IconActionButton } from '@/components/ui/workbench-shell';
@@ -219,16 +219,18 @@ export function MapRouteList({ splitView, tableInspection }: MapRouteListProps) 
         </div>
       </ScrollArea>
 
-      {tableInspection.source === 'table' ? <div className="flex justify-between border-t border-border p-2">
-        <Button size="sm" variant="outline" disabled={tableInspection.loading || tableInspection.page <= 1} onClick={() => tableInspection.changePage(-1)}>上一页</Button>
-        <Button size="sm" variant="outline" disabled={tableInspection.loading || tableInspection.page >= tableInspection.totalPages} onClick={() => tableInspection.changePage(1)}>下一页</Button>
-      </div> : <MapRailFooter
-        disabled={!routesLayer.entries.size}
+      <MapRailPaginationFooter
+        source={tableInspection.source}
+        loading={tableInspection.loading}
+        page={tableInspection.page}
+        totalPages={tableInspection.totalPages}
+        onChangePage={tableInspection.changePage}
+        manualEmpty={!routesLayer.entries.size}
         fitLabel="适配全部路径"
         clearLabel="清空地图路径"
         onFitAll={() => mapActions.fitRoutes({ preserveView: splitView })}
         onClear={() => mapActions.clearRoutes()}
-      />}
+      />
     </>
   );
 }

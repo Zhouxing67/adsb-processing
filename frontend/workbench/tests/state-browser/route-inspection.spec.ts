@@ -1231,16 +1231,37 @@ test('overview stepper and keyboard both enter at the first or last route', asyn
 test('stem catalogue shares the reference graph, filters, maps and drills down without editing exact routes', async ({ page }) => {
   test.setTimeout(45000);
   const { flight, statuses } = await setup(page);
+  await page.route('**/api/state', route => route.fulfill({
+    json: {
+      graph_id: 'graph', revision: 1, flight_mode: true, node_count: 3, edge_count: 2, flight_count: 1,
+      capabilities: { can_edit_graph: false },
+      nodes: {
+        type: 'FeatureCollection',
+        features: [
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [116, 40] }, properties: { id: 'n1' } },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [116.002, 40] }, properties: { id: 'n2' } },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [116.003, 40] }, properties: { id: 'n3' } },
+        ],
+      },
+      edges: {
+        type: 'FeatureCollection',
+        features: [
+          { type: 'Feature', geometry: { type: 'LineString', coordinates: [[116, 40], [116.002, 40]] }, properties: { u: 'n1', v: 'n2', key: 0 } },
+          { type: 'Feature', geometry: { type: 'LineString', coordinates: [[116.002, 40], [116.003, 40]] }, properties: { u: 'n2', v: 'n3', key: 0 } },
+        ],
+      },
+      stand_clusters: [],
+    },
+  }));
   const table = page.getByTestId('route-table');
   const rail = page.getByTestId('route-rail');
   const lines = page.getByTestId('stem-overlays');
   let available = true;
-  const coordinates = [[116, 40], [116.002, 40]];
   const route = { route_id: 'r-A', stand_ref: '012', link_id: 'l-A', reference_count: 2, total_length_m: 245 };
   const item = { stem_id: 's-A', movement: 'arrival', runway_ref: '36R', total_length_m: 180,
-    coordinates, reference_count: 4, routes: [route, { ...route, route_id: 'r-B', stand_ref: '013' }] };
+    edges: [['n1', 'n2', 0]], reference_count: 4, routes: [route, { ...route, route_id: 'r-B', stand_ref: '013' }] };
   await page.route('**/api/routes/stems', handler => handler.fulfill({ json: { graph_id: 'graph', available,
-    links: { 'l-A': [[116.002, 40], [116.003, 40]] }, items: available ? [
+    links: { 'l-A': [['n2', 'n3', 0]] }, items: available ? [
       { ...item, stem_id: 's-B', runway_ref: '01', movement: 'departure', reference_count: 1,
         routes: [{ ...route, route_id: 'r-C', link_id: null, reference_count: 1 }] }, item,
     ] : [] } }));
@@ -1264,8 +1285,6 @@ test('stem catalogue shares the reference graph, filters, maps and drills down w
   await table.getByLabel('搜索主路径').fill('');
   await table.getByRole('button', { name: '巡检筛选结果' }).click();
   await expect(lines).toHaveText('1');
-  await rail.getByRole('button', { name: '清空主路径' }).click();
-  await expect(lines).toHaveText('0');
   await table.getByRole('checkbox', { name: '全选本页主路径' }).click();
   await table.getByRole('button', { name: /加入地图 2/ }).click();
   await expect(lines).toHaveText('2');
@@ -1276,6 +1295,8 @@ test('stem catalogue shares the reference graph, filters, maps and drills down w
   await expect(lines).toHaveText('2');
   await rail.getByRole('button', { name: '下一条', exact: true }).click();
   await expect(lines).toHaveText('1');
+  await rail.getByRole('button', { name: '清空主路径' }).click();
+  await expect(lines).toHaveText('0');
   await table.getByTitle('关联完整路径').first().click();
   await expect(table.getByText('r-B', { exact: true })).toBeVisible();
   await table.getByRole('button', { name: '定位完整路径' }).first().click();
