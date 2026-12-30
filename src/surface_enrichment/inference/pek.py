@@ -30,6 +30,33 @@ def donor_order(rows: dict[int, Evidence]) -> dict[int, int]:
     return {pk: i for i, pk in enumerate(sorted(rows, key=key))}
 
 
+def _complete_windows(
+    session: Session,
+    identity: str,
+    airport: str,
+    aprons: Mapping[str, str],
+    rows: dict[int, Evidence],
+) -> None:
+    """Release the full match and window maps before collecting donor tracks."""
+    if all("boundary_epoch" in r.review for r in rows.values()):
+        return
+    # Failed matches exit C2 before assessment. Reuse C2's in-memory completion for them.
+    _, pool = timing_pool(session, identity, airport)
+    matches = {
+        pk: replace(
+            r.match,
+            matched_stand=r.candidate or r.match.matched_stand,
+            matched_runway=r.match.time_axis or r.match.matched_runway or r.diagnostic_runway,
+        )
+        for pk, r in rows.items()
+    }
+    windows = prepare_windows(pool, aprons, matches)
+    for pk, r in rows.items():
+        if pk in windows and "boundary_epoch" not in r.review:
+            w = windows[pk]
+            r.review.update(boundary_epoch=w.ed, block_epoch=w.bl)
+
+
 def prepare_bank(
     session: Session,
     graph: AirportGraph,
@@ -55,23 +82,8 @@ def prepare_bank(
     }
     bank = FlightBank(stand_anchors(graph, geographic=True), aprons, routes)
     timer = StageTimer("donors")
-    rows = evidence(session, identity, airport)
-    # Failed matches exit C2 before assessment. Reuse C2's in-memory completion for them.
-    if any("boundary_epoch" not in r.review for r in rows.values()):
-        _, pool = timing_pool(session, identity, airport)
-        matches = {
-            pk: replace(
-                r.match,
-                matched_stand=r.candidate or r.match.matched_stand,
-                matched_runway=r.match.time_axis or r.match.matched_runway or r.diagnostic_runway,
-            )
-            for pk, r in rows.items()
-        }
-        windows = prepare_windows(pool, aprons, matches)
-        for pk, r in rows.items():
-            if pk in windows and "boundary_epoch" not in r.review:
-                w = windows[pk]
-                r.review.update(boundary_epoch=w.ed, block_epoch=w.bl)
+    rows = evidence(session, identity, airport, for_prediction=True)
+    _complete_windows(session, identity, airport, aprons, rows)
     timer.mark("evidence_and_windows")
     donors = {pk: r for pk, r in rows.items() if r.admitted}
     remaining = set(donors)

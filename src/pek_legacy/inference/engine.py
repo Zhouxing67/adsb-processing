@@ -53,7 +53,6 @@ class Bank[T]:
         self.od: dict[tuple, list[int]] = defaultdict(list)
         self.near: dict[tuple, list[int]] = defaultdict(list)
         self.main: dict[str, list[int]] = defaultdict(list)
-        self.cuts: dict[int, Track] = {}
         self._ref_prep: dict[int, T] = {}
         self._cut_prep: dict[int, T] = {}
         self.exact: dict[str, Any] = {}
@@ -73,14 +72,14 @@ class Bank[T]:
         ps = slim(window["ps"])
         if not ps:
             raise ValueError(f"Empty PEK donor flight_pk={pk}")
-        self.ref[pk] = [pk, *key, stem, route, ps]
+        # Only the neighbour gate needs coordinates after both tracks are prepared.
+        self.ref[pk] = [pk, *key, stem, route, (ps[-1][1], ps[-1][2])]
         self._ref_prep[pk] = self._prepare(ps)
         self.rows[pk] = {0: pk, 5: stem, 6: route}
         self.exact[route] = (route, stem, link)
         self.od[key[:3]].append(pk)
         self.main[stem].append(pk)
         clipped = cut(ps, window["s"])
-        self.cuts[pk] = clipped
         if len(clipped) >= 4:
             self._cut_prep[pk] = self._prepare(clipped)
         if shared and len(ps) >= 5:
@@ -107,9 +106,7 @@ class Bank[T]:
             and (q["d"] is None or q["d"] <= 95)
         ):
             neighbours = [
-                j
-                for j in near
-                if ref[j][2] != key[1] and math.dist(g[-1][1:3], ref[j][7][-1][1:3]) <= 360
+                j for j in near if ref[j][2] != key[1] and math.dist(g[-1][1:3], ref[j][7]) <= 360
             ]
             candidates = nearby(
                 neighbours,

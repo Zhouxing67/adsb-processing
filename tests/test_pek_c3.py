@@ -4,11 +4,13 @@ import pytest
 from reference_builders import seeded_references
 from sqlalchemy import text
 
-from flight.inference_store import replace_results
+from airport_surface import graph_id
+from flight.inference_store import evidence, replace_results
 from path_map.inference.distance import distance_prepared, prepare_track
 from pek_legacy.inference.comparison import july_fit
 from pek_legacy.inference.engine import Bank
 from pek_legacy.inference.splice import Route, splice
+from surface_enrichment.inference import pek
 from surface_enrichment.inference.batch import build_inferences
 from surface_enrichment.reference.build import build_references
 
@@ -35,6 +37,31 @@ def seed(flight_database_factory, monkeypatch, ids, peer=False):
         ]:
             s.execute(text(sql), {"airport": airport})
     return graph, db, airport, {"S1": "Apron Nr.1"}
+
+
+def test_prediction_review_preserves_missing_and_null(flight_database_factory, monkeypatch):
+    graph, db, airport, aprons = seed(flight_database_factory, monkeypatch, "ab")
+    build_references(db, graph, airport, write=True, stand_aprons=aprons)
+    identity = graph_id(graph)
+    with db.session(write=True) as s:
+        s.execute(
+            text("""UPDATE flight_surface_routes SET quality_metrics =
+            CASE flight_id WHEN 'a' THEN jsonb_build_object(
+                'source_flags', ARRAY['a','b'], 'block_epoch', 0, 'boundary_epoch', NULL,
+                'review_reasons', ARRAY['one','two'], 'first_round', 'initial', 'unused', 1)
+            ELSE jsonb_build_object('unused', 2) END""")
+        )
+        full = evidence(s, identity, airport)
+        compact = evidence(s, identity, airport, for_prediction=True)
+        assert len(full) == 2 and full.keys() == compact.keys()
+        for pk, row in full.items():
+            assert "unused" in row.review
+            assert compact[pk].review == {k: v for k, v in row.review.items() if k != "unused"}
+        by_id = {row.match.flight_id: row.review for row in compact.values()}
+        assert by_id["b"] == {}
+        pek._complete_windows(s, identity, airport, aprons, compact)
+        assert by_id["a"]["boundary_epoch"] is None and by_id["a"]["block_epoch"] == 0
+        assert by_id["b"]["block_epoch"] - by_id["b"]["boundary_epoch"] == 100
 
 
 def test_c2_to_inference(flight_database_factory, monkeypatch):
@@ -246,6 +273,24 @@ def context():
         original_class="",
         original_route=None,
     )
+
+
+@pytest.mark.parametrize(("offset", "eligible"), [(360, True), (360.01, False)])
+def test_neighbour_gate_uses_slim_endpoint(offset, eligible):
+    compared = []
+
+    def compare(a, b):
+        compared.append(True)
+        return distance_prepared(a, b)
+
+    bank = Bank(prepare=prepare_track, compare=compare)
+    donor = window()
+    donor["ps"][-1][1] += offset
+    # The last raw point is exactly 5 m away, so slim keeps the preceding point.
+    donor["ps"].append([110, 1005 + offset, 0, 22])
+    bank.add(1, ("进港", "A", "18R", "P"), "main", "ra", None, True, donor)
+    bank.predict(2, ("进港", "B", "18R", "P"), window(), context())
+    assert bool(compared) is eligible
 
 
 def test_splice_before_neighbour_and_loop_protection():

@@ -237,11 +237,23 @@ class Evidence:
     failure: str | None = None
 
 
-def evidence(session: Session, graph: str, airport: str) -> dict[int, Evidence]:
+# Keep absent keys absent: a present JSON null suppresses window completion.
+_PREDICTION_REVIEW = """
+    (SELECT coalesce(jsonb_object_agg(k, q.quality_metrics -> k), '{}'::jsonb)
+     FROM unnest(ARRAY['source_flags', 'block_epoch', 'boundary_epoch',
+                       'review_reasons', 'first_round']) AS fields(k)
+     WHERE q.quality_metrics ? k)
+"""
+
+
+def evidence(
+    session: Session, graph: str, airport: str, *, for_prediction: bool = False
+) -> dict[int, Evidence]:
+    review = _PREDICTION_REVIEW if for_prediction else "q.quality_metrics"
     matches = {m.flight_pk: m for m in inputs(session, graph, airport)}
     rows = session.execute(
-        text("""
-        SELECT q.flight_pk,q.admitted,q.physical_route_id,q.quality_metrics,q.reject_reasons,
+        text(f"""
+        SELECT q.flight_pk,q.admitted,q.physical_route_id,{review},q.reject_reasons,
           coalesce(a.departure_flight_pk,b.arrival_flight_pk),
           f.conflict_fields ? 'stand',f.conflict_fields ? 'runway',
           CASE WHEN e.stand_source='paired_turnaround'
