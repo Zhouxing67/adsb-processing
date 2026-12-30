@@ -6,6 +6,10 @@ const { shortcutActions, hotkeyDefaults, flightScopes } = await import('../src/d
 const { rowNavigation, inspectionNavigation, taskNavigation } = await import('../src/features/shared/inspectionShortcuts.ts');
 
 test('one root task survives drill-down, without hidden parent table commands', () => {
+  for (const pane of ['stem-routes', 'stem-flights']) {
+    assert.deepEqual(flightScopes(pane, 'routes', false, false, true), ['stems', pane]);
+    assert.deepEqual(flightScopes(pane, 'routes', false, true, true), []);
+  }
   assert.deepEqual(flightScopes('route-flights', 'flights', false, false, true), ['routes', 'route-flights']);
   assert.deepEqual(flightScopes('observations', 'flights', true, false, true), ['routes', 'observations']);
   assert.deepEqual(flightScopes('observations', 'routes', false, false, true), ['flights', 'observations']);
@@ -22,7 +26,7 @@ test('map follows its category and only exposes catalogue actions for a table so
   assert.deepEqual(flightScopes('map', 'layers', false, false, true), ['map']);
 });
 
-test('only scoped Enter and Escape actions may share a chord', () => {
+test('only scoped Enter, Escape and Space actions may share a chord', () => {
   const owners = new Map();
   for (const [id, action] of Object.entries(shortcutActions)) {
     assert.equal(action.id, id);
@@ -31,7 +35,7 @@ test('only scoped Enter and Escape actions may share a chord', () => {
     owners.set(chord, [...(owners.get(chord) ?? []), id]);
   }
   assert.deepEqual([...owners].filter(([, ids]) => ids.length > 1), [
-    ['Escape', ['exit', 'back']], ['Enter', ['enter', 'commit', 'confirm']],
+    ['Escape', ['exit', 'back']], ['Space', ['checkRow', 'mark']], ['Enter', ['enter', 'commit', 'confirm']],
   ]);
   for (const key of ['A', 'L']) assert.equal(owners.has(key), false);
   assert.deepEqual(owners.get('2'), ['toolSplit']);

@@ -9,6 +9,7 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 export interface PathInput<T> {
   id: string;
   movement: string;
+  color?: string;
   geometry: Parameters<typeof flattenPathCoordinates>[0];
   pick: T;
 }
@@ -59,7 +60,7 @@ export function buildPathPresentation<T extends object>(inputs: PathInput<T>[], 
   const data: (T & PathStyle)[] = [];
   const byId = new Map<string, (T & PathStyle)[]>();
   for (const { input, lines } of paths) {
-    const color = hexToRgba(pathColor(input.movement), bundle ? 130 : 255);
+    const color = hexToRgba(input.color ?? pathColor(input.movement), bundle ? 130 : 255);
     const lane = fiberLane(input.id);
     const bucket: (T & PathStyle)[] = [];
     for (const line of lines) {

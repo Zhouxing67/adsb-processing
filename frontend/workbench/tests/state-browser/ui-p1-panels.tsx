@@ -37,7 +37,7 @@ function Harness() {
   const [focused, setFocused] = useState('');
   const [closed, setClosed] = useState('');
   return <><div className="flex gap-4">
-    <div className="h-[600px] w-[320px]" data-testid="support"><RouteFlightsPanel inspection={inspection} memory={memory} routeId="R1" splitView onOpenDetail={async () => {}} onClose={() => setClosed('support')} /></div>
+    <div className="h-[600px] w-[320px]" data-testid="support"><RouteFlightsPanel inspection={inspection} memory={memory} routeId="R1" onOpenDetail={async () => {}} onClose={() => setClosed('support')} /></div>
     <Button onClick={() => routeInspectionActions.setCoverageOpen(true)}>覆盖率</Button>
     <RouteCoverageDialog onFocusStand={setFocused} onFocusCluster={value => setFocused(String(value))} />
     <div className="h-[600px] w-[320px]" data-testid="anomalies"><RouteAnomalyBadge item={{ anomaly_status: 'anomalous', anomaly_reasons: [{ code: 'closed_loop', message: '节点 A' }] }} /></div>

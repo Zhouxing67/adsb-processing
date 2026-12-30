@@ -33,7 +33,7 @@ export const routeInspectionActions = {
   inspectFlights(routeId: string | null) {
     useRouteInspectionStore.setState(state => ({
       inspectedRouteId: routeId,
-      ...(routeId && state.comparisonRouteId !== routeId
+      ...(!routeId || state.comparisonRouteId !== routeId
         ? { comparisonRouteId: null, comparisonFlightKeys: [], selectedComparisonKey: null } : {}),
     }));
   },
@@ -43,20 +43,27 @@ export const routeInspectionActions = {
   toggleTopComparison(routeId: string) {
     useRouteInspectionStore.setState(state => state.comparisonRouteId === routeId
       ? { comparisonRouteId: null, comparisonFlightKeys: [], selectedComparisonKey: null }
-      : { comparisonRouteId: routeId, comparisonFlightKeys: null });
+      : { comparisonRouteId: routeId, comparisonFlightKeys: null, selectedComparisonKey: null });
   },
   selectComparison(routeId: string, flightKeys: string[] | null = null) {
     useRouteInspectionStore.setState({ comparisonRouteId: routeId, comparisonFlightKeys: flightKeys, selectedComparisonKey: null });
   },
+  updateFixed(routeId: string, keys: string[]) {
+    useRouteInspectionStore.setState(state => ({
+      comparisonRouteId: keys.length || state.selectedComparisonKey ? routeId : null,
+      comparisonFlightKeys: keys,
+    }));
+  },
   toggleComparisonFlight(routeId: string, flightKey: string, resolvedKeys: readonly string[]) {
-    useRouteInspectionStore.setState(state => {
-      const current = state.comparisonRouteId === routeId
-        ? (state.comparisonFlightKeys ?? resolvedKeys) : [];
-      const next = current.includes(flightKey)
-        ? current.filter(key => key !== flightKey) : [...current, flightKey];
-      return { comparisonRouteId: next.length ? routeId : null, comparisonFlightKeys: next,
-        selectedComparisonKey: state.selectedComparisonKey && next.includes(state.selectedComparisonKey) ? state.selectedComparisonKey : null };
-    });
+    const state = useRouteInspectionStore.getState();
+    const current = state.comparisonRouteId === routeId ? state.comparisonFlightKeys ?? resolvedKeys : [];
+    this.updateFixed(routeId, toggleFixed(current, flightKey));
+  },
+  preview(routeId: string, key: string) {
+    useRouteInspectionStore.setState(state => ({
+      comparisonRouteId: routeId, selectedComparisonKey: key,
+      comparisonFlightKeys: state.comparisonRouteId === routeId ? state.comparisonFlightKeys : [],
+    }));
   },
   selectComparisonFlight(key: string | null) {
     useRouteInspectionStore.setState({ selectedComparisonKey: key });
@@ -75,3 +82,11 @@ export const routeInspectionActions = {
     useRouteInspectionStore.setState({ autoOverlayOnStep: value });
   },
 };
+
+export function toggleFixed(keys: readonly string[], key: string) {
+  return keys.includes(key) ? keys.filter(id => id !== key) : [...keys, key];
+}
+
+export function comparisonKeys(fixed: string[], current: string | null) {
+  return current && !fixed.includes(current) ? [...fixed, current] : fixed;
+}

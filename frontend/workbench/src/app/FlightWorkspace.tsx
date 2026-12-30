@@ -28,8 +28,8 @@ import { useSurfaceInspector } from './SurfaceInspector';
 
 export function FlightWorkspace() {
   const inspectedRouteId = useRouteInspectionStore(store => store.inspectedRouteId);
-  const stemSupport = useStemMode(state => state.active && state.detail?.view === 'flights' ? state.detail.id : null);
-  const session = useFlightSession(stemSupport ?? inspectedRouteId);
+  const stems = useStemMode(state => state.active);
+  const session = useFlightSession(stems ? null : inspectedRouteId);
   const surface = useSurfaceWorkspace();
   const { state, topology } = surface;
   const currentView = useNavigationStore(store => store.view);
@@ -46,7 +46,7 @@ export function FlightWorkspace() {
     useObservationStore.setState({ supportKey });
     return () => { useObservationStore.setState({ supportKey: null }); };
   }, [supportKey]);
-  const shortcutContext = currentView === 'routes' && (inspectedRouteId || stemSupport)
+  const shortcutContext = currentView === 'routes' && !stems && inspectedRouteId
     ? supportKey ? 'observations' : 'route-flights'
     : currentView === 'flights' && flightKey ? 'observations' : currentView;
   const [mapAnchor, setMapAnchor] = useState<HTMLDivElement | null>(null);

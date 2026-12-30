@@ -2,7 +2,7 @@ import { useMapLabelStyle } from './useMapLabelStyle';
 import type { Layer } from '@deck.gl/core';
 import { renderDeckBatch } from './deckSceneRenderer';
 import { buildTrafficScene, splitTrajectories } from './trafficScene';
-import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
+import type { MapFlightEntry, TrafficRouteEntry } from '@/api/types';
 import type { RouteComparisonTrajectory } from '@/api/types';
 import { useMemo } from 'react';
 import {
@@ -15,7 +15,7 @@ import {
 
 export interface TrafficDeckLayersOptions {
   flights: Map<string, MapFlightEntry>;
-  routes: Map<string, MapRouteEntry>;
+  routes: Map<string, TrafficRouteEntry>;
   comparisonTrajectories: Map<string, RouteComparisonTrajectory>;
   spreadRoutes: boolean;
   hoveredTarget: TrafficTargetRef | null;

@@ -14,22 +14,23 @@ export function useWorkspaceMapProjection() {
   const stems = useStems();
   const flight = useFlightMapProjection();
   const route = useRouteMapProjection();
+  const paths = stems?.navigation.projection ?? route;
   const comparison = useRouteComparison();
   const category = useMapViewStore(store => store.category);
   const onlyCurrentCategory = useMapViewStore(store => store.onlyCurrentCategory);
   const visible = mapCategoryVisibility(category, onlyCurrentCategory);
   return {
     flights: visible.flights ? (flight?.visibleEntries ?? EMPTY_FLIGHTS) : EMPTY_FLIGHTS,
-    stemOverlays: visible.routes ? stems?.overlays : undefined,
-    routes: visible.routes && !stems ? (route?.visibleEntries ?? EMPTY_ROUTES) : EMPTY_ROUTES,
-    comparisonTrajectories: !stems && visible.routes && (route?.visible ?? true) ? comparison.trajectories : EMPTY_COMPARISONS,
+    routes: visible.routes ? (stems?.traffic ?? route?.visibleEntries ?? EMPTY_ROUTES) : EMPTY_ROUTES,
+    comparisonTrajectories: visible.routes && (paths?.visible ?? true)
+      ? stems?.comparison.trajectories ?? comparison.trajectories : EMPTY_COMPARISONS,
     flightFocusEntries: flight?.entries ?? EMPTY_FLIGHTS,
-    routeFocusEntries: route?.entries ?? EMPTY_ROUTES,
+    routeFocusEntries: stems?.targets ?? route?.entries ?? EMPTY_ROUTES,
     focusFlightRequest: flight?.focusRequest,
-    focusRouteRequest: route?.focusRequest,
+    focusRouteRequest: paths?.focusRequest,
     fitMapVersion: flight?.fitVersion ?? 0,
-    fitRoutesVersion: route?.fitVersion ?? 0,
+    fitRoutesVersion: paths?.fitVersion ?? 0,
     flightFocusEnabled: visible.flights && (flight?.visible ?? true),
-    routeFocusEnabled: !stems && visible.routes && (route?.visible ?? true),
+    routeFocusEnabled: visible.routes && (paths?.visible ?? true),
   };
 }

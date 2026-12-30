@@ -4,7 +4,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { formatFlightLabel } from '@/domain/features';
 import { useMemo } from 'react';
-import { useRouteInspectionStore } from './useRouteInspectionStore';
+import { comparisonKeys, useRouteInspectionStore } from './useRouteInspectionStore';
 
 export const ROUTE_COMPARISON_LIMIT = 5;
 const EMPTY_KEYS: string[] = [];
@@ -24,21 +24,27 @@ function combineGeometries(queries: UseQueryResult<FlightGeometry>[]) {
 export function useRouteComparison() {
   const routeId = useRouteInspectionStore(store => store.comparisonRouteId);
   const selectedKeys = useRouteInspectionStore(store => store.comparisonFlightKeys);
+  const current = useRouteInspectionStore(store => store.selectedComparisonKey);
+  return useFlightComparison(routeId, selectedKeys, current);
+}
+
+export function useFlightComparison(routeId: string | null, selectedKeys: string[] | null, current: string | null, stem = false) {
   const automatic = selectedKeys === null;
   const flights = useQuery({
     ...flightCatalogueOptions({
-      route_id: routeId ?? '', page: 1, page_size: ROUTE_COMPARISON_LIMIT,
+      ...(stem ? { stem_id: routeId ?? '', reference_only: true } : { route_id: routeId ?? '' }), page: 1, page_size: ROUTE_COMPARISON_LIMIT,
       sort_by: 'start_time', sort_dir: 'desc',
     }),
     enabled: routeId !== null && automatic,
   });
   const items = flights.data?.items;
-  const flightKeys = useMemo(() => {
+  const fixed = useMemo(() => {
     if (routeId === null) return EMPTY_KEYS;
     const keys = selectedKeys
       ?? (items ?? []).slice(0, ROUTE_COMPARISON_LIMIT).map(item => item.flight_key);
     return keys.length ? keys : EMPTY_KEYS;
   }, [routeId, selectedKeys, items]);
+  const flightKeys = useMemo(() => comparisonKeys(fixed, current), [fixed, current]);
   const geometries = useQueries({
     queries: flightKeys.map(flightGeometryOptions),
     combine: combineGeometries,
@@ -61,7 +67,7 @@ export function useRouteComparison() {
     return new Set(flightKeys.filter((_key, index) => geometries.fetching[index]));
   }, [flightKeys, geometries.fetching]);
   return {
-    routeId, flightKeys, trajectories, pendingFlightKeys,
+    routeId, fixed, flightKeys, trajectories, pendingFlightKeys,
     loading: (automatic && flights.isFetching) || geometries.fetching.some(Boolean),
     error: (automatic ? flights.error : null) ?? geometries.error,
   };

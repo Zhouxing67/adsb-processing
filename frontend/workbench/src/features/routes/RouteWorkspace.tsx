@@ -13,7 +13,6 @@ import { RouteLibraryPanel } from './RouteLibraryPanel';
 const WorkspaceContext = createContext<{
   tableScroll: MutableRefObject<number>;
   memory: MutableRefObject<SupportPage | null>;
-  splitView: boolean;
   controller: ReturnType<typeof useRouteLibraryController>; inspection: RouteTableInspection;
 } | null>(null);
 const ProjectionContext = createContext<RouteTableInspection['projection'] | undefined>(undefined);
@@ -29,7 +28,7 @@ export function RouteWorkspaceProvider({ active, splitView, openLayout, revealRo
   const controller = useRouteLibraryController(active && !stems, splitView);
   const inspection = useRouteTableInspection(controller, openLayout, revealRoutes);
   useCatalogueShortcuts('routes', controller, controller.data?.total_pages);
-  return <WorkspaceContext.Provider value={{ controller, inspection, splitView, memory, tableScroll }}>
+  return <WorkspaceContext.Provider value={{ controller, inspection, memory, tableScroll }}>
     <ProjectionContext.Provider value={inspection.projection}>
       <StemProvider openLayout={openLayout} revealRoutes={revealRoutes}>{children}</StemProvider>
     </ProjectionContext.Provider>
@@ -43,12 +42,10 @@ export const WorkspaceRouteLibraryPanel = memo(function WorkspaceRouteLibraryPan
   const workspace = useContext(WorkspaceContext);
   const stems = useStems();
   if (!workspace) throw new Error('RouteWorkspaceProvider required');
-  if (stems) return <TableSubview detail={observation}>
-    <StemCatalogue stems={stems} onOpenDetail={onOpenDetail} />
-  </TableSubview>;
+  if (stems) return <StemCatalogue stems={stems} />;
   const support = routeId && (
     <TableSubview detail={observation}>
-      <RouteFlightsPanel routeId={routeId} inspection={workspace.inspection} memory={workspace.memory} splitView={workspace.splitView}
+      <RouteFlightsPanel routeId={routeId} inspection={workspace.inspection} memory={workspace.memory}
         onOpenDetail={onOpenDetail} onClose={() => routeInspectionActions.inspectFlights(null)} />
     </TableSubview>
   );

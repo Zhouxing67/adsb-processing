@@ -1,3 +1,4 @@
+import { useStems } from '@/features/routes/StemWorkspace';
 import { useMemo } from 'react';
 import type { WorkbenchState } from '@/api/types';
 import type { LayerSettings } from '@/features/surface/Inspector';
@@ -43,10 +44,11 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
   const standAssignActive = useStandAssignStore(store => store.active);
   const boxSelectActive = useStandAssignStore(store => store.boxSelectActive);
   const routeInspection = useRouteWorkspaceInspection();
+  const stems = useStems();
   const projection = useWorkspaceMapProjection();
   const { target, overlays } = usePathOverlayData(state.graph_id ?? '');
   const drawParts = target && (target.mode === 'candidate'
-    ? projection.flights.has(target.id) : projection.routes.get(target.id)?.visible);
+    ? projection.flights.has(target.id) : !stems && projection.routes.get(target.id)?.visible);
   const routes = useMemo(() => {
     if (!drawParts || !target || target.mode === 'candidate' || !overlays.length) return projection.routes;
     const visible = new Map(projection.routes);
@@ -59,7 +61,7 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
   const railHoveredTarget = useMapLayerStore(store => store.hoveredTarget);
   const selected = useMemo(() => [...(selectedFeature ? [selectedFeature] : []), ...topology.angleEdges], [selectedFeature, topology.angleEdges]);
   return <MapWorkspacePane active={active} view={{
-    ...projection, routes, previewOverlays: drawParts ? overlays.concat(projection.stemOverlays ?? []) : projection.stemOverlays,
+    ...projection, routes, previewOverlays: drawParts ? overlays : undefined,
     state, baseLayer: layers.base, mapId: 'map', selected, focusFeatureRequest,
     showTaxiways: layers.taxiways, showRunways: layers.runways,
     showRunwayInterfaces: (layers.runways && layers.runwayInterfaces) || topologyOpen,
@@ -70,7 +72,8 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
     showIntermediateNodes: layers.intermediateNodes || topologyOpen,
     spreadRoutes: layers.spreadRoutes, colorByCluster: layers.colorByCluster,
     zoomLocked, highlightOverlays, suppressIncidentHighlight: Boolean(topology.mapHighlight.suppressIncident),
-    observation, observationAnchor: active && editingOnMap ? observationAnchor : undefined, railHoveredTarget, selectedComparisonKey, onObservationClick: onSelectObservation,
+    observation, observationAnchor: active && editingOnMap ? observationAnchor : undefined, railHoveredTarget,
+    selectedComparisonKey: stems ? stems.comparison.current : selectedComparisonKey, onObservationClick: onSelectObservation,
     boxSelectEnabled: standAssignActive && boxSelectActive, boxSelectSticky: true,
     onFeature: feature => {
       if (topology.pickAngleEdge(feature)) return;
@@ -87,12 +90,14 @@ export function FlightMapPane({ active, state, layers, zoomLocked, topology, hig
       onOpenLeftRail(); showStatus(`已框选 ${keys.length} 架次航班`);
     },
     onComparisonFlightClick: key => {
+      if (stems) return stems.comparison.choose(key);
       routeInspectionActions.selectComparisonFlight(key);
       const id = useRouteInspectionStore.getState().comparisonRouteId;
       if (id) routeInspection?.openSupport(id);
     },
     onFlightClick: key => { onOpenLeftRail(); useFlightInspectionStore.getState().select(key); mapActions.highlightFlight({ key }); },
-    onRouteClick: routeId => { onOpenLeftRail(); useRouteTableInspectionStore.getState().select(routeId); mapActions.highlightRoute({ routeId }); },
+    onRouteClick: routeId => { onOpenLeftRail(); if (stems) return stems.pick(routeId);
+      useRouteTableInspectionStore.getState().select(routeId); mapActions.highlightRoute({ routeId }); },
   }} toolbar={(exporting, onExportImage) => <MapToolbar zoomLocked={zoomLocked} onToggleZoomLocked={onToggleZoomLocked}
     spreadRoutes={layers.spreadRoutes} onToggleSpreadRoutes={onToggleSpreadRoutes} exporting={exporting} onExportImage={onExportImage} />}>
     <SearchPanel avoidToolDock={false} />

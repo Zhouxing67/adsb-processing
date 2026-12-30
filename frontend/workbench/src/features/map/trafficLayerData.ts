@@ -1,4 +1,4 @@
-import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
+import type { MapFlightEntry, TrafficRouteEntry } from '@/api/types';
 import { extractFlightObservationCoords } from '@/domain/edgeGeometryIndex';
 import { segmentScreenAngleDegrees } from '@/domain/geometry';
 import type { RgbaColor } from '@/domain/palette';
@@ -104,13 +104,19 @@ function buildSpacedArrows(
 
 // Only identity, geometry and business metadata cross into the shared path renderer.
 export function pathPresentation(
-  flights: Map<string, MapFlightEntry>, routes: Map<string, MapRouteEntry>, spread: boolean,
+  flights: Map<string, MapFlightEntry>, routes: Map<string, TrafficRouteEntry>, spread: boolean,
 ) {
   const inputs: PathInput<TrafficPickBase>[] = [];
   let visibleRoutes = 0;
   for (const [key, entry] of routes) {
     if (!entry.visible) continue;
     visibleRoutes++;
+    if ('owner' in entry) {
+      const hoverId = `route:${key}`;
+      inputs.push({ id: hoverId, geometry: entry.geometry.path, movement: entry.movement, color: entry.color,
+        pick: { kind: 'route', key, hoverId, tooltip: escapeHtml(entry.label) } });
+      continue;
+    }
     const route = entry.geometry.route;
     const tooltip = `<strong>${escapeHtml(entry.label)}</strong><br>${Math.round(route.total_length_m)} m，${route.edge_count} 条边<br>${route.flight_count ?? 0} 架次<br>${escapeHtml(routeStatusLabels[route.status] ?? route.status)}`;
     const hoverId = `route:${key}`;

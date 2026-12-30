@@ -7,7 +7,7 @@ import type { FocusFeatureRequest } from '@/state/workbench/types';
 import type {
   LineGeometry,
   MapFlightEntry,
-  MapRouteEntry,
+  TrafficRouteEntry,
   PointGeometry,
   SelectedFeature,
   SourceEdgeFeature,
@@ -48,7 +48,7 @@ export interface MapViewProps {
   onObservationClick?(id: string): void;
   state: WorkbenchState;
   flights: Map<string, MapFlightEntry>;
-  routes?: Map<string, MapRouteEntry>;
+  routes?: Map<string, TrafficRouteEntry>;
   comparisonTrajectories?: Map<string, RouteComparisonTrajectory>;
   baseLayer?: 'none' | 'osm' | 'satellite';
   showTaxiways?: boolean;
@@ -75,7 +75,7 @@ export interface MapViewProps {
   drawPoints?: Array<[number, number]>;
   previewOverlays?: MapPreviewLine[];
   flightFocusEntries?: Map<string, MapFlightEntry>;
-  routeFocusEntries?: Map<string, MapRouteEntry>;
+  routeFocusEntries?: Map<string, TrafficRouteEntry>;
   routeFocusEnabled?: boolean;
   flightFocusEnabled?: boolean;
   focusFlightRequest?: FocusRequest | null;

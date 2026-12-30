@@ -1,20 +1,20 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useHotkeys } from '@tanstack/react-hotkeys';
-import { useQuery } from '@tanstack/react-query';
-import { stemOptions } from '@/api/routeQueries';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { routeGeometryOptions, stemOptions } from '@/api/routeQueries';
 import { useWorkbenchGraph, useWorkbenchState } from '@/api/useWorkbenchQueries';
-import type { StemItem } from '@/api/types';
-import { buildEdgeGeometryIndex, buildPolylineFromEdges } from '@/domain/edgeGeometryIndex';
+import type { StemItem, TrafficRouteEntry } from '@/api/types';
+import { buildEdgeGeometryIndex, buildPathFeatureCollectionFromEdges } from '@/domain/edgeGeometryIndex';
 import { FLIGHT_COLORS, stemColor } from '@/domain/palette';
-import { createEmptyBounds, extendBoundsWithCoord, isValidBounds } from '@/features/map/deckViewport';
-import type { MapPreviewLine } from '@/features/map/types';
-import { taskNavigation } from '@/features/shared/inspectionShortcuts';
+import { comparisonKeys } from '@/state/routes/useRouteInspectionStore';
+import { useFlightComparison } from '@/state/routes/useRouteComparison';
+import { inspectionNavigation, shortcut, taskNavigation } from '@/features/shared/inspectionShortcuts';
 import { inspectionMetadata, useInspectionNavigation } from '@/features/shared/useInspectionNavigation';
 import { useTableMemory } from '@/features/shared/useTableMemory';
 import { selectMapCategory } from '@/state/flights/useMapViewStore';
-import { surfaceBrowseActions } from '@/state/map/useSurfaceBrowseStore';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useStemInspectionStore } from '@/state/routes/useStemInspectionStore';
-import { useStemMode } from '@/state/routes/useStemMode';
+import { showStemDetail, type StemDetail, useStemMode } from '@/state/routes/useStemMode';
 
 interface Options {
   openLayout(): void;
@@ -90,7 +90,7 @@ function useStemController({ openLayout, revealRoutes }: Options) {
 
   const [manualIds, setManualIds] = useState<string[]>([]);
   const [links, setLinks] = useState(false);
-  const [selectedLink, selectLink] = useState<string | null>(null);
+
   const manualSet = useMemo(() => new Set(manualIds), [manualIds]);
 
   const tableSource = useStemInspectionStore(state => state.active);
@@ -132,98 +132,61 @@ function useStemController({ openLayout, revealRoutes }: Options) {
     [entries],
   );
 
-  const stemCoords = useCallback(
-    (item: StemItem) => buildPolylineFromEdges(item.edges, edgeIndex),
-    [edgeIndex],
-  );
-  const linkCoords = useCallback(
-    (linkId: string) => {
-      const edges = data?.links[linkId];
-      return edges ? buildPolylineFromEdges(edges, edgeIndex) : [];
-    },
-    [data?.links, edgeIndex],
-  );
-
-  const fitItems = useCallback(
-    (rows: StemItem[], includeLinks: boolean, linkId?: string | null) => {
-      const bounds = createEmptyBounds();
-      for (const row of rows) {
-        for (const [x, y] of stemCoords(row)) extendBoundsWithCoord(bounds, x, y);
-        for (const { link_id: id } of row.routes) {
-          if (!id || (!includeLinks && id !== linkId)) continue;
-          for (const [x, y] of linkCoords(id)) extendBoundsWithCoord(bounds, x, y);
-        }
-      }
-      if (isValidBounds(bounds)) {
-        surfaceBrowseActions.focusFeature({
-          geometry: {
-            type: 'LineString',
-            coordinates: [
-              [bounds.minLng, bounds.minLat],
-              [bounds.maxLng, bounds.maxLat],
-            ],
-          },
-        });
-      }
-    },
-    [stemCoords, linkCoords],
-  );
-
-  const { focusRequest, fitVersion, isolatedKey, visible } = navigation.projection.visible
-    ? {
-        focusRequest: navigation.projection.focusRequest,
-        fitVersion: navigation.projection.fitVersion,
-        isolatedKey: navigation.isolatedKey,
-        visible: true,
-      }
-    : {
-        focusRequest: navigation.projection.focusRequest,
-        fitVersion: navigation.projection.fitVersion,
-        isolatedKey: navigation.isolatedKey,
-        visible: false,
-      };
-
+  const { isolatedKey, projection } = navigation;
+  const { visible } = projection;
+  const parent = detail && isolatedKey ? index.get(isolatedKey) : undefined;
+  const scope = parent ? JSON.stringify([parent.stem_id, detail]) : '';
+  const [selection, setSelection] = useState<{ scope: string; keys: string[] | null; current: string | null }>();
   useEffect(() => {
-    if (!active || !focusRequest) return;
-    const item = index.get(focusRequest.key);
-    if (item) fitItems([item], links && selectedLink === null, selectedLink);
-  }, [active, focusRequest, index, fitItems, links, selectedLink]);
-
-  useEffect(() => {
-    if (!active || !fitVersion) return;
-    const targetItems = displayedItems.map(entry => entry.item);
-    if (targetItems.length) fitItems(targetItems, links);
-  }, [active, fitVersion, displayedItems, fitItems, links]);
-
-  const overlays = useMemo(() => {
-    const result: MapPreviewLine[] = [];
-    if (!visible || !data) return result;
-    const seen = new Set<string>();
-    for (const [id, entry] of navigation.projection.visibleEntries) {
-      const coords = stemCoords(entry.item);
-      if (coords.length >= 2) {
-        result.push({
-          geometry: { type: 'LineString', coordinates: coords },
-          color: stemColor(entry.slot),
-          emphasis: Boolean(isolatedKey),
-        });
+    setSelection(previous => previous?.scope === scope ? previous : undefined);
+    if (detail && !parent && !query.isFetching) showStemDetail(null);
+  }, [scope, detail, parent, query.isFetching]);
+  const selected = selection?.scope === scope ? selection : undefined;
+  const selectedKey = selected?.current ?? null;
+  const flights = useFlightComparison(detail === 'flights' && parent ? parent.stem_id : null,
+    selected ? selected.keys : [], detail === 'flights' ? selectedKey : null, true);
+  const fixed = detail === 'flights' ? flights.fixed : selected?.keys ?? [];
+  const keys = detail === 'flights' ? flights.flightKeys : comparisonKeys(fixed, selectedKey);
+  const choose = (key: string) => setSelection({ scope, keys: selected ? selected.keys : [], current: key });
+  const updateFixed = (next: string[]) => setSelection({ scope, keys: next, current: selectedKey });
+  const comparing = !!keys.length || selected?.keys === null;
+  const compare = () => setSelection({ scope, current: null,
+    keys: comparing ? [] : detail === 'routes' ? parent?.routes.map(route => route.route_id) ?? [] : null });
+  const routeKeys = detail === 'routes' ? keys : [];
+  const routes = useQueries({ queries: routeKeys.map(routeGeometryOptions) });
+  const base = useMemo(() => {
+    const result = new Map<string, TrafficRouteEntry>();
+    const targets = new Map<string, TrafficRouteEntry>();
+    if (!data) return { result, targets };
+    for (const [id, { item, slot }] of projection.visibleEntries) {
+      const path = buildPathFeatureCollectionFromEdges(item.edges, edgeIndex);
+      const stem = { owner: id, movement: item.movement, color: stemColor(slot), visible: true,
+        label: `${id} ${item.runway_ref} ${Math.round(item.total_length_m)} m`, geometry: { path } };
+      result.set(id, stem);
+      const features = [...path.features];
+      if (links) for (const link of new Set(item.routes.map(route => route.link_id))) {
+        if (!link || !data.links[link]) continue;
+        const key = 'link:' + link;
+        const branch = buildPathFeatureCollectionFromEdges(data.links[link], edgeIndex);
+        features.push(...branch.features);
+        if (!result.has(key)) result.set(key, { ...stem, label: link, color: FLIGHT_COLORS[2], geometry: { path: branch } });
       }
-      for (const { link_id: linkId } of entry.item.routes) {
-        const showThisLink = links || (id === isolatedKey && linkId === selectedLink);
-        if (!linkId || seen.has(linkId) || !showThisLink) continue;
-        seen.add(linkId);
-        const coordsLink = linkCoords(linkId);
-        if (coordsLink.length >= 2) {
-          result.push({
-            geometry: { type: 'LineString', coordinates: coordsLink },
-            color: FLIGHT_COLORS[2],
-            emphasis: true,
-          });
-        }
-      }
+      targets.set(id, { ...stem, geometry: { path: { ...path, features } } });
     }
-    return result;
-  }, [visible, data, navigation.projection.visibleEntries, stemCoords, linkCoords, isolatedKey, links, selectedLink]);
+    return { result, targets };
+  }, [data, projection.visibleEntries, edgeIndex, links]);
+  const traffic = routes.length ? new Map(base.result) : base.result;
+  routes.forEach(({ data }, slot) => {
+    if (visible && data) traffic.set(routeKeys[slot], { geometry: data, label: routeKeys[slot], visible: true, slot });
+  });
+  const [highlighted, highlight] = useState<{ key: string; seq: number } | null>(null);
+  const pick = (key: string) => {
+    const entry = traffic.get(key);
+    if (!entry) return;
+    if (!('owner' in entry)) return choose(key);
+    navigation.select(entry.owner);
+    highlight(previous => ({ key: entry.owner, seq: (previous?.seq ?? 0) + 1 }));
+  };
 
   const showMap = () => {
     useStemInspectionStore.setState({ visible: true });
@@ -231,59 +194,57 @@ function useStemController({ openLayout, revealRoutes }: Options) {
     revealRoutes(true);
   };
 
-  const add = (rows: StemItem[], replace = false) => {
+  const append = (ids: string[], replace = false) => {
     setManualIds(previous => {
       const base = replace ? [] : previous;
-      return [...new Set([...base, ...rows.map(item => item.stem_id)])];
+      return [...new Set([...base, ...ids])];
     });
-    selectLink(null);
-    useStemInspectionStore.setState({ active: false, visible: true, showAllPage: true });
+  };
+
+  const add = (rows: StemItem[], replace = false) => {
+    append(rows.map(item => item.stem_id), replace);
+    useStemInspectionStore.setState({ active: false });
     showMap();
-    if (rows.length) fitItems(rows, links);
+    if (rows.length) useStemInspectionStore.getState().fit();
   };
 
   const remove = (id: string) => {
     setManualIds(previous => previous.filter(key => key !== id));
-    if (id === isolatedKey) selectLink(null);
   };
 
-  const pin = (item: StemItem) => {
-    setManualIds(previous => (previous.includes(item.stem_id) ? previous : [...previous, item.stem_id]));
-  };
+  const pin = (item: StemItem) => append([item.stem_id]);
 
-  const inspect = (item: StemItem, linkId?: string | null) => {
-    selectLink(linkId ?? null);
-    if (linkId !== undefined) setLinks(false);
-    const inTable = tableSource && pageRows.some(row => row.stem_id === item.stem_id);
-    if (inTable) {
-      navigation.select(item.stem_id);
-      navigation.focus(item.stem_id);
-      showMap();
-      return;
-    }
-    setManualIds(previous => (previous.includes(item.stem_id) ? previous : [...previous, item.stem_id]));
-    useStemInspectionStore.setState({
-      active: false,
-      visible: true,
-      currentKey: item.stem_id,
-      showAllPage: false,
-    });
+  const inspect = (item: StemItem) => {
+    if (!tableSource || !pageRows.some(row => row.stem_id === item.stem_id)) {
+      pin(item);
+      useStemInspectionStore.setState({ active: false, currentKey: item.stem_id, showAllPage: false });
+    } else navigation.select(item.stem_id);
+    navigation.focus(item.stem_id);
     showMap();
-    fitItems([item], links && linkId === undefined, linkId);
+  };
+
+  const openDetail = (id: string, view: StemDetail) => {
+    if (!navigation.keys.includes(id)) useStemInspectionStore.getState().start(id);
+    else navigation.select(id);
+    navigation.focus(id);
+    useMapLayerStore.getState().setHoveredTarget(null);
+    showStemDetail(view);
+    showMap();
   };
 
   const startTableInspection = (stemId?: string) => {
-    selectLink(null);
     navigation.start(stemId ?? pageRows[0]?.stem_id);
     revealRoutes(true);
   };
 
-  const showAll = () => {
-    selectLink(null);
-    navigation.showAll();
-  };
-
-  useHotkeys(active && !detail && navigation.active ? taskNavigation(navigation) : [], { scope: 'stems' });
+  const current = isolatedKey ? index.get(isolatedKey) : undefined;
+  useHotkeys(active && navigation.active ? [
+    ...taskNavigation(navigation),
+    shortcut('pin', () => { if (current) pin(current); }, !!current),
+    shortcut('compare', compare, !!parent),
+  ] : [], { scope: 'stems' });
+  useHotkeys(active && navigation.active
+    ? inspectionNavigation(navigation, id => openDetail(id, 'routes')) : [], { scope: 'stems-table' });
 
   return active
     ? {
@@ -299,33 +260,25 @@ function useStemController({ openLayout, revealRoutes }: Options) {
         displayedItems,
         manualSet,
         navigation,
-        overlays,
-        visible,
-        links,
-        selectedLink,
+        traffic, targets: base.targets, pick, highlighted, openDetail, parent,
+        comparison: { keys, fixed, comparing, updateFixed, choose, compare, current: selectedKey, trajectories: flights.trajectories,
+          loading: flights.loading || routes.some(query => query.isFetching),
+          error: flights.error || routes.find(query => query.error)?.error },
+        visible, links,
         toggleVisible: () => useStemInspectionStore.getState().toggleVisible(),
         toggleLinks: (value: boolean) => {
           setLinks(value);
-          selectLink(null);
-          if (isolatedKey) {
-            const focused = index.get(isolatedKey);
-            if (focused) fitItems([focused], value);
-          }
+          if (isolatedKey) navigation.focus(isolatedKey);
         },
-        fitAll: () => {
-          selectLink(null);
-          useStemInspectionStore.getState().fit();
-        },
+        fitAll: useStemInspectionStore.getState().fit,
         inspect,
         startTableInspection,
         pin,
+        append,
         add,
         remove,
-        showAll,
-        clear: () => {
-          setManualIds([]);
-          selectLink(null);
-        },
+        showAll: navigation.showAll,
+        clear: () => setManualIds([]),
         loading: query.isFetching || (!graphId && !error),
         available: data?.available,
         stale: !!data?.stale,

@@ -7,7 +7,12 @@ test('real supporting panels share header, section and control geometry without 
   for (const id of ['support', 'stand']) {
     await expect(page.getByTestId(id).locator('.workbench-panel-section').first()).toHaveCSS('padding', '12px 16px');
   }
-  await expect(page.getByTestId('support').locator('.workbench-metric-grid')).toHaveCSS('gap', '8px');
+  const support = page.getByTestId('support');
+  await expect(support.locator('.workbench-metric-grid')).toHaveCount(0);
+  await expect(support.getByRole('group', { name: '支撑范围' })).toBeVisible();
+  await expect(support.getByRole('checkbox', { name: '全选本页' })).toBeVisible();
+  await expect(support.locator('section > header')).toHaveJSProperty('scrollWidth',
+    await support.locator('section > header').evaluate(header => header.clientWidth));
   const anomaly = page.getByTestId('anomalies');
   const badge = anomaly.getByText('异常', { exact: true });
   await expect(badge).toBeVisible();

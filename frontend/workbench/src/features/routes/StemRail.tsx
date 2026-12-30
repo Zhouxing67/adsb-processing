@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useRailInspection } from '@/features/map/useRailInspection';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { Eye, PushPin, PushPinSlash } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { PanelSection, SegmentedFilter, SegmentedFilterItem } from '@/components/ui/control-layout';
@@ -12,11 +13,11 @@ import { inspectionHints } from '@/domain/shortcuts';
 import type { Stems } from './StemWorkspace';
 
 export function StemRail({ stems }: { stems: Stems }) {
-  const { displayedItems, navigation, links, selectedLink, manualSet } = stems;
-  const selected = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    selected.current?.scrollIntoView({ block: 'nearest' });
-  }, [navigation.currentKey]);
+  const { displayedItems, navigation, links, manualSet } = stems;
+  const inspection = useRailInspection({
+    sortedEntries: displayedItems.map(entry => [entry.item.stem_id, entry]),
+    isolatedKey: navigation.isolatedKey, highlighted: stems.highlighted,
+  });
 
   const { isolatedKey, currentKey, currentIndex, source } = navigation;
   const activeIndex = isolatedKey ? currentIndex : -1;
@@ -24,10 +25,9 @@ export function StemRail({ stems }: { stems: Stems }) {
   return <>
     <PanelSection>
       <SegmentedFilter role="group" aria-label="主路径显示">
-        <SegmentedFilterItem pressed={!links && !selectedLink} onClick={() => stems.toggleLinks(false)}>主段</SegmentedFilterItem>
+        <SegmentedFilterItem pressed={!links} onClick={() => stems.toggleLinks(false)}>主段</SegmentedFilterItem>
         <SegmentedFilterItem pressed={links} onClick={() => stems.toggleLinks(true)}>含连接段</SegmentedFilterItem>
       </SegmentedFilter>
-      {selectedLink && <span className="text-xs text-muted-foreground">当前连接段</span>}
       {stems.stale && <StatusBadge tone="warning" dot={false}>待重算</StatusBadge>}
     </PanelSection>
     <InspectionStepper
@@ -55,7 +55,10 @@ export function StemRail({ stems }: { stems: Stems }) {
           return (
             <div
               key={id}
-              ref={current ? selected : undefined}
+              ref={element => inspection.setItemRef(id, element)}
+              data-highlighted={inspection.flashingKey === id}
+              onMouseEnter={() => useMapLayerStore.getState().setHoveredTarget({ kind: 'route', key: id })}
+              onMouseLeave={() => useMapLayerStore.getState().setHoveredTarget(null)}
               data-stem-id={id}
               data-current={current}
               className="workbench-list-item workbench-state-item group flex items-center gap-2 px-2 py-2"
@@ -75,12 +78,14 @@ export function StemRail({ stems }: { stems: Stems }) {
                   >
                     {item.runway_ref} {MOVEMENT_LABELS[item.movement]}
                   </Button>
-                  <span className="text-xs tabular-nums">{item.reference_count} 架次</span>
+                  <Button size="xs" variant="ghost" disabled={!item.reference_count} title="参考航班"
+                    onClick={() => stems.openDetail(id, 'flights')}>{item.reference_count} 架次</Button>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span className="truncate font-mono" title={id}>{id}</span>
                   <span className="shrink-0">{new Set(item.routes.map(r => r.stand_ref)).size} 机位</span>
-                  <span className="shrink-0">{item.routes.length} 条路径</span>
+                  <Button size="xs" variant="ghost" disabled={!item.routes.length} title="关联完整路径"
+                    onClick={() => stems.openDetail(id, 'routes')}>{item.routes.length} 条路径</Button>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-0.5">

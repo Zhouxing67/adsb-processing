@@ -1,3 +1,6 @@
+import { MapBatchConfirmDialog } from '@/features/map/MapBatchConfirmDialog';
+import { useMapBatchLoader } from '@/features/map/useMapBatchLoader';
+import { useMapLayerStore } from '@/state/map/useMapLayerStore';
 import { useState } from 'react';
 import { ArrowsClockwise, Crosshair, PushPin, PushPinSlash } from '@phosphor-icons/react';
 import type { StemItem } from '@/api/types';
@@ -15,7 +18,7 @@ import { DataTableContainer, FilterBar, IconActionButton, PaginationFooter, Sort
 import { stemColor, MOVEMENT_LABELS } from '@/domain/palette';
 import { SubviewCountCell, TableSubview } from '@/features/shared/TableSubview';
 import { useCatalogueShortcuts } from '@/features/shared/useCatalogueShortcuts';
-import { setStemMode, showStemDetail, useStemMode } from '@/state/routes/useStemMode';
+import { setStemMode, useStemMode } from '@/state/routes/useStemMode';
 import { STEM_FILTER_DEFAULTS, STEM_SORT_COLUMNS, type Stems } from './StemWorkspace';
 import { StemDetailPanel } from './StemDetailPanel';
 
@@ -29,7 +32,7 @@ export function RouteModes() {
 
 const labels = ['参考架次', '完整路径', '覆盖机位', '长度 (m)'];
 
-export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDetail(key: string): void }) {
+export function StemCatalogue({ stems }: { stems: Stems }) {
   const { filters, setFilters, pageSize, setPage, setPageSize, sort, setSort } = stems.tableMemory;
   const detail = useStemMode(state => state.detail);
   const [checked, setChecked] = useState(new Set<string>());
@@ -47,13 +50,19 @@ export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDet
     group.forEach(item => value ? next.add(item.stem_id) : next.delete(item.stem_id));
     setChecked(next);
   }
+  const batch = useMapBatchLoader<StemItem, string>({
+    domain: 'routes', unitLabel: '主路径',
+    fetchBatch: async items => items.map(({ stem_id }) => ({ key: stem_id, value: stem_id })),
+    onCommitAdd: entries => stems.append(entries.map(entry => entry.key)),
+  });
+  const pending = rows.filter(item => !stems.manualSet.has(item.stem_id));
   useCatalogueShortcuts('stems', {
-    canAppendPage: !detail && !!rows.length, appendPageToMap: () => stems.add(rows),
+    canAppendPage: !detail && !stems.loading && !batch.confirmDialog && !batch.addingProgress && !!pending.length,
+    appendPageToMap: () => batch.addItems(pending),
     page: current, setPage, loading: stems.loading || !!detail,
   }, pages);
-  const focus = detail && stems.index.get(detail.id);
-  return <TableSubview detail={focus && detail && <StemDetailPanel key={detail.routeId ?? detail.view}
-    item={focus} detail={detail} stems={stems} onOpenDetail={onOpenDetail} />}>
+  return <TableSubview detail={stems.parent && detail && <StemDetailPanel key={detail + stems.parent.stem_id}
+    item={stems.parent} detail={detail} stems={stems} />}>
     <section tabIndex={-1} data-shortcut-context="stems"
       className="main-view absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden bg-background">
       <ViewHeader>
@@ -113,7 +122,9 @@ export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDet
             const id = item.stem_id;
             const slot = slots.get(id);
             const pinned = stems.manualSet.has(id);
-            return <TableRow key={id} data-stem-id={id} data-current={stems.navigation.currentKey === id}
+            return <TableRow key={id} data-stem-id={id}
+              onMouseEnter={() => useMapLayerStore.getState().setHoveredTarget({ kind: 'route', key: id })}
+              onMouseLeave={() => useMapLayerStore.getState().setHoveredTarget(null)} data-current={stems.navigation.currentKey === id}
               className="group workbench-state-item" onClick={event => {
                 if (!(event.target as HTMLElement).closest('button,input,[role="checkbox"]')) stems.inspect(item);
               }}>
@@ -125,8 +136,8 @@ export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDet
                 <span title={id} className="inline-block max-w-24 @[780px]/workbench-table:max-w-none truncate align-middle">{id}</span>
               </TableCell>
               <TableCell>{MOVEMENT_LABELS[item.movement]}</TableCell><TableCell kind="identifier">{item.runway_ref}</TableCell>
-              <SubviewCountCell count={item.reference_count} label="参考航班" onOpen={() => showStemDetail({ id, view: 'flights' })} />
-              <SubviewCountCell count={item.routeCount} label="关联完整路径" onOpen={() => showStemDetail({ id, view: 'routes' })} />
+              <SubviewCountCell count={item.reference_count} label="参考航班" onOpen={() => stems.openDetail(id, 'flights')} />
+              <SubviewCountCell count={item.routeCount} label="关联完整路径" onOpen={() => stems.openDetail(id, 'routes')} />
               <TableCell kind="numeric">{item.standCount}</TableCell>
               <TableCell kind="numeric">{Math.round(item.total_length_m)}</TableCell>
               <TableActionCell><TableActions>
@@ -144,6 +155,7 @@ export function StemCatalogue({ stems, onOpenDetail }: { stems: Stems; onOpenDet
         <TablePagination page={pages ? current : 0} totalPages={pages} totalItems={filtered.length} itemLabel="条主路径"
           pageSize={pageSize} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
       </PaginationFooter>
+      <MapBatchConfirmDialog dialog={batch.confirmDialog} onClose={batch.dismissConfirm} />
     </section>
   </TableSubview>;
 }

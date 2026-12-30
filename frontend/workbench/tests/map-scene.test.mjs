@@ -1,6 +1,7 @@
 import './register-typescript.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+const { stemColor, FLIGHT_COLORS } = await import('../src/domain/palette.ts');
 const { normalizeMapSceneInput } = await import('../src/features/map/sceneInput.ts');
 const { prepareSnapshot } = await import('../src/features/map/airportScene.ts');
 const { headlessStyle } = await import('../src/features/map/sceneStyle.ts');
@@ -53,4 +54,18 @@ test('source order, traffic hit targets, overlay halos and dashes follow the int
     assert.match(highlights, /stroke-width="7\.00" stroke-dasharray="8\.00 6\.00"/);
     assert.match(highlights, /r="10\.00"/);
   }
+});
+
+test('read-only stems and links retain their picking keys and colors in the shared traffic scene and export', () => {
+  const stem = { visible: true, owner: 'S1', movement: 'arrival', label: 'S1', color: stemColor(0),
+    geometry: { path: { features: [{ geometry }] } } };
+  const link = { ...stem, label: 'L1', color: FLIGHT_COLORS[2] };
+  const routes = new Map([['S1', stem], ['link:L1', link]]);
+  const scene = normalizeMapSceneInput({ state, routes, flights: new Map() });
+  const { batches } = prepareSnapshot(scene, headlessStyle);
+  const paths = batches.find(batch => batch.id === 'traffic-match-paths').render(inspect);
+  assert.ok(paths.pickable);
+  assert.deepEqual(paths.data.map(row => row.key), [...routes.keys()]);
+  const svg = buildAirportMapSvg(scene).svg.toLowerCase();
+  for (const entry of routes.values()) assert.ok(svg.includes(`stroke="${entry.color.toLowerCase()}"`));
 });

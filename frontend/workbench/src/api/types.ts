@@ -45,6 +45,16 @@ export interface MapRouteEntry {
 }
 export type SelectedFeature = GeoFeature<PointGeometry, NodeProperties> | GeoFeature<LineGeometry, EdgeProperties>;
 
+// Rendering only. A stem has no review status or editable route record.
+export type TrafficRouteEntry = MapRouteEntry | {
+  geometry: { path: RouteGeometry['path'] };
+  label: string;
+  movement: string;
+  color: string;
+  visible: boolean;
+  owner: string;
+};
+
 export interface RouteComparisonTrajectory {
   flightKey: string;
   label: string;

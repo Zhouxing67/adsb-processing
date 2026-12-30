@@ -108,6 +108,11 @@ function applyMapAction(action: MapLayerAction) {
 }
 
 export const mapActions = {
+  // Related tables append without switching the inspection source or fitting the camera.
+  appendFlights: (input: MapActionInput<'map-flights-batch'>) =>
+    useMapLayerStore.getState().dispatchMapLayer({ type: 'map-flights-batch', ...input }),
+  appendRoutes: (input: MapActionInput<'map-routes-batch'>) =>
+    useMapLayerStore.getState().dispatchMapLayer({ type: 'map-routes-batch', ...input }),
   setFlight: (input: MapActionInput<'map-flight'>) => applyMapAction({ type: 'map-flight', ...input }),
   addFlights: (input: MapActionInput<'map-flights-batch'>) => applyMapAction({ type: 'map-flights-batch', ...input }),
   clearFlights: () => clearMap('flights'),

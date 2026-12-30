@@ -1,5 +1,5 @@
 import type { MapFocusHistory } from '@/state/map/useMapCameraStore';
-import type { MapFlightEntry, MapRouteEntry } from '@/api/types';
+import type { MapFlightEntry, TrafficRouteEntry } from '@/api/types';
 import type { MutableRefObject } from 'react';
 import { useEffect } from 'react';
 import {
@@ -21,9 +21,9 @@ interface MapFocusOptions
   history: MapFocusHistory;
   viewportSize?: { width: number; height: number };
   flightFocusEntries?: Map<string, MapFlightEntry>;
-  routeFocusEntries?: Map<string, MapRouteEntry>;
+  routeFocusEntries?: Map<string, TrafficRouteEntry>;
   routeFocusEnabled?: boolean; flightFocusEnabled?: boolean;
-  routesRef: MutableRefObject<Map<string, MapRouteEntry>>;
+  routesRef: MutableRefObject<Map<string, TrafficRouteEntry>>;
   flightsRef: MutableRefObject<Map<string, MapFlightEntry>>;
   zoomLockedRef: MutableRefObject<boolean>;
   getViewportSize(): { width: number; height: number };
@@ -32,7 +32,7 @@ interface MapFocusOptions
   fitMapVersion: number;
 }
 
-const routeGeometry = (entry: MapRouteEntry) => entry.geometry.path;
+const routeGeometry = (entry: TrafficRouteEntry) => entry.geometry.path;
 const flightGeometry = (entry: MapFlightEntry) => entry.geometry.flight;
 
 export function useMapFocus({

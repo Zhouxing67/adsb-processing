@@ -38,6 +38,7 @@ const commands = {
   match: { hotkey: 'M', meta: { name: '重新匹配', group: '审校处理' } },
   trajectory: { hotkey: 'T', meta: { name: '原始轨迹', group: '地图查看' } },
   path: { hotkey: 'R', meta: { name: '匹配路径', group: '地图查看' } },
+  checkRow: { hotkey: 'Space', meta: { name: '勾选当前行', group: '导航' } },
   mark: { hotkey: 'Space', meta: { name: '待改标记', group: '机位标记' } },
   markNext: { hotkey: 'Shift+Space', meta: { name: '标记并下一条', group: '机位标记' } },
   enter: { hotkey: 'Enter', meta: { name: '进入详情', group: '导航' } },
@@ -70,6 +71,7 @@ export const hotkeyDefaults = {
 export function flightScopes(pane: string, category: string, support: boolean, editing: boolean, tableSource: boolean) {
   if (editing) return pane === 'observations' ? ['observations'] : [];
   if (pane === 'observations') return [support ? 'routes' : 'flights', pane];
+  if (pane === 'stem-routes' || pane === 'stem-flights') return ['stems', pane];
   if (pane === 'route-flights') return ['routes', pane];
   if (pane === 'map' && category === 'layers') return ['map'];
   const task = pane === 'map' ? category : pane;

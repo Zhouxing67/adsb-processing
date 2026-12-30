@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type StemDetail = { id: string; view: 'routes' | 'flights'; routeId?: string };
+export type StemDetail = 'routes' | 'flights';
 
 export const useStemMode = create<{
   active: boolean;

@@ -1,6 +1,6 @@
 import type {
   MapFlightEntry,
-  MapRouteEntry,
+  TrafficRouteEntry,
   RouteComparisonTrajectory,
   SourceEdgeFeatureCollection,
   WorkbenchState,
@@ -23,7 +23,7 @@ export interface MapSceneInput {
   routing?: MapViewProps['routing'];
   state: WorkbenchState;
   flights: Map<string, MapFlightEntry>;
-  routes: Map<string, MapRouteEntry>;
+  routes: Map<string, TrafficRouteEntry>;
   selectedComparisonKey?: string | null;
   comparisonTrajectories: Map<string, RouteComparisonTrajectory>;
   sourceEdges: SourceEdgeFeatureCollection | null;
@@ -35,7 +35,7 @@ export interface MapSceneInput {
   sourceEdgesInteractive?: boolean;
 }
 
-const EMPTY_ROUTES: Map<string, MapRouteEntry> = new Map();
+const EMPTY_ROUTES: Map<string, TrafficRouteEntry> = new Map();
 const EMPTY_COMPARISONS: Map<string, RouteComparisonTrajectory> = new Map();
 const EMPTY_PREVIEWS: MapPreviewLine[] = [];
 
