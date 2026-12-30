@@ -10,6 +10,7 @@ export interface PathInput<T> {
   id: string;
   movement: string;
   color?: string;
+  foreground?: boolean;
   geometry: Parameters<typeof flattenPathCoordinates>[0];
   pick: T;
 }
@@ -57,25 +58,40 @@ export function buildPathPresentation<T extends object>(inputs: PathInput<T>[], 
   }
   const bundle = paths.length > 1;
   const counts = spread && bundle ? segmentCounts(paths) : new Map<string, number>();
+  // Include foreground paths in the counts so other paths retain their original offsets.
+  const center = new Map<string, number>();
   const data: (T & PathStyle)[] = [];
+  const foreground: (T & PathStyle)[][] = [];
   const byId = new Map<string, (T & PathStyle)[]>();
   for (const { input, lines } of paths) {
-    const color = hexToRgba(input.color ?? pathColor(input.movement), bundle ? 130 : 255);
+    const thin = bundle && !input.foreground;
+    const color = hexToRgba(input.color ?? pathColor(input.movement), thin ? 130 : 255);
     const lane = fiberLane(input.id);
     const bucket: (T & PathStyle)[] = [];
     for (const line of lines) {
       const item: T & PathStyle = {
         ...input.pick, matched: true, color, dash: null,
-        path: matchedLine(line, counts, lane, !bundle),
-        haloAlpha: bundle ? 0 : 245, width: bundle ? 1.46 : 3.72, haloWidth: bundle ? 0 : 7.5,
+        path: matchedLine(line, thin ? counts : center, lane, !thin),
+        haloAlpha: thin ? 0 : 245, width: thin ? 1.46 : 3.72, haloWidth: thin ? 0 : 7.5,
       };
-      data.push(item);
+      if (!input.foreground) data.push(item);
       bucket.push(item);
     }
+    if (input.foreground) foreground.push(bucket);
     byId.set(input.id, bucket);
   }
-  return { bundle, data, byId, strokes: bundle ? data : data.flatMap(taperEnds),
-    arrows: bundle ? [] : data.flatMap(directionMarks) };
+  return { ...pathGroup(data, bundle, bundle || !data.length ? [] : [data]), byId,
+    foreground: pathGroup(foreground.flat(), false, foreground) };
+}
+
+function pathGroup<T extends PathStyle>(data: T[], bundle: boolean, marked: T[][]) {
+  return { bundle, data, strokes: bundle ? data : data.flatMap(taperEnds),
+    arrows: bundle ? [] : data.flatMap(directionMarks),
+    starts: marked.map(parts => parts[0]),
+    endpoints: marked.flatMap(parts => {
+      const start = parts[0], end = parts[parts.length - 1];
+      return [{ ...start, position: start.path[0] }, { ...end, position: end.path[end.path.length - 1] }];
+    }) };
 }
 
 // The single shared halo stays continuous under the short tapered strokes.

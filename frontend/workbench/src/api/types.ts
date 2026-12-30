@@ -53,6 +53,7 @@ export type TrafficRouteEntry = MapRouteEntry | {
   color: string;
   visible: boolean;
   owner: string;
+  foreground?: boolean;
 };
 
 export interface RouteComparisonTrajectory {

@@ -154,6 +154,8 @@ function useStemController({ openLayout, revealRoutes }: Options) {
     keys: comparing ? [] : detail === 'routes' ? parent?.routes.map(route => route.route_id) ?? [] : null });
   const routeKeys = detail === 'routes' ? keys : [];
   const routes = useQueries({ queries: routeKeys.map(routeGeometryOptions) });
+  const foreground = visible && detail === 'routes' && projection.visibleEntries.size === 1 &&
+    routes.some(route => route.data?.path.features.length);
   const base = useMemo(() => {
     const result = new Map<string, TrafficRouteEntry>();
     const targets = new Map<string, TrafficRouteEntry>();
@@ -162,7 +164,7 @@ function useStemController({ openLayout, revealRoutes }: Options) {
       const path = buildPathFeatureCollectionFromEdges(item.edges, edgeIndex);
       const stem = { owner: id, movement: item.movement, color: stemColor(slot), visible: true,
         label: `${id} ${item.runway_ref} ${Math.round(item.total_length_m)} m`, geometry: { path } };
-      result.set(id, stem);
+      result.set(id, foreground ? { ...stem, foreground } : stem);
       const features = [...path.features];
       if (links) for (const link of new Set(item.routes.map(route => route.link_id))) {
         if (!link || !data.links[link]) continue;
@@ -174,7 +176,7 @@ function useStemController({ openLayout, revealRoutes }: Options) {
       targets.set(id, { ...stem, geometry: { path: { ...path, features } } });
     }
     return { result, targets };
-  }, [data, projection.visibleEntries, edgeIndex, links]);
+  }, [data, projection.visibleEntries, edgeIndex, links, foreground]);
   const traffic = routes.length ? new Map(base.result) : base.result;
   routes.forEach(({ data }, slot) => {
     if (visible && data) traffic.set(routeKeys[slot], { geometry: data, label: routeKeys[slot], visible: true, slot });

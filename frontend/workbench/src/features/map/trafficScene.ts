@@ -66,42 +66,12 @@ export function buildTrafficScene(
   highlight: ReturnType<typeof buildTrafficHighlightData> = { highlightData: [], highlightArrows: [], highlightPoints: [] },
   trajectories = splitTrajectories(flight.flightTrajData),
 ) {
-  const { data, arrows, bundle } = paths;
   const { flightTrajData, flightDotData, flightOriginData } = flight;
   const { comparisonPaths, comparisonDots, comparisonOrigins } = comparison;
   const { highlightData, highlightPoints, highlightArrows } = highlight;
   const { dashedTraj, solidTraj } = trajectories;
   const result: SceneBatch[] = [];
-  if (data.length > 0) {
-    const dimPaths = bundle && highlightData.length > 0;
-    if (!bundle) {
-      result.push(
-        pathBatch<DeckPathDatum>({
-          id: 'traffic-match-paths-halo',
-          data,
-          getPath: d => d.path,
-          getColor: d => [255, 255, 255, d.haloAlpha],
-          getWidth: d => d.haloWidth,
-          widthMinPixels: 4,
-          widthMaxPixels: 11,
-          pickable: false,
-        }),
-      );
-    }
-    result.push(
-      pathBatch<DeckPathDatum>({
-        id: 'traffic-match-paths',
-        data: paths.strokes,
-        opacity: dimPaths ? 0.28 : 1,
-        getPath: d => d.path,
-        getColor: d => d.color,
-        getWidth: d => d.width,
-        widthMinPixels: bundle ? 1 : 1.5,
-        widthMaxPixels: bundle ? 4 : 8,
-        pickable: true,
-      }),
-    );
-  }
+  appendPaths(result, paths, '', highlightData.length > 0);
 
   if (flightTrajData.length > 0) {
     if (solidTraj.length > 0) {
@@ -159,26 +129,7 @@ export function buildTrafficScene(
     );
   }
 
-  result.push(...buildArrowIconLayers('traffic-match-arrows', arrows, 20));
-
-  if (!bundle && data.length) {
-    const start = data[0];
-    const end = data[data.length - 1];
-    result.push(
-      circleBatch<DeckPathDatum & { position: [number, number] }>({
-        id: 'traffic-match-endpoints',
-        data: [{ ...start, position: start.path[0] }, { ...end, position: end.path[end.path.length - 1] }],
-        getPosition: d => d.position,
-        getFillColor: d => d.color, getRadius: 7,
-        getLineColor: [255, 255, 255, 255], getLineWidth: 2.5, pickable: true,
-      }),
-      circleBatch<DeckPathDatum>({
-        id: 'traffic-match-start', data: [start], getPosition: d => d.path[0],
-        getFillColor: [255, 255, 255, 255], getRadius: 4,
-        getLineColor: start.color, getLineWidth: 1, pickable: false,
-      }),
-    );
-  }
+  appendMarkers(result, paths, '');
 
   if (flightOriginData.length > 0) {
     result.push(
@@ -301,5 +252,65 @@ export function buildTrafficScene(
     );
   }
 
+  appendPaths(result, paths.foreground, '-foreground', false);
+  appendMarkers(result, paths.foreground, '-foreground');
   return result;
+}
+
+type PathGroup = ReturnType<typeof pathPresentation>['foreground'];
+
+function appendPaths(result: SceneBatch[], paths: PathGroup, suffix: string, highlighted: boolean) {
+  const { data, bundle } = paths;
+  if (data.length > 0) {
+    const dimPaths = bundle && highlighted;
+    if (!bundle) {
+      result.push(
+        pathBatch<DeckPathDatum>({
+          id: 'traffic-match-paths-halo' + suffix,
+          data,
+          getPath: d => d.path,
+          getColor: d => [255, 255, 255, d.haloAlpha],
+          getWidth: d => d.haloWidth,
+          widthMinPixels: 4,
+          widthMaxPixels: 11,
+          pickable: false,
+        }),
+      );
+    }
+    result.push(
+      pathBatch<DeckPathDatum>({
+        id: 'traffic-match-paths' + suffix,
+        data: paths.strokes,
+        opacity: dimPaths ? 0.28 : 1,
+        getPath: d => d.path,
+        getColor: d => d.color,
+        getWidth: d => d.width,
+        widthMinPixels: bundle ? 1 : 1.5,
+        widthMaxPixels: bundle ? 4 : 8,
+        pickable: true,
+      }),
+    );
+  }
+}
+
+function appendMarkers(result: SceneBatch[], paths: PathGroup, suffix: string) {
+  const { arrows, starts, endpoints } = paths;
+  result.push(...buildArrowIconLayers('traffic-match-arrows' + suffix, arrows, 20));
+
+  if (starts.length) {
+    result.push(
+      circleBatch<DeckPathDatum & { position: [number, number] }>({
+        id: 'traffic-match-endpoints' + suffix,
+        data: endpoints,
+        getPosition: d => d.position,
+        getFillColor: d => d.color, getRadius: 7,
+        getLineColor: [255, 255, 255, 255], getLineWidth: 2.5, pickable: true,
+      }),
+      circleBatch<DeckPathDatum>({
+        id: 'traffic-match-start' + suffix, data: starts, getPosition: d => d.path[0],
+        getFillColor: [255, 255, 255, 255], getRadius: 4,
+        getLineColor: d => d.color, getLineWidth: 1, pickable: false,
+      }),
+    );
+  }
 }

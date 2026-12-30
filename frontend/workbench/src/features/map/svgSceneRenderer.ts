@@ -25,6 +25,7 @@ function groupId(id: string) {
   if (id.startsWith('traffic-comparison')) return 'comparisons';
   if (id.startsWith('traffic-flight-origin')) return 'flight-origins';
   if (id.startsWith('traffic-flight')) return 'flights';
+  if (id.startsWith('traffic-match') && id.includes('-foreground')) return 'foreground';
   if (id.startsWith('traffic-match-paths')) return 'matched-paths';
   if (id.startsWith('traffic-match')) return 'matched-markers';
   return groupIds[id] ?? id.replace(/^airport-/, '');

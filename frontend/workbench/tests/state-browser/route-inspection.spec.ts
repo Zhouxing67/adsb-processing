@@ -1301,6 +1301,8 @@ test('stem catalogue shares the reference graph, filters, maps and compares with
   await table.getByRole('button', { name: /加入地图 2/ }).click();
   await expect(lines).toHaveText('2');
   await expect(page.getByTestId('category-routes')).toHaveText('s-A,s-B');
+  const layers = page.getByTestId('traffic-layer-order');
+  await expect(layers).not.toContainText('-foreground');
   await rail.getByText('含连接段').click();
   await expect(lines).toHaveText('3');
   await rail.getByRole('button', { name: '下一条', exact: true }).click();
@@ -1312,8 +1314,10 @@ test('stem catalogue shares the reference graph, filters, maps and compares with
   await table.getByTitle('关联完整路径').first().click();
   await expect(table.getByText('r-B', { exact: true })).toBeVisible();
   await expect(page.getByTestId('category-routes')).toHaveText('s-A,link:l-A');
+  await expect(layers).not.toContainText('-foreground');
   await page.keyboard.press('ArrowDown');
   await expect(page.getByTestId('category-routes')).toHaveText('s-A,link:l-A,r-A');
+  await expect(layers).toHaveText(/traffic-match-paths,.*traffic-match-paths-foreground,/);
   await table.getByRole('checkbox', { name: '选择 r-B' }).click();
   await expect(lines).toHaveText('3');
   await table.getByRole('button', { name: '叠加比对', exact: true }).click();
@@ -1330,6 +1334,7 @@ test('stem catalogue shares the reference graph, filters, maps and compares with
   await expect(page.getByTestId('category-routes')).toHaveText('s-B');
   await page.keyboard.press('f');
   await expect(page.getByTestId('category-routes')).toHaveText('s-B,r-C');
+  await expect(layers).toContainText('traffic-match-paths-foreground');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Escape');
   await expect(rows.first()).toBeVisible();
@@ -1345,6 +1350,8 @@ test('stem catalogue shares the reference graph, filters, maps and compares with
   await expect(page.getByTestId('category-comparisons')).toBeEmpty();
   await reference.getByRole('button', { name: '叠加比对' }).click();
   await expect(page.getByTestId('category-comparisons')).toHaveText('F1');
+  await expect(layers).toHaveText(/traffic-match-paths,.*traffic-comparison-trajectories/);
+  await expect(layers).not.toContainText('-foreground');
   await reference.locator('.workbench-bulk-bar').getByRole('button', { name: '加入地图' }).click();
   await expect(page.getByTestId('flight-manual')).toHaveText('F1');
   await reference.getByRole('button', { name: '清除比对（1）' }).click();

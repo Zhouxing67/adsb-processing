@@ -66,6 +66,38 @@ test('read-only stems and links retain their picking keys and colors in the shar
   const paths = batches.find(batch => batch.id === 'traffic-match-paths').render(inspect);
   assert.ok(paths.pickable);
   assert.deepEqual(paths.data.map(row => row.key), [...routes.keys()]);
+  assert.ok(paths.data.every(row => row.width === 1.46 && row.color[3] === 130));
+  assert.ok(!batches.some(batch => batch.id.includes('-foreground')));
   const svg = buildAirportMapSvg(scene).svg.toLowerCase();
   for (const entry of routes.values()) assert.ok(svg.includes(`stroke="${entry.color.toLowerCase()}"`));
+});
+
+test('overlapping routes keep their lanes while stems retain standalone styling above them', () => {
+  const path = { features: [{ geometry }] };
+  const stem = { visible: true, owner: 'S', movement: 'arrival', label: 'S', color: stemColor(0), geometry: { path } };
+  const route = { visible: true, label: 'R', geometry: { path, route: { movement: 'arrival' } } };
+  for (const spreadRoutes of [true, false]) {
+    const scene = entries => normalizeMapSceneInput({ state, flights: new Map(), routes: new Map(entries), spreadRoutes });
+    const alone = scene([['S', stem]]);
+    const mixed = scene([['S', { ...stem, foreground: true }], ['R', route]]);
+    const baseline = scene([['S', route], ['R', route]]);
+    const layers = view => prepareSnapshot(view, headlessStyle).batches.map(batch => batch.render(inspect));
+    const overlay = layers(mixed);
+    const ids = ['paths-halo', 'paths', 'arrows', 'arrows-halo', 'endpoints', 'start'];
+    const single = layers(alone);
+    const background = overlay.findIndex(layer => layer.id === 'traffic-match-paths');
+    assert.ok(background >= 0);
+    assert.deepEqual(overlay[background].data, layers(baseline).find(layer =>
+      layer.id === 'traffic-match-paths').data.filter(row => row.key === 'R'));
+    for (const name of ids) {
+      const id = 'traffic-match-' + name;
+      const topId = name === 'arrows-halo' ? 'traffic-match-arrows-foreground-halo' : id + '-foreground';
+      const index = overlay.findIndex(layer => layer.id === topId);
+      assert.ok(index > background, topId);
+      assert.ok(overlay[index].pickable === single.find(layer => layer.id === id).pickable);
+      assert.deepEqual(overlay[index].data, single.find(layer => layer.id === id).data);
+    }
+    const svg = buildAirportMapSvg(mixed).svg;
+    assert.ok(svg.indexOf('id="layer-foreground"') > svg.indexOf('id="layer-matched-paths"'));
+  }
 });

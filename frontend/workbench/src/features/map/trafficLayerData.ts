@@ -114,6 +114,7 @@ export function pathPresentation(
     if ('owner' in entry) {
       const hoverId = `route:${key}`;
       inputs.push({ id: hoverId, geometry: entry.geometry.path, movement: entry.movement, color: entry.color,
+        foreground: entry.foreground,
         pick: { kind: 'route', key, hoverId, tooltip: escapeHtml(entry.label) } });
       continue;
     }
