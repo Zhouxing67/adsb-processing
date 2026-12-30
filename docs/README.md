@@ -33,6 +33,7 @@
 ## workbench（工作台交互与设计规范）
 
 - [workbench-design-system.md](workbench/workbench-design-system.md)：工作台设计规范
+- [地图绘制系统](workbench/map-rendering.md)：流线与分束算法、交互拾取、共享场景和矢量导出
 - [flight_inspection.md](workbench/flight_inspection.md)：航班与路径表格巡检
 - [flight_field_updates.md](workbench/flight_field_updates.md)：航班字段修改流程
 - [keyboard_shortcuts.md](workbench/keyboard_shortcuts.md)：工作台快捷键
