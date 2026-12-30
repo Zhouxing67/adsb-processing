@@ -5,22 +5,12 @@ from reference_builders import seeded_references
 from sqlalchemy import text
 
 from flight.inference_store import replace_results
-from pek_legacy.inference.comparison import distance, july_fit
+from path_map.inference.distance import distance_prepared, prepare_track
+from pek_legacy.inference.comparison import july_fit
 from pek_legacy.inference.engine import Bank
 from pek_legacy.inference.splice import Route, splice
 from surface_enrichment.inference.batch import build_inferences
 from surface_enrichment.reference.build import build_references
-
-
-def test_distance_limits():
-    a = [[0, 240, 0, 0]]
-    b = [[0, 0, 0, 0], [135, 480, 0, 0]]
-    assert distance(a, b)[0] == pytest.approx((0.008 * 480**2 / 4) ** 0.5)
-    b[1][0] = 136
-    assert distance(a, b)[:2] == [240, 0]
-    assert distance(a, [[0, 600, 0, 0]])[:5] == [320, 0, 0, 0, 360]
-    line = [[i, i * 100, 0, 0] for i in range(5)]
-    assert distance(line[::-1][::4], line)[2:4] == [1, 0.75]
 
 
 def seed(flight_database_factory, monkeypatch, ids, peer=False):
@@ -264,7 +254,7 @@ def test_splice_before_neighbour_and_loop_protection():
     stem = (("0", "1", 0), ("1", "2", 0), ("2", "3", 0), ("3", "4", 0))
     a = Route(k, "main", "ra", "la", stem + (("4", "A", 0),), 4, True)
     b = Route(("进港", "B", "01", "P"), "other", "rb", "lb", stem + (("4", "B", 1),), 4, True)
-    bank = Bank()
+    bank = Bank(prepare=prepare_track, compare=distance_prepared)
     for j in (1, 2):
         bank.add(j, k, "main", "ra", "la", True, window())
     bank.add(3, b.key, "other", "rb", "lb", True, window())
@@ -283,7 +273,7 @@ def test_splice_before_neighbour_and_loop_protection():
 
 def test_frequency_and_risk_order():
     k = ("离港", "A", "18R", "P")
-    bank = Bank()
+    bank = Bank(prepare=prepare_track, compare=distance_prepared)
     none = dict(window(), ps=[], rad=0, d=None, r=None, raw=0, alln=0)
     for j in range(4):
         bank.add(j, k, "main", "ra", None, False, window())

@@ -10,6 +10,7 @@ from typing import Any, cast
 from airport_surface.routing_types import DirectedEdge
 from flight.inference_store import Evidence
 from flight.models import TimedFix
+from path_map.inference.distance import distance_prepared, prepare_track
 from path_map.inference.geometry import XY, Fit, Grade, Method, RouteInferenceResult
 from path_map.quality.kinematic import TimedPoint
 from pek_legacy.inference import rules
@@ -166,7 +167,7 @@ class FlightBank:
         self.anchors = locations(anchors)
         self.aprons = aprons
         self.routes = routes
-        self.bank = Bank()
+        self.bank = Bank(prepare=prepare_track, compare=distance_prepared)
         self.counts: Counter[str] = Counter()
 
     def collect(self, row: Evidence, fixes: list[TimedFix]):

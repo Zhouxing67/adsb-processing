@@ -144,6 +144,8 @@ def replace_results(
         written.extend(execute_batch(session, update, batch).scalars())
     # A repeat run may have lost targets, including all of them. Clear only those
     # old results, leaving untouched reference rows and freshly written rows alone.
+    # Before ANALYZE sees the new results, a correlated anti-join can rescan
+    # every written key per target. Keep the non-null key set hashable.
     session.execute(
         text("""
         UPDATE public.flight_surface_routes q
@@ -156,8 +158,9 @@ def replace_results(
             inference_metrics = '{}'::jsonb,
             is_released_candidate = false,
             inference_computed_at = NULL
-        WHERE graph_id = :g AND NOT EXISTS (
-            SELECT FROM unnest(CAST(:written AS bigint[])) AS w(pk) WHERE w.pk = q.flight_pk
+        WHERE graph_id = :g AND q.flight_pk NOT IN (
+            SELECT w.pk FROM unnest(CAST(:written AS bigint[])) AS w(pk)
+            WHERE w.pk IS NOT NULL
         ) AND (
             inference_computed_at IS NOT NULL OR is_released_candidate
             OR inferred_stem_id IS NOT NULL OR inferred_route_id IS NOT NULL

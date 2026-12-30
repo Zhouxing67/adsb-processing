@@ -9,7 +9,7 @@ from shapely.geometry import LineString
 from sqlalchemy import text
 
 from airport_surface.runway.direction import RunwayAxis
-from flight.inference_store import Target
+from flight.inference_store import Target, replace_results
 from flight.models import TimedFix
 from flight.reference_quality import MatchInput
 from flight.surface_reader import read_surface
@@ -22,6 +22,67 @@ from surface_enrichment.reference.build import build_references
 
 A = Candidate("s1", "r1", "l1", 4, LineString([(0, 0), (1000, 0)]))
 B = Candidate("s2", "r2", None, 1, LineString([(0, 0), (500, 500), (1000, 0)]))
+
+
+def test_replace_results_cleans_only_missing_keys_across_batches(flight_database_factory):
+    db = flight_database_factory([]).postgres
+    with db.session(write=True) as session:
+        session.execute(
+            text("""
+                INSERT INTO surface_builds (graph_id, airport, inference_released)
+                VALUES ('g', 'test', true), ('other', 'test', true)
+            """)
+        )
+        # The two graphs share pk 1002. Only its stale metrics in g should be cleared.
+        session.execute(
+            text("""
+                INSERT INTO flight_surface_routes
+                    (graph_id, movement, flight_id, flight_pk, source_month, stage,
+                     admitted, reject_reasons, inference_metrics)
+                SELECT graph_id, 'arrival', pk::text, pk, '2024-07', 'trajectory',
+                       false, ARRAY['rejected'], jsonb_build_object('old', pk)
+                FROM surface_builds CROSS JOIN generate_series(1, 1002) AS pk
+                WHERE graph_id='g' OR pk=1002
+            """)
+        )
+
+        def row(pk: int):
+            return dict(
+                graph="g",
+                movement="arrival",
+                flight_id=str(pk),
+                reason="abstained",
+                metrics={"version": "v1", "pk": pk},
+            )
+
+        def check_results(kept: range) -> None:
+            rows = session.execute(
+                text("""
+                    SELECT flight_pk, inference_reason, inference_metrics,
+                           inference_computed_at IS NOT NULL
+                    FROM flight_surface_routes WHERE graph_id='g' ORDER BY flight_pk
+                """)
+            ).all()
+            assert len(rows) == 1002
+            for pk, reason, metrics, computed in rows:
+                if pk in kept:
+                    assert (reason, metrics, computed) == ("abstained", row(pk)["metrics"], True)
+                else:
+                    assert (reason, metrics, computed) == (None, {}, False)
+
+        replace_results(session, "g", (row(pk) for pk in range(1, 1002)))
+        check_results(range(1, 1002))
+        replace_results(session, "g", [row(1001)])
+        check_results(range(1001, 1002))
+        replace_results(session, "g", [], algorithm="v2")
+        check_results(range(0))
+        other = text("SELECT inference_metrics FROM flight_surface_routes WHERE graph_id='other'")
+        assert session.scalar(other) == {"old": 1002}
+        builds = text("""
+            SELECT graph_id, inference_algorithm, inference_released FROM surface_builds
+            ORDER BY graph_id
+        """)
+        assert session.execute(builds).all() == [("g", "v2", False), ("other", None, True)]
 
 
 def track(xs, arrival=True):
