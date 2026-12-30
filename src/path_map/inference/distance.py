@@ -1,19 +1,19 @@
 """Bidirectional flight-to-flight distance in projected metres (July route_dist.c:4–40)."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
+from numba.typed import List
 from numpy.typing import NDArray
 
-from ._distance_numba import scan
+from ._distance_numba import scan, scan_many
 
 type TrackPoints = Sequence[Sequence[float]]
 type FloatArray = NDArray[np.float64]
 
 
-@dataclass(frozen=True, slots=True)
-class PreparedTrack:
+class PreparedTrack(NamedTuple):
     """Precomputed planar coordinates and segment geometry for fast distance queries."""
 
     xy: FloatArray
@@ -108,6 +108,37 @@ def directed_prepared(a: PreparedTrack, b: PreparedTrack) -> list[float]:
 def distance_prepared(a: PreparedTrack, b: PreparedTrack) -> list[float]:
     """Return mean capped error, coverage, span, backtracking and peak error, A→B then B→A."""
     return directed_prepared(a, b) + directed_prepared(b, a)
+
+
+class DistanceIndex:
+    """Keep donor arrays in a Numba list once, gathering only ordered indices per query."""
+
+    def __init__(self) -> None:
+        self._positions: dict[int, int] = {}
+        self._tracks = List()
+
+    def add(self, key: int, track: PreparedTrack) -> None:
+        if key in self._positions:
+            self._tracks[self._positions[key]] = track
+            return
+        self._positions[key] = len(self._positions)
+        self._tracks.append(track)
+
+    def __contains__(self, key: int) -> bool:
+        return key in self._positions
+
+    def distances(self, target: PreparedTrack, keys: list[int]) -> FloatArray:
+        if not keys:
+            return np.empty((0, 10), dtype=np.float64)
+        indices = np.asarray([self._positions[k] for k in keys], dtype=np.intp)
+        if target.finite_xy and len(target.xy) <= 128:
+            results, fallback = scan_many(target, self._tracks, indices)
+        else:
+            results = np.empty((len(keys), 10), dtype=np.float64)
+            fallback = range(len(keys))
+        for row in fallback:
+            results[row] = distance_prepared(target, self._tracks[int(indices[row])])
+        return results
 
 
 def directed(a: TrackPoints, b: TrackPoints) -> list[float]:

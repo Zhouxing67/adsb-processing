@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 from typing import Any
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 type Row = dict[str, Any]
 type Track = list[list[float]]
@@ -20,8 +21,8 @@ def slim(ps):
     return t
 
 
-def july_fit(ref: Any, joins: list[int], dists: list[list[float]]) -> Row:
-    mat: Any = np.array(dists)
+def july_fit(ref: Any, joins: list[int], dists: ArrayLike) -> Row:
+    mat: Any = np.asarray(dists)
     q = mat.T
     s1 = (
         q[0] * 0.82
@@ -92,8 +93,8 @@ def july_fit(ref: Any, joins: list[int], dists: list[list[float]]) -> Row:
     )
 
 
-def pooled(ref: Any, js: list[int], distances: list[list[float]]) -> Row:
-    t: Any = np.array(distances)
+def pooled(ref: Any, js: list[int], distances: ArrayLike) -> Row:
+    t: Any = np.asarray(distances)
     d = t.T
     jj = np.array(js)
     ss = (

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from numba import njit
 
 from ..anchors import IndexedAnchors
 from .review import ALLOWED, review
@@ -29,14 +30,22 @@ L = np.linalg.norm(v, axis=1)
 v /= L[:, None]
 
 
-def rwydist(x: float, y: float) -> list[float]:
+@njit(cache=True, fastmath=False, boundscheck=True)
+def _runway_offsets(x: float, y: float):
     x = (x - 116.6) * E
     y = (y - 40.08) * N
-    return [
-        math.hypot(max(0, -u, u - le), q)
-        for (xx, yy), (vx, vy), le in zip(base, v, L)
-        for u, q in [((x - xx) * vx + (y - yy) * vy, (y - yy) * vx - (x - xx) * vy)]
-    ]
+    offsets = []
+    for i in range(len(L)):
+        dx, dy = x - base[i, 0], y - base[i, 1]
+        vx, vy = v[i, 0], v[i, 1]
+        u = dx * vx + dy * vy
+        offsets.append((max(0.0, -u, u - L[i]), dy * vx - dx * vy))
+    return offsets
+
+
+def rwydist(x: float, y: float) -> list[float]:
+    # CPython's hypot can round differently from the platform libm used by Numba.
+    return [math.hypot(a, b) for a, b in _runway_offsets(x, y)]
 
 
 def run_dist(p: Point, rw: str) -> float:

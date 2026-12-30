@@ -3,9 +3,10 @@
 import math
 from collections import ChainMap, defaultdict
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
+from numpy.typing import NDArray
 
 from .comparison import Row, Track, july_fit, pooled, slim
 from .decisions import july
@@ -21,10 +22,10 @@ def cut(g: Track, stand: Any) -> Track:
     return []
 
 
-def nearby(js: list[int], distances: list[list[float]]):
+def nearby(js: list[int], distances: NDArray[np.float64]):
     if not js:
         return []
-    d = np.array(distances).T
+    d = distances.T
     score = (
         0.6 * d[0]
         + 0.4 * d[5]
@@ -43,18 +44,23 @@ def nearby(js: list[int], distances: list[list[float]]):
     return rr[:50]
 
 
+class TrackIndex[T](Protocol):
+    def add(self, key: int, track: T) -> None: ...
+    def __contains__(self, key: int) -> bool: ...
+    def distances(self, target: T, keys: list[int]) -> NDArray[np.float64]: ...
+
+
 class Bank[T]:
     def __init__(
-        self, *, prepare: Callable[[Track], T], compare: Callable[[T, T], list[float]]
+        self, *, prepare: Callable[[Track], T], index: Callable[[], TrackIndex[T]]
     ) -> None:
         self._prepare = prepare
-        self._compare = compare
         self.ref: dict[int, Any] = {}
         self.od: dict[tuple, list[int]] = defaultdict(list)
         self.near: dict[tuple, list[int]] = defaultdict(list)
         self.main: dict[str, list[int]] = defaultdict(list)
-        self._ref_prep: dict[int, T] = {}
-        self._cut_prep: dict[int, T] = {}
+        self._ref_prep = index()
+        self._cut_prep = index()
         self.exact: dict[str, Any] = {}
         self.splices: dict[tuple, list[Row]] = {}
         self.rows: dict[int, Any] = {}
@@ -74,14 +80,14 @@ class Bank[T]:
             raise ValueError(f"Empty PEK donor flight_pk={pk}")
         # Only the neighbour gate needs coordinates after both tracks are prepared.
         self.ref[pk] = [pk, *key, stem, route, (ps[-1][1], ps[-1][2])]
-        self._ref_prep[pk] = self._prepare(ps)
+        self._ref_prep.add(pk, self._prepare(ps))
         self.rows[pk] = {0: pk, 5: stem, 6: route}
         self.exact[route] = (route, stem, link)
         self.od[key[:3]].append(pk)
         self.main[stem].append(pk)
         clipped = cut(ps, window["s"])
         if len(clipped) >= 4:
-            self._cut_prep[pk] = self._prepare(clipped)
+            self._cut_prep.add(pk, self._prepare(clipped))
         if shared and len(ps) >= 5:
             self.near[key[0], key[2], key[3]].append(pk)
 
@@ -95,7 +101,7 @@ class Bank[T]:
         choices = self.splices.get(key, []) if not js else []
         joins = js or list(set(j for c in choices for j in self.main[c["main"]]))
         if g_prep is not None and joins:
-            z = july_fit(ref, joins, [self._compare(g_prep, self._ref_prep[j]) for j in joins])
+            z = july_fit(ref, joins, self._ref_prep.distances(g_prep, joins))
         candidates = []
         if (
             not js
@@ -108,10 +114,7 @@ class Bank[T]:
             neighbours = [
                 j for j in near if ref[j][2] != key[1] and math.dist(g[-1][1:3], ref[j][7]) <= 360
             ]
-            candidates = nearby(
-                neighbours,
-                [self._compare(g_prep, self._ref_prep[j]) for j in neighbours],
-            )
+            candidates = nearby(neighbours, self._ref_prep.distances(g_prep, neighbours))
         clip = cut(g, q["s"])
         if js and len(clip) >= 4 and q["rad"] >= 550:
             pool = [
@@ -122,7 +125,7 @@ class Bank[T]:
             ]
             if pool:
                 clip_prep = self._prepare(clip)
-                p2 = pooled(ref, pool, [self._compare(clip_prep, self._cut_prep[j]) for j in pool])
+                p2 = pooled(ref, pool, self._cut_prep.distances(clip_prep, pool))
         # finish.assign:130–147, towrun:88–92, flight15:86–102.
         previous = context["previous"]
         if "路径端点待核" in q["tags"]:

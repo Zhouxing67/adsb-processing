@@ -1,9 +1,12 @@
 """Fixed PEK July cases. No dependency on historical files."""
 
+import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
+from pek_legacy.reference import admission
 from pek_legacy.reference.admission import Sample, assess, ground
 from pek_legacy.reference.branch import Exact, group
 from pek_legacy.reference.review import ALLOWED, review
@@ -12,6 +15,26 @@ X, Y = 116.617599, 40.058914
 TRACK = [(100 + i * 20, X - i * 0.002, Y, 18.0) for i in range(6)]
 ANCHORS = {"501": TRACK[-1]}
 SAMPLE = Sample(True, "501", "01", 100, 200, 200, 100, 0.8, 500, 900, (), True)
+
+
+def test_runway_distances_match_original_projection_and_hypot():
+    points = (
+        np.random.default_rng(13).uniform([116.55, 40.033], [116.65, 40.128], (500, 2)).tolist()
+    )
+    for (_, _, lat, lon, end_lat, end_lon), (vx, vy) in zip(admission.axis, admission.v):
+        points.extend([(lon, lat), (end_lon, end_lat)])
+        for offset in (179.999, 180, 180.001):
+            points.append((lon - offset * vy / admission.E, lat + offset * vx / admission.N))
+    for lon, lat in points:
+        x = (lon - 116.6) * admission.E
+        y = (lat - 40.08) * admission.N
+        expected = []
+        for (xx, yy), (vx, vy), length in zip(admission.base, admission.v, admission.L):
+            u = (x - xx) * vx + (y - yy) * vy
+            q = (y - yy) * vx - (x - xx) * vy
+            expected.append(math.hypot(max(0, -u, u - length), q))
+        actual = np.asarray(admission.rwydist(lon, lat))
+        np.testing.assert_array_equal(actual.view("u8"), np.asarray(expected).view("u8"))
 
 
 @pytest.mark.parametrize(

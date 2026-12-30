@@ -62,3 +62,46 @@ def scan(
 
     span = last - first if hits >= 2 else 0.0
     return errors, hits, span, back[: max(0, hits - 1)], peak
+
+
+@njit(cache=True, fastmath=False, boundscheck=True)
+def _sum_short(values: FloatArray) -> float:
+    """Match NumPy's contiguous float64 pairwise leaf for at most 128 terms."""
+    n = len(values)
+    total = 0.0
+    i = 0
+    if n >= 8:
+        lanes = values[:8].copy()
+        i = 8
+        while i + 8 <= n:
+            for k in range(8):
+                lanes[k] += values[i + k]
+            i += 8
+        left = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3])
+        right = (lanes[4] + lanes[5]) + (lanes[6] + lanes[7])
+        total = left + right
+    for j in range(i, n):
+        total += values[j]
+    return total
+
+
+@njit(cache=True, fastmath=False, boundscheck=True)
+def _metrics(a, b):
+    errors, hits, span, back, peak = scan(a.xy, b.xy, b.vx, b.vy, b.dd, b.inv_dd, b.seg_ok)
+    n = len(a.xy)
+    denom = max(1, len(b.xy) - 1)
+    return _sum_short(errors) / n, hits / n, span / denom, _sum_short(back) / denom, peak
+
+
+@njit(cache=True, fastmath=False, boundscheck=True)
+def scan_many(target, tracks, indices):
+    results = np.empty((len(indices), 10), dtype=np.float64)
+    fallback = []
+    for row, index in enumerate(indices):
+        donor = tracks[index]
+        if not donor.finite_xy or len(donor.xy) > 128:
+            fallback.append(row)
+            continue
+        results[row, :5] = _metrics(target, donor)
+        results[row, 5:] = _metrics(donor, target)
+    return results, fallback

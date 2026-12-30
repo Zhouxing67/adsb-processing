@@ -6,7 +6,7 @@ from sqlalchemy import text
 
 from airport_surface import graph_id
 from flight.inference_store import evidence, replace_results
-from path_map.inference.distance import distance_prepared, prepare_track
+from path_map.inference.distance import DistanceIndex, prepare_track
 from pek_legacy.inference.comparison import july_fit
 from pek_legacy.inference.engine import Bank
 from pek_legacy.inference.splice import Route, splice
@@ -279,11 +279,12 @@ def context():
 def test_neighbour_gate_uses_slim_endpoint(offset, eligible):
     compared = []
 
-    def compare(a, b):
-        compared.append(True)
-        return distance_prepared(a, b)
+    class RecordingIndex(DistanceIndex):
+        def distances(self, target, keys):
+            compared.extend(keys)
+            return super().distances(target, keys)
 
-    bank = Bank(prepare=prepare_track, compare=compare)
+    bank = Bank(prepare=prepare_track, index=RecordingIndex)
     donor = window()
     donor["ps"][-1][1] += offset
     # The last raw point is exactly 5 m away, so slim keeps the preceding point.
@@ -299,7 +300,7 @@ def test_splice_before_neighbour_and_loop_protection():
     stem = (("0", "1", 0), ("1", "2", 0), ("2", "3", 0), ("3", "4", 0))
     a = Route(k, "main", "ra", "la", stem + (("4", "A", 0),), 4, True)
     b = Route(("进港", "B", "01", "P"), "other", "rb", "lb", stem + (("4", "B", 1),), 4, True)
-    bank = Bank(prepare=prepare_track, compare=distance_prepared)
+    bank = Bank(prepare=prepare_track, index=DistanceIndex)
     for j in (1, 2):
         bank.add(j, k, "main", "ra", "la", True, window())
     bank.add(3, b.key, "other", "rb", "lb", True, window())
@@ -318,7 +319,7 @@ def test_splice_before_neighbour_and_loop_protection():
 
 def test_frequency_and_risk_order():
     k = ("离港", "A", "18R", "P")
-    bank = Bank(prepare=prepare_track, compare=distance_prepared)
+    bank = Bank(prepare=prepare_track, index=DistanceIndex)
     none = dict(window(), ps=[], rad=0, d=None, r=None, raw=0, alln=0)
     for j in range(4):
         bank.add(j, k, "main", "ra", None, False, window())

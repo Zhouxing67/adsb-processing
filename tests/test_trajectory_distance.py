@@ -5,6 +5,7 @@ import pytest
 
 from path_map.inference._distance_numba import scan
 from path_map.inference.distance import (
+    DistanceIndex,
     directed,
     directed_numpy,
     distance,
@@ -111,3 +112,39 @@ def test_long_tracks_preserve_error_and_backtrack_summation(size):
 
 def test_nonfinite_coordinates_preserve_numpy_argmin():
     assert_same_bits([[0, 0, 0], [1, 50, 0]], [[0, np.nan, 0], [1, 50, 0]])
+
+
+def test_batch_preserves_order_duplicates_replacements_and_fallbacks():
+    index = DistanceIndex()
+    line = prepare_track([[0, 0, 0], [135, 480, 0], [136, 480, 0]])
+    assert index.distances(line, []).shape == (0, 10)
+    index.add(7, line)
+    donors = {
+        7: prepare_track([[0, 240, 0]]),
+        9: prepare_track([[0, np.nan, 0], [1, 50, 0]]),
+        11: prepare_track([[i, i * 8, 0] for i in range(129)]),
+        13: line,
+    }
+    for key, donor in donors.items():
+        index.add(key, donor)
+    keys = [13, 9, 7, 11, 7]
+    for target in donors.values():
+        expected = np.array([distance_prepared(target, donors[k]) for k in keys])
+        actual = index.distances(target, keys)
+        np.testing.assert_array_equal(actual.view("u8"), expected.view("u8"))
+
+
+def test_batch_matches_numpy_reductions_for_every_short_length():
+    rng = np.random.default_rng(82)
+    index = DistanceIndex()
+    donors = {}
+    for n in range(1, 129):
+        # Frequent reversals, including non-integral projections and missed points.
+        points = rng.uniform([0, 0, -110], [136, 250, 110], (n, 3))
+        donors[n] = prepare_track(points.tolist())
+        index.add(n, donors[n])
+    target = prepare_track([[i, i * 50, 0] for i in range(6)])
+    for source in (target, donors[128]):
+        expected = np.array([distance_prepared(source, d) for d in donors.values()])
+        actual = index.distances(source, list(donors))
+        np.testing.assert_array_equal(actual.view("u8"), expected.view("u8"))
