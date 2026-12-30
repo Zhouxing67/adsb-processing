@@ -11,6 +11,7 @@
 ## guides（快速上手与运维）
 
 - [quickstart.md](guides/quickstart.md)：快速上手总览
+- [full_pipeline.md](guides/full_pipeline.md)：全流程运行指南（匹配 → 六时刻 → 参考库 → 推断 → 备份）
 - [quickstart_airport_surface.md](guides/quickstart_airport_surface.md)：机场图构建与人工修订
 - [quickstart_data_source.md](guides/quickstart_data_source.md)：数据源搭建与航班导入
 - [quickstart_matching.md](guides/quickstart_matching.md)：路径匹配、人工审校与科研导出

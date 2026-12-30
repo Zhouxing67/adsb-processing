@@ -17,6 +17,7 @@ flowchart LR
 | 1. AirportSurface 机场图 | [机场图构建与人工修订](quickstart_airport_surface.md) | 从 OSM 自动建图或在浏览器人工修订拓扑与属性，产出 `_final.json`（不依赖 PostgreSQL），按需导出机场 OD 字典。 |
 | 2. 数据源管理 | [数据源搭建与航班导入](quickstart_data_source.md) | 初始化 PostgreSQL 核心表 DDL，通过独立单文件 DuckDB `spatial` 脚本导入原始按月 CSV，理解重复与增量导入语义。 |
 | 3. 路径匹配与科研导出 | [路径匹配、审校与科研导出指南](quickstart_matching.md) | 运行 Batch 离线批处理、路径库入库、Workbench 人工审校与轨迹比对，以及 SVG/PNG/OD 科研成果导出。 |
+| 4. 地面增强与端到端运行 | [全流程运行指南](full_pipeline.md) · [地面业务命令](quickstart_surface.md) | 按标准顺序串联路径匹配、过站预筛与六时刻、参考库分解、离线推断与快照备份。 |
 
 ## 环境部署、备份与故障排查
 
