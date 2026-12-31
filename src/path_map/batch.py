@@ -24,7 +24,6 @@ from flight import MatchInput, MatchPoint, MatchTrack
 from .matcher import Matcher
 from .models import MapMatchingError, MatchConfig, MatchDiagnostics
 from .path import EdgeId, Path
-from .quality import evaluate_path_coverage
 
 DEFAULT_MAX_WORKERS = 12
 DEFAULT_CHUNK_SIZE = 32
@@ -213,22 +212,13 @@ def _match_one(
     runway_ref = flight.runway_ref
     started = perf_counter()
     try:
-        path, diagnostics = matcher.match_with_diagnostics(flight)
+        result = matcher.evaluate(flight)
+        path = result.path
         if (od := path.od) is not None:
             if not stand_ref:
                 stand_ref = od.stand_ref
             if not runway_ref:
                 runway_ref = od.runway_ref
-        coverage_ratio: float | None = None
-        max_gap_m: float | None = None
-        try:
-            coverage = evaluate_path_coverage(
-                path, flight, edge_xy_lookup=matcher.index.projected_edge_xy
-            )
-            coverage_ratio = coverage.coverage_ratio
-            max_gap_m = coverage.max_gap_m
-        except (AttributeError, KeyError, ValueError):
-            pass
     except MapMatchingError as error:
         return MatchOutcome.from_matching_error(
             key,
@@ -256,9 +246,9 @@ def _match_one(
         elapsed_seconds=perf_counter() - started,
         stand_ref=stand_ref,
         runway_ref=runway_ref,
-        coverage_ratio=coverage_ratio,
-        max_gap_m=max_gap_m,
-        diagnostics=diagnostics,
+        coverage_ratio=result.coverage.coverage_ratio if result.coverage else None,
+        max_gap_m=result.coverage.max_gap_m if result.coverage else None,
+        diagnostics=result.diagnostics,
     )
 
 

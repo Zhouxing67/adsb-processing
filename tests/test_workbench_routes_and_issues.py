@@ -18,7 +18,7 @@ from flight import Flight
 from flight.catalogue import FlightMatchStatusFilter, FlightQuery, FlightRouteLibraryFilter
 from flight.match_issues import MatchIssueRepository
 from flight.match_results import FlightMatchResultRecord, upsert_match_records_in_session
-from path_map import MatchDiagnostics, Matcher, Path
+from path_map import MatchDiagnostics, Matcher, MatchEvaluation, Path
 from route_library import RouteEntry, RouteLibraryRepository, RouteStatus
 from route_library.tables import RouteLibraryRow
 from tests.flight_database_fixture import create_flight_database
@@ -604,7 +604,6 @@ def test_route_and_flight_sorting_and_catalogue_traceability():
         [f_early_dense, f_late_sparse, f_mid],
         movement_types=["departure", "departure", "departure"],
     )
-    routes = RouteLibraryRepository(store.postgres)
     short_route = RouteEntry.from_path(
         airport_graph,
         Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
@@ -937,7 +936,7 @@ def test_rejected_route_filter_and_manual_issue_independence():
     with TestClient(app) as client:
         assert_filtered(client, [])
 
-        # Re-matching F1 moves the current graph binding, deletes 0-support route_a, and preserves old graph.
+        # Re-matching F1 deletes unsupported route_a only from the current graph.
         store.match_results.upsert_many(
             [
                 FlightMatchResultRecord(
@@ -1075,7 +1074,6 @@ def test_route_library_status_filter_matrix_and_combinations():
         _flight("F_REJECTED", stand=None, runway="01"),
     ]
     store = create_flight_database(flights, movement_types=["departure"] * len(flights))
-    routes = RouteLibraryRepository(store.postgres)
 
     route_candidate = RouteEntry.from_path(
         airport_graph,
@@ -1134,7 +1132,8 @@ def test_route_library_status_filter_matrix_and_combinations():
         )
         session.execute(
             text(
-                "INSERT INTO public.flight_match_results (graph_id, movement, flight_id, status, route_id) "
+                "INSERT INTO public.flight_match_results "
+                "(graph_id, movement, flight_id, status, route_id) "
                 "VALUES (:graph_id, 'departure', 'F_NULL_ROUTE', 'success', NULL), "
                 "(:graph_id, 'departure', 'F_MISSING_ROUTE', 'success', 'ghost-route-id')"
             ),
@@ -1396,7 +1395,6 @@ def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
 
     airport_graph = _mini_graph()
     store = _single_flight_db()
-    routes = RouteLibraryRepository(store.postgres)
     route = RouteEntry.from_path(
         airport_graph,
         Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
@@ -1410,11 +1408,11 @@ def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
     release = threading.Event()
 
     class BlockingMatcher(Matcher):
-        def match_with_diagnostics(self, flight):
+        def evaluate(self, flight):
             started.set()
             release.wait(timeout=5)
             path = Path(self.airport_graph, [("1", "2", 0), ("2", "3", 0)])
-            return path, MatchDiagnostics("accepted")
+            return MatchEvaluation(path, MatchDiagnostics("accepted"), None)
 
     monkeypatch.setattr("match_pipeline.runner.Matcher", BlockingMatcher)
 

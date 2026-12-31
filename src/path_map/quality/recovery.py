@@ -13,10 +13,11 @@ from typing import Literal
 
 from flight import Flight
 from path_map.batch import MatchOutcome
+from path_map.engine.recovery import observation_xy
 from path_map.path import PathOD
 
-from .coverage import DEFAULT_COVERAGE_BUFFER_M, PathCoverage, evaluate_path_coverage
-from .kinematic import KinematicConfig, KinematicSummary, summarize_flight_motion
+from .coverage import DEFAULT_COVERAGE_BUFFER_M, PathCoverage, evaluate_projected_coverage
+from .kinematic import KinematicConfig, KinematicSummary, summarize_projected_motion
 
 type DirectionStatus = Literal["aligned", "axis_only", "conflict", "unknown"]
 type MovementLiteral = Literal["arrival", "departure"]
@@ -223,10 +224,11 @@ def assess_recovery(
         )
 
     kinematic_config = KinematicConfig(speed_limit_mps=config.speed_limit_mps)
-    motion = summarize_flight_motion(path.airport_graph, chronological_flight, kinematic_config)
-    coverage = evaluate_path_coverage(
+    xy = observation_xy(path.airport_graph.metric, chronological_flight)
+    motion = summarize_projected_motion(chronological_flight, xy, kinematic_config)
+    coverage = evaluate_projected_coverage(
         path,
-        chronological_flight,
+        xy,
         buffer_m=config.coverage_buffer_m,
     )
 

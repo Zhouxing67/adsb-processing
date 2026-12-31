@@ -14,6 +14,12 @@ TOML settings, and report files.
 `MatchConfig(routing_mode="legacy")` for explicit baseline runs. Dual mode
 never retries failed flights on the legacy network.
 
+For one flight, `matcher.evaluate(flight)` returns a `MatchEvaluation` with the
+path, diagnostics and optional coverage. Coverage uses the full input track,
+including observations skipped during decoding. Use `match_with_diagnostics()`
+or `map_flight()` to skip coverage. Batch callers use `evaluate()` and retain
+only the coverage ratio and maximum gap in `MatchOutcome`.
+
 `match_batch()` (single-process streaming) and `ParallelBatchMatcher` (multiprocess worker pool with bounded in-flight chunks)
 are the shared matching interfaces used by the batch runner and the flight
 workbench. Both yield one `MatchOutcome` at a time so callers can write reports

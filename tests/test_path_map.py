@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from unittest.mock import Mock
 
 import networkx as nx
 import pytest
@@ -726,7 +727,7 @@ def test_phase1_runway_only_evidence_survives_missing_stand_failure():
     assert outcome.diagnostics.decoded_od.runways == ("01", "19")
 
 
-def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stand():
+def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stand(monkeypatch):
     airport_graph, to_wgs84 = straight_od_graph()
     graph = airport_graph.graph
     x, y = 450_000.0, 4_428_000.0
@@ -752,7 +753,12 @@ def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stan
     matcher = Matcher(airport_graph, MatchConfig(candidate_radius=2.0))
 
     # Label is trusted: Phase 1 (stand "010") is rejected and Phase 2 enforces stand "009".
-    path, diagnostics = matcher.match_with_diagnostics(flight)
+    project = Mock(wraps=airport_graph.metric.project_point_arrays)
+    monkeypatch.setattr(airport_graph.metric, "project_point_arrays", project)
+    result = matcher.evaluate(flight)
+    project.assert_called_once()
+    assert result.coverage is not None and result.coverage.total_points == 2
+    path, diagnostics = result.path, result.diagnostics
     assert diagnostics.stage == "od_bounded"
     assert diagnostics.conflicts == ("stand",)
     assert diagnostics.decoded_od.stand == "010"

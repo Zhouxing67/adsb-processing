@@ -26,7 +26,14 @@ from airport_workbench.graph.editor import EditorSession
 from flight import Flight
 from flight.database import database_flight_key
 from flight.match_results import FlightMatchResultRecord
-from path_map import MapMatchingError, MapMatchingFailure, MatchDiagnostics, Matcher, Path
+from path_map import (
+    MapMatchingError,
+    MapMatchingFailure,
+    MatchDiagnostics,
+    Matcher,
+    MatchEvaluation,
+    Path,
+)
 
 
 class SmallGraph(AirportGraph):
@@ -322,10 +329,12 @@ def test_batch_submission_is_not_limited_by_map_capacity_and_conflicts_are_expli
 
 def test_partial_match_failure_keeps_other_success(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeMatcher(Matcher):
-        def match_with_diagnostics(self, item: Flight) -> tuple[Path, MatchDiagnostics]:
+        def evaluate(self, item: Flight) -> MatchEvaluation:
             if item.flight_id == "bad":
                 raise MapMatchingError(MapMatchingFailure.NO_CANDIDATES, "no candidate")
-            return Path(self.airport_graph, [("1", "2", 0)]), MatchDiagnostics("no_path")
+            return MatchEvaluation(
+                Path(self.airport_graph, [("1", "2", 0)]), MatchDiagnostics("no_path"), None
+            )
 
     monkeypatch.setattr("match_pipeline.runner.Matcher", FakeMatcher)
     workbench = FlightWorkbench(
@@ -449,9 +458,11 @@ def test_real_path_and_nan_fields_serialize_through_all_endpoints(monkeypatch) -
     matched = Event()
 
     class FakeMatcher(Matcher):
-        def match_with_diagnostics(self, _flight):
+        def evaluate(self, _flight):
             matched.set()
-            return Path(self.airport_graph, [("1", "2", 0)]), MatchDiagnostics("no_path")
+            return MatchEvaluation(
+                Path(self.airport_graph, [("1", "2", 0)]), MatchDiagnostics("no_path"), None
+            )
 
     monkeypatch.setattr("match_pipeline.runner.Matcher", FakeMatcher)
     app = create_flight_app(airport_graph, flight_database=store)
@@ -990,8 +1001,10 @@ def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_w
 
     graph = SmallGraph()
     monkeypatch.setattr(
-        Matcher, "match_with_diagnostics",
-        lambda _self, _flight: (Path(graph, [("1", "2", 0)]), None),
+        Matcher, "evaluate",
+        lambda _self, _flight: MatchEvaluation(
+            Path(graph, [("1", "2", 0)]), MatchDiagnostics("accepted"), None
+        ),
     )
     workbench = FlightWorkbench(
         graph, [flight("persist", stand="009", runway="01")], match_workers=1
@@ -1072,9 +1085,9 @@ def test_close_cancels_remaining_inputs_and_drains_completed_writes(monkeypatch,
         calls.append(item.flight_id)
         entered.set()
         assert release.wait(5)
-        return Path(graph, [("1", "2", 0)]), None
+        return MatchEvaluation(Path(graph, [("1", "2", 0)]), MatchDiagnostics("accepted"), None)
 
-    monkeypatch.setattr(Matcher, "match_with_diagnostics", match)
+    monkeypatch.setattr(Matcher, "evaluate", match)
     workbench = FlightWorkbench(
         graph,
         [flight("a", stand="009", runway="01"), flight("b", stand="009", runway="01")],
@@ -1134,7 +1147,9 @@ def test_batch_loading_is_read_only_and_load_failure_settles_task(monkeypatch):
 
     monkeypatch.setattr(tasks, "load_flights_batch", load)
     monkeypatch.setattr(
-        Matcher, "match_with_diagnostics", lambda _self, _flight: (Path(graph, []), None),
+        Matcher,
+        "evaluate",
+        lambda _self, _flight: MatchEvaluation(Path(graph, []), MatchDiagnostics("no_path"), None),
     )
     try:
         tasks.submit([key])

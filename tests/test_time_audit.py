@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock, Mock
 
 import networkx as nx
 import pytest
@@ -15,6 +16,7 @@ from flight.timing.runway import EventEstimate
 from flight.turnaround import Event
 from flight.turnaround.stops import StopPoint
 from surface_enrichment.shared.geometry import runway_time_point
+from surface_enrichment.timing import audit
 from surface_enrichment.timing.audit import (
     HeightBaseline,
     audit_times,
@@ -184,3 +186,37 @@ def test_pair_order_gates_both_triples(flight_database_factory, monkeypatch, inv
     assert result["population"]["six_events"] == int(not inverted)
     for movement in ("arrival", "departure"):
         assert result[movement]["ordered_triple"] == int(not inverted)
+
+
+def test_audit_projects_once_before_active_runway_and_replay_selection(monkeypatch):
+    graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
+    axis = RunwayAxis("18", "36", (450000, 4428000), (0, 3000))
+    fixes = [
+        TimedFix(START + timedelta(seconds=i), 116 + i / 1000, 40, speed, 0, deleted)
+        for i, (speed, deleted) in enumerate(
+            [(0, True), (None, True), (30, False), (30.1, False), (2, True)]
+        )
+    ]
+    coords = graph.metric.project_points(fixes)
+    project = Mock(wraps=graph.metric.project_points)
+    monkeypatch.setattr(graph.metric, "project_points", project)
+    monkeypatch.setattr(audit, "build_runway_axes", lambda g: {"18": axis})
+    monkeypatch.setattr(audit, "time_flights", lambda *args: {2: DEP})
+    monkeypatch.setattr(audit, "shared_tracks", lambda *args: [])
+    monkeypatch.setattr(
+        audit, "time_tracks", lambda *a, **kw: [] if "min_speed_kt" in kw else [(2, fixes)]
+    )
+    block = Mock(wraps=block_event)
+    runway = Mock(wraps=runway_time_point)
+    monkeypatch.setattr(audit, "block_event", block)
+    monkeypatch.setattr(audit, "runway_time_point", runway)
+    audit_times(MagicMock(), graph, "test", half_widths={"18": 30})
+    project.assert_called_once_with(fixes)
+    assert [c.args[1:] for c in runway.call_args_list] == list(zip(fixes, coords, strict=True))
+    active, replay = (c.args[1] for c in block.call_args_list)
+
+    def expected(indices):
+        return [StopPoint(fixes[i].timestamp, *coords[i], fixes[i].speed_kt) for i in indices]
+
+    assert active == expected([2, 3])
+    assert replay == expected([0, 1, 2, 4])

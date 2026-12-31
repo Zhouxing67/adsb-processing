@@ -149,8 +149,8 @@ def audit_times(
             axis = axes.get(f.runway or "") if not f.runway_conflict else None
             active = []
             track = []
-            for raw in fixes:
-                xy = graph.metric.project(raw.longitude, raw.latitude)
+            coords = graph.metric.project_points(fixes)
+            for raw, xy in zip(fixes, coords, strict=True):
                 if not raw.deleted:
                     active.append(StopPoint(raw.timestamp, *xy, raw.speed_kt))
                 if axis:
@@ -164,12 +164,8 @@ def audit_times(
                     p.deleted and p.speed_kt is not None and p.speed_kt <= 2 for p in fixes
                 ):
                     replay = [
-                        StopPoint(
-                            p.timestamp,
-                            *graph.metric.project(p.longitude, p.latitude),
-                            p.speed_kt,
-                        )
-                        for p in fixes
+                        StopPoint(p.timestamp, *xy, p.speed_kt)
+                        for p, xy in zip(fixes, coords, strict=True)
                         if p.speed_kt is None or p.speed_kt <= 30
                     ]
                     if block_event(f, replay, anchors).time:

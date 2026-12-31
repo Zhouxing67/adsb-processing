@@ -10,6 +10,7 @@ import numpy as np
 from flight import MatchInput
 from path_map.engine.recovery import observation_xy
 from path_map.path import EdgeId, Path
+from utils.projection import XYArrays
 
 type EdgeXYLookup = Callable[[EdgeId], tuple[np.ndarray, np.ndarray] | None]
 
@@ -80,7 +81,25 @@ def evaluate_path_coverage(
     if buffer_m <= 0:
         raise ValueError("buffer_m must be positive")
 
-    obs_x, obs_y = observation_xy(path.airport_graph.metric, flight)
+    return evaluate_projected_coverage(
+        path,
+        observation_xy(path.airport_graph.metric, flight),
+        buffer_m=buffer_m,
+        edge_xy_lookup=edge_xy_lookup,
+    )
+
+
+def evaluate_projected_coverage(
+    path: Path,
+    xy: XYArrays,
+    *,
+    buffer_m: float = DEFAULT_COVERAGE_BUFFER_M,
+    edge_xy_lookup: EdgeXYLookup | None = None,
+) -> PathCoverage:
+    """Use the full observation sequence in the same metric plane as the path."""
+    if buffer_m <= 0:
+        raise ValueError("buffer_m must be positive")
+    obs_x, obs_y = xy
     total_points = int(obs_x.size)
     if not path.edges:
         return PathCoverage(

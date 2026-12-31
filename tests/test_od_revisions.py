@@ -23,7 +23,7 @@ from flight.database import database_flight_key
 from flight.match_results import FlightMatchResultRepository
 from flight.od_backfill import ODBackfill
 from match_pipeline import MatchResultWriter
-from path_map import Path
+from path_map import MatchDiagnostics, MatchEvaluation, Path
 
 
 def _graph() -> AirportGraph:
@@ -825,8 +825,12 @@ def test_manual_same_value_confirm_and_clear_resolve_db_conflicts_and_survive_re
         # Real matching pipeline re-match preserves od_review
         monkeypatch.setattr(
             Matcher,
-            "match_with_diagnostics",
-            lambda _self, _flight: (Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]), None),
+            "evaluate",
+            lambda _self, _flight: MatchEvaluation(
+                Path(airport_graph, [("1", "2", 0), ("2", "3", 0)]),
+                MatchDiagnostics("accepted"),
+                None,
+            ),
         )
         wb.submit([k_confirm], force=True)
         wb.match_tasks.executor.submit(lambda: None).result(timeout=5)

@@ -7,7 +7,7 @@ from .batch import (
     default_match_workers,
     match_batch,
 )
-from .matcher import Matcher, get_od
+from .matcher import Matcher, MatchEvaluation, get_od
 from .models import (
     FlightOD,
     MapMatchingError,
@@ -42,6 +42,7 @@ __all__ = [
     "MapMatchingError",
     "MapMatchingFailure",
     "Matcher",
+    "MatchEvaluation",
     "MatchConfig",
     "MatchDiagnostics",
     "Path",

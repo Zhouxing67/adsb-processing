@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import fields
 from datetime import timedelta
 from typing import Any, Literal, cast
+from unittest.mock import Mock
 
 import networkx as nx
 import pytest
@@ -17,6 +18,8 @@ from flight import Flight
 from path_map.batch import MatchOutcome
 from path_map.models import MapMatchingError, MapMatchingFailure, MatchDiagnostics
 from path_map.path import DirectedEdge, Path
+from path_map.quality.coverage import evaluate_path_coverage
+from path_map.quality.kinematic import summarize_flight_motion
 from path_map.quality.recovery import RecoveryConfig, RecoveryQuality, assess_recovery
 
 # Canonical decimal node IDs required by AirportGraph.
@@ -846,3 +849,27 @@ def test_combined_anomalies_determinism_and_input_immutability() -> None:
     assert first.coverage is not None
     assert first.coverage.coverage_ratio < 0.5
     assert first.coverage.max_gap_m > 500.0
+
+
+def test_recovery_shares_chronological_projection_only_after_validation(monkeypatch):
+    graph, inverse = _build_test_airport()
+    path = Path(graph, [DirectedEdge(STAND_S1, TWY_A, 0), DirectedEdge(TWY_A, RWY_S, 0)])
+    flight = _dense_departure_flight(inverse)
+    expected_motion = summarize_flight_motion(graph, flight)
+    expected_coverage = evaluate_path_coverage(path, flight, buffer_m=15)
+    project = Mock(wraps=graph.metric.project_point_arrays)
+    monkeypatch.setattr(graph.metric, "project_point_arrays", project)
+    kwargs = dict(movement="departure", expected_stand="S1", expected_runway="36L")
+    assert assess_recovery(_outcome(None), flight, **kwargs).blockers == ("missing_path",)
+    assert "no_observations" in assess_recovery(_outcome(path), None, **kwargs).blockers
+    project.assert_not_called()
+    result = assess_recovery(
+        _outcome(path, coverage_ratio=1.0),
+        flight,
+        config=RecoveryConfig(coverage_buffer_m=15),
+        **kwargs,
+    )
+    project.assert_called_once_with(flight.observations)
+    assert result.motion == expected_motion
+    assert result.coverage == expected_coverage
+    assert result.coverage.coverage_ratio < 0.5

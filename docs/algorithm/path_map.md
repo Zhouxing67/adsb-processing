@@ -101,7 +101,7 @@ flowchart TD
 
 ### 4.1 坐标投影与批量空间索引召回（`recovery.py` + `candidates.py`）
 
-1. `project_observations()` 使用机场图提供的 `MetricProjection`，通过 `observation_xy()` 批量投影整条轨迹的 WGS84 经纬度，按原顺序生成米制平面点 `ProjectedPoint`。
+1. `Matcher` 通过 `observation_xy()` 一次投影整条输入轨迹，保留原顺序的米制坐标数组。候选搜索使用 `as_projected_points()` 将数组转为 `ProjectedPoint` 列表。
 2. `AirportGraph.projected_edges()` 按稳定顺序投影非自环、非零长物理边。每个 Matcher 将同一份几何快照传给 CandidateIndex 和按需构建的 RoutingGraph。编辑路网后需创建新 Matcher。
 3. `candidates_batch()` 使用网格召回候选线段，用 NumPy 计算点到线段的最小距离，按距离和稳定边序排序，保留半径内前 `max_candidates` 条边。
 
@@ -114,6 +114,8 @@ class Candidate:
 ```
 
 没有任何候选的观测点直接跳过；其余所有观测点（含跑道滑跑段）均保留进入解码。
+
+`Matcher.evaluate()` 在路径确定后，用完整坐标数组和已投影边缓存计算覆盖率。无候选点和机位边界裁剪掉的点仍参与覆盖率评估。覆盖率不参与解码，坐标数组也不写入批量结果。恢复质量评估按真实时间顺序单独投影一次，运动分析和覆盖率共用这份坐标。
 
 ### 4.2 有向对偶线图与稀疏矩阵最短路（`airport_surface/routing.py`）
 

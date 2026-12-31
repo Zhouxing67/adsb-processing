@@ -14,10 +14,17 @@ from airport_surface import AirportGraph, RoutingConfig
 from airport_surface.routing import RoutingGraph
 from airport_surface.routing_types import Movement
 from flight import MatchInput, MovementType
+from utils.projection import XYArrays
 
 from .engine.candidates import Candidate, CandidateIndex
 from .engine.edge_dtw import decode_arrival_route, decode_departure_route
-from .engine.recovery import PointLike, ProjectedPoint, project_observations
+from .engine.recovery import (
+    PointLike,
+    ProjectedPoint,
+    as_projected_points,
+    observation_xy,
+    project_observations,
+)
 from .models import (
     ConflictField,
     DecodedOD,
@@ -29,6 +36,7 @@ from .models import (
     MatchDiagnostics,
 )
 from .path import DirectedEdge, DirectedEdgeId, EdgeId, Path, parse_runway_refs
+from .quality.coverage import PathCoverage, evaluate_projected_coverage
 
 logger = logging.getLogger(__name__)
 _MIN_RUNWAY_SEPARATION_M = 100.0
@@ -49,6 +57,13 @@ class _RunwaySpec:
     od: FlightOD
     boundary_edges: frozenset[DirectedEdgeId]
     roll_edges: frozenset[DirectedEdgeId]
+
+
+@dataclass(frozen=True, slots=True)
+class MatchEvaluation:
+    path: Path
+    diagnostics: MatchDiagnostics
+    coverage: PathCoverage | None
 
 
 class Matcher:
@@ -154,9 +169,26 @@ class Matcher:
         return path
 
     def match_with_diagnostics(self, flight: MatchInput) -> tuple[Path, MatchDiagnostics]:
+        path, diagnostics, _ = self._match(flight)
+        return path, diagnostics
+
+    def evaluate(self, flight: MatchInput) -> MatchEvaluation:
+        """Match and measure coverage on all observations, including skipped frames."""
+        path, diagnostics, xy = self._match(flight)
+        try:
+            coverage = evaluate_projected_coverage(
+                path, xy, edge_xy_lookup=self.index.projected_edge_xy
+            )
+        except (AttributeError, KeyError, ValueError):
+            # Optional coverage failures must not discard a successful match.
+            coverage = None
+        return MatchEvaluation(path, diagnostics, coverage)
+
+    def _match(self, flight: MatchInput) -> tuple[Path, MatchDiagnostics, XYArrays]:
         is_departure = self._validate_flight_direction(flight)
         try:
-            layers, matched_observations = self._prepare_observation_layers(flight)
+            xy = observation_xy(self.airport_graph.metric, flight)
+            layers, matched_observations = self._prepare_observation_layers(xy, is_departure)
             pure_path = self._decode_pure_path(layers, matched_observations, is_departure)
         except MapMatchingError:
             self._validate_reported_od(flight)
@@ -170,7 +202,7 @@ class Matcher:
             # A conflicting source label invalidates the match, not the observed endpoints.
             self._validate_reported_od(flight)
             if pure_path is not None and assessment.phase1_result == "accepted":
-                return pure_path, replace(assessment, stage="trajectory")
+                return pure_path, replace(assessment, stage="trajectory"), xy
             phase2_attempted = True
             stand_edges = self._flight_stand_edges(flight)
             if self._snapshot is not None:
@@ -191,7 +223,7 @@ class Matcher:
             exc.diagnostics = assessment
             exc.phase2_attempted = phase2_attempted
             raise
-        return path, replace(assessment, stage="od_bounded")
+        return path, replace(assessment, stage="od_bounded"), xy
 
     # ------------------------------------------------------------------
     # Two-phase matching pipeline
@@ -240,11 +272,11 @@ class Matcher:
         )
 
     def _prepare_observation_layers(
-        self, flight: MatchInput
+        self, xy: XYArrays, is_departure: bool
     ) -> tuple[list[list[Candidate]], list[ProjectedPoint]]:
-        """Project observations, batch-query candidates, and drop frames with no hits."""
-        observations = project_observations(self.airport_graph.metric, flight)
-        router = self._router(self._validate_flight_direction(flight))
+        """Batch-query candidates and drop frames with no hits."""
+        observations = as_projected_points(xy)
+        router = self._router(is_departure)
         candidate_lists = self.index.candidates_batch(
             observations,
             self.config.candidate_radius,

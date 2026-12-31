@@ -7,6 +7,7 @@ from flight import MatchInput, MatchTrack
 from utils.projection import MetricProjection, XYArrays
 
 __all__ = [
+    "as_projected_points",
     "PointLike",
     "ProjectedPoint",
     "observation_xy",
@@ -21,5 +22,9 @@ def observation_xy(metric: MetricProjection, flight: MatchInput) -> XYArrays:
 
 
 def project_observations(metric: MetricProjection, flight: MatchInput) -> list[ProjectedPoint]:
-    xs, ys = observation_xy(metric, flight)
+    return as_projected_points(observation_xy(metric, flight))
+
+
+def as_projected_points(xy: XYArrays) -> list[ProjectedPoint]:
+    xs, ys = xy
     return [ProjectedPoint(float(x), float(y)) for x, y in zip(xs, ys, strict=True)]

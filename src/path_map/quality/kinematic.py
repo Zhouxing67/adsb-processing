@@ -9,7 +9,8 @@ from math import hypot, isfinite
 
 from airport_surface import AirportGraph
 from flight import Flight
-from path_map.engine.recovery import project_observations
+from path_map.engine.recovery import observation_xy
+from utils.projection import XYArrays
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,9 +88,15 @@ def summarize_flight_motion(
     config: KinematicConfig = KinematicConfig(),
 ) -> KinematicSummary:
     """Project a chronological flight with real timestamps into the graph's metric CRS."""
-    projected = project_observations(airport_graph.metric, flight)
+    return summarize_projected_motion(flight, observation_xy(airport_graph.metric, flight), config)
+
+
+def summarize_projected_motion(
+    flight: Flight, xy: XYArrays, config: KinematicConfig = KinematicConfig()
+) -> KinematicSummary:
+    """Pair coordinates with the timestamps of the same chronological flight."""
     points = [
-        TimedPoint(obs.timestamp, xy.x, xy.y)
-        for obs, xy in zip(flight.observations, projected, strict=True)
+        TimedPoint(obs.timestamp, float(x), float(y))
+        for obs, x, y in zip(flight.observations, *xy, strict=True)
     ]
     return summarize_motion(points, config)

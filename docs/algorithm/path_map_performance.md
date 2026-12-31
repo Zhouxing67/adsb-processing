@@ -124,7 +124,7 @@ def _best_predecessors_matrix(
 - 对每个轨迹点分别调用 `STRtree.query(point, ...)`，再在 Python 循环中对每条候选边逐一调用 `point.distance(line)`，产生大量 Python/GEOS 包装器开销。
 
 现实现：
-1. [recovery.py](../../src/path_map/engine/recovery.py) 的 `project_observations()` 对整条轨迹一次性调用 `pyproj.Transformer.transform(longitude, latitude)` 完成坐标投影。
+1. [recovery.py](../../src/path_map/engine/recovery.py) 的 `observation_xy()` 批量投影整条轨迹。`Matcher.evaluate()` 让匹配与覆盖率共用原始坐标数组，只有候选搜索需要转换为 `ProjectedPoint`。恢复质量按时间顺序单独投影，运动分析和覆盖率共享该结果。
 2. [candidates.py](../../src/path_map/engine/candidates.py) 的 `CandidateIndex.candidates_batch()` 将全部观测点封装为数组，一次性完成批量 `STRtree.query(..., predicate="dwithin")` 与 C 层向量化 `shapely.distance()`，再按观测点分桶排序取 Top-K。单点 `candidates()` 保留供 `get_od()` 短路查找使用。
 3. [matcher.py](../../src/path_map/matcher.py) 在 `Matcher` 实例生命周期内复用 `CandidateIndex`、`@cached_property` 懒构建的 `_directed_router` 与 `lru_cache` 缓存的 `_runway_boundary`；解码路径直接构造 `Path(..., validate=False)`，跳过已由对偶图拓扑保证的重复校验。
 
