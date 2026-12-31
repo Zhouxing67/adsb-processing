@@ -162,7 +162,7 @@ def test_risks_precede_scoring_and_prior():
     axes = {"18R": RunwayAxis("18R", "36L", (450000, 4430000), (0, -2000))}
 
     def run(t=target, points=fixes):
-        return batch.evaluate(t, points, graph, {"S1": (451000, 4428000)}, axes, library, {})
+        return batch.evaluate(t, points, graph.metric, {"S1": (451000, 4428000)}, axes, library, {})
 
     assert run().grade == "high"
     assert run(replace(target, match=replace(match, tow_status="suspected_tow"))).grade == "medium"

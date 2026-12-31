@@ -31,7 +31,7 @@ def _graph_document(airport_graph: AirportGraph) -> dict[str, Any]:
     document: dict[str, Any] = {
         "schema_version": GRAPH_SCHEMA_VERSION,
         "airport": airport_graph.metadata.airport,
-        "projection": airport_graph.projection.srs,
+        "projection": airport_graph.metric.srs,
         "build_issues": list(airport_graph.metadata.build_issues),
         "source_nodes": {
             str(node_id): {

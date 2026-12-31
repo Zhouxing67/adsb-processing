@@ -8,11 +8,11 @@ from datetime import datetime
 from itertools import groupby
 from statistics import median
 
-from airport_surface import AirportGraph
 from airport_surface.runway.direction import DirectedAxis
 from flight.models import TimedFix
 from flight.timing.models import TimeFlight
 from surface_enrichment.shared.geometry import runway_time_point
+from utils.projection import MetricProjection
 
 
 class HeightBaseline:
@@ -35,7 +35,7 @@ class HeightBaseline:
 
 
 def height_sample(
-    graph: AirportGraph, axis: DirectedAxis, flight: TimeFlight, fixes: Sequence[TimedFix]
+    metric: MetricProjection, axis: DirectedAxis, flight: TimeFlight, fixes: Sequence[TimedFix]
 ) -> float | None:
     hint = flight.event.time
     if hint is None:
@@ -52,7 +52,7 @@ def height_sample(
         speed = p.speed_kt * 1.852
         if not (160 < speed < 290 if arrival else 120 < speed < 220):
             continue
-        point = runway_time_point(axis, p, graph.project.transform(p.longitude, p.latitude))
+        point = runway_time_point(axis, p, metric.project(p.longitude, p.latitude))
         if abs(point.lateral_m) <= 105 and (
             550 < point.along_m < 1200 if arrival else 520 < point.along_m < 1320
         ):

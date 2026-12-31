@@ -13,11 +13,11 @@ from flight.inference_store import Evidence, Target, replace_results, targets
 from flight.models import TimedFix
 from flight.observations import time_tracks
 from path_map.inference.geometry import XY, RouteInferenceResult
-from path_map.quality.kinematic import TimedPoint
 from path_map.quality.window import Window, assess_endpoints
 from route_library.inference import Library, load_candidates
-from surface_enrichment.shared.ground import project_fixes
+from surface_enrichment.shared.geometry import timed_points
 from surface_enrichment.shared.performance import StageTimer
+from utils.projection import MetricProjection
 
 from . import pek
 from .adapter import prepare
@@ -30,7 +30,7 @@ VERSION = "route-3a2"
 def evaluate(
     target: Target,
     fixes: list[TimedFix],
-    graph: AirportGraph,
+    metric: MetricProjection,
     anchors: dict[str, XY],
     axes: dict[str, RunwayAxis],
     library: Library,
@@ -82,8 +82,7 @@ def evaluate(
         arrival, m.boundary, m.block_time, anchors.get(m.stand_ref), axes.get(m.runway_ref), 0
     )
     local = [p for p in fixes if not p.deleted and start <= p.timestamp <= end]
-    coords = project_fixes(local, graph)
-    points = [TimedPoint(p.timestamp, *xy) for p, xy in zip(local, coords)]
+    points = timed_points(local, metric)
     track = prepare(points, arrival)
     metrics.update(
         seconds=seconds,
@@ -195,7 +194,7 @@ def build_inferences(
                     t, fixes, metrics, peer=all_rows.get(t.peer) if t.peer else None
                 )
             else:
-                result = evaluate(t, fixes, graph, anchors, axes, library, metrics, fallback)
+                result = evaluate(t, fixes, graph.metric, anchors, axes, library, metrics, fallback)
             for counts in (totals, groups[f"{m.source_month}/{m.movement}"], by_match[m.status]):
                 counts["targets"] += 1
                 counts[result.reason] += 1

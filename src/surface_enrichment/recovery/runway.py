@@ -103,7 +103,7 @@ def audit_runways(
             points: list[RunwayFix] = []
             runs: list[RunwaySegment] = []
             for _, block in groupby(rows, key=lambda r: r.block):
-                fixes = [project_fix(graph, r) for r in block if r.timestamp is not None]
+                fixes = [project_fix(graph.metric, r) for r in block if r.timestamp is not None]
                 points.extend(fixes)
                 runs.extend(runway_segments(axes, fixes))
             candidate, reason = segment_candidate(runs, flight)

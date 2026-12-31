@@ -103,7 +103,7 @@ def test_replay_verifies_path_instead_of_echoed_input(monkeypatch, refs, directi
 
 def test_true_north_is_projected_with_correct_sign():
     graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
-    fix = project_fix(graph, ROW)
+    fix = project_fix(graph.metric, ROW)
     x, y = graph.project.transform(116, 40.0001)
     assert fix.track_deg == pytest.approx(degrees(atan2(x - fix.x_m, y - fix.y_m)), abs=1e-5)
 

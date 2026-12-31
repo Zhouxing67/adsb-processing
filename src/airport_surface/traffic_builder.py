@@ -8,9 +8,11 @@ from copy import deepcopy
 from typing import Any, Mapping
 
 import networkx as nx
-from pyproj import CRS, Proj, Transformer
+from pyproj import Proj
 from shapely.geometry import LineString, Point
-from shapely.ops import transform
+
+from utils.projection import MetricProjection
+from utils.projection import resolve_projection as resolve_projection
 
 from .identifiers import NodeId, normalize_osm_id
 from .models import (
@@ -45,23 +47,6 @@ def build_graph(icao: str, projection: str) -> AirportGraph:
     except KeyError as error:
         raise ValueError(f"Airport is not available from traffic: {normalized_icao}") from error
     return build_airport_graph(airport, resolve_projection(projection))
-
-
-def resolve_projection(specification: str) -> Proj:
-    """Resolve and validate an explicitly selected metric projected CRS."""
-    try:
-        crs = CRS.from_user_input(specification)
-    except Exception as error:
-        raise ValueError(f"Invalid projection: {specification!r}") from error
-
-    if not crs.is_projected:
-        raise ValueError(f"Projection must be a projected CRS, got {crs.name!r}")
-    horizontal_axes = crs.axis_info[:2]
-    if len(horizontal_axes) != 2 or any(
-        not math.isclose(axis.unit_conversion_factor or 0, 1.0) for axis in horizontal_axes
-    ):
-        raise ValueError("Projection horizontal units must be metres")
-    return Proj(crs)
 
 
 def build_airport_graph(airport: Any, projection: Proj) -> AirportGraph:
@@ -291,7 +276,7 @@ def _build_derived_graph(
     source_edges: Mapping[str, SourceEdge],
     source_nodes: Mapping[NodeId, SourceNode],
     aliases: Mapping[NodeId, NodeId],
-    projection: Any,
+    projection: Proj,
     airport: str,
     initial_issues: list[str],
 ) -> AirportGraph:
@@ -305,13 +290,13 @@ def _build_derived_graph(
             source_type="osm",
             osm_node_ids=source_node.osm_node_ids,
         )
-    project = Transformer.from_proj(AirportGraph.wgs84, projection, always_xy=True)
+    metric = MetricProjection(projection)
     issues = list(initial_issues)
     for source_id, source in source_edges.items():
         original_nodes = source.osm_node_ids
         canonical_nodes = tuple(aliases.get(node, node) for node in original_nodes)
         coordinates = tuple(source.geometry.coords)
-        projected = transform(project.transform, source.geometry)
+        projected = metric.project_shape(source.geometry)
         distances = _cumulative_projected_distances(projected)
         split_indices = [
             index
@@ -344,7 +329,7 @@ def _build_derived_graph(
     _attach_point_stand_nodes(graph, source_nodes)
     return AirportGraph(
         graph,
-        projection,
+        metric,
         source_nodes=source_nodes,
         source_edges=source_edges,
         node_aliases=aliases,

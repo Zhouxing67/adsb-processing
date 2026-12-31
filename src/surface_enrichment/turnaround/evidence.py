@@ -6,25 +6,26 @@ from itertools import pairwise
 from math import dist, isfinite
 from typing import Literal
 
-from airport_surface import AirportGraph
 from flight import Flight
 from flight.models import TimedFix
 from flight.turnaround import XY
 from flight.turnaround.stops import StopCluster, StopConfig, StopPoint, find_stop_clusters
-from path_map.engine.recovery import project_observations
+from utils.projection import MetricProjection
 
 
-def terminal_cluster(flight: Flight, graph: AirportGraph, config: StopConfig) -> StopCluster | None:
+def terminal_cluster(
+    flight: Flight, metric: MetricProjection, config: StopConfig
+) -> StopCluster | None:
     """Never search back past a moving fix to find a more convenient parking location."""
     if flight.movement not in ("arrival", "departure"):
         raise ValueError("expected a flight with a known movement")
     points: list[StopPoint] = []
-    projected = project_observations(graph, flight)
+    projected = metric.project_points(flight.observations)
     for obs, xy in zip(flight.observations, projected, strict=True):
         speed = obs.groundspeed
         if speed is not None and (not isfinite(speed) or speed < 0):
             speed = None
-        points.append(StopPoint(obs.timestamp, xy.x, xy.y, speed))
+        points.append(StopPoint(obs.timestamp, *xy, speed))
     return _terminal(points, flight.movement, config)
 
 

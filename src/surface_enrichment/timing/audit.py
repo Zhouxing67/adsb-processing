@@ -131,7 +131,7 @@ def audit_times(
             f = flights[pk]
             if f.runway_conflict or not f.runway or f.runway not in axes or not f.event.time:
                 continue
-            sample = height_sample(graph, axes[f.runway], f, fixes)
+            sample = height_sample(graph.metric, axes[f.runway], f, fixes)
             if sample is not None:
                 samples.append((f.event.time, sample))
         totals["height_votes"] = len(samples)
@@ -150,7 +150,7 @@ def audit_times(
             active = []
             track = []
             for raw in fixes:
-                xy = graph.project.transform(raw.longitude, raw.latitude)
+                xy = graph.metric.project(raw.longitude, raw.latitude)
                 if not raw.deleted:
                     active.append(StopPoint(raw.timestamp, *xy, raw.speed_kt))
                 if axis:
@@ -166,7 +166,7 @@ def audit_times(
                     replay = [
                         StopPoint(
                             p.timestamp,
-                            *graph.project.transform(p.longitude, p.latitude),
+                            *graph.metric.project(p.longitude, p.latitude),
                             p.speed_kt,
                         )
                         for p in fixes

@@ -27,11 +27,12 @@ from flight.turnaround.reader import shared_tracks
 from flight.turnaround.stops import StopConfig
 from surface_enrichment.shared.elevation import HeightBaseline, height_sample
 from surface_enrichment.shared.geometry import runway_time_point
-from surface_enrichment.shared.ground import ground_points, project_fixes
+from surface_enrichment.shared.ground import ground_points
 from surface_enrichment.shared.performance import StageTimer
 from surface_enrichment.turnaround.adapter import StandChanges
 from surface_enrichment.turnaround.batch import save_screening
 from surface_enrichment.turnaround.screening import screen_snapshot
+from utils.projection import MetricProjection
 
 from .prediction import (
     ProjectedAnchors,
@@ -54,7 +55,7 @@ def _roll_axes(axes: Mapping[str, DirectedAxis]) -> dict[str, tuple[XY, XY, floa
 def extract(
     f: TimeFlight,
     fixes: list[TimedFix],
-    graph: AirportGraph,
+    metric: MetricProjection,
     anchors: Mapping[str, XY],
     axes: Mapping[str, DirectedAxis],
     widths: Mapping[str, float],
@@ -66,8 +67,8 @@ def extract(
     roll_axes: Mapping[str, tuple[XY, XY, float]] | None = None,
 ) -> Estimates:
     axis = axes.get(f.runway or "") if not f.runway_conflict else None
-    all_xy = project_fixes(fixes, graph)
-    ground = ground_points(fixes, graph, projected=all_xy)
+    all_xy = metric.project_points(fixes)
+    ground = ground_points(fixes, all_xy)
     track = []
     deleted = False
     projected = []
@@ -207,7 +208,7 @@ def surface_batch(
                 fixes = [p for p in fixes if not p.deleted]
             if not fixes:
                 continue
-            sample = height_sample(graph, axes[f.runway], f, fixes)
+            sample = height_sample(graph.metric, axes[f.runway], f, fixes)
             if sample is not None:
                 samples.append((f.event.time, sample))
         baseline = HeightBaseline(samples)
@@ -223,7 +224,7 @@ def surface_batch(
             r = extract(
                 f,
                 fixes,
-                graph,
+                graph.metric,
                 anchors,
                 axes,
                 half_widths,
@@ -241,7 +242,7 @@ def surface_batch(
             results[pk] = extract(
                 f,
                 [],
-                graph,
+                graph.metric,
                 anchors,
                 axes,
                 half_widths,

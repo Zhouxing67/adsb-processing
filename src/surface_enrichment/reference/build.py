@@ -14,13 +14,12 @@ from flight.models import TimedFix
 from flight.observations import time_tracks
 from flight.reference_quality import MatchInput, inputs, record, store_quality, timing_pool
 from path_map.decomposition import DecompositionConfig, DecompositionInput
-from path_map.quality.kinematic import TimedPoint
 from path_map.quality.recovery import assess_path_od
 from path_map.quality.window import Window, WindowConfig, assess_window
 from route_library.reference import save_parts, split_references, start_build
 from route_library.repository import RouteLibraryRepository
 from surface_enrichment.shared.aprons import ZBAA_MAPPING, load_aprons
-from surface_enrichment.shared.ground import project_fixes
+from surface_enrichment.shared.geometry import timed_points
 from surface_enrichment.shared.performance import StageTimer
 
 from .catalog import Catalog
@@ -203,8 +202,7 @@ def build_references(
                         lengths[key],
                         m.stage == "od_bounded",
                     )
-                    coords = project_fixes(fixes, graph)
-                    points = [TimedPoint(p.timestamp, *xy) for p, xy in zip(fixes, coords)]
+                    points = timed_points(fixes, graph.metric)
                     flags, measure = assess_window(w, points, window)
                     metrics.update(measure)
                     reasons.extend(flags)

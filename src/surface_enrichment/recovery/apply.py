@@ -30,7 +30,7 @@ def check_runway(database: ConnectionProvider, matcher: Matcher, request: Approv
     runs = []
     fixes = []
     for _, block in groupby(rows, key=lambda p: p.block):
-        points = [project_fix(graph, r) for r in block if r.timestamp is not None]
+        points = [project_fix(graph.metric, r) for r in block if r.timestamp is not None]
         fixes.extend(points)
         runs.extend(runway_segments(axes, points))
     ref, state = audit_direction(axes, fixes, rows[0])

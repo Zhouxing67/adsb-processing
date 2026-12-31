@@ -131,7 +131,7 @@ class Matcher:
         candidates: list[Candidate] = []
         end_point: ProjectedPoint | None = None
         if not flight.runway_ref:
-            observations = project_observations(self.airport_graph, flight)
+            observations = project_observations(self.airport_graph.metric, flight)
             indices = range(len(observations))
             if is_departure:
                 indices = indices[::-1]
@@ -243,7 +243,7 @@ class Matcher:
         self, flight: MatchInput
     ) -> tuple[list[list[Candidate]], list[ProjectedPoint]]:
         """Project observations, batch-query candidates, and drop frames with no hits."""
-        observations = project_observations(self.airport_graph, flight)
+        observations = project_observations(self.airport_graph.metric, flight)
         router = self._router(self._validate_flight_direction(flight))
         candidate_lists = self.index.candidates_batch(
             observations,

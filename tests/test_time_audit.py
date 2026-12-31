@@ -74,7 +74,7 @@ def test_height_vote_is_a_single_median_excluding_zero_and_conflict():
         TimedFix(START + timedelta(seconds=t), lon, lat, 100, h, True)
         for t, h in [(0, 0), (1, 12), (2, 14), (3, 90), (3, 80)]
     ]
-    assert height_sample(graph, axis, ARR, points) == 13
+    assert height_sample(graph.metric, axis, ARR, points) == 13
 
 
 def test_terminal_brackets_use_actual_adjacent_move_and_first_zero():

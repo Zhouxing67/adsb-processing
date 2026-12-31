@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from math import acos, degrees, hypot, isfinite
 from typing import TYPE_CHECKING
 
-import numpy as np
 from shapely.geometry import LineString, Point
+
+from utils.projection import XY as XY
 
 if TYPE_CHECKING:
     from .models import AirportGraph
@@ -15,7 +15,6 @@ if TYPE_CHECKING:
 DEFAULT_TANGENT_SAMPLE_M = 2.0
 
 type Tangent = tuple[float, float]
-type XY = tuple[float, float]
 
 
 def edge_end_tangents(
@@ -95,19 +94,3 @@ def stand_anchors(graph: AirportGraph, *, geographic: bool = False) -> dict[str,
             if all(map(isfinite, xy)):
                 anchors[ref] = xy
     return anchors
-
-
-def project_lonlat(
-    graph: AirportGraph,
-    longitudes: Iterable[float],
-    latitudes: Iterable[float],
-) -> list[XY]:
-    """Project equal-length WGS84 longitude/latitude sequences into metric coordinates once."""
-    lons = np.fromiter(longitudes, dtype=np.float64)
-    lats = np.fromiter(latitudes, dtype=np.float64)
-    if lons.size != lats.size:
-        raise ValueError("longitudes and latitudes must have equal length")
-    if lons.size == 0:
-        return []
-    xs, ys = graph.project.transform(lons, lats)
-    return list(zip(xs.tolist(), ys.tolist()))

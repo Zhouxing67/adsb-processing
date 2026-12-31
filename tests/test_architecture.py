@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = ROOT / "src"
 SCRIPTS_DIR = ROOT / "scripts"
 FRONTEND_SRC = ROOT / "frontend" / "workbench" / "src"
-PEK_ARCHIVE = "PEK_202407_12_portable"
+PEK_ARCHIVES = {"PEK_202407_12_portable", "PEK202407-12"}
 
 ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
     "utils": set(),
@@ -19,11 +19,12 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
     "config": set(),
     "airport_surface": {"utils"},
     "flight": {"db", "utils"},
-    "path_map": {"airport_surface", "flight"},
+    "path_map": {"airport_surface", "flight", "utils"},
     "route_library": {"airport_surface", "db", "path_map"},
     "pek_legacy": {"flight"},
     "match_pipeline": {"airport_surface", "flight", "path_map", "route_library"},
     "surface_enrichment": {
+        "utils",
         "airport_surface",
         "db",
         "flight",
@@ -80,7 +81,7 @@ def test_python_package_dependencies_are_acyclic_and_layered():
         for path in SRC_DIR.iterdir()
         if path.is_dir()
         and not path.name.startswith("_")
-        and path.name != PEK_ARCHIVE
+        and path.name not in PEK_ARCHIVES
         and any(path.rglob("*.py"))
     }
     assert packages == set(ALLOWED_PACKAGE_DEPS), (
@@ -97,8 +98,8 @@ def test_python_package_dependencies_are_acyclic_and_layered():
         if owner not in packages:
             continue
         imported = _imported_top_modules(py_file)
-        if PEK_ARCHIVE in imported:
-            violations.append(f"{rel} imports the portable PEK archive")
+        if imported & PEK_ARCHIVES:
+            violations.append(f"{rel} imports a PEK archive")
         if "pek_legacy" in imported and owner != "pek_legacy":
             if rel.as_posix() not in {
                 "surface_enrichment/timing/prediction.py",
@@ -219,7 +220,7 @@ def test_timing_algorithms_are_independent_of_persistence():
 
 def test_scripts_use_the_project_adapter():
     for path in SCRIPTS_DIR.rglob("*.py"):
-        assert not _imported_top_modules(path) & {"pek_legacy", PEK_ARCHIVE}, path
+        assert not _imported_top_modules(path) & {"pek_legacy", *PEK_ARCHIVES}, path
 
 
 ALLOWED_WORKBENCH_SUBPACKAGE_DEPS: dict[str, set[str]] = {
@@ -552,7 +553,7 @@ def test_business_code_only_uses_local_stand_and_runway():
     offenders: list[str] = []
     for py_file in SRC_DIR.rglob("*.py"):
         rel = py_file.relative_to(SRC_DIR).as_posix()
-        if rel in allowed or rel.startswith(PEK_ARCHIVE + "/"):
+        if rel in allowed or rel.split("/", 1)[0] in PEK_ARCHIVES:
             continue
         matches = sorted(set(forbidden.findall(py_file.read_text(encoding="utf-8"))))
         if matches:

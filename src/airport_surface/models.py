@@ -12,9 +12,9 @@ import networkx as nx
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString, Point
 from shapely.geometry.base import BaseGeometry
-from shapely.ops import transform
 
 from airport_surface.runway.direction import Directions, build_runway_axes, interface_directions
+from utils.projection import MetricProjection
 from utils.runway import parse_runway_refs as parse_runway_refs
 
 from .geometry import (
@@ -240,12 +240,12 @@ class RunwayInterface:
 class AirportGraph:
     """Airport topology, projection helpers, and authoritative source registries."""
 
-    wgs84 = Proj("EPSG:4326")
+    wgs84 = MetricProjection.wgs84
 
     def __init__(
         self,
         graph: nx.MultiGraph,
-        projection: Proj,
+        projection: Proj | MetricProjection,
         *,
         source_nodes: Mapping[NodeId, SourceNode] | None = None,
         source_edges: Mapping[str, SourceEdge] | None = None,
@@ -258,9 +258,9 @@ class AirportGraph:
             validate_node_id(node)
         for _u, _v, key in self.graph.edges(keys=True):
             validate_edge_key(key)
-        self.projection = projection
-        self.project = Transformer.from_proj(self.wgs84, projection, always_xy=True)
-        self.to_wgs84 = Transformer.from_proj(projection, self.wgs84, always_xy=True)
+        self.metric = (
+            projection if isinstance(projection, MetricProjection) else MetricProjection(projection)
+        )
         self.source_nodes = dict(source_nodes or {})
         self.source_edges = dict(source_edges or {})
         self.node_aliases = dict(node_aliases or {})
@@ -283,6 +283,18 @@ class AirportGraph:
         self.rebuild_stand_index()
         self.rebuild_cluster_index()
         self.rebuild_runway_interfaces()
+
+    @property
+    def projection(self) -> Proj:
+        return self.metric.projection
+
+    @property
+    def project(self) -> Transformer:
+        return self.metric.forward
+
+    @property
+    def to_wgs84(self) -> Transformer:
+        return self.metric.inverse
 
     def projected_edges(self) -> ProjectedEdges:
         """Stable order breaks ties in both candidate recall and shortest paths."""
@@ -518,11 +530,11 @@ class AirportGraph:
 
     def project_shape[T: BaseGeometry](self, geometry: T) -> T:
         """Transform coordinates while preserving the input geometry kind."""
-        return transform(self.project.transform, geometry)
+        return self.metric.project_shape(geometry)
 
     def to_wgs84_shape[T: BaseGeometry](self, geometry: T) -> T:
         """Transform coordinates while preserving the input geometry kind."""
-        return transform(self.to_wgs84.transform, geometry)
+        return self.metric.unproject_shape(geometry)
 
     def length(self, geometry: BaseGeometry) -> float:
         return self.project_shape(geometry).length

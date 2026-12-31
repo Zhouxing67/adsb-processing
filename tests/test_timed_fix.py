@@ -219,8 +219,8 @@ def test_time_tracks_scope_speed_thresholds_and_batching(
 
 def test_extract_deleted_runway_30kt_strict_boundary_and_unit_conversion() -> None:
     """Runway soft-deleted fixes require include_fast=True and speed_kt > 30 (strict)."""
-    graph = Mock()
-    graph.project.transform.side_effect = lambda x, y: (x, y)
+    metric = Mock()
+    metric.project_points.side_effect = lambda fixes: [(p.longitude, p.latitude) for p in fixes]
     baseline = Mock()
     baseline.at.return_value = 30.0
     flight = TimeFlight(
@@ -237,17 +237,17 @@ def test_extract_deleted_runway_30kt_strict_boundary_and_unit_conversion() -> No
     ]
 
     est_at_30 = extract(
-        flight, fixes_at_30, graph, {}, axes, {"36": 30}, baseline, ShortTimes(), True
+        flight, fixes_at_30, metric, {}, axes, {"36": 30}, baseline, ShortTimes(), True
     )
     assert est_at_30.fast_deleted is False
 
     est_off = extract(
-        flight, fixes_above_30, graph, {}, axes, {"36": 30}, baseline, ShortTimes(), False
+        flight, fixes_above_30, metric, {}, axes, {"36": 30}, baseline, ShortTimes(), False
     )
     assert est_off.fast_deleted is False
 
     est_on = extract(
-        flight, fixes_above_30, graph, {}, axes, {"36": 30}, baseline, ShortTimes(), True
+        flight, fixes_above_30, metric, {}, axes, {"36": 30}, baseline, ShortTimes(), True
     )
     assert est_on.fast_deleted is True
 
@@ -261,6 +261,6 @@ def test_extract_deleted_runway_30kt_strict_boundary_and_unit_conversion() -> No
             TimedFix(t0, 1.0, 2.0, ok_kt, 0.0, False),
             TimedFix(t1, 3.0, 4.0, over_kt, 0.0, False),
         ],
-        graph,
+        [(1.0, 2.0), (3.0, 4.0)],
     )
     assert gp == [GroundPoint(t0, (1.0, 2.0), ok_kt * 1.852)]

@@ -2,21 +2,21 @@
 
 from collections.abc import Sequence
 
-from airport_surface import AirportGraph
 from airport_surface.runway.direction import RunwayAxis
 from airport_surface.runway.evidence import RunwayEvidenceConfig, RunwayFix, assess_runways
 from airport_surface.runway.segments import RunwaySegment
 from flight.recovery.runway_reader import RunwayRow
+from utils.projection import MetricProjection
 
 
-def project_fix(graph: AirportGraph, row: RunwayRow) -> RunwayFix:
+def project_fix(metric: MetricProjection, row: RunwayRow) -> RunwayFix:
     """Assume true track clockwise from north. Convert to the local grid bearing."""
     if row.timestamp is None or row.lon is None or row.lat is None:
         raise ValueError("missing observation")
-    x, y = graph.project.transform(row.lon, row.lat)
+    x, y = metric.project(row.lon, row.lat)
     track = row.track
     if track is not None:
-        track -= graph.projection.get_factors(row.lon, row.lat).meridian_convergence
+        track -= metric.meridian_convergence(row.lon, row.lat)
     return RunwayFix(row.timestamp, x, y, row.speed, track)
 
 

@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
-from airport_surface import AirportGraph, PointLike, ProjectedPoint
+from airport_surface import PointLike, ProjectedPoint
 from flight import MatchInput, MatchTrack
+from utils.projection import MetricProjection, XYArrays
 
 __all__ = [
     "PointLike",
     "ProjectedPoint",
+    "observation_xy",
     "project_observations",
 ]
 
 
-def project_observations(airport_graph: AirportGraph, flight: MatchInput) -> list[ProjectedPoint]:
-    """Project WGS84 flight observations into the airport graph's metric plane."""
+def observation_xy(metric: MetricProjection, flight: MatchInput) -> XYArrays:
+    """Keep every observation in input order, including repeated positions."""
     points = flight.points if isinstance(flight, MatchTrack) else flight.observations
-    coordinates = [(point.longitude, point.latitude) for point in points]
-    longitude, latitude = zip(*coordinates)
-    x, y = airport_graph.project.transform(longitude, latitude)
-    return [ProjectedPoint(float(px), float(py)) for px, py in zip(x, y)]
+    return metric.project_point_arrays(points)
+
+
+def project_observations(metric: MetricProjection, flight: MatchInput) -> list[ProjectedPoint]:
+    xs, ys = observation_xy(metric, flight)
+    return [ProjectedPoint(float(x), float(y)) for x, y in zip(xs, ys, strict=True)]

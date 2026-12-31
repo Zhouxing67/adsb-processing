@@ -71,7 +71,7 @@ def replay_supported_arrivals(
                     record_quality(diagnostics, quality)
                 if (near_transition is not None or review_candidates is not None) and key in timed:
                     config = preview.stop_config or StopConfig(max_speed_kt=preview.config.slow_kt)
-                    cluster = terminal_cluster(timed[key], matcher.airport_graph, config)
+                    cluster = terminal_cluster(timed[key], matcher.airport_graph.metric, config)
                     if (
                         cluster_support(
                             cluster,

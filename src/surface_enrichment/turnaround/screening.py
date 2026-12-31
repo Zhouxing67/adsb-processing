@@ -21,8 +21,9 @@ from flight.turnaround import (
 from flight.turnaround.reader import EventRow, read_events, shared_tracks
 from flight.turnaround.shared import TrackRole, classify_tracks
 from flight.turnaround.stops import StopConfig
-from surface_enrichment.shared.ground import ground_points, project_fixes
+from surface_enrichment.shared.ground import ground_points, project_ground_points
 from surface_enrichment.shared.performance import StageTimer
+from utils.projection import MetricProjection
 
 from .adapter import ProjectedAnchors, block_evidence, stand_rule
 from .evidence import cluster_from_fixes
@@ -42,7 +43,7 @@ class Preview:
     masked_blocks: dict[int, BlockEvidence] = field(default_factory=dict)
 
 
-def _event(row: EventRow, graph: AirportGraph, config: TurnaroundConfig) -> Event:
+def _event(row: EventRow, metric: MetricProjection, config: TurnaroundConfig) -> Event:
     stop = None
     if (
         row.ts is not None
@@ -51,7 +52,7 @@ def _event(row: EventRow, graph: AirportGraph, config: TurnaroundConfig) -> Even
         and row.speed_kt is not None
         and 0 <= row.speed_kt <= config.slow_kt
     ):
-        xy = graph.project.transform(row.longitude, row.latitude)
+        xy = metric.project(row.longitude, row.latitude)
         if all(map(isfinite, xy)):
             stop = Stop(row.ts, xy, row.speed_kt)
     return Event(
@@ -108,7 +109,7 @@ def screen_snapshot(
     events: dict[int, Event] = {}
     flight_ids: dict[int, str] = {}
     for row in read_events(session, airport, identity):
-        events[row.pk] = _event(row, graph, config)
+        events[row.pk] = _event(row, graph.metric, config)
         flight_ids[row.pk] = row.flight_id
         source_times[row.pk] = row.updated_at
     timer.mark("events")
@@ -127,14 +128,18 @@ def screen_snapshot(
             # Both consumers exclude deleted fixes. Cluster detection still sees active
             # ties and moving points that PEK ground filtering may later discard.
             fixes = [p for p in fixes if not p.deleted]
-            projected = project_fixes(fixes, graph)
+            projected = graph.metric.project_points(fixes)
             cluster = cluster_from_fixes(fixes, event.movement, projected, stop_config)
             if cluster is not None:
                 event = replace(event, stop=replace(event.stop, cluster=cluster))
                 events[pk] = event
         if pk in shared:
             continue
-        ground = ground_points(fixes, graph, projected=projected)
+        ground = (
+            ground_points(fixes, projected)
+            if projected is not None
+            else project_ground_points(fixes, graph.metric)
+        )
         if mask_arrivals and event.movement == "arrival" and event.stand:
             masked_blocks[pk] = block_evidence(replace(event, stand=None), ground, anchors)
         events[pk] = replace(event, block=block_evidence(event, ground, anchors))

@@ -87,7 +87,7 @@ def summarize_flight_motion(
     config: KinematicConfig = KinematicConfig(),
 ) -> KinematicSummary:
     """Project a chronological flight with real timestamps into the graph's metric CRS."""
-    projected = project_observations(airport_graph, flight)
+    projected = project_observations(airport_graph.metric, flight)
     points = [
         TimedPoint(obs.timestamp, xy.x, xy.y)
         for obs, xy in zip(flight.observations, projected, strict=True)

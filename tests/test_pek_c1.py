@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from unittest.mock import Mock
 
 import pandas as pd
 import pytest
@@ -198,13 +197,12 @@ def test_small_folds_include_low_quality_fits_in_clock_and_runway_training():
 
 
 def test_ground_filters_before_deduplicating():
-    graph = Mock()
-    graph.project.transform.side_effect = lambda x, y: (x, y)
     p = TimedFix(T, 1.0, 2.0, 0.0, 10.0, False)
-    assert ground_points([p, p, replace(p, deleted=True), replace(p, altitude_m=70)], graph) == [
+    fixes = [p, p, replace(p, deleted=True), replace(p, altitude_m=70)]
+    assert ground_points(fixes, [(1.0, 2.0)] * len(fixes)) == [
         GroundPoint(T, (1.0, 2.0), 0.0)
     ]
-    assert ground_points([p, replace(p, longitude=2.0)], graph) == []
+    assert ground_points([p, replace(p, longitude=2.0)], [(1, 2), (2, 2)]) == []
 
 
 def test_crossing_model_baselines_are_withdrawn_on_both_sides():

@@ -21,8 +21,8 @@ T = datetime(2024, 7, 1, tzinfo=UTC)
 
 
 def observe(f, points, anchors, training=None, *, runway=False):
-    graph = Mock()
-    graph.project.transform.side_effect = lambda x, y: (x, y)
+    metric = Mock()
+    metric.project_points.side_effect = lambda fixes: [(p.longitude, p.latitude) for p in fixes]
     baseline = Mock()
     baseline.at.return_value = 30
     fixes = [
@@ -31,7 +31,7 @@ def observe(f, points, anchors, training=None, *, runway=False):
     ]
     axes = {"36": DirectedAxis((0, 0), (1, 0), 3000)} if runway else {}
     return extract(
-        f, fixes, graph, anchors, axes, {"36": 30}, baseline, ShortTimes(), True, training
+        f, fixes, metric, anchors, axes, {"36": 30}, baseline, ShortTimes(), True, training
     )
 
 

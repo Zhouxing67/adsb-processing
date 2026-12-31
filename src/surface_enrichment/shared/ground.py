@@ -1,61 +1,40 @@
 """Common time-ordered ground observations for timing and pre-pair evidence."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from itertools import groupby
 
-from airport_surface import AirportGraph
-from airport_surface.geometry import project_lonlat
 from flight.models import TimedFix
 from flight.timing.models import GroundPoint
+from utils.projection import XY, MetricProjection
 
 
-def project_fixes(fixes: Sequence[TimedFix], graph: AirportGraph) -> list[tuple[float, float]]:
-    """Project a flight's raw fixes in one vectorized pyproj call."""
-    return project_lonlat(
-        graph,
-        (p.longitude for p in fixes),
-        (p.latitude for p in fixes),
-    )
-
-
-def ground_points(
-    fixes: list[TimedFix],
-    graph: AirportGraph,
-    *,
-    projected: Sequence[tuple[float, float]] | None = None,
-) -> list[GroundPoint]:
+def _ground_indices(fixes: Sequence[TimedFix]) -> Iterator[int]:
     # boundary.py:5-9 filters ground fixes before rejecting conflicting timestamps.
-    selected: list[tuple[TimedFix, tuple[float, float] | None]] = []
-    indexed = (
-        zip(fixes, projected)
-        if projected is not None
-        else ((p, None) for p in fixes)
-    )
-    for _, group in groupby(indexed, key=lambda item: item[0].timestamp):
-        valid: dict[TimedFix, tuple[float, float] | None] = {}
-        for p, xy in group:
-            if (
-                not p.deleted
-                and p.speed_kt is not None
-                and 0 <= p.speed_kt * 1.852 <= 120
-                and p.altitude_m is not None
-                and -30 <= p.altitude_m <= 65
-            ):
-                valid[p] = xy
-        if len(valid) != 1:
-            continue
-        p, xy = next(iter(valid.items()))
-        selected.append((p, xy))
-    if not selected:
-        return []
-    if projected is None:
-        coords = project_fixes([p for p, _ in selected], graph)
-        return [
-            GroundPoint(p.timestamp, xy, (p.speed_kt or 0.0) * 1.852)
-            for (p, _), xy in zip(selected, coords)
-        ]
-    return [
-        GroundPoint(p.timestamp, xy, (p.speed_kt or 0.0) * 1.852)
-        for p, xy in selected
-        if xy is not None
-    ]
+    for _, group in groupby(enumerate(fixes), key=lambda item: item[1].timestamp):
+        valid = {
+            p: index
+            for index, p in group
+            if not p.deleted
+            and p.speed_kt is not None
+            and 0 <= p.speed_kt * 1.852 <= 120
+            and p.altitude_m is not None
+            and -30 <= p.altitude_m <= 65
+        }
+        if len(valid) == 1:
+            yield next(iter(valid.values()))
+
+
+def _ground_point(fix: TimedFix, xy: XY) -> GroundPoint:
+    return GroundPoint(fix.timestamp, xy, (fix.speed_kt or 0.0) * 1.852)
+
+
+def ground_points(fixes: Sequence[TimedFix], projected: Sequence[XY]) -> list[GroundPoint]:
+    """Select ground points from a track already projected for other evidence."""
+    return [_ground_point(fixes[i], projected[i]) for i in _ground_indices(fixes)]
+
+
+def project_ground_points(fixes: Sequence[TimedFix], metric: MetricProjection) -> list[GroundPoint]:
+    """When only ground evidence is needed, project just the selected fixes."""
+    selected = [fixes[i] for i in _ground_indices(fixes)]
+    coords = metric.project_points(selected)
+    return [_ground_point(p, xy) for p, xy in zip(selected, coords, strict=True)]

@@ -228,7 +228,7 @@ def run(s: Session, g: AirportGraph, aprons: Mapping[str, str]) -> dict[str, Any
     for pk, points in raw.items():
         f = flights[pk]
         if f.runway in oriented and f.event.time:
-            h = height_sample(g, oriented[f.runway], f, points)
+            h = height_sample(g.metric, oriented[f.runway], f, points)
             if h is not None:
                 heights.append((f.event.time, h))
     baseline = HeightBaseline(heights)
@@ -236,7 +236,9 @@ def run(s: Session, g: AirportGraph, aprons: Mapping[str, str]) -> dict[str, Any
     priors = Priors()
     for pk, points in raw.items():
         f = flights[pk]
-        priors.learn(f, extract(f, points, g, anchors, oriented, PEK_WIDTHS, baseline, short, True))
+        priors.learn(
+            f, extract(f, points, g.metric, anchors, oriented, PEK_WIDTHS, baseline, short, True)
+        )
     short.fit()
     del raw
     for part in ("validation", "test"):
@@ -254,7 +256,15 @@ def run(s: Session, g: AirportGraph, aprons: Mapping[str, str]) -> dict[str, Any
                 tow = "same_stand" if other.event.stand == e.stand else "mismatch_unconfirmed"
             for name, visible in degrade(points, pk, e.movement == "arrival"):
                 est = extract(
-                    f, visible, g, anchors, oriented, PEK_WIDTHS, baseline, ShortTimes(), True
+                    f,
+                    visible,
+                    g.metric,
+                    anchors,
+                    oriented,
+                    PEK_WIDTHS,
+                    baseline,
+                    ShortTimes(),
+                    True,
                 )
                 resolve_phase(Phase.EXTRAPOLATE, Context(f, est, short=short))
                 resolve_phase(Phase.PRIOR, Context(f, est, provider=True, priors=priors))

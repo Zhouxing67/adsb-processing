@@ -20,7 +20,6 @@ from flight.recovery.rehearsal import rehearse_stand
 from flight.turnaround import Event, Stop, TurnaroundConfig, mask_arrival_stand, screen_turnarounds
 from flight.turnaround.stops import StopCluster, StopConfig
 from flight.turnaround.store import stand_reviews
-from surface_enrichment.shared.ground import project_fixes
 from surface_enrichment.turnaround.adapter import stand_rule
 from surface_enrichment.turnaround.batch import save_screening
 from surface_enrichment.turnaround.evidence import (
@@ -156,10 +155,10 @@ def test_intermediate_hold_or_tied_timestamp_is_not_stand_evidence(movement):
         movement=movement,
         observation_metadata=[{"groundspeed": v} for v in (8, 0, 0, 8)],
     )
-    assert terminal_cluster(flight, graph, StopConfig()) is None
+    assert terminal_cluster(flight, graph.metric, StopConfig()) is None
     flight.observations[-1].timestamp = flight.observations[-2].timestamp
     flight.observations[0].timestamp = flight.observations[1].timestamp
-    assert terminal_cluster(flight, graph, StopConfig()) is None
+    assert terminal_cluster(flight, graph.metric, StopConfig()) is None
 
 
 def test_cluster_geometry_checks_nearest_stand_margin():
@@ -361,12 +360,11 @@ def test_streamed_stop_cluster_preserves_active_order_and_ties(movement):
         TimedFix(o.timestamp, o.longitude, o.latitude, o.groundspeed, None, False)
         for o in flight.observations
     ]
-    expected = terminal_cluster(flight, graph, StopConfig())
+    expected = terminal_cluster(flight, graph.metric, StopConfig())
     assert expected is not None
     extra = replace(fixes[1], speed_kt=100, deleted=True)
     stream = [fixes[0], extra, *fixes[1:]]
-    assert (
-        cluster_from_fixes(stream, movement, project_fixes(stream, graph), StopConfig()) == expected
-    )
+    coords = graph.metric.project_points(stream)
+    assert cluster_from_fixes(stream, movement, coords, StopConfig()) == expected
     stream[1] = replace(extra, deleted=False)
-    assert cluster_from_fixes(stream, movement, project_fixes(stream, graph), StopConfig()) is None
+    assert cluster_from_fixes(stream, movement, coords, StopConfig()) is None

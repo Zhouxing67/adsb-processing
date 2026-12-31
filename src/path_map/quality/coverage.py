@@ -7,7 +7,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from flight import MatchInput, MatchTrack
+from flight import MatchInput
+from path_map.engine.recovery import observation_xy
 from path_map.path import EdgeId, Path
 
 type EdgeXYLookup = Callable[[EdgeId], tuple[np.ndarray, np.ndarray] | None]
@@ -26,19 +27,6 @@ class PathCoverage:
     tail_gap_m: float
     supported_points: int
     total_points: int
-
-
-def _projected_observation_xy(
-    path: Path,
-    flight: MatchInput,
-) -> tuple[np.ndarray, np.ndarray]:
-    obs = flight.points if isinstance(flight, MatchTrack) else flight.observations
-    if not obs:
-        return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
-    lons = [point.longitude for point in obs]
-    lats = [point.latitude for point in obs]
-    xs, ys = path.airport_graph.project.transform(lons, lats)
-    return np.asarray(xs, dtype=np.float64), np.asarray(ys, dtype=np.float64)
 
 
 def projected_path_xy(
@@ -70,8 +58,7 @@ def projected_path_xy(
             lats.append(float(lat))
     if len(lons) < 2:
         return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
-    xs, ys = path.airport_graph.project.transform(lons, lats)
-    return np.asarray(xs, dtype=np.float64), np.asarray(ys, dtype=np.float64)
+    return path.airport_graph.metric.project_many(lons, lats)
 
 
 def evaluate_path_coverage(
@@ -93,7 +80,7 @@ def evaluate_path_coverage(
     if buffer_m <= 0:
         raise ValueError("buffer_m must be positive")
 
-    obs_x, obs_y = _projected_observation_xy(path, flight)
+    obs_x, obs_y = observation_xy(path.airport_graph.metric, flight)
     total_points = int(obs_x.size)
     if not path.edges:
         return PathCoverage(
