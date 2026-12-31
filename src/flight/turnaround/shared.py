@@ -28,9 +28,11 @@ def _offset(event: Event) -> float | None:
 
 type OverlapGroup = dict[int, dict[int, int]]
 
-
+# overlaps：边表：fligt_pk_a, flight_pk_b, shared_count
+# OverlapGroup：共轨连通分量表示:  flight_pk: {neighbor_pk: shared_count } 
 def overlap_groups(overlaps: Iterable[tuple[int, int, int]]) -> Iterator[OverlapGroup]:
     neighbors: dict[int, dict[int, int]] = defaultdict(dict)
+    # 边表构建邻接表
     for a, b, n in overlaps:
         if a == b or n <= 0:
             raise ValueError("invalid overlap")
@@ -46,7 +48,7 @@ def overlap_groups(overlaps: Iterable[tuple[int, int, int]]) -> Iterator[Overlap
             group.update(unseen)
             stack.extend(unseen)
         seen.update(group)
-        yield {k: neighbors[k] for k in group}
+        yield {k: neighbors[k] for k in group} 
 
 
 def classify_tracks(
