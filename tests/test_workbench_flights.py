@@ -13,7 +13,18 @@ from shapely.geometry import LineString
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
-from airport_surface import AirportGraph
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.flight import Flight
+from adsb_processing.flight.database import database_flight_key
+from adsb_processing.flight.match_results import FlightMatchResultRecord
+from adsb_processing.path_map import (
+    MapMatchingError,
+    MapMatchingFailure,
+    MatchDiagnostics,
+    Matcher,
+    MatchEvaluation,
+    Path,
+)
 from airport_workbench.flights import (
     CataloguePageOutOfRange,
     FlightFilter,
@@ -23,17 +34,6 @@ from airport_workbench.flights import (
 )
 from airport_workbench.flights.application import create_flight_app
 from airport_workbench.graph.editor import EditorSession
-from flight import Flight
-from flight.database import database_flight_key
-from flight.match_results import FlightMatchResultRecord
-from path_map import (
-    MapMatchingError,
-    MapMatchingFailure,
-    MatchDiagnostics,
-    Matcher,
-    MatchEvaluation,
-    Path,
-)
 
 
 class SmallGraph(AirportGraph):
@@ -66,7 +66,7 @@ def _ensure_test_route(
 ) -> str:
     from sqlalchemy import text
 
-    from route_library.models import make_route_id
+    from adsb_processing.route_library.models import make_route_id
 
     rid = make_route_id(graph_id, movement, stand_ref, runway_ref, edges_json)
     with postgres.session(write=True) as session:
@@ -336,7 +336,7 @@ def test_partial_match_failure_keeps_other_success(monkeypatch: pytest.MonkeyPat
                 Path(self.airport_graph, [("1", "2", 0)]), MatchDiagnostics("no_path"), None
             )
 
-    monkeypatch.setattr("match_pipeline.runner.Matcher", FakeMatcher)
+    monkeypatch.setattr("adsb_processing.match_pipeline.runner.Matcher", FakeMatcher)
     workbench = FlightWorkbench(
         SmallGraph(), [flight("good", stand="009", runway="01"), flight("bad")]
     )
@@ -464,7 +464,7 @@ def test_real_path_and_nan_fields_serialize_through_all_endpoints(monkeypatch) -
                 Path(self.airport_graph, [("1", "2", 0)]), MatchDiagnostics("no_path"), None
             )
 
-    monkeypatch.setattr("match_pipeline.runner.Matcher", FakeMatcher)
+    monkeypatch.setattr("adsb_processing.match_pipeline.runner.Matcher", FakeMatcher)
     app = create_flight_app(airport_graph, flight_database=store)
 
     with TestClient(app) as client:
@@ -508,8 +508,8 @@ def test_postgres_workbench_reads_full_catalogue_and_filters_in_beijing():
 
     import psycopg
 
-    from flight.catalogue import BEIJING
-    from flight.database import FlightDatabase, database_flight_key
+    from adsb_processing.flight.catalogue import BEIJING
+    from adsb_processing.flight.database import FlightDatabase, database_flight_key
     from tests.flight_database_fixture import reset_test_database
 
     dsn = reset_test_database()
@@ -622,8 +622,8 @@ def test_failed_match_and_backfill_http_round_trip():
     from fastapi import FastAPI
     from test_path_map import make_flight, straight_od_graph
 
+    from adsb_processing.path_map import MatchConfig
     from airport_workbench.flights.router import build_flights_router
-    from path_map import MatchConfig
 
     graph, transform = straight_od_graph()
     item = make_flight(transform, [(450_003, 4_428_000), (450_015, 4_428_000)])
@@ -840,7 +840,7 @@ def test_label_conflict_filter_counts_and_selects_before_pagination():
 def test_od_filters_preserve_legacy_whitespace_and_conflicts(flight_database_factory):
     from sqlalchemy import text
 
-    from flight.catalogue import FlightQuery
+    from adsb_processing.flight.catalogue import FlightQuery
 
     store = flight_database_factory([flight(k) for k in ("A", "B", "C", "D")])
     with store.postgres.session(write=True) as session:
@@ -997,7 +997,7 @@ def test_invalid_stand_filter_and_batch_stand_update_endpoint(monkeypatch) -> No
 def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_write, tmp_path):
     from threading import Event
 
-    from path_map import Matcher
+    from adsb_processing.path_map import Matcher
 
     graph = SmallGraph()
     monkeypatch.setattr(
@@ -1011,7 +1011,7 @@ def test_task_stays_active_until_writer_drains_and_can_retry(monkeypatch, fail_w
     )
     tasks = workbench.match_tasks
     key = _all_keys(workbench)[0]
-    from match_pipeline import MatchResultWriter
+    from adsb_processing.match_pipeline import MatchResultWriter
 
     entered, release = Event(), Event()
     original_write_batch = MatchResultWriter.write_batch
@@ -1075,7 +1075,7 @@ def test_close_cancels_remaining_inputs_and_drains_completed_writes(monkeypatch,
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
-    from path_map import Matcher
+    from adsb_processing.path_map import Matcher
 
     graph = SmallGraph()
     entered, release, closing = Event(), Event(), Event()
@@ -1131,7 +1131,7 @@ def test_close_cancels_remaining_inputs_and_drains_completed_writes(monkeypatch,
 
 
 def test_batch_loading_is_read_only_and_load_failure_settles_task(monkeypatch):
-    from path_map import Matcher
+    from adsb_processing.path_map import Matcher
 
     graph = SmallGraph()
     workbench = FlightWorkbench(graph, [flight("a")], match_workers=1)
@@ -1388,7 +1388,7 @@ def test_observation_logical_point_groups_move_and_delete_together() -> None:
 
 
 def test_observation_failure_rolls_back_edit_summary_and_results(monkeypatch) -> None:
-    from flight.observations import FlightObservationRepository
+    from adsb_processing.flight.observations import FlightObservationRepository
 
     workbench = FlightWorkbench(SmallGraph(), [flight_with_points("rollback", 6)])
     key = _all_keys(workbench)[0]
@@ -1413,8 +1413,8 @@ def test_decoded_od_type_filter_matrix_special_cases_and_invariants() -> None:
     from fastapi.testclient import TestClient
     from flight_builders import make_flight
 
+    from adsb_processing.flight.match_results import FlightMatchResultRecord
     from airport_workbench.flights.application import create_flight_app
-    from flight.match_results import FlightMatchResultRecord
 
     beijing = timezone(timedelta(hours=8))
 

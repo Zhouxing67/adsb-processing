@@ -12,7 +12,7 @@ from typing import Any
 
 from shapely.geometry import LineString, Point, mapping
 
-from airport_surface import (
+from adsb_processing.airport_surface import (
     DEFAULT_TANGENT_SAMPLE_M,
     AirportGraph,
     EdgeId,
@@ -22,9 +22,9 @@ from airport_surface import (
     edge_source_segments,
     validate_edges,
 )
-from airport_surface.geometry import turn_angle_between_metric_lines
-from airport_surface.projected_geometry import ProjectedGeometry
-from airport_surface.source_chain import (
+from adsb_processing.airport_surface.geometry import turn_angle_between_metric_lines
+from adsb_processing.airport_surface.projected_geometry import ProjectedGeometry
+from adsb_processing.airport_surface.source_chain import (
     ENDPOINT_TOLERANCE_M,
     compact_source_segments,
     reverse_source_segments,

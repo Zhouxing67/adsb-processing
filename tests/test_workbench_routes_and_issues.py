@@ -11,16 +11,23 @@ from fastapi.testclient import TestClient
 from pyproj import Proj
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.flight import Flight
+from adsb_processing.flight.catalogue import (
+    FlightMatchStatusFilter,
+    FlightQuery,
+    FlightRouteLibraryFilter,
+)
+from adsb_processing.flight.match_issues import MatchIssueRepository
+from adsb_processing.flight.match_results import (
+    FlightMatchResultRecord,
+    upsert_match_records_in_session,
+)
+from adsb_processing.path_map import MatchDiagnostics, Matcher, MatchEvaluation, Path
+from adsb_processing.route_library import RouteEntry, RouteLibraryRepository, RouteStatus
+from adsb_processing.route_library.tables import RouteLibraryRow
 from airport_workbench.flights import FlightFilter, FlightWorkbench
 from airport_workbench.flights.application import create_flight_app
-from flight import Flight
-from flight.catalogue import FlightMatchStatusFilter, FlightQuery, FlightRouteLibraryFilter
-from flight.match_issues import MatchIssueRepository
-from flight.match_results import FlightMatchResultRecord, upsert_match_records_in_session
-from path_map import MatchDiagnostics, Matcher, MatchEvaluation, Path
-from route_library import RouteEntry, RouteLibraryRepository, RouteStatus
-from route_library.tables import RouteLibraryRow
 from tests.flight_database_fixture import create_flight_database
 
 
@@ -308,7 +315,7 @@ def test_route_interface_options_and_multiselect_match_route_selection():
 
 
 def test_route_coverage_endpoint_computes_fine_and_cluster_coverage():
-    from airport_surface import StandCluster
+    from adsb_processing.airport_surface import StandCluster
 
     graph = nx.MultiGraph()
     graph.add_node("1", pos=(116.59, 40.07))
@@ -1261,7 +1268,7 @@ def test_update_stand_rolls_back_all_three_tables_and_keeps_cache_on_failure(mon
         flight_key = items[0]["flight_key"]
         assert items[0]["stand_position"] == "009"
 
-        from flight.match_results import FlightMatchResultRepository
+        from adsb_processing.flight.match_results import FlightMatchResultRepository
 
         original_delete = FlightMatchResultRepository.delete_many
         injected_error = store.database_error("simulated match_results delete failure")
@@ -1414,7 +1421,7 @@ def test_update_stand_returns_409_while_match_task_is_active(monkeypatch):
             path = Path(self.airport_graph, [("1", "2", 0), ("2", "3", 0)])
             return MatchEvaluation(path, MatchDiagnostics("accepted"), None)
 
-    monkeypatch.setattr("match_pipeline.runner.Matcher", BlockingMatcher)
+    monkeypatch.setattr("adsb_processing.match_pipeline.runner.Matcher", BlockingMatcher)
 
     app = create_flight_app(airport_graph, flight_database=store)
     with TestClient(app) as client:

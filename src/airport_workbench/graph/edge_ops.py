@@ -5,16 +5,19 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from airport_surface import (
+from adsb_processing.airport_surface import (
     AirportGraph,
     EdgeId,
     SourceSegment,
     StandCluster,
     canonical_edge_id,
 )
-from airport_surface.geometry import cumulative_projected_distances
-from airport_surface.projected_geometry import ProjectedGeometry
-from airport_surface.source_chain import apply_source_segments, source_segments_wgs84
+from adsb_processing.airport_surface.geometry import cumulative_projected_distances
+from adsb_processing.airport_surface.projected_geometry import ProjectedGeometry
+from adsb_processing.airport_surface.source_chain import (
+    apply_source_segments,
+    source_segments_wgs84,
+)
 
 PROTECTED_EDGE_ATTRIBUTES: frozenset[str] = frozenset(
     {

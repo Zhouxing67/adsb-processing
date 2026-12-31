@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from utils.json_value import to_json_value
+from adsb_processing.utils.json_value import to_json_value
 
 
 @pytest.mark.parametrize(
@@ -55,8 +55,8 @@ def test_arrays_do_not_trigger_ambiguous_missing_value_checks():
 
 
 def test_json_value_rejects_dataclass_classes_and_unknown_objects():
-    from airport_surface import GraphMetadata
-    from utils.json_value import to_json_value
+    from adsb_processing.airport_surface import GraphMetadata
+    from adsb_processing.utils.json_value import to_json_value
 
     assert to_json_value(GraphMetadata("TEST")) == {"airport": "TEST", "build_issues": []}
     with pytest.raises(TypeError, match="type"):

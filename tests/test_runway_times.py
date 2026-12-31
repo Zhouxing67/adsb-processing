@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 
-from flight.timing.runway import (
+from adsb_processing.flight.timing.runway import (
     KMH_TO_MPS,
     KNOT_TO_MPS,
     EdgeConfig,

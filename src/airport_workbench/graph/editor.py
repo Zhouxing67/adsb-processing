@@ -13,7 +13,7 @@ from typing import Any, Callable, Generator, Generic, Mapping, Sequence, TypeVar
 import networkx as nx
 from shapely.geometry import LineString, Point
 
-from airport_surface import (
+from adsb_processing.airport_surface import (
     AirportGraph,
     EdgeId,
     SourceEdge,
@@ -26,10 +26,13 @@ from airport_surface import (
     save_graph,
     validate_edges,
 )
-from airport_surface.geometry import cumulative_projected_distances
-from airport_surface.models import SURFACE_EDGE_AEROWAYS, normalize_surface_attributes
-from airport_surface.projected_geometry import ProjectedGeometry
-from airport_surface.source_chain import (
+from adsb_processing.airport_surface.geometry import cumulative_projected_distances
+from adsb_processing.airport_surface.models import (
+    SURFACE_EDGE_AEROWAYS,
+    normalize_surface_attributes,
+)
+from adsb_processing.airport_surface.projected_geometry import ProjectedGeometry
+from adsb_processing.airport_surface.source_chain import (
     locate_source_station,
     split_source_chain,
 )

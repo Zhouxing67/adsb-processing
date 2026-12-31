@@ -3,24 +3,18 @@ revision = 3
 requires-python = "==3.13.*"
 
 [[package]]
-name = "adsb-processing"
+name = "adsb-lab"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "adsb-processing" },
     { name = "fastapi" },
-    { name = "lightgbm" },
-    { name = "loky" },
     { name = "networkx" },
-    { name = "numba" },
-    { name = "numpy" },
-    { name = "pandas" },
     { name = "psycopg", extra = ["binary"] },
-    { name = "pydantic-settings" },
-    { name = "pyproj" },
-    { name = "scikit-learn" },
-    { name = "scipy" },
+    { name = "pydantic" },
     { name = "shapely" },
     { name = "sqlalchemy" },
+    { name = "starlette" },
     { name = "typer" },
     { name = "uvicorn" },
 ]
@@ -47,20 +41,14 @@ scripts = [
 
 [package.metadata]
 requires-dist = [
+    { name = "adsb-processing", editable = "projects/adsb-processing" },
     { name = "fastapi", specifier = ">=0.141.1" },
-    { name = "lightgbm", specifier = ">=4.6,<5" },
-    { name = "loky", specifier = ">=3.7.0" },
     { name = "networkx", specifier = ">=3.6.1" },
-    { name = "numba", specifier = ">=0.68.1,<0.69" },
-    { name = "numpy" },
-    { name = "pandas", specifier = "<3" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
-    { name = "pydantic-settings", specifier = ">=2.16.3" },
-    { name = "pyproj", specifier = ">=3.7" },
-    { name = "scikit-learn", specifier = ">=1.6,<2" },
-    { name = "scipy" },
+    { name = "pydantic", specifier = ">=2" },
     { name = "shapely", specifier = ">=2.1" },
     { name = "sqlalchemy", specifier = ">=2.0,<3" },
+    { name = "starlette" },
     { name = "typer", specifier = ">=0.29.3" },
     { name = "uvicorn", specifier = ">=0.53.0" },
 ]
@@ -79,6 +67,45 @@ notebooks = [{ name = "jupyterlab" }]
 scripts = [
     { name = "geopandas", specifier = ">=1.1.4" },
     { name = "pandas", specifier = "<3" },
+]
+
+[[package]]
+name = "adsb-processing"
+version = "0.1.0"
+source = { editable = "projects/adsb-processing" }
+dependencies = [
+    { name = "lightgbm" },
+    { name = "loky" },
+    { name = "networkx" },
+    { name = "numba" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "pyproj" },
+    { name = "scikit-learn" },
+    { name = "scipy" },
+    { name = "shapely" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "lightgbm", specifier = ">=4.6,<5" },
+    { name = "loky", specifier = ">=3.7.0" },
+    { name = "networkx", specifier = ">=3.6.1" },
+    { name = "numba", specifier = ">=0.68.1,<0.69" },
+    { name = "numpy" },
+    { name = "pandas", specifier = "<3" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "pydantic", specifier = ">=2" },
+    { name = "pydantic-settings", specifier = ">=2.16.3" },
+    { name = "pyproj", specifier = ">=3.7" },
+    { name = "scikit-learn", specifier = ">=1.6,<2" },
+    { name = "scipy" },
+    { name = "shapely", specifier = ">=2.1" },
+    { name = "sqlalchemy", specifier = ">=2.0,<3" },
 ]
 
 [[package]]

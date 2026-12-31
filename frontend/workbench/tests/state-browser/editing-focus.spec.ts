@@ -1,14 +1,24 @@
 import { expect, test } from '@playwright/test';
 
-test('stand editing focuses search on open and on return from recommendations', async ({ page }) => {
-  await page.route('**/api/flights/**', route => route.fulfill({ json: { high: [] } }));
+test('stand search keeps focus as inline recommendations are filtered and restored', async ({ page }) => {
+  await page.route('**/api/flights/**', route => route.fulfill({
+    json: { high: [{ stand: '010', consecutive_points: 3, nearest_m: 4.5 }] },
+  }));
   await page.goto('/tests/state-browser/editing-focus.html');
   const trigger = page.locator('.stand-edit-trigger');
   await trigger.click();
   const search = page.getByRole('searchbox', { name: '搜索可选机位' });
   await expect(search).toBeFocused();
-  await page.getByRole('button', { name: '推荐机位', exact: true }).click();
-  await page.getByRole('button', { name: '返回机位搜索' }).click();
+  const recommendations = page.getByText('推荐机位', { exact: true });
+  await expect(recommendations).toBeVisible();
+  await expect(search).toBeFocused();
+  await page.keyboard.type('009');
+  await expect(recommendations).toBeHidden();
+  await expect(search).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  await expect(recommendations).toBeVisible();
+  await expect(page.getByRole('radio', { name: '010' })).toHaveCount(1);
   await expect(search).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();

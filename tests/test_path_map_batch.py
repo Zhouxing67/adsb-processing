@@ -6,9 +6,9 @@ import networkx as nx
 import pytest
 from pyproj import Proj
 
-from airport_surface import AirportGraph
-from flight import Flight
-from path_map import (
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.flight import Flight
+from adsb_processing.path_map import (
     BatchStats,
     MapMatchingError,
     MapMatchingFailure,
@@ -21,7 +21,7 @@ from path_map import (
     Path,
     match_batch,
 )
-from path_map.path import DirectedEdge
+from adsb_processing.path_map.path import DirectedEdge
 
 
 def flights_with_two_flights() -> tuple[Flight, ...]:
@@ -339,7 +339,7 @@ def test_match_outcome_factories_and_match_batch_should_stop():
 def test_raw_match_input_roundtrip_preserves_matching_fields():
     from flight_builders import make_flight
 
-    from path_map.batch import _RawMatchInput
+    from adsb_processing.path_map.batch import _RawMatchInput
 
     dep = make_flight(
         "CA100",
@@ -371,7 +371,7 @@ def test_raw_match_input_roundtrip_preserves_matching_fields():
 
 
 def test_prefetch_iter_streams_and_propagates_errors():
-    from match_pipeline import prefetch_iter as _prefetch_iter
+    from adsb_processing.match_pipeline import prefetch_iter as _prefetch_iter
 
     flights = list(flights_with_two_flights())
     assert [f.flight_id for f in _prefetch_iter(iter(flights), maxsize=1)] == [
@@ -401,7 +401,7 @@ def test_parallel_batch_matcher_recovers_from_broken_process_pool(monkeypatch):
 
     from flight_builders import make_flight
 
-    from path_map.batch import ParallelBatchMatcher
+    from adsb_processing.path_map.batch import ParallelBatchMatcher
     from tests.test_path_map import straight_od_graph
 
     airport_graph, to_wgs84 = straight_od_graph()
@@ -476,8 +476,8 @@ def test_parallel_batch_matcher_recovers_from_broken_process_pool(monkeypatch):
 
 
 def test_async_match_result_writer_batches_and_propagates_errors():
-    from match_pipeline import AsyncMatchResultWriter, MatchResultWriter
-    from path_map import MatchOutcome
+    from adsb_processing.match_pipeline import AsyncMatchResultWriter, MatchResultWriter
+    from adsb_processing.path_map import MatchOutcome
 
     upserted: list[list[str]] = []
 
@@ -540,7 +540,7 @@ def test_match_iter_rejects_invalid_per_run_chunk_size(workers):
 def test_parallel_chunk_override_is_per_run(monkeypatch):
     from concurrent.futures import Future
 
-    from path_map.batch import _RawMatchOutcome
+    from adsb_processing.path_map.batch import _RawMatchOutcome
 
     submitted_sizes = []
 
@@ -571,8 +571,8 @@ def test_parallel_chunk_override_is_per_run(monkeypatch):
 
 @pytest.mark.parametrize("interval", [0, 1, 200, 1500])
 def test_pipeline_progress_is_independent_of_transaction_size(monkeypatch, interval):
-    from match_pipeline import MatchPipelineSession, MatchResultWriter
-    from match_pipeline.report import PipelineStats
+    from adsb_processing.match_pipeline import MatchPipelineSession, MatchResultWriter
+    from adsb_processing.match_pipeline.report import PipelineStats
 
     sizes = []
     progress = []
@@ -587,12 +587,12 @@ def test_pipeline_progress_is_independent_of_transaction_size(monkeypatch, inter
         for key, _flight in inputs:
             yield MatchOutcome.from_system_error(key, ValueError("bad data"))
 
-    monkeypatch.setattr("match_pipeline.runner.match_batch", outcomes)
+    monkeypatch.setattr("adsb_processing.match_pipeline.runner.match_batch", outcomes)
     graph = AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"))
     perf = PipelineStats()
     flight = flights_with_two_flights()[0]
     with MatchPipelineSession(graph, object(), workers=1) as pipeline:  # type: ignore[arg-type]
-        monkeypatch.setattr("match_pipeline.runner.Matcher", Mock())
+        monkeypatch.setattr("adsb_processing.match_pipeline.runner.Matcher", Mock())
         stats = pipeline.run(
             ((str(i), flight) for i in range(2001)),
             resolve_identity=lambda key: ("arrival", key),
@@ -607,7 +607,7 @@ def test_pipeline_progress_is_independent_of_transaction_size(monkeypatch, inter
 
 
 def test_pipeline_strategy_chunking_and_cancellation(monkeypatch):
-    from match_pipeline import MatchPipelineSession, MatchResultWriter
+    from adsb_processing.match_pipeline import MatchPipelineSession, MatchResultWriter
 
     monkeypatch.setattr(MatchResultWriter, "write_batch", lambda _self, items: len(items))
 
@@ -660,7 +660,7 @@ def test_pipeline_strategy_chunking_and_cancellation(monkeypatch):
 
 @pytest.mark.parametrize("movement", ["arrival", "departure"])
 def test_worker_and_serial_ignore_runway_end_track(movement):
-    from path_map.batch import _RawMatchInput
+    from adsb_processing.path_map.batch import _RawMatchInput
     from tests.test_path_map import make_flight, straight_od_graph
 
     airport, transform = straight_od_graph()
@@ -682,7 +682,7 @@ def test_worker_and_serial_ignore_runway_end_track(movement):
 
 
 def test_report_io_failure_preserves_pipeline_exception_and_workbench_result(tmp_path, monkeypatch):
-    from match_pipeline.report import MatchReport
+    from adsb_processing.match_pipeline.report import MatchReport
 
     def fail_write(self, directory):
         raise OSError("disk full")

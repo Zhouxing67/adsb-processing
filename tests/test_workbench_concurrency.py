@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from pyproj import CRS
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph, GraphMetadata
+from adsb_processing.airport_surface import AirportGraph, GraphMetadata
 from airport_workbench.graph.application import create_graph_app
 from airport_workbench.graph.editor import (
     CommandResult,

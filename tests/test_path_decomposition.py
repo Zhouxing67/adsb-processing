@@ -10,14 +10,14 @@ import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph, DirectedEdge, EdgeId, NodeId
-from path_map.decomposition import (
+from adsb_processing.airport_surface import AirportGraph, DirectedEdge, EdgeId, NodeId
+from adsb_processing.path_map.decomposition import (
     DecompositionConfig,
     DecompositionInput,
     RouteParts,
     decompose_routes,
 )
-from path_map.path import Path
+from adsb_processing.path_map.path import Path
 
 type PartSignature = tuple[
     str,

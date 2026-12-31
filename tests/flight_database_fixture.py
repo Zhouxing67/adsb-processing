@@ -14,8 +14,8 @@ from typing import Any, LiteralString, cast
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
-from flight import Flight
-from flight.database import FlightDatabase
+from adsb_processing.flight import Flight
+from adsb_processing.flight.database import FlightDatabase
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CORE_SCHEMA_SQL = REPO_ROOT / "sql" / "schema" / "create_core_tables.sql"

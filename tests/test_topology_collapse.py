@@ -9,7 +9,7 @@ import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
-from airport_surface import (
+from adsb_processing.airport_surface import (
     AirportGraph,
     GraphMetadata,
     SourceEdge,
@@ -385,8 +385,8 @@ def test_shared_edge_primitives_preserve_metadata_and_stand_clusters() -> None:
 
 
 def test_airport_graph_turn_angle_matches_router() -> None:
-    from path_map.engine.candidates import CandidateIndex
-    from path_map.engine.router import DirectedNetworkRouter
+    from adsb_processing.path_map.engine.candidates import CandidateIndex
+    from adsb_processing.path_map.engine.router import DirectedNetworkRouter
 
     ag = _build_flare_junction_graph()
     router = DirectedNetworkRouter(CandidateIndex(ag))

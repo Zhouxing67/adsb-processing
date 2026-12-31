@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from flight import Flight, FlightObservation
+from adsb_processing.flight import Flight, FlightObservation
 
 DEFAULT_START_UTC = datetime(2024, 6, 1, 0, 0, 0, tzinfo=timezone.utc)
 

@@ -3,8 +3,8 @@ from itertools import product
 import numpy as np
 import pytest
 
-from path_map.inference._distance_numba import scan
-from path_map.inference.distance import (
+from adsb_processing.path_map.inference._distance_numba import scan
+from adsb_processing.path_map.inference.distance import (
     DistanceIndex,
     directed,
     directed_numpy,

@@ -7,8 +7,8 @@ from pathlib import Path
 import duckdb
 from sqlalchemy import text
 
-from cli.settings import load_settings
-from db import PostgresConnection
+from adsb_cli.settings import load_settings
+from adsb_processing.db import PostgresConnection
 
 
 def main() -> None:

@@ -7,13 +7,13 @@ from typing import Literal
 
 from pydantic import Field, JsonValue, field_validator
 
-from flight.catalogue import (
+from adsb_processing.flight.catalogue import (
     DecodedODFilterType,
     RouteLibraryFilterStatus,
     SurfaceSampleTierFilter,
     SurfaceTurnaroundFilter,
 )
-from path_map import MatchDiagnostics
+from adsb_processing.path_map import MatchDiagnostics
 
 from ..shared.schemas import (
     ApiModel,

@@ -6,16 +6,16 @@ from unittest.mock import Mock
 import pytest
 from flight_builders import make_flight
 
-from airport_surface.runway.direction import DirectedAxis
-from flight.models import TimedFix
-from flight.timing.models import TimeFlight
-from flight.timing.pipeline import Context, Phase
-from flight.timing.reader import time_flights
-from flight.timing.rules import resolve_phase
-from flight.timing.store import values
-from flight.turnaround import Event
-from surface_enrichment.timing.batch import extract
-from surface_enrichment.timing.prediction import ShortTimes, Training, classify
+from adsb_processing.airport_surface.runway.direction import DirectedAxis
+from adsb_processing.flight.models import TimedFix
+from adsb_processing.flight.timing.models import TimeFlight
+from adsb_processing.flight.timing.pipeline import Context, Phase
+from adsb_processing.flight.timing.reader import time_flights
+from adsb_processing.flight.timing.rules import resolve_phase
+from adsb_processing.flight.timing.store import values
+from adsb_processing.flight.turnaround import Event
+from adsb_processing.surface_enrichment.timing.batch import extract
+from adsb_processing.surface_enrichment.timing.prediction import ShortTimes, Training, classify
 
 T = datetime(2024, 7, 1, tzinfo=UTC)
 
@@ -151,7 +151,7 @@ def test_calibrated_crossing_to_stored_tier(gap, near, assigned, tier):
 def test_reader_distinguishes_conflict_from_unknown_for_remaining(
     flight_database_factory, monkeypatch
 ):
-    from pek_legacy.timing import batch
+    from adsb_processing.pek_legacy.timing import batch
 
     db = flight_database_factory(
         [

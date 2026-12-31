@@ -6,8 +6,8 @@ from math import inf
 from shapely import STRtree
 from shapely.geometry import Point
 
-from airport_surface import AirportGraph
-from flight import Flight
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.flight import Flight
 
 from .schemas import SpatialStandCandidate
 

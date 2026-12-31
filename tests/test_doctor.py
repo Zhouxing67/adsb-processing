@@ -11,9 +11,9 @@ from types import SimpleNamespace
 
 from typer.testing import CliRunner
 
+from adsb_cli import app
+from adsb_cli import doctor as doctor_mod
 from airport_workbench import frontend as frontend_mod
-from cli import app
-from cli import doctor as doctor_mod
 
 runner = CliRunner()
 
@@ -32,7 +32,7 @@ def _write_minimal_graph(path: Path) -> None:
     import networkx as nx
     from pyproj import Proj
 
-    from airport_surface import AirportGraph, GraphMetadata, save_graph
+    from adsb_processing.airport_surface import AirportGraph, GraphMetadata, save_graph
 
     save_graph(
         AirportGraph(nx.MultiGraph(), Proj("EPSG:32650"), metadata=GraphMetadata(airport="ZBAA")),
@@ -316,7 +316,7 @@ def test_doctor_runs_when_runtime_dependencies_are_missing(tmp_path: Path) -> No
         "    return _orig_find_spec(name, package)\n"
         "importlib.util.find_spec = _patched_find_spec\n"
         "from typer.testing import CliRunner\n"
-        "from cli import app\n"
+        "from adsb_cli import app\n"
         "res = CliRunner().invoke(app, ['doctor'])\n"
         "print(res.output)\n"
         "assert res.exit_code == 1, res.exit_code\n"
@@ -353,11 +353,11 @@ def test_cli_help_keeps_doctor_and_workflows_lazy() -> None:
             sys.executable,
             "-c",
             (
-                "import sys; from typer.testing import CliRunner; from cli import app; "
+                "import sys; from typer.testing import CliRunner; from adsb_cli import app; "
                 "res = CliRunner().invoke(app, ['--help']); "
                 "assert res.exit_code == 0 and 'doctor' in res.output; "
-                "loaded = [m for m in ('cli.doctor', 'cli.workbench', 'cli.graph', "
-                "'cli.match') "
+                "loaded = [m for m in ('adsb_cli.doctor', 'adsb_cli.workbench', 'adsb_cli.graph', "
+                "'adsb_cli.match') "
                 "if m in sys.modules]; "
                 "assert not loaded, f'Unexpectedly imported: {loaded}'"
             ),

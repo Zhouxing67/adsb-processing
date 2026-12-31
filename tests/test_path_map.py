@@ -9,9 +9,9 @@ import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString, Point
 
-from airport_surface import AirportGraph, graph_id, load_graph, save_graph
-from flight import Flight, MatchTrack, MovementType
-from path_map import (
+from adsb_processing.airport_surface import AirportGraph, graph_id, load_graph, save_graph
+from adsb_processing.flight import Flight, MatchTrack, MovementType
+from adsb_processing.path_map import (
     MapMatchingError,
     MapMatchingFailure,
     MatchConfig,
@@ -692,7 +692,7 @@ def test_reported_runway_must_be_a_single_designator(label):
 
 
 def test_conflicting_source_labels_keep_phase1_evidence_but_fail_formal_match():
-    from path_map import match_batch
+    from adsb_processing.path_map import match_batch
 
     graph, transform = straight_od_graph()
     flight = make_flight(transform, [(450_002, 4_428_000), (450_015, 4_428_000)])
@@ -708,7 +708,7 @@ def test_conflicting_source_labels_keep_phase1_evidence_but_fail_formal_match():
 
 
 def test_phase1_runway_only_evidence_survives_missing_stand_failure():
-    from path_map import match_batch
+    from adsb_processing.path_map import match_batch
 
     graph, transform = straight_od_graph()
     flight = make_flight(transform, [(450_012, 4_428_000), (450_018, 4_428_000)])
@@ -775,7 +775,7 @@ def test_phase1_falls_back_to_phase2_when_pure_path_conflicts_with_reported_stan
     assert diagnostics.reported_stand == "009"
 
     flight.runway = "99"
-    from path_map.batch import match_batch
+    from adsb_processing.path_map.batch import match_batch
 
     result = next(match_batch(matcher, [("A", flight)]))
     assert result.status == "failed" and result.path is None
@@ -930,9 +930,9 @@ def test_phase2_rejects_path_terminating_on_intersecting_other_runway():
 
 
 def _decode_tied_arrival():
-    from path_map.engine.candidates import Candidate, CandidateIndex
-    from path_map.engine.edge_dtw import decode_arrival_route
-    from path_map.engine.router import DirectedNetworkRouter
+    from adsb_processing.path_map.engine.candidates import Candidate, CandidateIndex
+    from adsb_processing.path_map.engine.edge_dtw import decode_arrival_route
+    from adsb_processing.path_map.engine.router import DirectedNetworkRouter
 
     airport, transform = straight_airport_graph()
     graph = airport.graph

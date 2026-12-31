@@ -1,9 +1,9 @@
 from reference_builders import seeded_references
 from sqlalchemy import text
 
-from airport_surface import graph_id
-from flight.catalogue import FlightCatalogueRepository, FlightQuery
-from flight.surface_reader import read_stand_candidate, read_surface
+from adsb_processing.airport_surface import graph_id
+from adsb_processing.flight.catalogue import FlightCatalogueRepository, FlightQuery
+from adsb_processing.flight.surface_reader import read_stand_candidate, read_surface
 
 
 def test_surface_relationships_require_current_evidence(flight_database_factory):

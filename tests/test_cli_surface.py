@@ -14,12 +14,12 @@ import pytest
 from sqlalchemy import text
 from typer.testing import CliRunner
 
-from airport_surface import graph_id
-from cli import app
-from flight.recovery.store import Approval
-from flight.turnaround.stops import StopConfig
-from path_map import MatchConfig
-from path_map.decomposition import DecompositionConfig
+from adsb_cli import app
+from adsb_processing.airport_surface import graph_id
+from adsb_processing.flight.recovery.store import Approval
+from adsb_processing.flight.turnaround.stops import StopConfig
+from adsb_processing.path_map import MatchConfig
+from adsb_processing.path_map.decomposition import DecompositionConfig
 
 runner = CliRunner()
 
@@ -61,9 +61,9 @@ def _patch_runtime(
         matching=matching or MatchConfig(),
     )
     fake_graph = graph if graph is not None else SimpleNamespace(stand_apron_map=lambda: {})
-    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
-    monkeypatch.setattr("airport_surface.load_graph", lambda path: fake_graph)
-    monkeypatch.setattr("db.PostgresConnection", FakeConnection)
+    monkeypatch.setattr("adsb_cli.settings.load_settings", lambda: settings)
+    monkeypatch.setattr("adsb_processing.airport_surface.load_graph", lambda path: fake_graph)
+    monkeypatch.setattr("adsb_processing.db.PostgresConnection", FakeConnection)
     return closed, dsns
 
 
@@ -123,14 +123,20 @@ def test_turnaround_dispatch_preview_write_and_timings(monkeypatch: pytest.Monke
 
     def fake_preview(db, graph, airport, *, stop_config):
         calls["preview"] = (airport, stop_config)
-        logging.getLogger("surface_enrichment.shared.performance").info("turnaround.step 0.010s")
+        logging.getLogger("adsb_processing.surface_enrichment.shared.performance").info(
+            "turnaround.step 0.010s"
+        )
         return preview_obj
 
     def fake_save(db, graph, preview):
         calls["saved"] = preview
 
-    monkeypatch.setattr("surface_enrichment.turnaround.screening.preview_turnarounds", fake_preview)
-    monkeypatch.setattr("surface_enrichment.turnaround.batch.save_screening", fake_save)
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.turnaround.screening.preview_turnarounds", fake_preview
+    )
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.turnaround.batch.save_screening", fake_save
+    )
 
     res_preview = runner.invoke(app, ["surface", "turnaround", "--timings"])
     assert res_preview.exit_code == 0, res_preview.output
@@ -149,7 +155,7 @@ def test_turnaround_dispatch_preview_write_and_timings(monkeypatch: pytest.Monke
 def test_timing_validation_dedup_and_flags(monkeypatch: pytest.MonkeyPatch) -> None:
     # Parameter validation must fail before touching settings/DB
     monkeypatch.setattr(
-        "cli.settings.load_settings",
+        "adsb_cli.settings.load_settings",
         lambda: (_ for _ in ()).throw(AssertionError("should not load settings")),
     )
     assert runner.invoke(app, ["surface", "timing", "--screen-first"]).exit_code == 2
@@ -169,7 +175,7 @@ def test_timing_validation_dedup_and_flags(monkeypatch: pytest.MonkeyPatch) -> N
         recorded.update(kwargs)
         return {"written": 2}
 
-    monkeypatch.setattr("surface_enrichment.timing.batch.surface_batch", fake_batch)
+    monkeypatch.setattr("adsb_processing.surface_enrichment.timing.batch.surface_batch", fake_batch)
 
     res = runner.invoke(
         app,
@@ -227,7 +233,9 @@ def test_reference_dispatch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
         recorded.update(airport=airport, config=config, write=write, stand_aprons=stand_aprons)
         return {"airport": airport, "stems": 3}
 
-    monkeypatch.setattr("surface_enrichment.reference.build.build_references", fake_build)
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.reference.build.build_references", fake_build
+    )
 
     res_default = runner.invoke(app, ["surface", "reference"])
     assert res_default.exit_code == 0, res_default.output
@@ -268,7 +276,7 @@ def test_infer_apron_modes_and_mutual_exclusion(
 
     # Mutually exclusive options fail before loading settings
     monkeypatch.setattr(
-        "cli.settings.load_settings",
+        "adsb_cli.settings.load_settings",
         lambda: (_ for _ in ()).throw(AssertionError("should not load settings")),
     )
     conflict = runner.invoke(
@@ -285,7 +293,9 @@ def test_infer_apron_modes_and_mutual_exclusion(
             "totals": {"targets": 0},
         }
 
-    monkeypatch.setattr("surface_enrichment.inference.batch.build_inferences", fake_infer)
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.inference.batch.build_inferences", fake_infer
+    )
 
     # 1) --no-stand-aprons -> {} and source None
     graph_with_aprons = SimpleNamespace(stand_apron_map=lambda: {"S1": "G1"})
@@ -310,7 +320,7 @@ def test_infer_apron_modes_and_mutual_exclusion(
     # 4) No flag + empty graph map + PEK fallback CSV
     graph_empty = SimpleNamespace(stand_apron_map=lambda: {})
     _patch_runtime(monkeypatch, graph=graph_empty, graph_path=Path("g.json"))
-    monkeypatch.setattr("surface_enrichment.shared.aprons.ZBAA_MAPPING", csv_path)
+    monkeypatch.setattr("adsb_processing.surface_enrichment.shared.aprons.ZBAA_MAPPING", csv_path)
     r4 = runner.invoke(app, ["surface", "infer"])
     assert r4.exit_code == 0, r4.output
     assert recorded[-1] == ({"101": "A"}, False, "北京首都")
@@ -335,7 +345,7 @@ def test_audit_commands_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch)
     assert runner.invoke(app, ["surface", "audit", "runway"]).exit_code == 2
 
     closed, _ = _patch_runtime(monkeypatch)
-    monkeypatch.setattr("airport_surface.graph_id", lambda g: "gid-1")
+    monkeypatch.setattr("adsb_processing.airport_surface.graph_id", lambda g: "gid-1")
 
     ta_calls: dict[str, Any] = {}
 
@@ -345,7 +355,9 @@ def test_audit_commands_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch)
         )
         return {"graph_id": "gid-1", "pairs": 3}
 
-    monkeypatch.setattr("surface_enrichment.turnaround.preview.audit_turnarounds", fake_audit_ta)
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.turnaround.preview.audit_turnarounds", fake_audit_ta
+    )
     res_ta = runner.invoke(
         app,
         [
@@ -375,13 +387,15 @@ def test_audit_commands_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch)
             self.graph = graph
             self.cfg = cfg
 
-    monkeypatch.setattr("path_map.Matcher", FakeMatcher)
+    monkeypatch.setattr("adsb_processing.path_map.Matcher", FakeMatcher)
 
     def fake_audit_rw(db, graph, airport, *, matcher, sample_size):
         rw_calls.append((matcher, sample_size))
         return {"arrival": {"ok": 1}}
 
-    monkeypatch.setattr("surface_enrichment.recovery.runway.audit_runways", fake_audit_rw)
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.recovery.runway.audit_runways", fake_audit_rw
+    )
     res_rw0 = runner.invoke(app, ["surface", "audit", "runway", "--airport", "北京首都"])
     assert res_rw0.exit_code == 0, res_rw0.output
     assert json.loads(res_rw0.stdout) == {"graph": "gid-1", "counts": {"arrival": {"ok": 1}}}
@@ -400,7 +414,9 @@ def test_audit_commands_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch)
         tm_calls.update(airport=airport, half_widths=half_widths, stride=stride)
         return {"checked": 10}
 
-    monkeypatch.setattr("surface_enrichment.timing.audit.audit_times", fake_audit_tm)
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.timing.audit.audit_times", fake_audit_tm
+    )
     res_tm = runner.invoke(app, ["surface", "audit", "timing", "--stride", "4"])
     assert res_tm.exit_code == 0, res_tm.output
     assert json.loads(res_tm.stdout) == {
@@ -418,7 +434,7 @@ def test_audit_commands_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch)
 def test_recover_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     # Invalid field / timestamp fail before settings
     monkeypatch.setattr(
-        "cli.settings.load_settings",
+        "adsb_cli.settings.load_settings",
         lambda: (_ for _ in ()).throw(AssertionError("should not load settings")),
     )
     base = [
@@ -456,15 +472,19 @@ def test_recover_dispatch_and_validation(monkeypatch: pytest.MonkeyPatch) -> Non
     )
 
     closed, _ = _patch_runtime(monkeypatch)
-    monkeypatch.setattr("path_map.Matcher", lambda g, cfg: "fake-matcher")
+    monkeypatch.setattr("adsb_processing.path_map.Matcher", lambda g, cfg: "fake-matcher")
     recorded: dict[str, Any] = {}
 
     def fake_apply(db, matcher, request, *, write):
         recorded.update(matcher=matcher, request=request, write=write)
         return "quality-obj"
 
-    monkeypatch.setattr("surface_enrichment.recovery.apply.apply_review", fake_apply)
-    monkeypatch.setattr("surface_enrichment.recovery.assessment.review_tier", lambda q: "no_flags")
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.recovery.apply.apply_review", fake_apply
+    )
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.recovery.assessment.review_tier", lambda q: "no_flags"
+    )
 
     res = runner.invoke(app, [*base, "--field", "stand", "--write"])
     assert res.exit_code == 0, res.output
@@ -515,13 +535,15 @@ def test_evaluate_dispatch_writes_report_in_temp_dir(
     )
     graph_state = {"aprons": {}}
     fake_graph = SimpleNamespace(stand_apron_map=lambda: dict(graph_state["aprons"]))
-    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
-    monkeypatch.setattr("airport_surface.load_graph", lambda path: fake_graph)
-    monkeypatch.setattr("db.PostgresConnection", FakeConnection)
+    monkeypatch.setattr("adsb_cli.settings.load_settings", lambda: settings)
+    monkeypatch.setattr("adsb_processing.airport_surface.load_graph", lambda path: fake_graph)
+    monkeypatch.setattr("adsb_processing.db.PostgresConnection", FakeConnection)
 
     repo_fallback = tmp_path / "repo_fallback.csv"
     repo_fallback.write_text("stand_ref,apron_group\nR1,RepoApron\n", encoding="utf-8")
-    monkeypatch.setattr("surface_enrichment.inference.evaluation.ZBAA_MAPPING", repo_fallback)
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.inference.evaluation.ZBAA_MAPPING", repo_fallback
+    )
 
     def fake_run(session, graph, aprons):
         assert isinstance(session, FakeSession)
@@ -529,7 +551,7 @@ def test_evaluate_dispatch_writes_report_in_temp_dir(
         run_aprons.append(dict(aprons))
         return {"graph": "g1", "aprons": len(aprons), "validation": {"flights": 1}}
 
-    monkeypatch.setattr("surface_enrichment.inference.evaluation.run", fake_run)
+    monkeypatch.setattr("adsb_processing.surface_enrichment.inference.evaluation.run", fake_run)
 
     # 1) Empty graph map + no CWD relative CSV -> falls back to repo-root ZBAA_MAPPING
     res1 = runner.invoke(app, ["surface", "evaluate"])
@@ -596,7 +618,7 @@ def test_errors_exit_nonzero_close_connection_and_redact_dsn(
 ) -> None:
     # Config failure
     monkeypatch.setattr(
-        "cli.settings.load_settings",
+        "adsb_cli.settings.load_settings",
         lambda: (_ for _ in ()).throw(
             ValueError("Invalid config for postgresql://admin:topsecret@db.host:5432/prod")
         ),
@@ -608,7 +630,7 @@ def test_errors_exit_nonzero_close_connection_and_redact_dsn(
     # Execution failure still closes DB and redacts credentials
     closed, _ = _patch_runtime(monkeypatch)
     monkeypatch.setattr(
-        "surface_enrichment.turnaround.screening.preview_turnarounds",
+        "adsb_processing.surface_enrichment.turnaround.screening.preview_turnarounds",
         lambda *a, **k: (_ for _ in ()).throw(
             RuntimeError("failed on postgresql://admin:my_secret_pw@127.0.0.1:5432/adsb")
         ),
@@ -637,8 +659,8 @@ def test_status_against_postgres_fixture(
         database=SimpleNamespace(dsn=db.dsn),
         matching=MatchConfig(),
     )
-    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
-    monkeypatch.setattr("airport_surface.load_graph", lambda path: graph)
+    monkeypatch.setattr("adsb_cli.settings.load_settings", lambda: settings)
+    monkeypatch.setattr("adsb_processing.airport_surface.load_graph", lambda path: graph)
 
     # 1) Another graph exists, current graph has no row -> available: false, all other fields null
     with db.session(write=True) as s:
@@ -767,8 +789,8 @@ def test_infer_write_clears_release_flag_and_preview_is_readonly(
         database=SimpleNamespace(dsn=db.dsn),
         matching=MatchConfig(),
     )
-    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
-    monkeypatch.setattr("airport_surface.load_graph", lambda path: graph)
+    monkeypatch.setattr("adsb_cli.settings.load_settings", lambda: settings)
+    monkeypatch.setattr("adsb_processing.airport_surface.load_graph", lambda path: graph)
     monkeypatch.setattr(graph, "stand_apron_map", lambda: aprons)
 
     # Build references via CLI
@@ -834,10 +856,10 @@ def test_timing_screen_first_failure_rolls_back_atomically(
         database=SimpleNamespace(dsn=db.dsn),
         matching=MatchConfig(),
     )
-    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
-    monkeypatch.setattr("airport_surface.load_graph", lambda path: graph)
+    monkeypatch.setattr("adsb_cli.settings.load_settings", lambda: settings)
+    monkeypatch.setattr("adsb_processing.airport_surface.load_graph", lambda path: graph)
     monkeypatch.setattr(
-        "surface_enrichment.timing.batch.save_times",
+        "adsb_processing.surface_enrichment.timing.batch.save_times",
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom during save_times")),
     )
 
@@ -873,8 +895,8 @@ def test_recover_failed_review_leaves_no_partial_writes(
         database=SimpleNamespace(dsn=db.dsn),
         matching=MatchConfig(),
     )
-    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
-    monkeypatch.setattr("airport_surface.load_graph", lambda path: graph)
+    monkeypatch.setattr("adsb_cli.settings.load_settings", lambda: settings)
+    monkeypatch.setattr("adsb_processing.airport_surface.load_graph", lambda path: graph)
 
     # Stale updated_at fails and leaves flight & match completely unchanged
     wrong_time = (updated_at - timedelta(hours=1)).isoformat()

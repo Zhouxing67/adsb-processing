@@ -1,6 +1,6 @@
 # 边级状态对偶图 DTW 的 Max-Plus 矩阵形式化表述
 
-本文档从代数与矩阵视角给出当前机场地面路径匹配算法（[edge_dtw.py](../../src/path_map/engine/edge_dtw.py)、[router.py](../../src/path_map/engine/router.py)、[viterbi.py](../../src/path_map/engine/viterbi.py)）的严格数学表述，作为 [算法原理文档](edge_dtw.md) 与 [模块架构文档](path_map.md) 的形式化补充。
+本文档从代数与矩阵视角给出当前机场地面路径匹配算法（[edge_dtw.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/edge_dtw.py)、[router.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/router.py)、[viterbi.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/viterbi.py)）的严格数学表述，作为 [算法原理文档](edge_dtw.md) 与 [模块架构文档](path_map.md) 的形式化补充。
 
 ## 1. 状态空间与有向对偶图
 
@@ -48,7 +48,7 @@ e_t[j] =
 \end{cases}
 $$
 
-Phase 2 OD 边界层的统一表示：当 Phase 1 纯轨迹匹配未通过验收而进入 Phase 2 时（见 [matcher.py](../../src/path_map/matcher.py)），只需在观测序列首尾分别插入虚拟层 $t = 0$ 与 $t = N+1$，令 $e_0[j] = 0$（若 $s_j \in \mathcal{B}_{\text{start}}$，否则 $-\infty$），$e_{N+1}[j] = 0$（若 $s_j \in \mathcal{B}_{\text{end}}$，否则 $-\infty$），其余递推公式完全不变。
+Phase 2 OD 边界层的统一表示：当 Phase 1 纯轨迹匹配未通过验收而进入 Phase 2 时（见 [matcher.py](../../projects/adsb-processing/src/adsb_processing/path_map/matcher.py)），只需在观测序列首尾分别插入虚拟层 $t = 0$ 与 $t = N+1$，令 $e_0[j] = 0$（若 $s_j \in \mathcal{B}_{\text{start}}$，否则 $-\infty$），$e_{N+1}[j] = 0$（若 $s_j \in \mathcal{B}_{\text{end}}$，否则 $-\infty$），其余递推公式完全不变。
 
 ## 3. Max-Plus 半环（热带代数）基础
 
@@ -72,7 +72,7 @@ $$
 
 ## 4. 进港航班的严格数学表述
 
-进港航班全程不允许原地折返（[edge_dtw.py](../../src/path_map/engine/edge_dtw.py) 中的 `decode_arrival_route`），其模型是定义在 $\mathcal{S}$ 上的一阶齐次隐马尔可夫解码问题。
+进港航班全程不允许原地折返（[edge_dtw.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/edge_dtw.py) 中的 `decode_arrival_route`），其模型是定义在 $\mathcal{S}$ 上的一阶齐次隐马尔可夫解码问题。
 
 ### 4.1 全局优化目标
 
@@ -164,10 +164,10 @@ $$
 
 | 数学对象 | 代码位置 | 工程等价实现 |
 |---|---|---|
-| 状态空间 $\mathcal{S}$（$M = 2|E|$） | [router.py](../../src/path_map/engine/router.py) `DirectedNetworkRouter._edge_list` | 每条非零长无向边展开为 `(u, v, key)` 与 `(v, u, key)` 并分配紧凑下标 `0..M-1` |
-| 有向对偶图 $G^*$ | [router.py](../../src/path_map/engine/router.py) `_build_dual_graph()` | 同时构建 `nx.DiGraph` 与 `scipy.sparse.csr_matrix` |
-| 转移矩阵 $T$ 的第 $i$ 行 | [router.py](../../src/path_map/engine/router.py) `distance_array_from_index()` | 懒加载单源 `csgraph_dijkstra` 并缓存为长度 $M$ 的 `np.ndarray` |
-| 发射向量 $e_t$（仅非 $-\infty$ 项） | [candidates.py](../../src/path_map/engine/candidates.py) + [edge_dtw.py](../../src/path_map/engine/edge_dtw.py) `_build_emission_layers()` | `STRtree` 批量召回 Top-$K$ 候选并计算 `observation_log_score` |
-| Max-Plus 乘 $T^\top \otimes \mathbf{v}_{t-1}$ | [edge_dtw.py](../../src/path_map/engine/edge_dtw.py) `_best_predecessors_matrix()` | 切片出 `(num_sources, num_targets)` 子矩阵，NumPy 广播 `scores_arr - dist_mat * inv_scale` 后沿 `axis=0` 取 `argmax` |
-| 前向递推与回溯 | [viterbi.py](../../src/path_map/engine/viterbi.py) `viterbi()` | 通用分层 DP 引擎，维护 `scores` 与 `backrefs` |
-| 路径拼接 $\pi_{G^*}$ | [router.py](../../src/path_map/engine/router.py) `route_tail()` + [edge_dtw.py](../../src/path_map/engine/edge_dtw.py) | 带 50,000 项 LRU 缓存的 `nx.shortest_path` 懒还原 |
+| 状态空间 $\mathcal{S}$（$M = 2|E|$） | [router.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/router.py) `DirectedNetworkRouter._edge_list` | 每条非零长无向边展开为 `(u, v, key)` 与 `(v, u, key)` 并分配紧凑下标 `0..M-1` |
+| 有向对偶图 $G^*$ | [router.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/router.py) `_build_dual_graph()` | 同时构建 `nx.DiGraph` 与 `scipy.sparse.csr_matrix` |
+| 转移矩阵 $T$ 的第 $i$ 行 | [router.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/router.py) `distance_array_from_index()` | 懒加载单源 `csgraph_dijkstra` 并缓存为长度 $M$ 的 `np.ndarray` |
+| 发射向量 $e_t$（仅非 $-\infty$ 项） | [candidates.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/candidates.py) + [edge_dtw.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/edge_dtw.py) `_build_emission_layers()` | `STRtree` 批量召回 Top-$K$ 候选并计算 `observation_log_score` |
+| Max-Plus 乘 $T^\top \otimes \mathbf{v}_{t-1}$ | [edge_dtw.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/edge_dtw.py) `_best_predecessors_matrix()` | 切片出 `(num_sources, num_targets)` 子矩阵，NumPy 广播 `scores_arr - dist_mat * inv_scale` 后沿 `axis=0` 取 `argmax` |
+| 前向递推与回溯 | [viterbi.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/viterbi.py) `viterbi()` | 通用分层 DP 引擎，维护 `scores` 与 `backrefs` |
+| 路径拼接 $\pi_{G^*}$ | [router.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/router.py) `route_tail()` + [edge_dtw.py](../../projects/adsb-processing/src/adsb_processing/path_map/engine/edge_dtw.py) | 带 50,000 项 LRU 缓存的 `nx.shortest_path` 懒还原 |

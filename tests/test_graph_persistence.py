@@ -5,7 +5,7 @@ import pytest
 from pyproj import Proj
 from shapely.geometry import LineString
 
-from airport_surface import (
+from adsb_processing.airport_surface import (
     AirportGraph,
     graph_id,
     load_graph,
@@ -13,7 +13,7 @@ from airport_surface import (
     validate_edge_sources,
     validate_source_intervals,
 )
-from airport_surface.traffic_builder import (
+from adsb_processing.airport_surface.traffic_builder import (
     _build_derived_graph,
     _canonicalize_source_nodes,
     _extract_sources,
@@ -51,7 +51,7 @@ def test_geometric_crossing_and_point_do_not_change_topology():
 
 @pytest.mark.parametrize("finish", [False, True])
 def test_save_failure_preserves_graph_and_revision(tmp_path, monkeypatch, finish):
-    from airport_surface import StandCluster
+    from adsb_processing.airport_surface import StandCluster
 
     closed = []
     graph = topology()
@@ -194,7 +194,7 @@ def test_node_attribute_edit_is_undoable_and_read_only_is_protected(
 
 
 def test_stand_clusters_persist_without_changing_graph_id(tmp_path):
-    from airport_surface import StandCluster
+    from adsb_processing.airport_surface import StandCluster
 
     graph = nx.MultiGraph()
     graph.add_node("1", pos=(0.0, 0.0))

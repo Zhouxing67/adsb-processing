@@ -18,7 +18,7 @@
 
 ## P0 补充纠偏
 
-本次只调整六时刻通用分支，未重算业务库。便携包按表顺序执行，项目在内存中按相同顺序判断。原版私有规则放在 [proxies.py](../../../src/pek_legacy/timing/proxies.py) 和 [batch.py](../../../src/pek_legacy/timing/batch.py)，由[时刻适配器](../../../src/surface_enrichment/timing/prediction.py)传递给项目流程。
+本次只调整六时刻通用分支，未重算业务库。便携包按表顺序执行，项目在内存中按相同顺序判断。原版私有规则放在 [proxies.py](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/timing/proxies.py) 和 [batch.py](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/timing/batch.py)，由[时刻适配器](../../../projects/adsb-processing/src/adsb_processing/surface_enrichment/timing/prediction.py)传递给项目流程。
 
 | 项目 | PEK 原版依据 | 项目处理与影响 |
 |---|---|---|
@@ -31,9 +31,9 @@
 
 ## P1-1 最终时序检查
 
-用户确认所有机场采用方案 A。[模型合并](../../../src/pek_legacy/timing/merge.py)继续执行 `block_merge.py:9–20,35–41,77–97` 的更新冲突回退。仅对更新模型与跑道运动、可信端点或过站关系的冲突恢复基础估计。保留建模前 `proxies.py:49–55` 的双向交叠撤销和 `resolve.py:72–84` 的专门复核。
+用户确认所有机场采用方案 A。[模型合并](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/timing/merge.py)继续执行 `block_merge.py:9–20,35–41,77–97` 的更新冲突回退。仅对更新模型与跑道运动、可信端点或过站关系的冲突恢复基础估计。保留建模前 `proxies.py:49–55` 的双向交叠撤销和 `resolve.py:72–84` 的专门复核。
 
-[最终检查](../../../src/pek_legacy/timing/chronology.py)依据 `resolve.py:110–113,150–157`，在所有模型、复核和起降及越界回退完成后、写入前执行。进港严格满足落地 < 脱离跑道 < 上轮挡，离港严格满足撤轮挡 < 进入跑道 < 起飞。仅轮挡允许缺失。成对轮挡都有值时，上轮挡必须严格早于下一次撤轮挡。取消模型应用时的 `event_order` 提前丢弃和最终过站冲突撤销，不将 `resolve.py:92–99` 的单一历史个案扩展为通用机位滑行中位数补救。C2 内存分组补时独立保留。
+[最终检查](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/timing/chronology.py)依据 `resolve.py:110–113,150–157`，在所有模型、复核和起降及越界回退完成后、写入前执行。进港严格满足落地 < 脱离跑道 < 上轮挡，离港严格满足撤轮挡 < 进入跑道 < 起飞。仅轮挡允许缺失。成对轮挡都有值时，上轮挡必须严格早于下一次撤轮挡。取消模型应用时的 `event_order` 提前丢弃和最终过站冲突撤销，不将 `resolve.py:92–99` 的单一历史个案扩展为通用机位滑行中位数补救。C2 内存分组补时独立保留。
 
 原版用全表断言。项目按用户确认的本次输出集检查，包含当前及写入时联动的旧过站航班，不含仅参与训练的记录。预览和写入均执行检查。缺跑道、关闭模型或报送回退均不豁免。C4 首次全量运行中 34 班因共轨隔离而三个事件全空，原版 `resolve.py:102–110,154–157` 有专门的共轨处理并断言全表。用户确认在精细恢复暂缓期间，仅将明确隔离且三个事件全空的共轨航班排除在时序检查之外。保留 `shared_track` 空时刻行，禁止作为参考供体或补推。部分事件有值时照常检查。任一失败则整批抛出异常，列出主键、航班、时刻来源和方法、可用的基础预测及对侧轮挡。显式异常不会被 Python 优化模式关闭。见[批处理回归](../../../tests/test_surface_batch.py)。
 
@@ -41,22 +41,22 @@
 
 | 编号 | 原版分支 | 项目实现与核对点 |
 |---|---|---|
-| T1 | `final_model.py:16–36`、`resolve.py:13,33–49` | [模型](../../../src/pek_legacy/timing/models.py)按月、方向、报送是否整分钟验证时钟校正。[决策](../../../src/flight/timing/rules.py)保护已有轨迹解，优先采用合格稀疏修正。未命中时，用原报送判断整分钟，用校正后时刻计算边界间隔。进港 23–97 秒、离港 40–215 秒均含端点。整分钟或超界才优先反推，否则保留校正报送。无轨迹航班也进入模型输入，共轨隔离不变。 |
-| T2 | `resolve.py:50–66`、`edge_train.py:25–36` | [边界约束](../../../src/flight/timing/resolution.py)冲突时去掉两端约束，保留未裁剪时长。多次越界允许时长候选。两个风险均保留记录。真实观测区间经过校正仍保留上下界和 `edge_calibrated`，下游准入由 C2 处理。 |
-| T3 | `proxies.py:49–55`、`time_model.py:20–55`、`block_remaining.py:9–15`、`block_merge.py:9–97` | [批处理](../../../src/surface_enrichment/timing/batch.py)在训练前双向检查过站交叠。[合并逻辑](../../../src/pek_legacy/timing/merge.py)对三分位排序取中值，仅以可信端点修正下界。位置跳变停用端点约束，基础时长仍可用。先检查基础估计与对侧冲突，再应用离港计划或剩余时长更新，更新冲突时恢复先前估计。 |
-| T3 复核 | `resolve.py:72–84` | [模型后复核](../../../src/pek_legacy/timing/batch.py)在跑道边界可用后，分别检查进港的可靠动静转换和离港的独立过站、时长与计划证据。适用时恢复 `rechecked_transition` 或 `duration_after_review`。 |
+| T1 | `final_model.py:16–36`、`resolve.py:13,33–49` | [模型](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/timing/models.py)按月、方向、报送是否整分钟验证时钟校正。[决策](../../../projects/adsb-processing/src/adsb_processing/flight/timing/rules.py)保护已有轨迹解，优先采用合格稀疏修正。未命中时，用原报送判断整分钟，用校正后时刻计算边界间隔。进港 23–97 秒、离港 40–215 秒均含端点。整分钟或超界才优先反推，否则保留校正报送。无轨迹航班也进入模型输入，共轨隔离不变。 |
+| T2 | `resolve.py:50–66`、`edge_train.py:25–36` | [边界约束](../../../projects/adsb-processing/src/adsb_processing/flight/timing/resolution.py)冲突时去掉两端约束，保留未裁剪时长。多次越界允许时长候选。两个风险均保留记录。真实观测区间经过校正仍保留上下界和 `edge_calibrated`，下游准入由 C2 处理。 |
+| T3 | `proxies.py:49–55`、`time_model.py:20–55`、`block_remaining.py:9–15`、`block_merge.py:9–97` | [批处理](../../../projects/adsb-processing/src/adsb_processing/surface_enrichment/timing/batch.py)在训练前双向检查过站交叠。[合并逻辑](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/timing/merge.py)对三分位排序取中值，仅以可信端点修正下界。位置跳变停用端点约束，基础时长仍可用。先检查基础估计与对侧冲突，再应用离港计划或剩余时长更新，更新冲突时恢复先前估计。 |
+| T3 复核 | `resolve.py:72–84` | [模型后复核](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/timing/batch.py)在跑道边界可用后，分别检查进港的可靠动静转换和离港的独立过站、时长与计划证据。适用时恢复 `rechecked_transition` 或 `duration_after_review`。 |
 | T4 | `block_durations.py`、`block_sparse.py`、`block_remaining.py`、`edge_train.py`、`sparse_wheel.py`、`final_model.py` 的训练循环 | 移除额外的 70、90、100、110 班逐折训练门槛和时钟校正 15 班门槛。空训练集、空预测集或无法进行跨折时钟验证时跳过对应计算。保留原有模型参数，以及 `proxies.py:23–35` 的短程外推分桶和 `block_merge.py` 的独立航班验证门槛。 |
-| O1 | `boundary.py:5–28`、`align.py`、`turn.py:16–51` | [预筛适配](../../../src/surface_enrichment/turnaround/adapter.py)和六时刻共享[地面观测过滤](../../../src/surface_enrichment/shared/ground.py)与停稳提取。[单侧缺机位判定](../../../src/pek_legacy/turnaround.py)优先使用独立轮挡间隔，任一侧缺失才使用事件间隔。保留事件间隔不足 12 分钟、轮挡不足 5 分钟、两端低速且相距超过 150 米等风险。95 米否决仅作用于缺位端的可靠停点。候选证据记录 `block_3h` 或 `event_3h`、轮挡来源和锚点可用性。 |
+| O1 | `boundary.py:5–28`、`align.py`、`turn.py:16–51` | [预筛适配](../../../projects/adsb-processing/src/adsb_processing/surface_enrichment/turnaround/adapter.py)和六时刻共享[地面观测过滤](../../../projects/adsb-processing/src/adsb_processing/surface_enrichment/shared/ground.py)与停稳提取。[单侧缺机位判定](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/turnaround.py)优先使用独立轮挡间隔，任一侧缺失才使用事件间隔。保留事件间隔不足 12 分钟、轮挡不足 5 分钟、两端低速且相距超过 150 米等风险。95 米否决仅作用于缺位端的可靠停点。候选证据记录 `block_3h` 或 `event_3h`、轮挡来源和锚点可用性。 |
 
 ## 仍需区分的范围
 
-- **输入适配**。项目使用本地路网投影、机位锚点及项目的轨迹删除状态。没有原包的全部归档越界、人工复核和外部停点证据。[跑道证据](../../../src/pek_legacy/timing/roll.py)按 `rwy.py:24–60` 在本图有向轴线上提取进港段首与离港段尾，供轮挡冲突判断和稀疏修正使用。原版扩展流程的 `delayed_centerline`、`review=excessive_provider_diff` 及额外轴线资料尚无完整映射。未推测缺失标签。
+- **输入适配**。项目使用本地路网投影、机位锚点及项目的轨迹删除状态。没有原包的全部归档越界、人工复核和外部停点证据。[跑道证据](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/timing/roll.py)按 `rwy.py:24–60` 在本图有向轴线上提取进港段首与离港段尾，供轮挡冲突判断和稀疏修正使用。原版扩展流程的 `delayed_centerline`、`review=excessive_provider_diff` 及额外轴线资料尚无完整映射。未推测缺失标签。
 - **运行模式**。`--models` 启用 PEK 模型链，非模型模式保留项目统计先验。高速软删点仍由 `--include-fast` 控制，仅用于跑道和高度。未启用历史别名复制或共轨精细恢复。没有对历史全量训练特征、逐架次时刻或独立精度作等价声明。
 - **O2 适用范围**。沿用当前已配对的非共轨航班。同一注册号同一时刻的事件仍按项目规则隔离，未恢复原包跨批次补入的六月航班、同事件别名或共轨轨迹。正式 OD 写回继续独立复核。
 
 ## O2 机位变更与置信度
 
-首都机场的[六时刻批处理](../../../src/surface_enrichment/timing/batch.py)在读取原始点时采集独立证据，轮挡冲突复核后再判定。算法见 [stand_change.py](../../../src/pek_legacy/stand_change.py)，项目输入见[过站适配器](../../../src/surface_enrichment/turnaround/adapter.py)。原包按文件和 DataFrame 整批运行，项目直接移植端点、停点聚类和分级函数，将表连接及向量化筛选改成按已配对航班取值和逐对判断，避免重复读取轨迹。
+首都机场的[六时刻批处理](../../../projects/adsb-processing/src/adsb_processing/surface_enrichment/timing/batch.py)在读取原始点时采集独立证据，轮挡冲突复核后再判定。算法见 [stand_change.py](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/stand_change.py)，项目输入见[过站适配器](../../../projects/adsb-processing/src/adsb_processing/surface_enrichment/turnaround/adapter.py)。原包按文件和 DataFrame 整批运行，项目直接移植端点、停点聚类和分级函数，将表连接及向量化筛选改成按已配对航班取值和逐对判断，避免重复读取轨迹。
 
 | 原版依据 | 实现 |
 |---|---|
@@ -75,7 +75,7 @@
 
 ### 持久化与下游
 
-进港 `flight_surface_timings.evidence_json.stand_change` 保留异机位判断，入选时含变更机位和等级。离港不复制变更机位。[过站表刷新](../../../src/flight/turnaround/refresh.py)校验配对、版本、路网和共轨状态，按现有接口向关系表提供 `suspected_tow` 和等级。未入选的异机位为 `mismatch_unconfirmed`，预筛推测没有最终等级。重建预筛会复用仍有效的时刻证据。C2、C3 尚未纠偏，旧调用方仍可能同时过滤这两类，不能将其视为原版准入规则。
+进港 `flight_surface_timings.evidence_json.stand_change` 保留异机位判断，入选时含变更机位和等级。离港不复制变更机位。[过站表刷新](../../../projects/adsb-processing/src/adsb_processing/flight/turnaround/refresh.py)校验配对、版本、路网和共轨状态，按现有接口向关系表提供 `suspected_tow` 和等级。未入选的异机位为 `mismatch_unconfirmed`，预筛推测没有最终等级。重建预筛会复用仍有效的时刻证据。C2、C3 尚未纠偏，旧调用方仍可能同时过滤这两类，不能将其视为原版准入规则。
 
 离线逐条核对原包 `inputs/project/outputs/PEK_completed_v5/机位变更明细.csv`，625 条已入选记录的 V4 等级全部一致（高 227、中 316、低 82）。此项只验证使用导出证据的分级，未验证本地路网及轨迹重新筛选后的入选集合。便携包不参与运行或自动化测试。
 

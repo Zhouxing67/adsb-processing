@@ -10,10 +10,10 @@ from flight_builders import DEFAULT_START_UTC, make_flight
 from sqlalchemy import Engine, event, text
 from test_dual_matching import BASE, CONFIG, EXIT, airport, edge
 
-from flight import MatchPoint, MatchTrack
-from flight import observations as observations_module
-from path_map import MapMatchingError, Matcher, ParallelBatchMatcher
-from path_map.batch import _RawMatchInput
+from adsb_processing.flight import MatchPoint, MatchTrack
+from adsb_processing.flight import observations as observations_module
+from adsb_processing.path_map import MapMatchingError, Matcher, ParallelBatchMatcher
+from adsb_processing.path_map.batch import _RawMatchInput
 
 
 def test_match_track_and_point_contracts() -> None:

@@ -25,8 +25,8 @@ def snapshot(root: Path) -> None:
     """Collect per-flight checksums and workload outside the measured stages."""
     from sqlalchemy import text
 
-    from cli.surface._common import open_postgres
-    from flight.surface_builds import read_surface_build_status
+    from adsb_cli.surface._common import open_postgres
+    from adsb_processing.flight.surface_builds import read_surface_build_status
 
     def result(stage: str) -> dict:
         return json.loads((root / stage / "result.json").read_text(encoding="utf8"))
@@ -105,7 +105,7 @@ def snapshot(root: Path) -> None:
 def local_dsn() -> str:
     from sqlalchemy.engine import make_url
 
-    from cli.surface._common import load_cli_settings
+    from adsb_cli.surface._common import load_cli_settings
 
     dsn = load_cli_settings().database.dsn
     url = make_url(dsn)
@@ -120,8 +120,8 @@ def child(directory: Path, stage: str) -> None:
     from sqlalchemy import event, text
     from sqlalchemy.engine import Engine
 
-    from cli import main
-    from cli.surface._common import open_postgres
+    from adsb_cli import main
+    from adsb_cli.surface._common import open_postgres
 
     with open_postgres(local_dsn()) as db, db.session() as session:
         if session.scalar(text("SELECT current_database()")) != "adsb_local":

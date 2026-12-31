@@ -2,7 +2,7 @@ import networkx as nx
 from pyproj import Proj
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph, SourceEdge, SourceSegment
+from adsb_processing.airport_surface import AirportGraph, SourceEdge, SourceSegment
 
 
 def make_graph():

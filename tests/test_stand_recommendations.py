@@ -5,9 +5,9 @@ import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.flight import Flight, FlightObservation
 from airport_workbench.flights.stand_recommendations import StandGeometryIndex
-from flight import Flight, FlightObservation
 
 
 @pytest.mark.parametrize("movement", ["arrival", "departure"])

@@ -8,7 +8,7 @@ from flight_builders import make_flight
 from pyproj import Proj
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph
+from adsb_processing.airport_surface import AirportGraph
 from airport_workbench.flights.application import create_flight_app
 from airport_workbench.graph.application import create_graph_app
 from airport_workbench.graph.editor import EditorSession

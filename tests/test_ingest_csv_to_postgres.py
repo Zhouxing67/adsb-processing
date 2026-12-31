@@ -411,7 +411,7 @@ def test_invalid_metadata_column_is_rejected(name: str) -> None:
 
 
 def test_cross_month_ingest_recomputes_flight_summary_across_months(tmp_path: Path):
-    from flight.database import FlightDatabase
+    from adsb_processing.flight.database import FlightDatabase
     from tests.flight_database_fixture import reset_test_database
 
     dsn = reset_test_database()
@@ -837,7 +837,8 @@ def test_duckdb_and_api_normalization_agree_on_whitespace_and_case(tmp_path: Pat
     from pyproj import Proj
     from shapely.geometry import LineString
 
-    from airport_surface import AirportGraph, SourceEdge, load_graph, save_graph
+    from adsb_processing.airport_surface import AirportGraph, SourceEdge, load_graph, save_graph
+    from adsb_processing.route_library.models import normalize_stand_ref
     from airport_workbench.graph.router import (
         CreateStandClusterRequest,
         RenameStandClusterRequest,
@@ -846,7 +847,6 @@ def test_duckdb_and_api_normalization_agree_on_whitespace_and_case(tmp_path: Pat
     )
     from airport_workbench.routes.schemas import RouteSelectionRequest
     from airport_workbench.shared.identifiers import EdgeIdentity
-    from route_library.models import normalize_stand_ref
 
     csv_path = tmp_path / "tabbed.csv"
     csv_path.write_text(

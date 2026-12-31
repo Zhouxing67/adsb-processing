@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterator
 from importlib.util import resolve_name
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = ROOT / "src"
+CORE_SRC = ROOT / "projects" / "adsb-processing" / "src"
+CORE_DIR = CORE_SRC / "adsb_processing"
 SCRIPTS_DIR = ROOT / "scripts"
 FRONTEND_SRC = ROOT / "frontend" / "workbench" / "src"
 PEK_ARCHIVES = {"PEK_202407_12_portable", "PEK202407-12"}
@@ -42,7 +45,7 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
         "route_library",
         "utils",
     },
-    "cli": {
+    "adsb_cli": {
         "airport_surface",
         "airport_workbench",
         "config",
@@ -63,43 +66,87 @@ MAX_FRONTEND_COMPONENT_LINES = 500
 OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST: set[str] = set()
 
 
-def _imported_top_modules(path: Path) -> set[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    modules: set[str] = set()
-    for node in ast.walk(tree):
+def _source_root(path: Path) -> Path:
+    if path.is_relative_to(CORE_SRC):
+        return CORE_SRC
+    return SRC_DIR if path.is_relative_to(SRC_DIR) else ROOT
+
+
+def _logical_name(module: str) -> str:
+    return module.removeprefix("adsb_processing.")
+
+
+def _module_imports(path: Path) -> set[str]:
+    """Resolve relative imports and keep the domain visible below the core namespace."""
+    package = ".".join(path.parent.relative_to(_source_root(path)).parts)
+    imports: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
-            for alias in node.names:
-                modules.add(alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            modules.add(node.module.split(".")[0])
-    return modules
+            imports.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            module = resolve_name("." * node.level + (node.module or ""), package)
+            imports.add(module)
+            imports.update(f"{module}.{alias.name}" for alias in node.names)
+    return {_logical_name(name) for name in imports}
+
+
+def _imported_top_modules(path: Path) -> set[str]:
+    return {name.split(".")[0] for name in _module_imports(path)}
+
+
+def _packages(root: Path) -> set[str]:
+    return {
+        path.name for path in root.iterdir()
+        if path.is_dir() and not path.name.startswith("_")
+        and path.name not in PEK_ARCHIVES and any(path.rglob("*.py"))
+    }
+
+
+def _business_files(*, scripts: bool = True) -> Iterator[Path]:
+    roots = (CORE_DIR, SRC_DIR, SCRIPTS_DIR) if scripts else (CORE_DIR, SRC_DIR)
+    for root in roots:
+        for path in root.rglob("*.py"):
+            if path.relative_to(root).parts[0] not in PEK_ARCHIVES:
+                yield path
+
+
+def test_no_legacy_top_level_imports():
+    legacy = _packages(CORE_DIR) | {"cli"}
+    for path in _business_files():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = {alias.name.split(".")[0] for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                names = {node.module.split(".")[0]}
+            else:
+                continue
+            assert not names & legacy, (path, node.lineno, names & legacy)
 
 
 def test_python_package_dependencies_are_acyclic_and_layered():
-    packages = {
-        path.name
-        for path in SRC_DIR.iterdir()
-        if path.is_dir()
-        and not path.name.startswith("_")
-        and path.name not in PEK_ARCHIVES
-        and any(path.rglob("*.py"))
-    }
+    apps = {"adsb_cli", "airport_workbench"}
+    assert _packages(SRC_DIR) == apps
+    assert _packages(CORE_SRC) == {"adsb_processing"}
+    core = _packages(CORE_DIR)
+    assert not core & apps
+    packages = core | apps
     assert packages == set(ALLOWED_PACKAGE_DEPS), (
         f"Update ALLOWED_PACKAGE_DEPS for packages: {sorted(packages)}"
     )
 
     graph: dict[str, set[str]] = {pkg: set() for pkg in packages}
     violations: list[str] = []
-    for py_file in SRC_DIR.rglob("*.py"):
-        rel = py_file.relative_to(SRC_DIR)
+    for py_file in _business_files(scripts=False):
+        rel = py_file.relative_to(CORE_DIR if py_file.is_relative_to(CORE_DIR) else SRC_DIR)
+        imported = _imported_top_modules(py_file)
+        assert not imported & (PEK_ARCHIVES | {"taxi_prediction"}), rel
+        if py_file.is_relative_to(CORE_DIR):
+            assert not imported & (apps | {"scripts", "fastapi", "uvicorn", "typer"}), rel
         if len(rel.parts) < 2:
             continue
         owner = rel.parts[0]
         if owner not in packages:
             continue
-        imported = _imported_top_modules(py_file)
-        if imported & PEK_ARCHIVES:
-            violations.append(f"{rel} imports a PEK archive")
         if "pek_legacy" in imported and owner != "pek_legacy":
             if rel.as_posix() not in {
                 "surface_enrichment/timing/prediction.py",
@@ -163,29 +210,21 @@ def test_pipeline_and_legacy_import_boundaries():
     }
     for package, modules in allowed.items():
         root = "flight" if package == "pek_legacy" else "db"
-        for path in (SRC_DIR / package).rglob("*.py"):
+        for path in (CORE_DIR / package).rglob("*.py"):
+            parent = ".".join(path.parent.relative_to(CORE_SRC).parts)
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Import):
-                    assert all(n.name.split(".")[0] != root for n in node.names), path
-                if isinstance(node, ast.ImportFrom) and not node.level and node.module:
-                    if node.module.split(".")[0] == root:
-                        names = {n.name for n in node.names}
-                        assert names <= modules.get(node.module, set()), (path, node.module, names)
-
-
-def _module_imports(path: Path) -> set[str]:
-    """Include relative imports and names imported through a package."""
-    root = SRC_DIR if path.is_relative_to(SRC_DIR) else ROOT
-    package = ".".join(path.parent.relative_to(root).parts)
-    imports: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.Import):
-            imports.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            module = resolve_name("." * node.level + (node.module or ""), package)
-            imports.add(module)
-            imports.update(f"{module}.{alias.name}" for alias in node.names)
-    return imports
+                    assert all(_logical_name(n.name).split(".")[0] != root for n in node.names), (
+                        path
+                    )
+                elif isinstance(node, ast.ImportFrom):
+                    module = resolve_name("." * node.level + (node.module or ""), parent)
+                    names = {n.name for n in node.names}
+                    if module == "adsb_processing":
+                        assert root not in names, path
+                    module = _logical_name(module)
+                    if module.split(".")[0] == root:
+                        assert names <= modules.get(module, set()), (path, module, names)
 
 
 def test_enrichment_production_code_does_not_import_diagnostics():
@@ -196,14 +235,14 @@ def test_enrichment_production_code_does_not_import_diagnostics():
         "surface_enrichment.recovery.rehearsal",
         "surface_enrichment.inference.evaluation",
     }
-    for path in (SRC_DIR / "surface_enrichment").rglob("*.py"):
-        module = ".".join(path.relative_to(SRC_DIR).with_suffix("").parts)
+    for path in (CORE_DIR / "surface_enrichment").rglob("*.py"):
+        module = ".".join(path.relative_to(CORE_DIR).with_suffix("").parts)
         if module not in diagnostics:
             assert not _module_imports(path) & diagnostics, path
     for name in ("build.py", "recover.py", "status.py"):
-        path = SRC_DIR / "cli" / "surface" / name
+        path = SRC_DIR / "adsb_cli" / "surface" / name
         assert not _module_imports(path) & diagnostics, path
-    for path in (SRC_DIR / "cli").rglob("*.py"):
+    for path in (SRC_DIR / "adsb_cli").rglob("*.py"):
         assert "scripts" not in _imported_top_modules(path), path
     for path in SCRIPTS_DIR.glob("*.py"):
         if path.name.startswith(("build_", "apply_")):
@@ -211,7 +250,7 @@ def test_enrichment_production_code_does_not_import_diagnostics():
 
 
 def test_timing_algorithms_are_independent_of_persistence():
-    for path in (SRC_DIR / "flight" / "timing").rglob("*.py"):
+    for path in (CORE_DIR / "flight" / "timing").rglob("*.py"):
         if path.name not in {"reader.py", "store.py"}:
             imports = _module_imports(path)
             assert not imports & {"flight.timing.store", "flight.timing.reader"}, path
@@ -284,7 +323,7 @@ def test_no_ddl_create_table_in_python_source():
     """Enforce Paradigm 1: all PostgreSQL table DDL lives in sql/schema/, Python only does CRUD."""
     pattern = re.compile(r"\bCREATE\s+(?:OR\s+REPLACE\s+)?TABLE\b", re.IGNORECASE)
     offenders: list[str] = []
-    for py_file in (*SRC_DIR.rglob("*.py"), *SCRIPTS_DIR.rglob("*.py")):
+    for py_file in _business_files():
         if py_file.name == "export_workbench_openapi.py":
             continue
         text = py_file.read_text(encoding="utf-8")
@@ -296,11 +335,14 @@ def test_no_ddl_create_table_in_python_source():
 
 
 def test_no_private_database_attribute_penetration():
-    """Callers outside src/flight/ and src/route_library/ must not reach into ._database."""
+    """Callers outside flight/ and route_library/ must not reach into ._database."""
     offenders: list[str] = []
-    for py_file in (*SRC_DIR.rglob("*.py"), *SCRIPTS_DIR.rglob("*.py")):
+    for py_file in _business_files():
         rel = py_file.relative_to(ROOT).as_posix()
-        if rel.startswith(("src/flight/", "src/route_library/")):
+        if py_file.is_relative_to(CORE_DIR) and py_file.relative_to(CORE_DIR).parts[0] in {
+            "flight",
+            "route_library",
+        }:
             continue
         if "._database" in py_file.read_text(encoding="utf-8"):
             offenders.append(rel)
@@ -551,8 +593,10 @@ def test_business_code_only_uses_local_stand_and_runway():
     )
     allowed = {"flight/tables.py"}
     offenders: list[str] = []
-    for py_file in SRC_DIR.rglob("*.py"):
-        rel = py_file.relative_to(SRC_DIR).as_posix()
+    for py_file in _business_files(scripts=False):
+        rel = py_file.relative_to(
+            CORE_DIR if py_file.is_relative_to(CORE_DIR) else SRC_DIR
+        ).as_posix()
         if rel in allowed or rel.split("/", 1)[0] in PEK_ARCHIVES:
             continue
         matches = sorted(set(forbidden.findall(py_file.read_text(encoding="utf-8"))))

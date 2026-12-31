@@ -3,8 +3,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from flight.turnaround import Event, TurnaroundConfig
-from flight.turnaround.shared import classify_tracks
+from adsb_processing.flight.turnaround import Event, TurnaroundConfig
+from adsb_processing.flight.turnaround.shared import classify_tracks
 
 TIME = datetime(2024, 1, 1, tzinfo=UTC)
 CONFIG = TurnaroundConfig()

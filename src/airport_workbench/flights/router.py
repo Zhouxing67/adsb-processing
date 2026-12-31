@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
-from flight.od_backfill import ODSnapshot
+from adsb_processing.flight.od_backfill import ODSnapshot
 
 from ..shared.errors import ActiveMatchConflict, CataloguePageOutOfRange, ErrorResponse
 from ..shared.schemas import normalize_optional_code

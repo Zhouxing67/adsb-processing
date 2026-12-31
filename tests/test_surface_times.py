@@ -7,9 +7,9 @@ from typing import Any, cast
 
 import pytest
 
-from flight.timing.runway import EventEstimate
-from flight.timing.surface import BlockConfig, assemble_times, estimate_block
-from flight.turnaround.stops import StopCluster
+from adsb_processing.flight.timing.runway import EventEstimate
+from adsb_processing.flight.timing.surface import BlockConfig, assemble_times, estimate_block
+from adsb_processing.flight.turnaround.stops import StopCluster
 
 BASE_UTC = datetime(2024, 7, 1, 23, 55, 0, tzinfo=UTC)  # Crosses midnight
 CST = timezone(timedelta(hours=8))

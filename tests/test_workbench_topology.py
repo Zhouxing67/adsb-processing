@@ -4,7 +4,7 @@ import networkx as nx
 from pyproj import Proj
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph
+from adsb_processing.airport_surface import AirportGraph
 from airport_workbench.flights.application import create_flight_app
 from airport_workbench.graph.editor import EditorSession
 from airport_workbench.shared.surface_state import _edge_colors, build_surface_state

@@ -7,13 +7,13 @@
 ## 已确认的业务范围
 
 - 原包 [七月运行入口](../../../src/PEK_202407_12_portable/source/july/run.sh#L25) 先建库再补未成参考的航班。原包后续月份使用独立的七月库。本项目各月一起建库，经用户确认，首都机场各月统一使用 C2 全部准入航班和正式分解，不套用后续月份流程。其他机场保留原流程。
-- [生产入口](../../../src/surface_enrichment/inference/batch.py)读取有效的 `pek-july-route15` 快照。所有 C2 未准入质量行均产生推断或未补记录，包括物理匹配成功但未准入者。没有匹配任务的航班单列在 `unmatched_jobs`，不写推断。只替换当前图的离线结果，物理匹配、路径审核、OD 和六时刻均不变。
+- [生产入口](../../../projects/adsb-processing/src/adsb_processing/surface_enrichment/inference/batch.py)读取有效的 `pek-july-route15` 快照。所有 C2 未准入质量行均产生推断或未补记录，包括物理匹配成功但未准入者。没有匹配任务的航班单列在 `unmatched_jobs`，不写推断。只替换当前图的离线结果，物理匹配、路径审核、OD 和六时刻均不变。
 - 原版 `combine.py:93–124`、`finish.py:82–96` 有多个机位来源。经确认，机位缺失时可在 C3 内存中使用过站候选。需有当前图和有效过站证据，本站为 `paired_turnaround`、`target_supported`、`near_transition`，对侧机位一致且来源未过期。记录过站推断机位，按原规则参与降级。已准入供体仍按正式路径归组。
 - 原包的历史专项复核表、跨月专用观测、人工个案和部分来源标签不可得。仅映射可核实的 C1、C2、OD、过站和匹配诊断信息，批次报告列明资料缺口。未提供的历史标记不推定为风险。使用项目机位端点及 PEK 三条跑道轴线，保留有向平行边键和正式路径 ID。原表行号用航班主键追溯，同组供体按报送时间、航班号、主键排列。原表编号和本地 ID 不同，编号有关的并列结果仍可能不同。
 
 ## 对应原版调用链
 
-下表原文件均位于 [source/july](../../../src/PEK_202407_12_portable/source/july/)。项目读库、路网转换和事务在 [pek.py](../../../src/surface_enrichment/inference/pek.py)、[适配器](../../../src/surface_enrichment/inference/adapter.py)及仓储，算法在 [pek_legacy/inference](../../../src/pek_legacy/inference/)。
+下表原文件均位于 [source/july](../../../src/PEK_202407_12_portable/source/july/)。项目读库、路网转换和事务在 [pek.py](../../../projects/adsb-processing/src/adsb_processing/surface_enrichment/inference/pek.py)、[适配器](../../../projects/adsb-processing/src/adsb_processing/surface_enrichment/inference/adapter.py)及仓储，算法在 [pek_legacy/inference](../../../projects/adsb-processing/src/adsb_processing/pek_legacy/inference/)。
 
 | 环节 | 原版依据 | 实现及检查点 |
 |---|---|---|
@@ -36,7 +36,7 @@
 
 ## E1 和后续验证
 
-评估入口（原 `scripts/evaluate_route_inferences.py`，现已迁入 [evaluation.py](../../../src/surface_enrichment/inference/evaluation.py) / `adsb surface evaluate`）按用户确认保留项目过站分组随机切分和抽稀、中段缺口、机位端缺失、跑道端缺失四种场景。原版 `newcompare.py` 的 7 月 25 日切分不适用于本次评估。沿用评估样本选择，覆盖率不足或未知不能作为高覆盖留出真值，此条件不影响生产目标。C2 准入集本身只含独立轨迹。
+评估入口（原 `scripts/evaluate_route_inferences.py`，现已迁入 [evaluation.py](../../../projects/adsb-processing/src/adsb_processing/surface_enrichment/inference/evaluation.py) / `adsb surface evaluate`）按用户确认保留项目过站分组随机切分和抽稀、中段缺口、机位端缺失、跑道端缺失四种场景。原版 `newcompare.py` 的 7 月 25 日切分不适用于本次评估。沿用评估样本选择，覆盖率不足或未知不能作为高覆盖留出真值，此条件不影响生产目标。C2 准入集本身只含独立轨迹。
 
 训练侧单独构建主段、连接段、实测供体、频次、分月中位数和时刻先验。留出时按时间戳遮蔽原始点，调用 C1 观测、短时外推和先验阶段，再用训练侧补时。查询不传入原物理路径、完整时刻或 C2 复核结果。实验仍以 C2 入选和已有训练航班时刻为前提，没有在折内重训全部 C1 模型。隔离测试只验证流程和分区，正式覆盖率及准确率待 C4 前评估。
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from flight.observations import RK_STEP, relocate_rk
+from adsb_processing.flight.observations import RK_STEP, relocate_rk
 
 
 @pytest.mark.parametrize(

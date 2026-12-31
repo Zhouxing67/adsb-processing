@@ -6,10 +6,10 @@ from flight_builders import DEFAULT_START_UTC as T
 from reference_builders import seeded_references
 from sqlalchemy import text
 
-from airport_surface.runway.direction import RunwayAxis
-from path_map.quality.kinematic import TimedPoint
-from path_map.quality.window import Window, assess_window
-from surface_enrichment.reference import build
+from adsb_processing.airport_surface.runway.direction import RunwayAxis
+from adsb_processing.path_map.quality.kinematic import TimedPoint
+from adsb_processing.path_map.quality.window import Window, assess_window
+from adsb_processing.surface_enrichment.reference import build
 
 
 @pytest.mark.parametrize("arrival", [True, False])
@@ -63,12 +63,12 @@ def test_references(flight_database_factory, monkeypatch):
     assert preview["totals"]["unknown_stage"] == preview["totals"]["unsupported_block"] == 1
     assert run() == preview
     original = current()
-    from airport_surface import graph_id
-    from flight.catalogue import FlightCatalogueRepository, FlightQuery
-    from flight.database import StandRepository
-    from flight.surface_reader import support_reasons
-    from route_library.repository import RouteLibraryRepository
-    from route_library.surface import counts_for_routes, path_parts, stem_catalogue
+    from adsb_processing.airport_surface import graph_id
+    from adsb_processing.flight.catalogue import FlightCatalogueRepository, FlightQuery
+    from adsb_processing.flight.database import StandRepository
+    from adsb_processing.flight.surface_reader import support_reasons
+    from adsb_processing.route_library.repository import RouteLibraryRepository
+    from adsb_processing.route_library.surface import counts_for_routes, path_parts, stem_catalogue
 
     identity = graph_id(graph)
     assert counts_for_routes(db, identity, ["route", "other"]) == {"route": 2, "other": 0}
@@ -111,7 +111,7 @@ def test_references(flight_database_factory, monkeypatch):
 
     RouteLibraryRepository(db).update_status("route", "candidate")
     assert run()["exact"] == 1
-    from flight.match_results import FlightMatchResultRepository
+    from adsb_processing.flight.match_results import FlightMatchResultRepository
 
     FlightMatchResultRepository(db).delete_many(
         identity, [("arrival", "a"), ("arrival", "b"), ("arrival", "c"), ("arrival", "d")]

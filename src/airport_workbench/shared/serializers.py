@@ -6,9 +6,9 @@ from typing import Any
 
 from shapely.geometry import LineString, Point, mapping
 
-from flight import Flight
-from path_map import Path
-from utils.json_value import to_json_value
+from adsb_processing.flight import Flight
+from adsb_processing.path_map import Path
+from adsb_processing.utils.json_value import to_json_value
 
 
 def flight_geojson(

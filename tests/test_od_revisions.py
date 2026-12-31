@@ -17,13 +17,13 @@ from pyproj import Proj
 from shapely.geometry import LineString
 from sqlalchemy import text
 
-from airport_surface import AirportGraph, graph_id
+from adsb_processing.airport_surface import AirportGraph, graph_id
+from adsb_processing.flight.database import database_flight_key
+from adsb_processing.flight.match_results import FlightMatchResultRepository
+from adsb_processing.flight.od_backfill import ODBackfill
+from adsb_processing.match_pipeline import MatchResultWriter
+from adsb_processing.path_map import MatchDiagnostics, MatchEvaluation, Path
 from airport_workbench.flights import FlightWorkbench
-from flight.database import database_flight_key
-from flight.match_results import FlightMatchResultRepository
-from flight.od_backfill import ODBackfill
-from match_pipeline import MatchResultWriter
-from path_map import MatchDiagnostics, MatchEvaluation, Path
 
 
 def _graph() -> AirportGraph:
@@ -631,7 +631,7 @@ def test_compute_od_mutation_normalizes_legacy_whitespace_and_preserves_legacy_d
     raw_legacy: Any,
     expected_original: Any,
 ) -> None:
-    from flight.od_mutation import compute_od_mutation
+    from adsb_processing.flight.od_mutation import compute_od_mutation
 
     now = datetime(2026, 12, 15, 2, 10, tzinfo=UTC)
     legacy = {
@@ -674,7 +674,7 @@ def test_compute_od_mutation_stand_conflict_resolution_rules(
     source: Any,
     should_mutate: bool,
 ) -> None:
-    from flight.od_mutation import compute_od_mutation
+    from adsb_processing.flight.od_mutation import compute_od_mutation
 
     now = datetime(2026, 12, 15, 2, 10, tzinfo=UTC)
     mutation = compute_od_mutation(
@@ -715,7 +715,7 @@ def test_compute_od_mutation_runway_conflict_resolution_rules(
     source: Any,
     should_mutate: bool,
 ) -> None:
-    from flight.od_mutation import compute_od_mutation
+    from adsb_processing.flight.od_mutation import compute_od_mutation
 
     now = datetime(2026, 12, 15, 2, 10, tzinfo=UTC)
     mutation = compute_od_mutation(
@@ -741,7 +741,7 @@ def test_compute_od_mutation_runway_conflict_resolution_rules(
 def test_manual_same_value_confirm_and_clear_resolve_db_conflicts_and_survive_rematch(
     monkeypatch,
 ) -> None:
-    from path_map import Matcher, Path
+    from adsb_processing.path_map import Matcher, Path
 
     airport_graph = _graph()
     gid = graph_id(airport_graph)
@@ -925,7 +925,7 @@ def test_large_batch_od_edits_and_backfill_sql_efficiency() -> None:
         )
         conn.commit()
 
-    from flight.database import FlightDatabase
+    from adsb_processing.flight.database import FlightDatabase
 
     db = FlightDatabase(dsn)
     wb = FlightWorkbench(airport_graph, flight_database=db)

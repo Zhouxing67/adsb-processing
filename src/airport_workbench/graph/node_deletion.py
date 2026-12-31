@@ -9,15 +9,15 @@ from typing import Any, Sequence, TypedDict
 
 from shapely.geometry import Point, mapping
 
-from airport_surface import (
+from adsb_processing.airport_surface import (
     AirportGraph,
     EdgeId,
     SourceSegment,
     edge_source_segments,
     validate_edges,
 )
-from airport_surface.projected_geometry import ProjectedGeometry
-from airport_surface.source_chain import (
+from adsb_processing.airport_surface.projected_geometry import ProjectedGeometry
+from adsb_processing.airport_surface.source_chain import (
     compact_source_segments,
     reverse_source_segments,
     source_segments_wgs84,

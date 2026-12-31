@@ -4,12 +4,12 @@ import pytest
 from reference_builders import reference_graph
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph
-from path_map.inference.geometry import Candidate
-from path_map.path import Path
-from surface_enrichment.inference.adapter import Track
-from surface_enrichment.inference.aprons import load_aprons
-from surface_enrichment.inference.fallback import Fallback
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.path_map.inference.geometry import Candidate
+from adsb_processing.path_map.path import Path
+from adsb_processing.surface_enrichment.inference.adapter import Track
+from adsb_processing.surface_enrichment.inference.aprons import load_aprons
+from adsb_processing.surface_enrichment.inference.fallback import Fallback
 
 
 def test_mapping(tmp_path):

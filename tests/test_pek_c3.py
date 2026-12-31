@@ -4,27 +4,27 @@ import pytest
 from reference_builders import seeded_references
 from sqlalchemy import text
 
-from airport_surface import graph_id
-from flight.inference_store import evidence, replace_results
-from path_map.inference.distance import DistanceIndex, prepare_track
-from pek_legacy.inference.comparison import july_fit
-from pek_legacy.inference.engine import Bank
-from pek_legacy.inference.splice import Route, splice
-from surface_enrichment.inference import pek
-from surface_enrichment.inference.batch import build_inferences
-from surface_enrichment.reference.build import build_references
+from adsb_processing.airport_surface import graph_id
+from adsb_processing.flight.inference_store import evidence, replace_results
+from adsb_processing.path_map.inference.distance import DistanceIndex, prepare_track
+from adsb_processing.pek_legacy.inference.comparison import july_fit
+from adsb_processing.pek_legacy.inference.engine import Bank
+from adsb_processing.pek_legacy.inference.splice import Route, splice
+from adsb_processing.surface_enrichment.inference import pek
+from adsb_processing.surface_enrichment.inference.batch import build_inferences
+from adsb_processing.surface_enrichment.reference.build import build_references
 
 
 def seed(flight_database_factory, monkeypatch, ids, peer=False):
     graph, db = seeded_references(flight_database_factory, ids, peer=peer)
     monkeypatch.setattr(
-        "surface_enrichment.inference.pek.stand_anchors",
+        "adsb_processing.surface_enrichment.inference.pek.stand_anchors",
         lambda graph, geographic: {"S1": (116.579695, 40.102112)},
     )
     airport = "北京首都"
     # Align synthetic observations with the historical 18R threshold.
     monkeypatch.setattr(
-        "surface_enrichment.reference.catalog.stand_anchors",
+        "adsb_processing.surface_enrichment.reference.catalog.stand_anchors",
         lambda graph, geographic: {"S1": (116.579695, 40.102112)},
     )
     with db.session(write=True) as s:
@@ -93,8 +93,8 @@ def test_c2_to_inference(flight_database_factory, monkeypatch):
           FROM flights a,flights b WHERE a.flight_id='i' AND b.flight_id='peer'""")
         )
         s.execute(text("""UPDATE flights SET source_month='2024-12' WHERE flight_id='e'"""))
-    from surface_enrichment.inference import batch as inference
-    from surface_enrichment.reference import build as reference
+    from adsb_processing.surface_enrichment.inference import batch as inference
+    from adsb_processing.surface_enrichment.reference import build as reference
 
     with db.session() as s:
         ids = dict(s.execute(text("SELECT flight_id,flight_pk FROM flights")).all())
@@ -182,7 +182,7 @@ def test_c2_to_inference(flight_database_factory, monkeypatch):
 
 
 def test_holdout(flight_database_factory, monkeypatch):
-    from surface_enrichment.inference import evaluation
+    from adsb_processing.surface_enrichment.inference import evaluation
 
     graph, db, airport, aprons = seed(
         flight_database_factory, monkeypatch, [str(i) for i in range(50)]

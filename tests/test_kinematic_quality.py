@@ -5,9 +5,9 @@ import pytest
 from flight_builders import DEFAULT_START_UTC, make_flight
 from pyproj import Proj, Transformer
 
-from airport_surface import AirportGraph
-from flight import MatchTrack
-from path_map.quality.kinematic import (
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.flight import MatchTrack
+from adsb_processing.path_map.quality.kinematic import (
     KinematicConfig,
     KinematicSummary,
     TimedPoint,

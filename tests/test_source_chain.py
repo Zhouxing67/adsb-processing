@@ -1,7 +1,7 @@
 import pytest
 
-from airport_surface.models import SourceSegment
-from airport_surface.source_chain import split_source_chain
+from adsb_processing.airport_surface.models import SourceSegment
+from adsb_processing.airport_surface.source_chain import split_source_chain
 
 
 @pytest.mark.parametrize("reversed", [False, True])

@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from airport_surface import DEFAULT_GRAPH_PATH
+from adsb_processing.airport_surface import DEFAULT_GRAPH_PATH
 
 from ..frontend import mount_frontend
 from ..shared.errors import ApiErrorCode, ErrorResponse, error_detail

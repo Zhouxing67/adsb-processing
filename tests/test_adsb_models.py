@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from flight import Flight, FlightObservation
+from adsb_processing.flight import Flight, FlightObservation
 
 
 def test_flight_dataclass_properties():

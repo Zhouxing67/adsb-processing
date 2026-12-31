@@ -9,7 +9,7 @@ from typing import Any, cast
 import networkx as nx
 from shapely.geometry import LineString, Point
 
-from airport_surface import (
+from adsb_processing.airport_surface import (
     DEFAULT_TANGENT_SAMPLE_M,
     AirportGraph,
     EdgeId,
@@ -19,7 +19,7 @@ from airport_surface import (
     edge_end_tangents,
     turn_angle_between_tangents,
 )
-from airport_surface.geometry import orient_metric_line
+from adsb_processing.airport_surface.geometry import orient_metric_line
 
 DEFAULT_MAX_TURN_ANGLE_DEG = 130.0
 DEFAULT_SHORT_EDGE_M = 60.0

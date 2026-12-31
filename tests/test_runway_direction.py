@@ -7,8 +7,8 @@ import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph
-from path_map import MatchConfig, Matcher, Path, match_batch
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.path_map import MatchConfig, Matcher, Path, match_batch
 
 
 def _north_south_runway_graph(runway_ref: str = "18L/36R") -> tuple[AirportGraph, Transformer]:

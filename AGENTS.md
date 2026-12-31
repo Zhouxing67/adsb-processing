@@ -26,6 +26,8 @@ PEK is a source of business knowledge. Project rules can evolve beyond the histo
 
 ## Architecture Boundaries & Development Paradigms
 
+The root application owns src/adsb_cli and src/airport_workbench. Data preparation lives in projects/adsb-processing/src/adsb_processing and must never import the root applications. Import its domains as adsb_processing.<domain>.
+
 All changes must preserve the 4-layer unidirectional architecture (enforced by `tests/test_architecture.py`):
 
 - **L0 Infrastructure (`db`, `config`, `utils`)**: Generic connection/config/utility helpers only; no business domain or web framework imports.
@@ -38,7 +40,7 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
   - Keep `flight.timing` algorithms independent of readers and stores. Share event and persistence row types via `flight.timing.models`.
   - Production builds and writeback must not import diagnostics or rehearsals. Keep pure airport geometry in `airport_surface` as it is extracted. Keep cross-domain assembly and elevation in `surface_enrichment.shared`, turnaround screening in `turnaround.screening` and runway checks in `recovery.evidence`.
 - **PEK algorithm isolation (`pek_legacy`)**:
-  - Keep direct ports and private feature engineering in `src/pek_legacy/<domain>/`. Keep project-owned contracts and domain rules in the appropriate L1 package. Migrate a legacy implementation only when its project contract and regression evidence are clear. Preserve dependency boundaries and keep behavioral improvements separate from relocation. Never import the portable archive.
+  - Keep direct ports and private feature engineering in `projects/adsb-processing/src/adsb_processing/pek_legacy/<domain>/`. Keep project-owned contracts and domain rules in the appropriate L1 package. Migrate a legacy implementation only when its project contract and regression evidence are clear. Preserve dependency boundaries and keep behavioral improvements separate from relocation. Never import the portable archive.
   - L1 must not import `pek_legacy`. Only the designated `surface_enrichment` adapters may call it (`timing/prediction.py`, `turnaround/adapter.py`, `reference/adapter.py` and `inference/adapter.py`). Register new adapters in `tests/test_architecture.py`. Scripts call project entry points.
   - Keep database access, transaction handling and persistence in project code. The algorithm package takes in-memory values only. Keep pandas frames and model imports internal. Preserve behavior with regression tests when replacing an implementation.
 - **L2 Application / Workbench (`airport_workbench`)**:
@@ -72,7 +74,7 @@ All changes must preserve the 4-layer unidirectional architecture (enforced by `
 
 ## Python Type Annotation Conventions
 
-- **Zero-error baseline**: Keep `ty check src` (configured via `[tool.ty.src]` in `pyproject.toml`) and `ruff check` clean on touched Python modules.
+- **Zero-error baseline**: Keep `ty check src projects/adsb-processing/src` (configured via `[tool.ty.src]` in `pyproject.toml`) and `ruff check` clean on touched Python modules.
 - **Name instead of nest**: When a type grows beyond two levels of nesting, extract a Python 3.12+ `type Alias = ...`, `dataclass`, or `TypedDict` instead of writing deeply nested generic types.
 - **Avoid type gymnastics**: Do not write convoluted type-level metaprogramming just to satisfy the checker; at dynamic boundaries (e.g. `pandas`, `networkx`, or untyped third-party stubs), isolate with an explicit local annotation, `cast`, or small `Protocol` rather than disabling checks globally.
 - **Transparent signatures**: Do not use decorators that implicitly add or mutate public function parameters; declare parameters explicitly and share lock/validation boilerplate via context managers so IDE completion and static analysis stay aligned.

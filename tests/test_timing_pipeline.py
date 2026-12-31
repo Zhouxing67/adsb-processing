@@ -8,8 +8,8 @@ from unittest.mock import MagicMock
 import pytest
 from typer.testing import CliRunner
 
-from cli import app
-from flight.timing.models import (
+from adsb_cli import app
+from adsb_processing.flight.timing.models import (
     BlockPrediction,
     EventEstimate,
     OccupancyQuantiles,
@@ -17,10 +17,10 @@ from flight.timing.models import (
     TimingPrediction,
     missing,
 )
-from flight.timing.pipeline import Context, Phase, trace_turnaround
-from flight.timing.resolution import Estimates, Limits, Priors, reconcile_turnaround
-from flight.timing.rules import resolve_phase
-from flight.turnaround import Event
+from adsb_processing.flight.timing.pipeline import Context, Phase, trace_turnaround
+from adsb_processing.flight.timing.resolution import Estimates, Limits, Priors, reconcile_turnaround
+from adsb_processing.flight.timing.rules import resolve_phase
+from adsb_processing.flight.turnaround import Event
 
 T = datetime(2024, 6, 1, tzinfo=UTC)
 F = TimeFlight(Event(57, "AB", "arrival", T, "A"), "2024-06", "36", False)
@@ -124,13 +124,13 @@ def test_cli_trace_requires_explicit_selection():
     "extra,provider", [([], True), (["--no-provider"], False), (["--provider"], True)]
 )
 def test_cli_trace_is_opt_in_and_json_serializable(monkeypatch, enabled, extra, provider):
-    from surface_enrichment.timing import batch as timing_batch
+    from adsb_processing.surface_enrichment.timing import batch as timing_batch
 
     args = ["surface", "timing", "--flight-pk", "57"] + extra + (["--trace"] if enabled else [])
     settings = SimpleNamespace(database=SimpleNamespace(dsn="unused"), graph_path="unused")
-    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
-    monkeypatch.setattr("airport_surface.load_graph", MagicMock())
-    monkeypatch.setattr("db.PostgresConnection", MagicMock())
+    monkeypatch.setattr("adsb_cli.settings.load_settings", lambda: settings)
+    monkeypatch.setattr("adsb_processing.airport_surface.load_graph", MagicMock())
+    monkeypatch.setattr("adsb_processing.db.PostgresConnection", MagicMock())
 
     def preview(*args, traces, keys, write, **kwargs):
         assert keys == {57} and not write

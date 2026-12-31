@@ -12,15 +12,24 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize(
     "entry, forbidden",
     [
-        ("config", ("airport_surface", "path_map", "flight", "cli", "airport_workbench")),
+        (
+            "adsb_processing.config",
+            (
+                "adsb_processing.airport_surface",
+                "adsb_processing.path_map",
+                "adsb_processing.flight",
+                "adsb_cli",
+                "airport_workbench",
+            ),
+        ),
         (
             "airport_workbench.graph.application",
             (
                 "airport_workbench.flights",
                 "airport_workbench.routes",
-                "match_pipeline",
-                "flight",
-                "path_map",
+                "adsb_processing.match_pipeline",
+                "adsb_processing.flight",
+                "adsb_processing.path_map",
             ),
         ),
         (
@@ -28,9 +37,9 @@ ROOT = Path(__file__).resolve().parents[1]
             (
                 "airport_workbench.flights",
                 "airport_workbench.routes",
-                "match_pipeline",
-                "flight",
-                "path_map",
+                "adsb_processing.match_pipeline",
+                "adsb_processing.flight",
+                "adsb_processing.path_map",
             ),
         ),
         ("airport_workbench.flights.application", ("airport_workbench.graph",)),
@@ -68,7 +77,7 @@ assert not any(
 def test_cli_startup_and_application_lifespan_are_isolated(workflow: str) -> None:
     forbidden = ("airport_workbench.graph",) if workflow == "flight" else (
         "airport_workbench.flights", "airport_workbench.routes",
-        "flight", "path_map", "match_pipeline",
+        "adsb_processing.flight", "adsb_processing.path_map", "adsb_processing.match_pipeline",
     )
     script = r"""
 import importlib.abc
@@ -82,13 +91,13 @@ class Guard(importlib.abc.MetaPathFinder):
         if any(fullname == prefix or fullname.startswith(prefix + '.') for prefix in forbidden):
             raise AssertionError('Cross-workflow import: ' + fullname)
 sys.meta_path.insert(0, Guard())
-from cli import app
+from adsb_cli import app
 from typer.testing import CliRunner
 from fastapi.testclient import TestClient
 import networkx as nx
 from pyproj import Proj
 from shapely.geometry import LineString
-from airport_surface import AirportGraph
+from adsb_processing.airport_surface import AirportGraph
 
 graph = nx.MultiGraph()
 graph.add_node('1', pos=(116.0, 40.0))
@@ -110,7 +119,7 @@ with TemporaryDirectory() as directory:
     target = Path(directory) / 'graph.json'
     target.write_text('{}')
     if workflow == 'graph':
-        from cli import workbench
+        from adsb_cli import workbench
         from airport_workbench.graph import server
         workbench.load_graph = lambda path: airport
         server.serve_app = serve
@@ -121,9 +130,9 @@ with TemporaryDirectory() as directory:
         from datetime import datetime, timezone
         from flight_builders import make_flight
         from flight_database_fixture import create_flight_database
-        import flight.database as flight_db
-        from cli import settings as cli_settings
-        from cli import workbench
+        import adsb_processing.flight.database as flight_db
+        from adsb_cli import settings as cli_settings
+        from adsb_cli import workbench
         from airport_workbench.flights import server
         database = create_flight_database([make_flight('one', [(116.0, 40.0), (116.001, 40.001)],
             start_time=datetime(2024, 1, 1, tzinfo=timezone.utc), step_seconds=60)])
@@ -152,17 +161,18 @@ def test_cli_root_help_does_not_load_workflow_implementations() -> None:
     result = subprocess.run(
         [sys.executable, "-c", """
 import sys
-from cli import app
+from adsb_cli import app
 from typer.testing import CliRunner
 result = CliRunner().invoke(app, ['--help'])
 assert result.exit_code == 0, result.output
 for name in ('workbench', 'match', 'graph', 'surface'):
     assert name in result.output
-    assert 'cli.' + name not in sys.modules
+    assert 'adsb_cli.' + name not in sys.modules
 assert not any(name.startswith('airport_workbench') for name in sys.modules)
 assert not any(name == prefix or name.startswith(prefix + '.')
     for name in sys.modules for prefix in (
-        'flight', 'path_map', 'match_pipeline', 'surface_enrichment', 'pandas', 'lightgbm'
+        'adsb_processing.flight', 'adsb_processing.path_map', 'adsb_processing.match_pipeline',
+            'adsb_processing.surface_enrichment', 'pandas', 'lightgbm'
     ))
 """], cwd=ROOT, capture_output=True, text=True, timeout=30,
     )
@@ -173,7 +183,7 @@ def test_cli_surface_help_does_not_load_heavy_dependencies() -> None:
     result = subprocess.run(
         [sys.executable, "-c", """
 import sys
-from cli import app
+from adsb_cli import app
 from typer.testing import CliRunner
 runner = CliRunner()
 commands = (
@@ -186,7 +196,9 @@ for argv in commands:
     assert res.exit_code == 0, res.output
 assert not any(name == prefix or name.startswith(prefix + '.')
     for name in sys.modules for prefix in (
-        'airport_surface', 'db', 'flight', 'path_map', 'surface_enrichment', 'pek_legacy',
+        'adsb_processing.airport_surface', 'adsb_processing.db', 'adsb_processing.flight',
+            'adsb_processing.path_map', 'adsb_processing.surface_enrichment',
+            'adsb_processing.pek_legacy',
         'pandas', 'lightgbm'
     ))
 """], cwd=ROOT, capture_output=True, text=True, timeout=30,
@@ -202,14 +214,17 @@ import sys
 
 class Guard(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        prefixes = ('cli.workbench', 'cli.graph', 'cli.match', 'cli.surface', 'airport_workbench',
-            'flight', 'path_map', 'match_pipeline', 'surface_enrichment', 'pandas', 'lightgbm')
+        prefixes = ('adsb_cli.workbench', 'adsb_cli.graph', 'adsb_cli.match', 'adsb_cli.surface',
+            'airport_workbench',
+            'adsb_processing.flight', 'adsb_processing.path_map',
+            'adsb_processing.match_pipeline', 'adsb_processing.surface_enrichment', 'pandas',
+            'lightgbm')
         if any(fullname == item or fullname.startswith(item + '.') for item in prefixes):
             raise AssertionError('Completion imported workflow: ' + fullname)
 sys.meta_path.insert(0, Guard())
 import typer
-from cli import app
-from cli.commands import WORKFLOW_HELP
+from adsb_cli import app
+from adsb_cli.commands import WORKFLOW_HELP
 command = typer.main.get_command(app)
 ctx = command.make_context('adsb', [], resilient_parsing=True)
 results = command.shell_complete(ctx, prefix)
@@ -231,19 +246,20 @@ def test_cli_nested_completion_loads_only_the_selected_workflow() -> None:
         [sys.executable, "-c", """
 import sys
 import typer
-from cli import app
+from adsb_cli import app
 command = typer.main.get_command(app)
 ctx = command.make_context('adsb', [], resilient_parsing=True)
 name, graph_cmd, args = command.resolve_command(ctx, ['graph'])
 assert name == 'graph'
 subctx = graph_cmd.make_context(name, args, parent=ctx, resilient_parsing=True)
 assert {'build', 'export-od'} <= {item.value for item in graph_cmd.shell_complete(subctx, '')}
-assert 'cli.graph' in sys.modules
+assert 'adsb_cli.graph' in sys.modules
 assert not any(
     name == prefix or name.startswith(prefix + '.')
     for name in sys.modules
     for prefix in (
-        'cli.workbench', 'cli.match', 'flight', 'path_map', 'match_pipeline'
+        'adsb_cli.workbench', 'adsb_cli.match', 'adsb_processing.flight',
+            'adsb_processing.path_map', 'adsb_processing.match_pipeline'
     )
 )
 """], cwd=ROOT, capture_output=True, text=True, timeout=30,

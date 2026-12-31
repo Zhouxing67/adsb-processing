@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pyproj import Proj
 
-from airport_surface import AirportGraph, load_graph, validate_edge_sources
+from adsb_processing.airport_surface import AirportGraph, load_graph, validate_edge_sources
 from airport_workbench.flights.application import create_flight_app
 from airport_workbench.graph.application import create_graph_app
 from airport_workbench.graph.editor import EditorSession, RevisionConflict

@@ -10,17 +10,17 @@ from pyproj import Proj
 from shapely.geometry import LineString
 from sqlalchemy import text
 
-from airport_surface import AirportGraph
-from flight.models import TimedFix
-from flight.timing.models import TimeFlight
-from flight.turnaround import Event, screen_turnarounds
-from flight.turnaround.refresh import refresh_turnarounds
-from flight.turnaround.stops import StopConfig
-from pek_legacy.stand_change import End, StandIndex, decide, dwell_minutes
-from surface_enrichment.timing.batch import surface_batch
-from surface_enrichment.turnaround.adapter import StandChanges
-from surface_enrichment.turnaround.batch import save_screening
-from surface_enrichment.turnaround.screening import preview_turnarounds
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.flight.models import TimedFix
+from adsb_processing.flight.timing.models import TimeFlight
+from adsb_processing.flight.turnaround import Event, screen_turnarounds
+from adsb_processing.flight.turnaround.refresh import refresh_turnarounds
+from adsb_processing.flight.turnaround.stops import StopConfig
+from adsb_processing.pek_legacy.stand_change import End, StandIndex, decide, dwell_minutes
+from adsb_processing.surface_enrichment.timing.batch import surface_batch
+from adsb_processing.surface_enrichment.turnaround.adapter import StandChanges
+from adsb_processing.surface_enrichment.turnaround.batch import save_screening
+from adsb_processing.surface_enrichment.turnaround.screening import preview_turnarounds
 
 A = End("501", True, "reported", 1000, 3.704, 15, True, False, 1, "")
 D = replace(A, stand="503", epoch=2000)
@@ -91,7 +91,8 @@ def test_raw_deleted_stops_and_revisions(monkeypatch):
 
     anchors = {"501": (116.60, 40.08), "503": (116.603, 40.08)}
     monkeypatch.setattr(
-        "surface_enrichment.turnaround.adapter.stand_anchors", lambda graph, geographic: anchors
+        "adsb_processing.surface_enrichment.turnaround.adapter.stand_anchors",
+        lambda graph, geographic: anchors,
     )
     a = Event(1, "ABC", "arrival", start, "501")
     d = Event(2, "ABC", "departure", at(3600), "503")
@@ -119,8 +120,8 @@ def test_raw_deleted_stops_and_revisions(monkeypatch):
 
 
 def test_pek_timing_and_rescreen(flight_database_factory, monkeypatch):
-    from flight.timing.models import EventEstimate
-    from surface_enrichment.timing import batch
+    from adsb_processing.flight.timing.models import EventEstimate
+    from adsb_processing.surface_enrichment.timing import batch
 
     # Stand-only graph. Supply independent runway observations for final chronology.
     extract = batch.extract
@@ -267,8 +268,8 @@ def _pek_two_stand_graph() -> tuple[AirportGraph, list[tuple[float, float]]]:
 
 
 def _patch_stand_only_edges(monkeypatch: pytest.MonkeyPatch) -> None:
-    from flight.timing.models import EventEstimate
-    from surface_enrichment.timing import batch
+    from adsb_processing.flight.timing.models import EventEstimate
+    from adsb_processing.surface_enrichment.timing import batch
 
     original_extract = batch.extract
 

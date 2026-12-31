@@ -5,8 +5,8 @@ import pandas as pd
 import pytest
 from shapely.geometry import LineString, Point
 
-from airport_surface.models import AirportGraph
-from airport_surface.traffic_builder import (
+from adsb_processing.airport_surface.models import AirportGraph
+from adsb_processing.airport_surface.traffic_builder import (
     _build_airport_graph_from_osm,
     _merge_point_stand_positions,
     resolve_projection,

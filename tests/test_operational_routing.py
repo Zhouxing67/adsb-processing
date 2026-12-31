@@ -6,9 +6,15 @@ import pytest
 from pyproj import Proj
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph, RoutingConfig, graph_id, load_graph, save_graph
-from airport_surface.models import normalize_surface_attributes
-from airport_surface.routing_rules import RoutingConflict
+from adsb_processing.airport_surface import (
+    AirportGraph,
+    RoutingConfig,
+    graph_id,
+    load_graph,
+    save_graph,
+)
+from adsb_processing.airport_surface.models import normalize_surface_attributes
+from adsb_processing.airport_surface.routing_rules import RoutingConflict
 
 # Two runway intersections 2 and 3. 6 is the first public taxiway junction.
 POINTS = {
@@ -212,7 +218,7 @@ def test_parallel_edges_preserve_keys_and_do_not_count_as_unique_continuation():
 
 
 def test_submicron_rounding_at_shared_endpoint_does_not_hide_real_crossings():
-    from airport_surface.routing_rules import _crossings
+    from adsb_processing.airport_surface.routing_rules import _crossings
 
     runway = edge("1-2")
     taxi = edge("2-5")

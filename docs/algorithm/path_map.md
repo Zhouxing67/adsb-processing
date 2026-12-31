@@ -4,7 +4,7 @@
 
 - 机场图数据结构、机位/跑道业务索引与版本标识见 [机场图数据设计](airport_surface.md)
 - 命令行启动、配置项与结果文件见 [路径匹配运行指南](../guides/quickstart_matching.md)
-- 编程调用示例见 [匹配模块开发指南](../../src/path_map/README.md)
+- 编程调用示例见 [匹配模块开发指南](../../projects/adsb-processing/src/adsb_processing/path_map/README.md)
 
 ## 1. 模块架构与职责边界
 
@@ -187,7 +187,7 @@ flowchart LR
 
 ## 6. 参数配置与批量执行
 
-算法参数由 [models.py](../../src/path_map/models.py) 中的 `MatchConfig` 定义，离线批量模式和航班工作台统一从 `config.local.toml` 的 `[matching]` 节读取：
+算法参数由 [models.py](../../projects/adsb-processing/src/adsb_processing/path_map/models.py) 中的 `MatchConfig` 定义，离线批量模式和航班工作台统一从 `config.local.toml` 的 `[matching]` 节读取：
 
 | 配置项 | 含义 | 默认值 |
 |---|---|---:|

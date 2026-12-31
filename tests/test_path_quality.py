@@ -8,9 +8,9 @@ from flight_builders import make_flight
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph
-from flight import Flight
-from path_map import DirectedEdge, Path, evaluate_path_coverage
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.flight import Flight
+from adsb_processing.path_map import DirectedEdge, Path, evaluate_path_coverage
 
 
 def _straight_1000m_graph() -> tuple[AirportGraph, Transformer]:

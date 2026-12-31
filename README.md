@@ -4,6 +4,12 @@
 
 个人单机运行的机场地面轨迹分析与科研工作台：基于机场地面路网 JSON 与 PostgreSQL 中的 ADS-B 观测数据，完成航班滑行路径匹配、机位与 OD 人工审校、路径库管理、轨迹比对以及科研级地图与数据导出。
 
+## Python 项目结构
+
+根项目 `adsb-lab` 提供 [命令行](src/adsb_cli/) 和 [机场工作台](src/airport_workbench/)。在仓库根目录执行 `uv sync` 会以可编辑模式安装本地依赖 [adsb-processing](projects/adsb-processing/)。原有 `adsb` 命令、工作台启动脚本、配置文件和数据目录保持不变。
+
+数据准备核心使用 `adsb_processing` 命名空间。外部脚本需要将 `from flight ...` 等导入改为 `from adsb_processing.flight ...`，将 `from cli ...` 改为 `from adsb_cli ...`。从旧版升级后先执行一次 `uv sync`，再运行脚本。
+
 ## 日常使用
 
 完成首次部署后，日常使用无需打开前端开发环境，也无需 Node.js 或 pnpm：

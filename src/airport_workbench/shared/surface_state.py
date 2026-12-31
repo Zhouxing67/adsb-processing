@@ -10,8 +10,8 @@ import networkx as nx
 from shapely.geometry import LineString, MultiPolygon, Polygon, mapping
 from shapely.ops import unary_union
 
-from airport_surface import AirportGraph, StandCluster
-from utils.json_value import to_json_value
+from adsb_processing.airport_surface import AirportGraph, StandCluster
+from adsb_processing.utils.json_value import to_json_value
 
 VALIDATION_EDGE_COLORS = (
     "#406c80",

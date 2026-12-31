@@ -13,10 +13,10 @@ import pytest
 from fastapi import FastAPI
 from typer.testing import CliRunner
 
+from adsb_cli import app as cli_app
+from adsb_cli import workbench as workbench_cli
 from airport_workbench import frontend as frontend_mod
 from airport_workbench import server as server_mod
-from cli import app as cli_app
-from cli import workbench as workbench_cli
 
 runner = CliRunner()
 
@@ -103,7 +103,9 @@ def test_match_workbench_respects_no_browser_and_config_open_browser(
 
     monkeypatch.setattr(frontend_mod, "validate_frontend_dist", lambda: (True, "web_dist"))
     monkeypatch.setattr(workbench_cli, "load_graph", lambda _path: "graph")
-    monkeypatch.setattr("flight.database.open_flight_database", lambda _db: FakeDb())
+    monkeypatch.setattr(
+        "adsb_processing.flight.database.open_flight_database", lambda _db: FakeDb()
+    )
 
     import airport_workbench.flights.server as flights_server
 
@@ -128,7 +130,7 @@ def test_match_workbench_respects_no_browser_and_config_open_browser(
             match_workers=None,
         ),
     )
-    monkeypatch.setattr("cli.settings.load_settings", lambda: settings_true)
+    monkeypatch.setattr("adsb_cli.settings.load_settings", lambda: settings_true)
     res1 = runner.invoke(cli_app, ["workbench", "--no-browser"])
     assert res1.exit_code == 0, res1.output
     assert recorded == [False]
@@ -162,7 +164,7 @@ def test_match_workbench_fails_cleanly_on_missing_frontend_and_redacts_db_secret
             match_workers=None,
         ),
     )
-    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
+    monkeypatch.setattr("adsb_cli.settings.load_settings", lambda: settings)
 
     # 1. Missing frontend build
     monkeypatch.setattr(
@@ -184,7 +186,9 @@ def test_match_workbench_fails_cleanly_on_missing_frontend_and_redacts_db_secret
         def close(self) -> None:
             pass
 
-    monkeypatch.setattr("flight.database.open_flight_database", lambda _db: FakeDb())
+    monkeypatch.setattr(
+        "adsb_processing.flight.database.open_flight_database", lambda _db: FakeDb()
+    )
 
     import airport_workbench.flights.server as flights_server
 

@@ -9,15 +9,15 @@ import pytest
 from flight_builders import DEFAULT_START_UTC, make_flight
 from sqlalchemy import Engine, event, select, text
 
-from flight.catalogue import FlightQuery
-from flight.header import header_from_row
-from flight.inference_store import targets
-from flight.models import FlightHeader
-from flight.recovery.runway_reader import deleted_runway_rows
-from flight.reference_quality import inputs, timing_pool
-from flight.tables import FlightRow
-from flight.timing.reader import time_flights
-from flight.turnaround.reader import read_events
+from adsb_processing.flight.catalogue import FlightQuery
+from adsb_processing.flight.header import header_from_row
+from adsb_processing.flight.inference_store import targets
+from adsb_processing.flight.models import FlightHeader
+from adsb_processing.flight.recovery.runway_reader import deleted_runway_rows
+from adsb_processing.flight.reference_quality import inputs, timing_pool
+from adsb_processing.flight.tables import FlightRow
+from adsb_processing.flight.timing.reader import time_flights
+from adsb_processing.flight.turnaround.reader import read_events
 
 
 def test_flight_header_detached_zero_sql_and_no_observation_flights(

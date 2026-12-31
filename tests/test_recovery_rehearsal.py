@@ -6,17 +6,17 @@ from flight_builders import DEFAULT_START_UTC, make_flight
 from reference_builders import reference_graph
 from sqlalchemy import text
 
-from airport_surface import graph_id
-from flight.recovery.store import Approval
-from flight.turnaround.stops import StopConfig
-from flight.turnaround.store import stand_reviews
-from path_map import Matcher, MatchOutcome
-from path_map.models import MatchDiagnostics
-from surface_enrichment.recovery.apply import apply_review
-from surface_enrichment.recovery.assessment import record_quality
-from surface_enrichment.recovery.rehearsal import rehearse_recovery
-from surface_enrichment.turnaround.batch import save_screening
-from surface_enrichment.turnaround.preview import preview_turnarounds
+from adsb_processing.airport_surface import graph_id
+from adsb_processing.flight.recovery.store import Approval
+from adsb_processing.flight.turnaround.stops import StopConfig
+from adsb_processing.flight.turnaround.store import stand_reviews
+from adsb_processing.path_map import Matcher, MatchOutcome
+from adsb_processing.path_map.models import MatchDiagnostics
+from adsb_processing.surface_enrichment.recovery.apply import apply_review
+from adsb_processing.surface_enrichment.recovery.assessment import record_quality
+from adsb_processing.surface_enrichment.recovery.rehearsal import rehearse_recovery
+from adsb_processing.surface_enrichment.turnaround.batch import save_screening
+from adsb_processing.surface_enrichment.turnaround.preview import preview_turnarounds
 
 
 @pytest.mark.parametrize("direction,blocked", [("18R", False), ("36L", True)])
@@ -71,7 +71,9 @@ def test_replacement_and_rollback(flight_database_factory, monkeypatch, directio
             diagnostics=MatchDiagnostics(phase1_result="incomplete_od", stage="od_bounded"),
         )
 
-    monkeypatch.setattr("surface_enrichment.recovery.rehearsal.match_batch", rematch)
+    monkeypatch.setattr(
+        "adsb_processing.surface_enrichment.recovery.rehearsal.match_batch", rematch
+    )
     result = rehearse_recovery(db, matcher, review)
     counts: Counter[str] = Counter()
     record_quality(counts, result)
@@ -81,7 +83,7 @@ def test_replacement_and_rollback(flight_database_factory, monkeypatch, directio
     with db.session() as session:
         assert session.scalar(text("SELECT status FROM flight_match_results")) == "failed"
         assert session.scalar(text("SELECT count(*) FROM flight_turnarounds")) == 1
-    monkeypatch.setattr("surface_enrichment.recovery.apply.match_batch", rematch)
+    monkeypatch.setattr("adsb_processing.surface_enrichment.recovery.apply.match_batch", rematch)
     request = Approval(review.arrival_pk, "stand", "S1", review.arrival_updated, identity, "test")
     assert apply_review(db, matcher, request) == result
     if blocked:

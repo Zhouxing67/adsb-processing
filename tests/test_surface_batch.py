@@ -9,8 +9,8 @@ from pyproj import Proj
 from shapely.geometry import LineString
 from sqlalchemy import text
 
-from airport_surface import AirportGraph, graph_id
-from flight.timing.models import (
+from adsb_processing.airport_surface import AirportGraph, graph_id
+from adsb_processing.flight.timing.models import (
     BlockPrediction,
     GroundPoint,
     OccupancyQuantiles,
@@ -18,9 +18,9 @@ from flight.timing.models import (
     TimingPrediction,
     missing,
 )
-from flight.timing.pipeline import Context, Phase
-from flight.timing.reader import TimeFlight
-from flight.timing.resolution import (
+from adsb_processing.flight.timing.pipeline import Context, Phase
+from adsb_processing.flight.timing.reader import TimeFlight
+from adsb_processing.flight.timing.resolution import (
     Estimates,
     Limits,
     Priors,
@@ -28,13 +28,13 @@ from flight.timing.resolution import (
     edge_limits,
     reconcile_turnaround,
 )
-from flight.timing.rules import resolve_phase
-from flight.timing.runway import EventEstimate, RunwayTimePoint
-from flight.turnaround import Event
-from pek_legacy.timing.proxies import Cut
-from surface_enrichment.timing import batch
-from surface_enrichment.timing.batch import surface_batch
-from surface_enrichment.timing.prediction import ShortTimes, classify, terminal
+from adsb_processing.flight.timing.rules import resolve_phase
+from adsb_processing.flight.timing.runway import EventEstimate, RunwayTimePoint
+from adsb_processing.flight.turnaround import Event
+from adsb_processing.pek_legacy.timing.proxies import Cut
+from adsb_processing.surface_enrichment.timing import batch
+from adsb_processing.surface_enrichment.timing.batch import surface_batch
+from adsb_processing.surface_enrichment.timing.prediction import ShortTimes, classify, terminal
 
 T = datetime(2024, 6, 1, 1, tzinfo=UTC)
 
@@ -64,7 +64,10 @@ def test_terminal_rules(op, s):
 
 
 def test_terminal_distance_uses_the_current_batch_anchors():
-    from surface_enrichment.timing.prediction import ProjectedAnchors, terminal_observation
+    from adsb_processing.surface_enrichment.timing.prediction import (
+        ProjectedAnchors,
+        terminal_observation,
+    )
 
     # align.py:55–68 accepts a single stop at 38 m without an assigned stand.
     e = Event(1, "ABC", "arrival", T, None)
@@ -385,7 +388,8 @@ def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch
     assert not read()
     edges = {"arrival": obs(60, "crossing"), "departure": obs(3540, "crossing")}
     monkeypatch.setattr(
-        "flight.timing.rules.estimate_edge", lambda *args, movement, **kw: edges[movement]
+        "adsb_processing.flight.timing.rules.estimate_edge",
+        lambda *args, movement, **kw: edges[movement],
     )
     assert run()["total"] == 2
     assert not read()
@@ -409,17 +413,17 @@ def test_batch_transaction_and_pair_refresh(flight_database_factory, monkeypatch
     assert read() == first
     with pytest.raises(ValueError):
         run(write=True, keys={-1})
-    from flight.timing.store import save_times
+    from adsb_processing.flight.timing.store import save_times
 
     def broken(*args):
         save_times(*args)
         raise RuntimeError("rollback")
 
-    monkeypatch.setattr("surface_enrichment.timing.batch.save_times", broken)
+    monkeypatch.setattr("adsb_processing.surface_enrichment.timing.batch.save_times", broken)
     with pytest.raises(RuntimeError, match="rollback"):
         run(write=True)
     assert read() == first
-    monkeypatch.setattr("surface_enrichment.timing.batch.save_times", save_times)
+    monkeypatch.setattr("adsb_processing.surface_enrichment.timing.batch.save_times", save_times)
     edges["departure"] = obs(3600, "crossing")
     with pytest.raises(ValueError, match="runway_order"):
         run(write=True, keys={pk})
@@ -516,10 +520,10 @@ def test_save_times_failure_rolls_back_profiles_turnarounds_and_builds(
     flight_database_factory, monkeypatch
 ):
     """Scenario 3: failure after save_times rolls back profiles, turnarounds, and surface_builds."""
-    from flight.timing.store import save_times as real_save_times
-    from flight.turnaround.stops import StopConfig
-    from surface_enrichment.turnaround.batch import save_screening
-    from surface_enrichment.turnaround.screening import preview_turnarounds
+    from adsb_processing.flight.timing.store import save_times as real_save_times
+    from adsb_processing.flight.turnaround.stops import StopConfig
+    from adsb_processing.surface_enrichment.turnaround.batch import save_screening
+    from adsb_processing.surface_enrichment.turnaround.screening import preview_turnarounds
 
     g = nx.MultiGraph()
     pts = [(116.60, 40.08), (116.6015, 40.08), (116.603, 40.08)]

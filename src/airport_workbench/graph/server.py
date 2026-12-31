@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path as FilePath
 
-from airport_surface import DEFAULT_GRAPH_PATH, AirportGraph
+from adsb_processing.airport_surface import DEFAULT_GRAPH_PATH, AirportGraph
 
 from ..server import serve_app
 from .application import create_graph_app

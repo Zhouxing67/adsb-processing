@@ -15,8 +15,8 @@ from psycopg import sql
 from pyproj import Proj
 from typer.testing import CliRunner
 
-from airport_surface import AirportGraph, GraphMetadata, save_graph
-from cli import app, backup
+from adsb_cli import app, backup
+from adsb_processing.airport_surface import AirportGraph, GraphMetadata, save_graph
 
 runner = CliRunner()
 

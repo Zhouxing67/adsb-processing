@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from airport_surface import AirportGraph
+from adsb_processing.airport_surface import AirportGraph
 
 from ..shared.surface_state import build_surface_state
 from ..shared.workbench_schemas import WorkbenchStateResponse

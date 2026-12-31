@@ -8,16 +8,16 @@ from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 from sqlalchemy import text
 
-from airport_surface import AirportGraph
-from airport_surface.runway.direction import DirectedAxis, RunwayAxis
-from flight.models import TimedFix
-from flight.timing.models import TimeFlight
-from flight.timing.runway import EventEstimate
-from flight.turnaround import Event
-from flight.turnaround.stops import StopPoint
-from surface_enrichment.shared.geometry import runway_time_point
-from surface_enrichment.timing import audit
-from surface_enrichment.timing.audit import (
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.airport_surface.runway.direction import DirectedAxis, RunwayAxis
+from adsb_processing.flight.models import TimedFix
+from adsb_processing.flight.timing.models import TimeFlight
+from adsb_processing.flight.timing.runway import EventEstimate
+from adsb_processing.flight.turnaround import Event
+from adsb_processing.flight.turnaround.stops import StopPoint
+from adsb_processing.surface_enrichment.shared.geometry import runway_time_point
+from adsb_processing.surface_enrichment.timing import audit
+from adsb_processing.surface_enrichment.timing.audit import (
     HeightBaseline,
     audit_times,
     block_event,
@@ -173,11 +173,11 @@ def test_pair_order_gates_both_triples(flight_database_factory, monkeypatch, inv
         return estimate(START + timedelta(minutes=minutes))
 
     monkeypatch.setattr(
-        "surface_enrichment.timing.audit.estimate_wheel",
+        "adsb_processing.surface_enrichment.timing.audit.estimate_wheel",
         lambda points, **kw: estimate(kw["event_hint"]),
     )
-    monkeypatch.setattr("surface_enrichment.timing.audit.estimate_edge", edge)
-    monkeypatch.setattr("surface_enrichment.timing.audit.block_event", block)
+    monkeypatch.setattr("adsb_processing.surface_enrichment.timing.audit.estimate_edge", edge)
+    monkeypatch.setattr("adsb_processing.surface_enrichment.timing.audit.block_event", block)
     result = audit_times(db, graph, "test", half_widths={"18": 30, "36": 30})
     assert result["population"]["selected_pairs"] == 1
     (source,) = result["departure_source"]

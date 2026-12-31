@@ -12,11 +12,11 @@ import networkx as nx
 from pyproj import Proj
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.flight.database import FlightDatabase
 from airport_workbench.flights.application import create_flight_app
 from airport_workbench.graph.application import create_graph_app
 from airport_workbench.graph.editor import EditorSession
-from flight.database import FlightDatabase
 
 ROOT = Path(__file__).resolve().parents[1]
 OPENAPI_DIRECTORY = ROOT / "frontend" / "workbench" / "openapi"

@@ -2,7 +2,7 @@
 
 本主线负责离线生成并人工修订机场地面路网 JSON（如 `data/graphs/zbaa_final.json`）。建图与编辑完全基于本地文件，不依赖 PostgreSQL；仅在执行 `adsb graph export-od` 同步机位/跑道字典时连接数据库。
 
-原理与数据结构见 [机场图数据设计](../algorithm/airport_surface.md) 与 [机场图模块指南](../../src/airport_surface/README.md)；总览入口见 [快速上手总览](quickstart.md)。
+原理与数据结构见 [机场图数据设计](../algorithm/airport_surface.md) 与 [机场图模块指南](../../projects/adsb-processing/src/adsb_processing/airport_surface/README.md)；总览入口见 [快速上手总览](quickstart.md)。
 
 ```mermaid
 flowchart LR

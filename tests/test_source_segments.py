@@ -7,7 +7,7 @@ import pytest
 from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 
-from airport_surface import (
+from adsb_processing.airport_surface import (
     AirportGraph,
     SourceEdge,
     SourceNode,
@@ -19,8 +19,8 @@ from airport_surface import (
     validate_edge_sources,
     validate_edges,
 )
+from adsb_processing.path_map import MatchConfig, Matcher
 from airport_workbench.graph.editor import EditorSession
-from path_map import MatchConfig, Matcher
 
 PROJECTION = Proj("EPSG:3857")
 TO_WGS84 = Transformer.from_proj(PROJECTION, Proj("EPSG:4326"), always_xy=True)

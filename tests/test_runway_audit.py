@@ -13,13 +13,13 @@ from pyproj import Proj
 from shapely.geometry import LineString
 from sqlalchemy import text
 
-from airport_surface import AirportGraph
-from airport_surface.runway.direction import RunwayAxis
-from airport_surface.runway.evidence import RunwayFix
-from airport_surface.runway.segments import runway_segments
-from flight import MatchPoint, MatchTrack
-from flight.recovery.runway_reader import RunwayRow, failed_runway_targets
-from surface_enrichment.recovery.runway import (
+from adsb_processing.airport_surface import AirportGraph
+from adsb_processing.airport_surface.runway.direction import RunwayAxis
+from adsb_processing.airport_surface.runway.evidence import RunwayFix
+from adsb_processing.airport_surface.runway.segments import runway_segments
+from adsb_processing.flight import MatchPoint, MatchTrack
+from adsb_processing.flight.recovery.runway_reader import RunwayRow, failed_runway_targets
+from adsb_processing.surface_enrichment.recovery.runway import (
     audit_direction,
     audit_runways,
     project_fix,
@@ -91,7 +91,7 @@ def test_replay_verifies_path_instead_of_echoed_input(monkeypatch, refs, directi
             status="success", failure_type=None, runway_ref="36", path=path, diagnostics=None
         )
 
-    monkeypatch.setattr("surface_enrichment.recovery.runway.match_batch", match)
+    monkeypatch.setattr("adsb_processing.surface_enrichment.recovery.runway.match_batch", match)
     diagnostics: Counter[str] = Counter()
     assert replay_runways(repo, Mock(), "arrival", {"a": "36"}, diagnostics=diagnostics) == {
         expected: 1

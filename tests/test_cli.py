@@ -9,16 +9,16 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from cli import app
-from cli import graph as graph_cli
-from cli import match as match_cli
-from cli import workbench as workbench_cli
+from adsb_cli import app
+from adsb_cli import graph as graph_cli
+from adsb_cli import match as match_cli
+from adsb_cli import workbench as workbench_cli
 
 runner = CliRunner()
 
 
 def test_cli_settings_use_local_toml(tmp_path, monkeypatch):
-    from cli.settings import load_settings
+    from adsb_cli.settings import load_settings
 
     monkeypatch.chdir(tmp_path)
     with pytest.raises(ValueError, match="Missing config.local.toml"):
@@ -137,10 +137,10 @@ def test_graph_export_od_dispatches_to_repository(tmp_path: Path, monkeypatch):
         graph_path=graph_file,
         database=SimpleNamespace(dsn="postgresql://test"),
     )
-    monkeypatch.setattr("cli.settings.load_settings", lambda: settings)
+    monkeypatch.setattr("adsb_cli.settings.load_settings", lambda: settings)
     monkeypatch.setattr(graph_cli, "load_graph", lambda path: ("loaded", path))
-    monkeypatch.setattr("db.PostgresConnection", FakeConnection)
-    monkeypatch.setattr("route_library.AirportOdRepository", FakeRepo)
+    monkeypatch.setattr("adsb_processing.db.PostgresConnection", FakeConnection)
+    monkeypatch.setattr("adsb_processing.route_library.AirportOdRepository", FakeRepo)
 
     result = runner.invoke(app, ["graph", "export-od", "--append"])
     assert result.exit_code == 0

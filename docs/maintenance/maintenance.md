@@ -15,7 +15,7 @@
 
 ```mermaid
 flowchart TB
-    CLI["CLI 装配与入口 (src/cli/)<br/>WorkflowGroup 延迟加载: surface / match / routes / backup / doctor"]
+    CLI["CLI 装配与入口 (src/adsb_cli/)<br/>WorkflowGroup 延迟加载: surface / match / graph / workbench / backup / doctor"]
     L3["L3 前端工作台 (frontend/workbench/src/)<br/>React 18 + TypeScript + deck.gl + TanStack Query + Zustand<br/>构建产物 -> src/airport_workbench/web_dist/"]
     L2["L2 应用服务层 (src/airport_workbench/)<br/>shared <- graph | shared <- routes <- flights<br/>FastAPI + Uvicorn (静态托管 web_dist + /api/*)"]
     L1["L1 核心领域与算法层<br/>airport_surface / path_map (纯算法，零 Web/DB 依赖)<br/>flight / route_library (仅依赖 db) | match_pipeline"]
@@ -36,20 +36,20 @@ flowchart TB
 
 | 需要修改的内容 | 优先查看的目录或模块 |
 |---|---|
-| 机场图构建（OSM） | `src/airport_surface/traffic_builder.py`、`src/cli/surface.py` |
+| 机场图构建（OSM） | `projects/adsb-processing/src/adsb_processing/airport_surface/traffic_builder.py`、`src/adsb_cli/graph.py` |
 | 机场图编辑 | `src/airport_workbench/graph/`、`frontend/workbench/src/features/graph-editor/` |
-| 匹配算法 | `src/path_map/`（`matcher.py`、`path.py`、`engine/edge_dtw.py`、`engine/router.py`、`engine/candidates.py`） |
-| 匹配参数与配置 | `src/path_map/models.py`（`MatchConfig`）、`src/cli/settings.py`、`config.example.toml` |
-| 航班查询与分页 | `src/flight/`（`database.py`、`catalogue.py`）、`src/airport_workbench/flights/`、`frontend/workbench/src/features/flights/` |
-| 标签编辑与轨迹回填 | `src/flight/od_backfill.py`、`src/airport_workbench/flights/`、`frontend/workbench/src/features/flights/ODBackfill.tsx`、`flightFieldUpdates.ts` |
-| 路径库 | `src/route_library/`、`src/airport_workbench/routes/`、`src/cli/routes.py`、`frontend/workbench/src/features/routes/` |
+| 匹配算法 | `projects/adsb-processing/src/adsb_processing/path_map/`（`matcher.py`、`path.py`、`engine/edge_dtw.py`、`engine/router.py`、`engine/candidates.py`） |
+| 匹配参数与配置 | `projects/adsb-processing/src/adsb_processing/path_map/models.py`（`MatchConfig`）、`src/adsb_cli/settings.py`、`config.example.toml` |
+| 航班查询与分页 | `projects/adsb-processing/src/adsb_processing/flight/`（`database.py`、`catalogue.py`）、`src/airport_workbench/flights/`、`frontend/workbench/src/features/flights/` |
+| 标签编辑与轨迹回填 | `projects/adsb-processing/src/adsb_processing/flight/od_backfill.py`、`src/airport_workbench/flights/`、`frontend/workbench/src/features/flights/ODBackfill.tsx`、`flightFieldUpdates.ts` |
+| 路径库 | `projects/adsb-processing/src/adsb_processing/route_library/`、`src/airport_workbench/routes/`、`frontend/workbench/src/features/routes/` |
 | 数据库结构 | `sql/schema/create_core_tables.sql`（唯一 DDL 来源；Python 仓储层禁止建表） |
 | 地图渲染 | `frontend/workbench/src/features/map/`（`MapView.tsx`、`graphLayers.ts`、`trafficLayerData.ts`、`useDeckTrafficLayer.ts`） |
 | 表格巡检与快捷键 | `frontend/workbench/src/app/useWorkspaceMapProjection.ts`、`features/flights/useFlightInspection.ts`、`features/routes/useRouteTableInspection.ts`、`domain/shortcuts.ts` |
 | 地图导出（SVG/PNG） | `frontend/workbench/src/features/map/mapExport.ts`、`features/layout/MapToolbar.tsx` |
 | 工作台布局与分屏 | `frontend/workbench/src/app/useWorkspaceLayout.ts`、`features/layout/WorkspaceFooter.tsx` |
-| 启动与环境自检 | `start-workbench.bat`、`src/cli/doctor.py`、`src/cli/match.py`、`src/airport_workbench/server.py`、`frontend.py` |
-| 备份与恢复 | `backup-workbench.bat`、`src/cli/backup.py`、`sql/schema/create_recovery_database.sql` |
+| 启动与环境自检 | `start-workbench.bat`、`src/adsb_cli/doctor.py`、`src/adsb_cli/match.py`、`src/airport_workbench/server.py`、`frontend.py` |
+| 备份与恢复 | `backup-workbench.bat`、`src/adsb_cli/backup.py`、`sql/schema/create_recovery_database.sql` |
 
 ## 4. 测试与验收命令
 
@@ -67,8 +67,8 @@ Windows 环境下直接调用 `.venv\Scripts\` 入口（避免 `uv run pytest` �
 |---|---|---|
 | Python 局部/全量测试 | `.venv\Scripts\python.exe -m pytest -q tests/<目标测试>.py` 或 `-q` | 所有 Python 改动 |
 | 架构边界测试 | `.venv\Scripts\python.exe -m pytest -q tests/test_architecture.py` | 任何前后端模块/导入/样式改动 |
-| Python 代码风格 | `.venv\Scripts\ruff.exe check src tests` | 所有 Python 改动 |
-| 完整 Python 类型检查 | `uv run --isolated --group graph-build --group dev ty check src` | 所有 Python 改动（需在含 `graph-build` 依赖的隔离环境中执行，勿放宽规则或忽略 `traffic.data`） |
+| Python 代码风格 | `.venv\Scripts\ruff.exe check src projects/adsb-processing/src tests scripts` | 所有 Python 改动 |
+| 完整 Python 类型检查 | `uv run --isolated --group graph-build --group dev ty check src projects/adsb-processing/src` | 所有 Python 改动（需在含 `graph-build` 依赖的隔离环境中执行，勿放宽规则或忽略 `traffic.data`） |
 | OpenAPI 契约同步与校验 | `pnpm --dir frontend/workbench contracts:generate` / `contracts:check` | 任何后端 FastAPI 路由或 Pydantic DTO 改动 |
 | 前端 Lint | `pnpm --dir frontend/workbench lint` | 所有前端改动 |
 | 前端单元测试 | `pnpm --dir frontend/workbench test:unit` | 所有前端改动 |

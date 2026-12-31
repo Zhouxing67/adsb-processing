@@ -6,29 +6,33 @@ from datetime import UTC, datetime, timedelta
 import pandas as pd
 import pytest
 
-from flight.models import TimedFix
-from flight.timing.models import (
+from adsb_processing.flight.models import TimedFix
+from adsb_processing.flight.timing.models import (
     EventEstimate,
     GroundPoint,
     TimeFlight,
     TimingPrediction,
     missing,
 )
-from flight.timing.pipeline import Context, Phase
-from flight.timing.resolution import Estimates
-from flight.timing.rules import resolve_phase
-from flight.turnaround import (
+from adsb_processing.flight.timing.pipeline import Context, Phase
+from adsb_processing.flight.timing.resolution import Estimates
+from adsb_processing.flight.timing.rules import resolve_phase
+from adsb_processing.flight.turnaround import (
     BlockEvidence,
     Event,
     TurnaroundConfig,
     mask_arrival_stand,
     screen_turnarounds,
 )
-from pek_legacy.timing.merge import baseline_blocks, merge_blocks
-from pek_legacy.timing.models import runway_duration
-from surface_enrichment.shared.ground import ground_points
-from surface_enrichment.timing.prediction import Training, overlapping_blocks, roll_evidence
-from surface_enrichment.turnaround.adapter import stand_rule
+from adsb_processing.pek_legacy.timing.merge import baseline_blocks, merge_blocks
+from adsb_processing.pek_legacy.timing.models import runway_duration
+from adsb_processing.surface_enrichment.shared.ground import ground_points
+from adsb_processing.surface_enrichment.timing.prediction import (
+    Training,
+    overlapping_blocks,
+    roll_evidence,
+)
+from adsb_processing.surface_enrichment.turnaround.adapter import stand_rule
 
 T = datetime(2024, 7, 1, tzinfo=UTC)
 ARR = Event(1, "AB", "arrival", T, None)
@@ -228,7 +232,7 @@ def test_crossing_model_baselines_are_withdrawn_on_both_sides():
 
 
 def test_departure_review_needs_independent_peer_and_strict_five_minutes():
-    from pek_legacy.timing.batch import Training as Backend
+    from adsb_processing.pek_legacy.timing.batch import Training as Backend
 
     training = Backend({})
     training.departure_review[2] = at(1000).timestamp(), 500

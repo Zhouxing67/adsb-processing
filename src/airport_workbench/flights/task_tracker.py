@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from path_map import BatchStats
+from adsb_processing.path_map import BatchStats
 
 
 @dataclass(slots=True)

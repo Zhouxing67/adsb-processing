@@ -5,7 +5,12 @@ from typing import Any, cast
 
 import pytest
 
-from flight.turnaround.stops import StopCluster, StopConfig, StopPoint, find_stop_clusters
+from adsb_processing.flight.turnaround.stops import (
+    StopCluster,
+    StopConfig,
+    StopPoint,
+    find_stop_clusters,
+)
 
 BASE_UTC = datetime(2024, 7, 1, 8, 0, 0, tzinfo=UTC)
 CST = timezone(timedelta(hours=8))

@@ -14,14 +14,13 @@ from flight_database_fixture import test_database_dsn as _get_test_dsn
 from pyproj import Proj
 from shapely.geometry import LineString
 
-from airport_surface import AirportGraph, graph_id
+from adsb_processing.airport_surface import AirportGraph, graph_id
+from adsb_processing.flight.database import database_flight_key
+from adsb_processing.flight.od_backfill import ODBackfill
+from adsb_processing.match_pipeline import MatchResultWriter
+from adsb_processing.path_map import Path
+from adsb_processing.route_library import RouteEntry, RouteLibraryRepository
 from airport_workbench.flights.application import create_flight_app
-from flight.database import database_flight_key
-from flight.match_results import FlightMatchResultRecord
-from flight.od_backfill import ODBackfill
-from match_pipeline import MatchResultWriter
-from path_map import Path
-from route_library import RouteEntry, RouteLibraryRepository
 
 
 def _surface_graph() -> AirportGraph:
@@ -480,7 +479,7 @@ def test_backfill_preserves_incomplete_od_direction_mismatch_and_rolls_back_on_e
         assert dir_diag["phase1_result"] == "direction_mismatch"  # type: ignore[index]
 
         # Simulate transaction failure during match deletion -> both label & match roll back
-        from flight.match_results import FlightMatchResultRepository
+        from adsb_processing.flight.match_results import FlightMatchResultRepository
 
         def _boom(*_args, **_kwargs):
             raise RuntimeError("simulated backfill failure")

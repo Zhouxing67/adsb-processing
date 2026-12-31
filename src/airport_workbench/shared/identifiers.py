@@ -6,8 +6,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from airport_surface import EdgeId, EdgeKey, NodeId
-from airport_surface.identifiers import NODE_ID_PATTERN
+from adsb_processing.airport_surface import EdgeId, EdgeKey, NodeId
+from adsb_processing.airport_surface.identifiers import NODE_ID_PATTERN
 
 type NodeIdField = Annotated[NodeId, StringConstraints(pattern=NODE_ID_PATTERN)]
 type EdgeKeyField = Annotated[EdgeKey, Field(strict=True, ge=0)]

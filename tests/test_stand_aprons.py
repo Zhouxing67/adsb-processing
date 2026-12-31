@@ -10,7 +10,8 @@ from pyproj import Proj
 from shapely.geometry import LineString
 from typer.testing import CliRunner
 
-from airport_surface import (
+from adsb_cli import app
+from adsb_processing.airport_surface import (
     AirportGraph,
     GraphMetadata,
     StandCluster,
@@ -20,7 +21,6 @@ from airport_surface import (
     load_stand_aprons_csv,
     save_graph,
 )
-from cli import app
 
 runner = CliRunner()
 

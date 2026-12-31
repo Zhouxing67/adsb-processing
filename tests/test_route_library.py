@@ -9,7 +9,8 @@ from pyproj import Proj, Transformer
 from shapely.geometry import LineString
 from sqlalchemy import text
 
-from airport_surface import (
+from adsb_cli.batch_matching import BatchMatchingRunner, DatabaseDataset
+from adsb_processing.airport_surface import (
     AirportGraph,
     SourceEdge,
     SourceNode,
@@ -17,11 +18,10 @@ from airport_surface import (
     graph_id,
     save_graph,
 )
-from cli.batch_matching import BatchMatchingRunner, DatabaseDataset
-from flight import Flight, MovementType
-from match_pipeline import MatchResultWriter
-from path_map import DirectedEdge, Path
-from route_library import (
+from adsb_processing.flight import Flight, MovementType
+from adsb_processing.match_pipeline import MatchResultWriter
+from adsb_processing.path_map import DirectedEdge, Path
+from adsb_processing.route_library import (
     RouteEntry,
     RouteLibraryRepository,
     RouteStatus,
@@ -641,8 +641,8 @@ def test_route_filters_support_plural_page_queries_and_singular_find_by_od():
 
 
 def test_cross_domain_table_projections_are_isolated_from_shared_metadata():
-    from flight.tables import FlightMatchResultRow, route_library_status_table
-    from route_library.tables import RouteLibraryRow, match_result_route_ref_table
+    from adsb_processing.flight.tables import FlightMatchResultRow, route_library_status_table
+    from adsb_processing.route_library.tables import RouteLibraryRow, match_result_route_ref_table
 
     assert list(route_library_status_table.c.keys()) == [
         "route_id",

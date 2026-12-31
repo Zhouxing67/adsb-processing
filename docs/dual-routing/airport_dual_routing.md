@@ -84,15 +84,15 @@
 
 | 位置（相对项目根目录） | 变更 |
 |---|---|
-| src/airport_surface/models.py | AirportGraph 对外提供 routing_graph(movement, config)，复用机位索引及 RunwayInterface，集中处理派生数据失效 |
-| src/airport_surface/geometry.py 或独立投影模块 | 统一有序投影边、长度和端点切向量。保留 canonical 排序、自环和零长边过滤，保持相同代价时的稳定顺序 |
-| src/airport_surface/routing_rules.py | role 校验、接口分支、方向推导、允许转移和诊断 |
-| src/airport_surface/routing_builder.py | 按 movement 生成对偶图与 CSR。依赖物理图、共享几何及 RoutingConfig |
-| src/airport_surface/routing.py | RoutingGraph 只读查询、紧凑索引、最短路距离及路径缓存 |
-| src/path_map/engine/candidates.py | 消费共享投影几何，保留 ADS-B 观测召回与距离计算。两图共享同一份空间索引 |
-| src/path_map/engine/router.py | 等价迁移完成后移除旧实现，必要时短期保留导入兼容层 |
-| src/path_map/matcher.py、engine/edge_dtw.py | 选图、合法方向展开、OD 边界过滤、推出反向状态存在性检查 |
-| src/path_map/path.py | 保留路径自身的 OD、跑道裁剪、闭环、反转及记录转换 |
+| projects/adsb-processing/src/adsb_processing/airport_surface/models.py | AirportGraph 对外提供 routing_graph(movement, config)，复用机位索引及 RunwayInterface，集中处理派生数据失效 |
+| projects/adsb-processing/src/adsb_processing/airport_surface/geometry.py 或独立投影模块 | 统一有序投影边、长度和端点切向量。保留 canonical 排序、自环和零长边过滤，保持相同代价时的稳定顺序 |
+| projects/adsb-processing/src/adsb_processing/airport_surface/routing_rules.py | role 校验、接口分支、方向推导、允许转移和诊断 |
+| projects/adsb-processing/src/adsb_processing/airport_surface/routing_builder.py | 按 movement 生成对偶图与 CSR。依赖物理图、共享几何及 RoutingConfig |
+| projects/adsb-processing/src/adsb_processing/airport_surface/routing.py | RoutingGraph 只读查询、紧凑索引、最短路距离及路径缓存 |
+| projects/adsb-processing/src/adsb_processing/path_map/engine/candidates.py | 消费共享投影几何，保留 ADS-B 观测召回与距离计算。两图共享同一份空间索引 |
+| projects/adsb-processing/src/adsb_processing/path_map/engine/router.py | 等价迁移完成后移除旧实现，必要时短期保留导入兼容层 |
+| projects/adsb-processing/src/adsb_processing/path_map/matcher.py、engine/edge_dtw.py | 选图、合法方向展开、OD 边界过滤、推出反向状态存在性检查 |
+| projects/adsb-processing/src/adsb_processing/path_map/path.py | 保留路径自身的 OD、跑道裁剪、闭环、反转及记录转换 |
 
 将路由必需的 DirectedEdge、DirectedEdgeId、坐标类型下沉到 airport_surface，旧入口可重导出。RoutingConfig 接收最大转角和切线采样距离，保留现有配置文件键，由匹配层转换。airport_surface 不导入 path_map、Flight、FastAPI 或数据库。保持匹配权重、推出半径和观测参数在 MatchConfig 中。
 

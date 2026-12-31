@@ -8,17 +8,17 @@ from reference_builders import reference_graph, seeded_references
 from shapely.geometry import LineString
 from sqlalchemy import text
 
-from airport_surface.runway.direction import RunwayAxis
-from flight.inference_store import Target, replace_results
-from flight.models import TimedFix
-from flight.reference_quality import MatchInput
-from flight.surface_reader import read_surface
-from path_map.inference.geometry import Candidate, RouteInferenceResult, compare
-from path_map.quality.kinematic import TimedPoint
-from surface_enrichment.inference import batch
-from surface_enrichment.inference.adapter import prepare
-from surface_enrichment.inference.decision import decide
-from surface_enrichment.reference.build import build_references
+from adsb_processing.airport_surface.runway.direction import RunwayAxis
+from adsb_processing.flight.inference_store import Target, replace_results
+from adsb_processing.flight.models import TimedFix
+from adsb_processing.flight.reference_quality import MatchInput
+from adsb_processing.flight.surface_reader import read_surface
+from adsb_processing.path_map.inference.geometry import Candidate, RouteInferenceResult, compare
+from adsb_processing.path_map.quality.kinematic import TimedPoint
+from adsb_processing.surface_enrichment.inference import batch
+from adsb_processing.surface_enrichment.inference.adapter import prepare
+from adsb_processing.surface_enrichment.inference.decision import decide
+from adsb_processing.surface_enrichment.reference.build import build_references
 
 A = Candidate("s1", "r1", "l1", 4, LineString([(0, 0), (1000, 0)]))
 B = Candidate("s2", "r2", None, 1, LineString([(0, 0), (500, 500), (1000, 0)]))
@@ -201,8 +201,8 @@ def test_frequency_is_last_resort(seconds):
 
 
 def test_scoped_inference_no_feedback_and_rollback(flight_database_factory, monkeypatch):
-    from flight.inference_store import release_inferences
-    from route_library.repository import RouteLibraryRepository
+    from adsb_processing.flight.inference_store import release_inferences
+    from adsb_processing.route_library.repository import RouteLibraryRepository
 
     graph, db = seeded_references(flight_database_factory, "abcdexyz")
     with db.session(write=True) as s:

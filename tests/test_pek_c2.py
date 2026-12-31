@@ -6,10 +6,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from pek_legacy.reference import admission
-from pek_legacy.reference.admission import Sample, assess, ground
-from pek_legacy.reference.branch import Exact, group
-from pek_legacy.reference.review import ALLOWED, review
+from adsb_processing.pek_legacy.reference import admission
+from adsb_processing.pek_legacy.reference.admission import Sample, assess, ground
+from adsb_processing.pek_legacy.reference.branch import Exact, group
+from adsb_processing.pek_legacy.reference.review import ALLOWED, review
 
 X, Y = 116.617599, 40.058914
 TRACK = [(100 + i * 20, X - i * 0.002, Y, 18.0) for i in range(6)]
@@ -98,7 +98,7 @@ def test_full_track_and_clipped_motion():
 
 
 def test_stop_review_uses_only_this_catalogues_stands():
-    from surface_enrichment.reference.adapter import locations
+    from adsb_processing.surface_enrichment.reference.adapter import locations
 
     # towrawcheck.stops and towrun.py:51–53, a 60 s stop near another stand.
     points = [(t, X, Y, 0.0) for t in (10, 40, 70)] + TRACK
@@ -144,8 +144,8 @@ def test_calibrated_brackets_and_group_fallback():
 
     from flight_builders import DEFAULT_START_UTC as t
 
-    from flight.reference_quality import TimingEvidence
-    from surface_enrichment.reference.adapter import prepare_windows
+    from adsb_processing.flight.reference_quality import TimingEvidence
+    from adsb_processing.surface_enrichment.reference.adapter import prepare_windows
 
     seed = TimingEvidence(
         1,
@@ -184,7 +184,7 @@ def test_calibrated_brackets_and_group_fallback():
 
 
 def test_retract_only_imputed_block():
-    from pek_legacy.reference.windows import Window, complete
+    from adsb_processing.pek_legacy.reference.windows import Window, complete
 
     seed = Window(1, "07", True, "01", "A", "P", 100, 100, 150, 600, True, True, None)
     pool = {i: replace(seed, pk=i) for i in range(15)}
@@ -199,14 +199,14 @@ def test_pek_reference_build(flight_database_factory, monkeypatch):
     from reference_builders import seeded_references
     from sqlalchemy import text
 
-    from route_library.repository import RouteLibraryRepository
-    from surface_enrichment.reference.build import build_references
+    from adsb_processing.route_library.repository import RouteLibraryRepository
+    from adsb_processing.surface_enrichment.reference.build import build_references
 
     graph, db = seeded_references(flight_database_factory)
     airport = "北京首都"
     # Align synthetic observations with the historical 18R threshold.
     monkeypatch.setattr(
-        "surface_enrichment.reference.catalog.stand_anchors",
+        "adsb_processing.surface_enrichment.reference.catalog.stand_anchors",
         lambda graph, geographic: {"S1": (116.579695, 40.102112)},
     )
     with db.session(write=True) as s:
@@ -266,10 +266,10 @@ def test_grouping_and_cross_runway_links():
 
     from test_path_decomposition import _GraphBuilder
 
-    from path_map.decomposition import DecompositionConfig, DecompositionInput
-    from path_map.path import Path
-    from route_library.reference import split_references
-    from surface_enrichment.reference.adapter import apron, decompose
+    from adsb_processing.path_map.decomposition import DecompositionConfig, DecompositionInput
+    from adsb_processing.path_map.path import Path
+    from adsb_processing.route_library.reference import split_references
+    from adsb_processing.surface_enrichment.reference.adapter import apron, decompose
 
     assert apron("W105", {}) == "Apron W1"
     assert apron("M12", {}) == "Apron M"
