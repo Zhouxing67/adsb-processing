@@ -17,9 +17,9 @@ from airport_surface import (
     Tangent,
     canonical_edge_id,
     edge_end_tangents,
-    oriented_projected_line,
     turn_angle_between_tangents,
 )
+from airport_surface.geometry import orient_metric_line
 
 DEFAULT_MAX_TURN_ANGLE_DEG = 130.0
 DEFAULT_SHORT_EDGE_M = 60.0
@@ -40,7 +40,7 @@ def compute_topology_diagnostics(
     """Scan the full graph for turn-angle bottlenecks and micro-cycle complex junctions."""
     graph = airport_graph.graph
     projected_positions: dict[NodeId, Point] = {
-        node: Point(airport_graph.project.transform(*data["pos"][:2]))
+        node: Point(airport_graph.metric.project(*data["pos"][:2]))
         for node, data in graph.nodes(data=True)
     }
 
@@ -57,9 +57,11 @@ def compute_topology_diagnostics(
         geometry = data.get("geometry")
         if not isinstance(geometry, LineString) or geometry.is_empty:
             continue
-        u_pos = tuple(graph.nodes[u]["pos"][:2])
-        v_pos = tuple(graph.nodes[v]["pos"][:2])
-        projected = oriented_projected_line(airport_graph, geometry, u_pos, v_pos)
+        projected = orient_metric_line(
+            airport_graph.metric.project_shape(geometry),
+            projected_positions[u],
+            projected_positions[v],
+        )
         edge_lengths[edge_id] = float(projected.length)
         raw_aeroway = data.get("aeroway")
         edge_aeroways[edge_id] = (

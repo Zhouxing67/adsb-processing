@@ -8,7 +8,7 @@ from typing import Any
 
 import networkx as nx
 from shapely.geometry import LineString, MultiPolygon, Polygon, mapping
-from shapely.ops import transform, unary_union
+from shapely.ops import unary_union
 
 from airport_surface import AirportGraph, StandCluster
 from utils.json_value import to_json_value
@@ -78,12 +78,12 @@ def _cluster_outline(
     polygons.sort(key=lambda poly: poly.area, reverse=True)
     outlines: list[list[list[float]]] = []
     for poly in polygons:
-        wgs_poly = transform(airport_graph.to_wgs84.transform, poly)
+        wgs_poly = airport_graph.metric.unproject_shape(poly)
         ring = [[round(float(x), 7), round(float(y), 7)] for x, y in wgs_poly.exterior.coords]
         if len(ring) >= 4:
             outlines.append(ring)
 
-    anchor = transform(airport_graph.to_wgs84.transform, polygons[0].representative_point())
+    anchor = airport_graph.metric.unproject_shape(polygons[0].representative_point())
     label_position = [round(float(anchor.x), 7), round(float(anchor.y), 7)]
     return outlines, label_position
 

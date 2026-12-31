@@ -12,12 +12,16 @@ from airport_surface import (
     AirportGraph,
     EdgeId,
     SourceEdge,
-    SourceSegment,
     canonical_edge_id,
-    cumulative_distances,
     edge_source_segments,
 )
-from airport_surface.source_chain import geometry_from_source_interval, split_source_chain
+from airport_surface.geometry import cumulative_projected_distances
+from airport_surface.projected_geometry import ProjectedGeometry
+from airport_surface.source_chain import (
+    locate_source_station,
+    source_interval_wgs84,
+    split_source_chain,
+)
 
 DERIVE_ENDPOINT_CANDIDATE_TOLERANCE_M = 0.5
 DERIVE_EXACT_MATCH_TOLERANCE_M = 1e-3
@@ -82,12 +86,12 @@ def merge_intervals(
 
 
 def compute_source_coverage(
-    airport_graph: AirportGraph, source_id: str, start_m: float, end_m: float
+    projected: ProjectedGeometry, source_id: str, start_m: float, end_m: float
 ) -> dict[str, Any]:
     eps = 1e-3
     lo, hi = (start_m, end_m) if start_m <= end_m else (end_m, start_m)
     raw_intervals: list[tuple[float, float]] = []
-    for _u, _v, _key, data in airport_graph.graph.edges(keys=True, data=True):
+    for _u, _v, _key, data in projected.airport_graph.graph.edges(keys=True, data=True):
         for segment in edge_source_segments(data):
             if segment.source_id == source_id:
                 raw_intervals.append((segment.source_start_m, segment.source_end_m))
@@ -123,7 +127,7 @@ def compute_source_coverage(
 
     def _geoms(intervals: Sequence[tuple[float, float]]) -> list[dict[str, Any]]:
         return [
-            mapping(geometry_from_source_interval(airport_graph, source_id, seg_lo, seg_hi))
+            mapping(source_interval_wgs84(projected, source_id, seg_lo, seg_hi))
             for seg_lo, seg_hi in intervals
         ]
 
@@ -139,28 +143,13 @@ def compute_source_coverage(
 
 
 def locate_split_on_edge(
-    airport_graph: AirportGraph, u: Any, v: Any, key: Any, point_proj: Point
+    projected: ProjectedGeometry, u: Any, v: Any, key: Any, point_proj: Point
 ) -> tuple[int, float] | None:
-    data = airport_graph.graph.edges[u, v, key]
+    data = projected.airport_graph.graph.edges[u, v, key]
     segments = edge_source_segments(data)
     if not segments:
         return None
-    candidates: list[tuple[float, int, SourceSegment, LineString]] = []
-    for segment_index, segment in enumerate(segments):
-        piece = airport_graph.project_shape(
-            geometry_from_source_interval(
-                airport_graph,
-                segment.source_id,
-                segment.source_start_m,
-                segment.source_end_m,
-            )
-        )
-        candidates.append((piece.distance(point_proj), segment_index, segment, piece))
-    _dist, segment_index, segment, piece = min(candidates)
-    station = max(
-        segment.source_start_m,
-        min(segment.source_end_m, segment.source_start_m + piece.project(point_proj)),
-    )
+    segment_index, station = locate_source_station(projected, segments, point_proj)
     left_segments, right_segments = split_source_chain(segments, segment_index, station)
     if not left_segments or not right_segments:
         return None
@@ -168,7 +157,7 @@ def locate_split_on_edge(
 
 
 def resolve_derive_endpoint(
-    airport_graph: AirportGraph,
+    projected: ProjectedGeometry,
     source: SourceEdge,
     projected_source: LineString,
     source_stations: list[float],
@@ -178,6 +167,7 @@ def resolve_derive_endpoint(
     tolerance_m: float,
     require_edge: RequireEdgeFn,
 ) -> dict[str, Any]:
+    airport_graph = projected.airport_graph
     graph = airport_graph.graph
     total_length = float(projected_source.length)
     spec_dict = dict(spec or {})
@@ -186,7 +176,7 @@ def resolve_derive_endpoint(
         exact_station_m = max(0.0, min(total_length, float(spec_dict["station_m"])))
     elif spec_dict.get("longitude") is not None and spec_dict.get("latitude") is not None:
         click = Point(
-            airport_graph.project.transform(
+            airport_graph.metric.project(
                 float(spec_dict["longitude"]), float(spec_dict["latitude"])
             )
         )
@@ -195,7 +185,7 @@ def resolve_derive_endpoint(
         exact_station_m = max(0.0, min(total_length, float(default_station_m)))
 
     exact_point_proj = projected_source.interpolate(exact_station_m)
-    exact_position = tuple(airport_graph.to_wgs84.transform(*exact_point_proj.coords[0]))
+    exact_position = tuple(airport_graph.metric.unproject(*exact_point_proj.coords[0]))
 
     all_source_osm_nodes: list[dict[str, Any]] = []
     snap_candidates: list[dict[str, Any]] = []
@@ -238,7 +228,7 @@ def resolve_derive_endpoint(
         active_position = exact_position
         snap_offset_m = None
 
-    active_point_proj = Point(airport_graph.project.transform(*active_position[:2]))
+    active_point_proj = Point(airport_graph.metric.project(*active_position[:2]))
 
     exact_osm_node: dict[str, Any] | None = selected_snap
     if exact_osm_node is None and all_source_osm_nodes:
@@ -255,7 +245,7 @@ def resolve_derive_endpoint(
     reusable_nodes: list[dict[str, Any]] = []
     for node_id, node_data in graph.nodes(data=True):
         pos = node_data["pos"]
-        node_proj = Point(airport_graph.project.transform(*pos[:2]))
+        node_proj = projected.node(node_id)
         dist_m = float(node_proj.distance(active_point_proj))
         if dist_m <= DERIVE_ENDPOINT_CANDIDATE_TOLERANCE_M:
             reusable_nodes.append(
@@ -303,14 +293,14 @@ def resolve_derive_endpoint(
     for eu, ev, ekey, edata in graph.edges(keys=True, data=True):
         if selected_reuse_node_id is not None and selected_reuse_node_id in (eu, ev):
             continue
-        projected_edge = airport_graph.project_shape(edata["geometry"])
+        projected_edge = projected.edge((eu, ev, ekey))
         dist_m = float(projected_edge.distance(active_point_proj))
         if dist_m > DERIVE_ENDPOINT_CANDIDATE_TOLERANCE_M:
             continue
         edge_station = float(projected_edge.project(active_point_proj))
         if not 0.05 < edge_station < projected_edge.length - 0.05:
             continue
-        located = locate_split_on_edge(airport_graph, eu, ev, ekey, active_point_proj)
+        located = locate_split_on_edge(projected, eu, ev, ekey, active_point_proj)
         if located is None:
             continue
         seg_idx, split_station = located
@@ -397,12 +387,13 @@ def build_derive_source_preview(
     if source_id not in airport_graph.source_edges:
         raise not_found_cls(f"SourceEdge 不存在: {source_id!r}")
     source = airport_graph.source_edges[source_id]
-    projected_source = airport_graph.project_shape(source.geometry)
+    projected = ProjectedGeometry(airport_graph)
+    projected_source = projected.source(source_id)
     total_length = float(projected_source.length)
-    source_stations = cumulative_distances(airport_graph, source.geometry)
+    source_stations = cumulative_projected_distances(projected_source)
 
     resolved_start = resolve_derive_endpoint(
-        airport_graph,
+        projected,
         source,
         projected_source,
         source_stations,
@@ -412,7 +403,7 @@ def build_derive_source_preview(
         require_edge=require_edge,
     )
     resolved_end = resolve_derive_endpoint(
-        airport_graph,
+        projected,
         source,
         projected_source,
         source_stations,
@@ -427,11 +418,11 @@ def build_derive_source_preview(
     lo, hi = (start_m, end_m) if start_m <= end_m else (end_m, start_m)
     reversed_flag = start_m > end_m
 
-    coverage = compute_source_coverage(airport_graph, source_id, start_m, end_m)
+    coverage = compute_source_coverage(projected, source_id, start_m, end_m)
 
     preview_geometry: dict[str, Any] | None = None
     if hi - lo > 1e-3:
-        sliced = geometry_from_source_interval(airport_graph, source_id, lo, hi)
+        sliced = source_interval_wgs84(projected, source_id, lo, hi)
         if reversed_flag:
             sliced = LineString(list(sliced.coords)[::-1])
         preview_geometry = mapping(sliced)
@@ -536,16 +527,17 @@ def materialize_derive_endpoint(
             split_replacements[target_canon] = split_edges
             changed_edges.extend(split_edges)
         elif target_canon in split_replacements:
-            active_proj = Point(airport_graph.project.transform(*position))
+            active_proj = Point(airport_graph.metric.project(*position))
             chosen_sub: tuple[Any, Any, Any] | None = None
             chosen_loc: tuple[int, float] | None = None
             best_dist = float("inf")
+            projected = ProjectedGeometry(airport_graph)
             for sub_edge in split_replacements[target_canon]:
                 if not graph.has_edge(*sub_edge):
                     continue
-                sub_geom = airport_graph.project_shape(graph.edges[sub_edge]["geometry"])
+                sub_geom = projected.edge(sub_edge)
                 dist = float(sub_geom.distance(active_proj))
-                loc = locate_split_on_edge(airport_graph, *sub_edge, active_proj)
+                loc = locate_split_on_edge(projected, *sub_edge, active_proj)
                 if loc is not None and dist < best_dist:
                     best_dist = dist
                     chosen_sub = sub_edge

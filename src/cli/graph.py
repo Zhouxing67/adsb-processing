@@ -96,7 +96,7 @@ def build_graph_cmd(
     typer.echo(f"Saved and verified: {target}")
     typer.echo(
         f"airport={restored.metadata.airport} "
-        f"projection={restored.projection.srs} "
+        f"projection={restored.metric.srs} "
         f"nodes={restored.graph.number_of_nodes()} "
         f"edges={restored.graph.number_of_edges()} "
         f"sources={len(restored.source_edges)}"

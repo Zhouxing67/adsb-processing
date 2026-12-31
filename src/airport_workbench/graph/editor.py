@@ -21,16 +21,16 @@ from airport_surface import (
     StandCluster,
     TaxiwayRole,
     canonical_edge_id,
-    cumulative_distances,
     edge_source_segments,
     mutable_source_attributes,
     save_graph,
-    validate_edge_endpoints,
-    validate_edge_sources,
+    validate_edges,
 )
+from airport_surface.geometry import cumulative_projected_distances
 from airport_surface.models import SURFACE_EDGE_AEROWAYS, normalize_surface_attributes
+from airport_surface.projected_geometry import ProjectedGeometry
 from airport_surface.source_chain import (
-    geometry_from_source_interval,
+    locate_source_station,
     split_source_chain,
 )
 
@@ -295,8 +295,7 @@ class EditorSession:
             return CommandResult(None, self.revision)
 
     def _save_locked(self, path: str | FilePath) -> CommandResult[FilePath]:
-        validate_edge_endpoints(self.airport_graph)
-        validate_edge_sources(self.airport_graph)
+        validate_edges(self.airport_graph)
         backup = self.airport_graph.copy()
         try:
             pruned = self.airport_graph.prune_empty_clusters()
@@ -441,8 +440,7 @@ class EditorSession:
                     (SourceSegment(source_id, 0.0, length),),
                 )
                 key = self.graph.add_edge(u, target_v, **edge_data)
-                validate_edge_endpoints(self.airport_graph, edge_ids=[(u, target_v, key)])
-                validate_edge_sources(self.airport_graph, edge_ids=[(u, target_v, key)])
+                validate_edges(self.airport_graph, edge_ids=[(u, target_v, key)])
             return CommandResult(key, self.revision)
 
     def remove_derived_edge(
@@ -596,8 +594,7 @@ class EditorSession:
                     for edge in (*changed_start, *changed_end, new_edge)
                     if self.graph.has_edge(*edge)
                 ]
-                validate_edge_endpoints(self.airport_graph, edge_ids=changed_edges)
-                validate_edge_sources(self.airport_graph, edge_ids=changed_edges)
+                validate_edges(self.airport_graph, edge_ids=changed_edges)
             return CommandResult(new_edge, self.revision)
 
     def topology_diagnostics(
@@ -766,7 +763,7 @@ class EditorSession:
     ) -> dict[str, Any]:
         u, v, key = self.require_edge(u, v, key)
         data = self.graph.edges[u, v, key]
-        click = Point(self.airport_graph.project.transform(longitude, latitude))
+        click = Point(self.airport_graph.metric.project(longitude, latitude))
         projected_edge = self.airport_graph.project_shape(data["geometry"])
         edge_station = projected_edge.project(click)
         if not 0.05 < edge_station < projected_edge.length - 0.05:
@@ -774,24 +771,14 @@ class EditorSession:
         segments = edge_source_segments(data)
         if not segments:
             raise ValueError("该派生边没有可用于切分的 SourceSegment")
-        segment_candidates = []
-        for segment_index, segment in enumerate(segments):
-            piece = self.airport_graph.project_shape(
-                geometry_from_source_interval(
-                    self.airport_graph,
-                    segment.source_id,
-                    segment.source_start_m,
-                    segment.source_end_m,
-                )
-            )
-            segment_candidates.append((piece.distance(click), segment_index, segment, piece))
-        _distance, segment_index, segment, piece = min(segment_candidates)
+        projected = ProjectedGeometry(self.airport_graph)
+        segment_index, station = locate_source_station(projected, segments, click)
+        segment = segments[segment_index]
         source_id = segment.source_id
         source = self.airport_graph.get_source_edge(source_id)
-        projected_source = self.airport_graph.project_shape(source.geometry)
+        projected_source = projected.source(source_id)
         start_m, end_m = segment.source_start_m, segment.source_end_m
-        station = max(start_m, min(end_m, start_m + piece.project(click)))
-        source_stations = cumulative_distances(self.airport_graph, source.geometry)
+        source_stations = cumulative_projected_distances(projected_source)
         candidates = []
         for index, (osm_node_id, coordinate, node_station) in enumerate(
             zip(source.osm_node_ids, projected_source.coords, source_stations)
@@ -813,7 +800,7 @@ class EditorSession:
                 )
         candidates.sort(key=lambda item: (item["offset_m"], item["distance_m"]))
         snapped = projected_source.interpolate(station)
-        manual_position = self.airport_graph.to_wgs84.transform(*snapped.coords[0])
+        manual_position = self.airport_graph.metric.unproject(*snapped.coords[0])
         return {
             "source_id": source_id,
             "segment_index": segment_index,
@@ -924,6 +911,5 @@ class EditorSession:
                     station,
                     endpoint_error="切分位置不能与派生边端点重合",
                 )
-                validate_edge_endpoints(self.airport_graph)
-                validate_edge_sources(self.airport_graph)
+                validate_edges(self.airport_graph)
             return CommandResult(node, self.revision)

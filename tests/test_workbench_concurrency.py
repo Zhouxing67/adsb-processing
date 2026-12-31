@@ -233,16 +233,16 @@ def test_save_checks_revision_and_does_not_increment_it(tmp_path, monkeypatch) -
         return path
 
     monkeypatch.setattr("airport_workbench.graph.editor.save_graph", fake_save)
-    monkeypatch.setattr(
-        "airport_workbench.graph.editor.validate_edge_endpoints", lambda _graph: None
-    )
-    monkeypatch.setattr("airport_workbench.graph.editor.validate_edge_sources", lambda _graph: None)
+    validations: list[AirportGraph] = []
+    monkeypatch.setattr("airport_workbench.graph.editor.validate_edges", validations.append)
     with pytest.raises(RevisionConflict):
         session.save(tmp_path / "graph.json", expected_revision=1)
     assert calls == []
+    assert validations == []
 
     result = session.save(tmp_path / "graph.json", expected_revision=0)
     assert result.revision == 0
+    assert validations == [session.airport_graph]
     assert len(calls) == 1
 
 

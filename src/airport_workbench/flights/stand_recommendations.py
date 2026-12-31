@@ -14,7 +14,7 @@ from .schemas import SpatialStandCandidate
 
 class StandGeometryIndex:
     def __init__(self, graph: AirportGraph):
-        self.project = graph.project
+        self.metric = graph.metric
         self.refs = []
         lines = []
         for stand, edges in graph.stand_to_edges.items():
@@ -43,7 +43,7 @@ class StandGeometryIndex:
                 continue
             if elapsed > timedelta(minutes=5):
                 break
-            point = Point(*self.project.transform(obs.longitude, obs.latitude))
+            point = Point(*self.metric.project(obs.longitude, obs.latitude))
             distances: dict[str, float] = {}
             # 35 m covers any competitor that can invalidate distance <= 25 m and margin >= 5 m.
             for i in self.tree.query(point, predicate="dwithin", distance=35):

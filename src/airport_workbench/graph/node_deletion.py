@@ -14,11 +14,14 @@ from airport_surface import (
     EdgeId,
     SourceSegment,
     edge_source_segments,
-    geometry_from_source_segments,
-    validate_edge_endpoints,
-    validate_edge_sources,
+    validate_edges,
 )
-from airport_surface.source_chain import compact_source_segments, reverse_source_segments
+from airport_surface.projected_geometry import ProjectedGeometry
+from airport_surface.source_chain import (
+    compact_source_segments,
+    reverse_source_segments,
+    source_segments_wgs84,
+)
 
 from .edge_ops import (
     PROTECTED_EDGE_ATTRIBUTES,
@@ -72,12 +75,12 @@ def _segments_between(record: dict[str, Any], start: Any) -> tuple[SourceSegment
 
 
 def _pair_angle(
-    airport_graph: AirportGraph, node: Any, left: dict[str, Any], right: dict[str, Any]
+    projected: ProjectedGeometry, node: Any, left: dict[str, Any], right: dict[str, Any]
 ) -> float:
-    center = Point(airport_graph.project.transform(*airport_graph.graph.nodes[node]["pos"][:2]))
+    center = projected.node(node)
 
     def outward(record: dict[str, Any]) -> tuple[float, float]:
-        line = airport_graph.project_shape(record["data"]["geometry"])
+        line = projected.edge((record["u"], record["v"], record["key"]))
         start = Point(line.coords[0])
         coordinates = list(line.coords)
         if start.distance(center) > Point(line.coords[-1]).distance(center):
@@ -124,14 +127,15 @@ def _pair_segments(
 def build_node_deletion_plan(airport_graph: AirportGraph, node: Any) -> dict[str, Any]:
     records = incident_records(airport_graph, node)
     check_business_boundary(records)
+    projected = ProjectedGeometry(airport_graph)
     candidates: list[_NodeDeletionCandidate] = []
     for index, (left, right) in enumerate(combinations(records, 2)):
         if left["outer"] == right["outer"]:
             continue
         try:
             segments = _pair_segments(node, left, right)
-            geometry = geometry_from_source_segments(
-                airport_graph, segments, left["outer"], right["outer"]
+            geometry = source_segments_wgs84(
+                projected, segments, left["outer"], right["outer"]
             )
         except ValueError:
             continue
@@ -144,7 +148,7 @@ def build_node_deletion_plan(airport_graph: AirportGraph, node: Any) -> dict[str
                 "endpoints": [left["outer"], right["outer"]],
                 "source_ids": source_ids,
                 "same_source": len(set(source_ids)) == 1,
-                "angle_degrees": round(_pair_angle(airport_graph, node, left, right), 1),
+                "angle_degrees": round(_pair_angle(projected, node, left, right), 1),
                 "geometry": mapping(geometry),
                 "recommended": False,
             }
@@ -261,5 +265,4 @@ def apply_node_deletion(
         cluster_replacements[old_left] = [new_edge]
         cluster_replacements[old_right] = [new_edge]
     remap_stand_clusters(airport_graph, cluster_replacements)
-    validate_edge_endpoints(airport_graph, edge_ids=added_edges)
-    validate_edge_sources(airport_graph, edge_ids=added_edges)
+    validate_edges(airport_graph, edge_ids=added_edges)

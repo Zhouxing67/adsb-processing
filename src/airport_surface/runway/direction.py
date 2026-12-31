@@ -84,7 +84,7 @@ def _axis(graph: AirportGraph, refs: frozenset[str], nodes: set[NodeId]) -> Runw
         pos = graph.graph.nodes[node].get("pos")
         if pos is None:
             return None
-        point = graph.project.transform(*pos[:2])
+        point = graph.metric.project(*pos[:2])
         if not all(map(isfinite, point)):
             return None
         points.append(point)
@@ -123,7 +123,7 @@ def interface_directions(
     if not all(map(isfinite, outward)) or not hypot(*outward):
         return None, None
     angle = turn_angle_between_tangents(axis.vector, outward)
-    position = axis.position(graph.project.transform(*graph.graph.nodes[node]["pos"][:2]))
+    position = axis.position(graph.metric.project(*graph.graph.nodes[node]["pos"][:2]))
     long_end = axis.forward if position < 0.5 else axis.reverse
     short_end = axis.reverse if position < 0.5 else axis.forward
     near_end = min(position, 1 - position)

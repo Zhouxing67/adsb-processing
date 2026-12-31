@@ -494,7 +494,7 @@ class ParallelBatchMatcher:
 
     def _ensure_pool(self) -> LokyProcessPoolExecutor:
         if self._pool is None:
-            payload = (self.airport_graph.graph, self.airport_graph.projection.srs)
+            payload = (self.airport_graph.graph, self.airport_graph.metric.srs)
             self._pool = LokyProcessPoolExecutor(
                 max_workers=self.workers,
                 initializer=_init_match_worker,

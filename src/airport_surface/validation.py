@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Iterable, Iterator
 
 from shapely.geometry import LineString, Point
 
+from .identifiers import EdgeId
 from .models import AirportGraph, edge_source_segments
-from .source_chain import ENDPOINT_TOLERANCE_M, geometry_from_source_segments
+from .projected_geometry import ProjectedGeometry
+from .source_chain import ENDPOINT_TOLERANCE_M, source_segments_wgs84
 
 
 def _iter_edges(
@@ -21,22 +24,34 @@ def _iter_edges(
         yield u, v, key, airport_graph.graph.edges[u, v, key]
 
 
+def validate_edges(airport_graph: AirportGraph, edge_ids: Sequence[EdgeId] | None = None) -> None:
+    """Run both passes in order so endpoint failures still take precedence."""
+    projected = ProjectedGeometry(airport_graph)
+    _validate_edge_endpoints(projected, ENDPOINT_TOLERANCE_M, edge_ids)
+    _validate_edge_sources(projected, ENDPOINT_TOLERANCE_M, edge_ids)
+
+
 def validate_edge_endpoints(
     airport_graph: AirportGraph,
     tolerance_m: float = ENDPOINT_TOLERANCE_M,
     edge_ids: Iterable[tuple[Any, Any, Any]] | None = None,
 ) -> None:
     """Require every edge geometry's endpoints to match its incident graph nodes."""
-    for u, v, key, data in _iter_edges(airport_graph, edge_ids):
+    _validate_edge_endpoints(ProjectedGeometry(airport_graph), tolerance_m, edge_ids)
+
+
+def _validate_edge_endpoints(
+    projected: ProjectedGeometry,
+    tolerance_m: float,
+    edge_ids: Iterable[EdgeId] | None,
+) -> None:
+    for u, v, key, data in _iter_edges(projected.airport_graph, edge_ids):
         geometry = data.get("geometry")
         if not isinstance(geometry, LineString) or geometry.is_empty:
             raise ValueError(f"Edge {(u, v, key)!r} has no valid LineString geometry")
-        projected = airport_graph.project_shape(geometry)
-        endpoints = (Point(projected.coords[0]), Point(projected.coords[-1]))
-        node_points = tuple(
-            Point(airport_graph.project.transform(*airport_graph.graph.nodes[node]["pos"][:2]))
-            for node in (u, v)
-        )
+        line = projected.edge((u, v, key))
+        endpoints = (Point(line.coords[0]), Point(line.coords[-1]))
+        node_points = (projected.node(u), projected.node(v))
         forward = max(endpoints[index].distance(node_points[index]) for index in (0, 1))
         reverse = max(endpoints[index].distance(node_points[1 - index]) for index in (0, 1))
         if min(forward, reverse) > tolerance_m:
@@ -49,6 +64,15 @@ def validate_edge_sources(
     edge_ids: Iterable[tuple[Any, Any, Any]] | None = None,
 ) -> None:
     """Require every attributed edge geometry to be reproducible from its source chain."""
+    _validate_edge_sources(ProjectedGeometry(airport_graph), tolerance_m, edge_ids)
+
+
+def _validate_edge_sources(
+    projected: ProjectedGeometry,
+    tolerance_m: float,
+    edge_ids: Iterable[EdgeId] | None,
+) -> None:
+    airport_graph = projected.airport_graph
     for u, v, key, data in _iter_edges(airport_graph, edge_ids):
         segments = edge_source_segments(data)
         if not segments:
@@ -58,17 +82,13 @@ def validate_edge_sources(
                 raise ValueError(
                     f"Edge {(u, v, key)!r} references unknown source {segment.source_id!r}"
                 )
-            source_length = airport_graph.length(
-                airport_graph.get_source_edge(segment.source_id).geometry
-            )
+            source_length = projected.source(segment.source_id).length
             if segment.source_end_m > source_length + tolerance_m:
                 raise ValueError(
                     f"Edge {(u, v, key)!r} interval exceeds source {segment.source_id!r}"
                 )
-        rebuilt = geometry_from_source_segments(
-            airport_graph, segments, data["first"], data["last"]
-        )
-        saved = airport_graph.project_shape(data["geometry"])
+        rebuilt = source_segments_wgs84(projected, segments, data["first"], data["last"])
+        saved = projected.edge((u, v, key))
         expected = airport_graph.project_shape(rebuilt)
         if (
             saved.hausdorff_distance(expected) > tolerance_m

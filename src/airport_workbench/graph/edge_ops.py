@@ -11,10 +11,10 @@ from airport_surface import (
     SourceSegment,
     StandCluster,
     canonical_edge_id,
-    cumulative_distances,
-    geometry_from_source_segments,
 )
-from airport_surface.source_chain import apply_source_segments
+from airport_surface.geometry import cumulative_projected_distances
+from airport_surface.projected_geometry import ProjectedGeometry
+from airport_surface.source_chain import apply_source_segments, source_segments_wgs84
 
 PROTECTED_EDGE_ATTRIBUTES: frozenset[str] = frozenset(
     {
@@ -41,10 +41,16 @@ def source_nodes_in_interval(
     end_m: float,
 ) -> tuple[Any, ...]:
     """Return the original OSM nodes covered by one interval of ``source_id``."""
-    source = airport_graph.get_source_edge(source_id)
+    return _source_nodes_in_interval(ProjectedGeometry(airport_graph), source_id, start_m, end_m)
+
+
+def _source_nodes_in_interval(
+    projected: ProjectedGeometry, source_id: str, start_m: float, end_m: float
+) -> tuple[Any, ...]:
+    source = projected.airport_graph.get_source_edge(source_id)
     if not source.osm_node_ids:
         return ()
-    stations = cumulative_distances(airport_graph, source.geometry)
+    stations = cumulative_projected_distances(projected.source(source_id))
     result = []
     for node_id, station in zip(source.osm_node_ids, stations):
         if start_m - 1e-3 <= station <= end_m + 1e-3:
@@ -63,7 +69,8 @@ def finalize_derived_edge_data(
 ) -> dict[str, Any]:
     """Populate geometry, provenance, and length fields on a derived edge dict in-place."""
     normalized = tuple(segments)
-    geometry = geometry_from_source_segments(airport_graph, normalized, first, last)
+    projected = ProjectedGeometry(airport_graph)
+    geometry = source_segments_wgs84(projected, normalized, first, last)
     data["first"] = first
     data["last"] = last
     data["geometry"] = geometry
@@ -74,8 +81,8 @@ def finalize_derived_edge_data(
         source = airport_graph.get_source_edge(only.source_id)
         data["source_type"] = source.source_type
         if source.source_type == "osm" and source.osm_node_ids:
-            data["osm_node_ids"] = source_nodes_in_interval(
-                airport_graph, only.source_id, only.source_start_m, only.source_end_m
+            data["osm_node_ids"] = _source_nodes_in_interval(
+                projected, only.source_id, only.source_start_m, only.source_end_m
             )
         else:
             data.pop("osm_node_ids", None)

@@ -9,11 +9,12 @@ from typing import Any, Mapping
 
 import networkx as nx
 from pyproj import Proj
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString
 
 from utils.projection import MetricProjection
 from utils.projection import resolve_projection as resolve_projection
 
+from .geometry import cumulative_projected_distances
 from .identifiers import NodeId, normalize_osm_id
 from .models import (
     AirportGraph,
@@ -25,8 +26,7 @@ from .models import (
 )
 from .source_chain import ENDPOINT_TOLERANCE_M
 from .validation import (
-    validate_edge_endpoints,
-    validate_edge_sources,
+    validate_edges,
     validate_source_intervals,
 )
 
@@ -104,8 +104,7 @@ def _build_airport_graph_from_osm(
     )
 
     # Step 4: Validate structural invariants on the finalized graph.
-    validate_edge_endpoints(graph)
-    validate_edge_sources(graph)
+    validate_edges(graph)
     validate_source_intervals(graph)
     return graph
 
@@ -265,13 +264,6 @@ def _topology_nodes(
     return endpoints | shared | repeated
 
 
-def _cumulative_projected_distances(projected: LineString) -> list[float]:
-    distances = [0.0]
-    for left, right in zip(projected.coords, projected.coords[1:]):
-        distances.append(distances[-1] + Point(left).distance(Point(right)))
-    return distances
-
-
 def _build_derived_graph(
     source_edges: Mapping[str, SourceEdge],
     source_nodes: Mapping[NodeId, SourceNode],
@@ -297,7 +289,7 @@ def _build_derived_graph(
         canonical_nodes = tuple(aliases.get(node, node) for node in original_nodes)
         coordinates = tuple(source.geometry.coords)
         projected = metric.project_shape(source.geometry)
-        distances = _cumulative_projected_distances(projected)
+        distances = cumulative_projected_distances(projected)
         split_indices = [
             index
             for index, node_id in enumerate(canonical_nodes)

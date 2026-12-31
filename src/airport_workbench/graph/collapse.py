@@ -20,15 +20,15 @@ from airport_surface import (
     SourceSegment,
     canonical_edge_id,
     edge_source_segments,
-    geometry_from_source_segments,
-    turn_angle_between_geometries,
-    validate_edge_endpoints,
-    validate_edge_sources,
+    validate_edges,
 )
+from airport_surface.geometry import turn_angle_between_metric_lines
+from airport_surface.projected_geometry import ProjectedGeometry
 from airport_surface.source_chain import (
     ENDPOINT_TOLERANCE_M,
     compact_source_segments,
     reverse_source_segments,
+    source_segments_wgs84,
     trim_source_chain_tail,
 )
 
@@ -95,9 +95,10 @@ def _validate_lon_lat(position: Sequence[float]) -> tuple[float, float]:
 
 
 def _select_default_hub(
-    airport_graph: AirportGraph,
+    projected: ProjectedGeometry,
     members: tuple[Any, ...],
 ) -> Any:
+    airport_graph = projected.airport_graph
     graph = airport_graph.graph
     for node in members:
         if airport_graph.runway_interface_at(node) is not None:
@@ -112,10 +113,7 @@ def _select_default_hub(
     if parking_incident:
         return min(parking_incident, key=str)
 
-    points = {
-        node: Point(airport_graph.project.transform(*graph.nodes[node]["pos"][:2]))
-        for node in members
-    }
+    points = {node: projected.node(node) for node in members}
     return min(
         members,
         key=lambda node: (
@@ -126,25 +124,22 @@ def _select_default_hub(
 
 
 def _try_source_extension(
-    airport_graph: AirportGraph,
+    projected: ProjectedGeometry,
     oriented_segments: tuple[SourceSegment, ...],
-    v_pos: tuple[float, float],
-    hub_pos: tuple[float, float],
+    v_pt: Point,
+    hub_pt: Point,
     tolerance_m: float = 0.05,
 ) -> tuple[SourceSegment, ...] | None:
-    """If ``hub_pos`` lies monotonically beyond ``v_pos`` on the same SourceEdge, extend cleanly."""
+    """If ``hub_pt`` lies monotonically beyond ``v_pt`` on the same SourceEdge, extend cleanly."""
     if not oriented_segments:
         return None
     last_seg = oriented_segments[-1]
-    source = airport_graph.source_edges.get(last_seg.source_id)
-    if source is None:
+    if last_seg.source_id not in projected.airport_graph.source_edges:
         return None
-    projected_source = airport_graph.project_shape(source.geometry)
-    hub_pt = Point(airport_graph.project.transform(*hub_pos[:2]))
+    projected_source = projected.source(last_seg.source_id)
     if projected_source.distance(hub_pt) > tolerance_m:
         return None
     hub_station = float(projected_source.project(hub_pt))
-    v_pt = Point(airport_graph.project.transform(*v_pos[:2]))
     if projected_source.distance(v_pt) > tolerance_m:
         return None
 
@@ -175,12 +170,13 @@ def _edge_segments_oriented_to_inner(
 
 
 def _build_reconnected_geometry(
-    airport_graph: AirportGraph,
+    projected: ProjectedGeometry,
     oriented_segments: tuple[SourceSegment, ...],
     u_outer: Any,
     v_inner: Any,
     hub_node_id: Any | None,
     hub_pos: tuple[float, float],
+    h_pt: Point,
     *,
     temp_bridge_id: str | None = None,
 ) -> tuple[str, tuple[SourceSegment, ...], LineString, SourceEdge | None]:
@@ -188,29 +184,27 @@ def _build_reconnected_geometry(
 
     Returns ``(strategy, new_segments, new_geometry, bridge_source_edge)``.
     """
-    graph = airport_graph.graph
-    u_pos = tuple(graph.nodes[u_outer]["pos"][:2])
-    v_pos = tuple(graph.nodes[v_inner]["pos"][:2])
+    airport_graph = projected.airport_graph
+    u_pos = tuple(airport_graph.graph.nodes[u_outer]["pos"][:2])
 
     if hub_node_id is not None and v_inner == hub_node_id:
         # Edge already terminates at the preserved hub node.
-        geom = geometry_from_source_segments(airport_graph, oriented_segments, u_outer, hub_node_id)
+        geom = source_segments_wgs84(projected, oriented_segments, u_outer, hub_node_id)
         return "unchanged", oriented_segments, geom, None
 
-    v_pt = Point(airport_graph.project.transform(*v_pos[:2]))
-    h_pt = Point(airport_graph.project.transform(*hub_pos[:2]))
+    v_pt = projected.node(v_inner)
     dist_m = float(v_pt.distance(h_pt))
 
     if dist_m <= ENDPOINT_TOLERANCE_M:
         # Coincident within 1 mm: reuse existing source segments, snap endpoint to hub_pos.
-        geom = geometry_from_source_segments(airport_graph, oriented_segments, u_outer, None)
+        geom = source_segments_wgs84(projected, oriented_segments, u_outer, None)
         coords = list(geom.coords)
         coords[-1] = hub_pos
         return "coincident", oriented_segments, LineString(coords), None
 
-    extended = _try_source_extension(airport_graph, oriented_segments, v_pos, hub_pos)
+    extended = _try_source_extension(projected, oriented_segments, v_pt, h_pt)
     if extended is not None:
-        geom = geometry_from_source_segments(airport_graph, extended, u_outer, None)
+        geom = source_segments_wgs84(projected, extended, u_outer, None)
         coords = list(geom.coords)
         coords[0] = u_pos
         coords[-1] = hub_pos
@@ -218,14 +212,10 @@ def _build_reconnected_geometry(
 
     # Keep a two-point branch direct. For shaped branches, cut by travelled
     # distance so earlier bends that revisit the junction survive.
-    base = geometry_from_source_segments(airport_graph, oriented_segments, u_outer, v_inner)
+    base = source_segments_wgs84(projected, oriented_segments, u_outer, v_inner)
     prefix = trim_source_chain_tail(oriented_segments, dist_m) if len(base.coords) > 2 else ()
 
-    coords = (
-        list(geometry_from_source_segments(airport_graph, prefix, u_outer).coords)
-        if prefix
-        else [u_pos]
-    )
+    coords = list(source_segments_wgs84(projected, prefix, u_outer).coords) if prefix else [u_pos]
     tail = LineString([coords[-1], hub_pos])
     length = airport_graph.length(tail)
     if length <= ENDPOINT_TOLERANCE_M:
@@ -260,12 +250,13 @@ def plan_collapse_nodes(
     if hub_node_id is not None and hub_position is not None:
         raise ValueError("hub_node_id 与 hub_position 不能同时指定")
 
+    projected = ProjectedGeometry(airport_graph)
     if hub_position is not None:
         resolved_hub_id: Any | None = None
         resolved_hub_pos = _validate_lon_lat(hub_position)
     else:
         if hub_node_id is None:
-            resolved_hub_id = _select_default_hub(airport_graph, members)
+            resolved_hub_id = _select_default_hub(projected, members)
         else:
             if hub_node_id not in members:
                 raise ValueError("指定汇聚中心节点必须属于当前选区")
@@ -320,16 +311,22 @@ def plan_collapse_nodes(
             f"外部节点 {labels} 有多条边连入选区，塌缩后将产生平行边；建议将对应分叉点一并加入选区"
         )
 
+    hub_point = (
+        projected.node(resolved_hub_id)
+        if resolved_hub_id is not None
+        else Point(airport_graph.metric.project(*resolved_hub_pos))
+    )
     reconnected: list[ReconnectedEdge] = []
     for index, (outer, inner, edge_u, edge_v, key, data) in enumerate(external_edges):
         oriented = _edge_segments_oriented_to_inner(outer, edge_u, data)
         strategy, new_segments, new_geom, bridge_source = _build_reconnected_geometry(
-            airport_graph,
+            projected,
             oriented,
             outer,
             inner,
             resolved_hub_id,
             resolved_hub_pos,
+            hub_point,
             temp_bridge_id=f"__bridge_{index}__",
         )
         reconnected.append(
@@ -348,16 +345,21 @@ def plan_collapse_nodes(
     # Evaluate pairwise turn angles at the new hub using the exact path_map tangent rule.
     turn_checks: list[dict[str, Any]] = []
     threshold = max_turn_angle_deg + ANGLE_COMPARISON_TOLERANCE_DEG
-    for left, right in combinations(reconnected, 2):
-        left_outer_pos = tuple(graph.nodes[left.outer]["pos"][:2])
-        right_outer_pos = tuple(graph.nodes[right.outer]["pos"][:2])
-        angle = turn_angle_between_geometries(
-            airport_graph,
-            resolved_hub_pos,
-            left.geometry,
-            left_outer_pos,
-            right.geometry,
-            right_outer_pos,
+    arms = (
+        [
+            (edge, airport_graph.metric.project_shape(edge.geometry), projected.node(edge.outer))
+            for edge in reconnected
+        ]
+        if len(reconnected) > 1
+        else []
+    )
+    for (left, left_line, left_outer), (right, right_line, right_outer) in combinations(arms, 2):
+        angle = turn_angle_between_metric_lines(
+            hub_point,
+            left_line,
+            left_outer,
+            right_line,
+            right_outer,
             sample_m=DEFAULT_TANGENT_SAMPLE_M,
         )
         turn_checks.append(
@@ -489,6 +491,5 @@ def apply_collapse_nodes(
         cluster_replacements[old_canonical] = [new_edge]
 
     remap_stand_clusters(airport_graph, cluster_replacements)
-    validate_edge_endpoints(airport_graph, edge_ids=added_edges)
-    validate_edge_sources(airport_graph, edge_ids=added_edges)
+    validate_edges(airport_graph, edge_ids=added_edges)
     return hub_id, added_edges

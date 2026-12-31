@@ -1,5 +1,6 @@
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
 import networkx as nx
 import pytest
@@ -16,6 +17,7 @@ from airport_surface import (
     save_graph,
     validate_edge_endpoints,
     validate_edge_sources,
+    validate_edges,
 )
 from airport_workbench.graph.editor import EditorSession
 from path_map import MatchConfig, Matcher
@@ -115,6 +117,103 @@ def pair_id(plan: dict, endpoints: set[str]) -> str:
         for candidate in plan["pair_candidates"]
         if set(candidate["endpoints"]) == endpoints
     )
+
+
+def test_joint_validation_is_local_and_reuses_projections_only_within_one_call(monkeypatch):
+    airport = crossing_graph()
+    graph = airport.graph
+    ids = [("4", "2", 0), ("2", "5", 0)]
+    graph.edges["1", "2", 0]["geometry"] = None
+    project = Mock(wraps=airport.metric.project_shape)
+    monkeypatch.setattr(airport.metric, "project_shape", project)
+
+    validate_edges(airport, ids)
+    for geometry in [
+        airport.source_edges["vertical"].geometry,
+        *(graph.edges[e]["geometry"] for e in ids),
+    ]:
+        assert sum(call.args[0] is geometry for call in project.call_args_list) == 1
+
+    # A later endpoint failure takes precedence over an earlier source failure.
+    graph.edges[ids[0]]["source_segments"] = (SourceSegment("unknown", 0, 10),)
+    graph.nodes["5"]["pos"] = position(10, 11)
+    with pytest.raises(ValueError, match="endpoints do not match"):
+        validate_edges(airport, ids)
+    graph.nodes["5"]["pos"] = position(10, 10)
+    with pytest.raises(ValueError, match="unknown source"):
+        validate_edges(airport, ids)
+
+
+def test_derive_preview_reuses_geometry_and_preserves_ambiguous_candidate_order(monkeypatch):
+    session = EditorSession(near_duplicate_crossing_graph())
+    airport = session.airport_graph
+    project = Mock(wraps=airport.metric.project_shape)
+    monkeypatch.setattr(airport.metric, "project_shape", project)
+    preview = session.derive_source_preview("left", expected_revision=0).value
+    end = preview["end"]
+    assert [item["node_id"] for item in end["reusable_nodes"]] == ["2", "6"]
+    assert end["needs_disambiguation"]
+    assert end["selected_reuse_node_id"] is None
+    for geometry in (
+        airport.source_edges["left"].geometry,
+        session.graph.edges["4", "6", 0]["geometry"],
+    ):
+        assert sum(call.args[0] is geometry for call in project.call_args_list) == 1
+
+    session.graph.nodes["6"]["pos"] = position(10, 1)
+    updated = session.derive_source_preview("left", expected_revision=0).value
+    assert updated["end"]["selected_reuse_node_id"] == "2"
+
+
+@pytest.mark.parametrize(
+    ("gap", "round_trip_shift", "winner"),
+    [(0.0, 0.0, 0), (1e-9, 0.0, 1), (0.0, 1e-9, 1)],
+)
+def test_source_junction_keeps_strict_distance_then_segment_order(
+    gap, round_trip_shift, winner, monkeypatch
+):
+    # Put the junction at the projection origin so an exact tie survives the round trip.
+    sources = {
+        "left": source_edge("left", ("1", "2"), ((-10, 0), (0, 0))),
+        "right": source_edge("right", ("2", "3"), ((0, 0), (10, 0))),
+        "vertical": source_edge("vertical", ("2", "5"), ((0, 0), (0, 10))),
+    }
+    graph = nx.MultiGraph()
+    graph.add_node("1", pos=position(-10, 0))
+    graph.add_node("3", pos=position(10, 0))
+    graph.add_edge(
+        "1",
+        "3",
+        first="1",
+        last="3",
+        aeroway="taxiway",
+        geometry=LineString([position(-10, 0), position(10, 0)]),
+        source_segments=(SourceSegment("left", 0, 10 - gap), SourceSegment("right", 0, 10)),
+    )
+    session = EditorSession(AirportGraph(graph, PROJECTION, source_edges=sources))
+    if round_trip_shift:
+        # Simulate a small inverse projection error at the end of the left interval.
+        metric = session.airport_graph.metric
+        unproject = metric.unproject_shape
+
+        def shifted(line):
+            if line.coords[0][0] < 0:
+                line = LineString([line.coords[0], (-round_trip_shift, 0)])
+            return unproject(line)
+
+        monkeypatch.setattr(metric, "unproject_shape", shifted)
+
+    split = session.source_split_preview("1", "3", 0, *position(0, 0), expected_revision=0).value
+    assert split["segment_index"] == winner
+    assert split["source_id"] == ("left", "right")[winner]
+    assert split["recommended_node"] == "2"
+    preview = session.derive_source_preview(
+        "vertical", {"station_m": 0, "create_new_node": True}, expected_revision=0
+    ).value
+    attach = preview["start"]["attachable_edges"]
+    assert [item["edge"] for item in attach] == [("1", "3", 0)]
+    assert attach[0]["segment_index"] == winner
+    assert attach[0]["split_station_m"] == split["manual_station_m"]
 
 
 def test_current_single_source_edges_are_normalized_and_round_trip(tmp_path: Path):

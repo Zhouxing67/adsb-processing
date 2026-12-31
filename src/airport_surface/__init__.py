@@ -42,6 +42,7 @@ from .source_chain import cumulative_distances, geometry_from_source_segments
 from .validation import (
     validate_edge_endpoints,
     validate_edge_sources,
+    validate_edges,
     validate_source_intervals,
 )
 
@@ -88,5 +89,6 @@ __all__ = [
     "turn_angle_between_tangents",
     "validate_edge_endpoints",
     "validate_edge_sources",
+    "validate_edges",
     "validate_source_intervals",
 ]

@@ -7,18 +7,16 @@ from typing import Any
 from shapely.geometry import LineString, Point
 from shapely.ops import substring
 
+from .geometry import cumulative_projected_distances
 from .models import AirportGraph, SourceSegment
+from .projected_geometry import ProjectedGeometry
 
 ENDPOINT_TOLERANCE_M = 1e-3
 
 
 def cumulative_distances(airport_graph: AirportGraph, geometry: LineString) -> list[float]:
     """Return cumulative metric station distances along ``geometry`` vertices."""
-    projected = airport_graph.project_shape(geometry)
-    distances = [0.0]
-    for left, right in zip(projected.coords, projected.coords[1:]):
-        distances.append(distances[-1] + Point(left).distance(Point(right)))
-    return distances
+    return cumulative_projected_distances(airport_graph.metric.project_shape(geometry))
 
 
 def reverse_source_segments(
@@ -124,33 +122,50 @@ def trim_source_chain_tail(
 
 
 def _projected_source_piece(
-    airport_graph: AirportGraph,
+    projected: ProjectedGeometry,
     source_id: str,
     start_m: float,
     end_m: float,
 ) -> LineString:
-    source = airport_graph.get_source_edge(source_id)
-    projected = airport_graph.project_shape(source.geometry)
-    piece = substring(projected, start_m, end_m)
+    piece = substring(projected.source(source_id), start_m, end_m)
     if not isinstance(piece, LineString):
         raise ValueError(f"Source interval {(start_m, end_m)!r} has no length")
     return piece
 
 
 def _snap_projected_endpoints(
-    airport_graph: AirportGraph,
+    projected: ProjectedGeometry,
     coordinates: list[tuple[float, ...]],
     start_node: Any | None,
     end_node: Any | None,
 ) -> None:
     if start_node is not None:
-        coordinates[0] = airport_graph.project.transform(
-            *airport_graph.graph.nodes[start_node]["pos"][:2]
-        )
+        coordinates[0] = projected.node_xy(start_node)
     if end_node is not None:
-        coordinates[-1] = airport_graph.project.transform(
-            *airport_graph.graph.nodes[end_node]["pos"][:2]
+        coordinates[-1] = projected.node_xy(end_node)
+
+
+def locate_source_station(
+    projected: ProjectedGeometry, segments: tuple[SourceSegment, ...], point_proj: Point
+) -> tuple[int, float]:
+    """Keep the WGS84 round trip: sub-nanometre differences can decide a junction."""
+    candidates: list[tuple[float, int, SourceSegment, LineString]] = []
+    for segment_index, segment in enumerate(segments):
+        piece = projected.airport_graph.metric.project_shape(
+            source_interval_wgs84(
+                projected,
+                segment.source_id,
+                segment.source_start_m,
+                segment.source_end_m,
+            )
         )
+        candidates.append((piece.distance(point_proj), segment_index, segment, piece))
+    _dist, segment_index, segment, piece = min(candidates)
+    station = max(
+        segment.source_start_m,
+        min(segment.source_end_m, segment.source_start_m + piece.project(point_proj)),
+    )
+    return segment_index, station
 
 
 def geometry_from_source_interval(
@@ -162,14 +177,41 @@ def geometry_from_source_interval(
     end_node: Any | None = None,
 ) -> LineString:
     """Extract one interval from a source edge in WGS84 coordinates."""
-    piece = _projected_source_piece(airport_graph, source_id, start_m, end_m)
+    return source_interval_wgs84(
+        ProjectedGeometry(airport_graph), source_id, start_m, end_m, start_node, end_node
+    )
+
+
+def source_interval_wgs84(
+    projected: ProjectedGeometry,
+    source_id: str,
+    start_m: float,
+    end_m: float,
+    start_node: Any | None = None,
+    end_node: Any | None = None,
+) -> LineString:
+    """Extract one interval from a source edge in WGS84 coordinates."""
+    piece = _projected_source_piece(projected, source_id, start_m, end_m)
     coordinates = list(piece.coords)
-    _snap_projected_endpoints(airport_graph, coordinates, start_node, end_node)
-    return airport_graph.to_wgs84_shape(LineString(coordinates))
+    _snap_projected_endpoints(projected, coordinates, start_node, end_node)
+    return projected.airport_graph.metric.unproject_shape(LineString(coordinates))
 
 
 def geometry_from_source_segments(
     airport_graph: AirportGraph,
+    segments: tuple[SourceSegment, ...] | list[SourceSegment],
+    start_node: Any | None = None,
+    end_node: Any | None = None,
+    tolerance_m: float = ENDPOINT_TOLERANCE_M,
+) -> LineString:
+    """Rebuild one graph edge from an ordered chain of immutable source intervals."""
+    return source_segments_wgs84(
+        ProjectedGeometry(airport_graph), segments, start_node, end_node, tolerance_m
+    )
+
+
+def source_segments_wgs84(
+    projected: ProjectedGeometry,
     segments: tuple[SourceSegment, ...] | list[SourceSegment],
     start_node: Any | None = None,
     end_node: Any | None = None,
@@ -182,7 +224,7 @@ def geometry_from_source_segments(
     projected_pieces: list[LineString] = []
     for segment in normalized:
         piece = _projected_source_piece(
-            airport_graph,
+            projected,
             segment.source_id,
             segment.source_start_m,
             segment.source_end_m,
@@ -200,8 +242,8 @@ def geometry_from_source_segments(
     coordinates = list(projected_pieces[0].coords)
     for piece in projected_pieces[1:]:
         coordinates.extend(list(piece.coords)[1:])
-    _snap_projected_endpoints(airport_graph, coordinates, start_node, end_node)
-    return airport_graph.to_wgs84_shape(LineString(coordinates))
+    _snap_projected_endpoints(projected, coordinates, start_node, end_node)
+    return projected.airport_graph.metric.unproject_shape(LineString(coordinates))
 
 
 def apply_source_segments(data: dict[str, Any], segments: tuple[SourceSegment, ...]) -> None:
