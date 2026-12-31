@@ -1,5 +1,10 @@
 # 项目文档索引
 
+## research（研究数据与实验）
+
+- [研究数据与滑行时间预测实验架构](research/architecture.md)（设计稿）
+- [ZBAA 首版研究数据验收与复跑](research/acceptance-zbaa-v1.md)
+
 ## surface-enrichment（地面数据补全与路径推断）
 
 - [机场地面运行领域架构](surface-enrichment/domain-architecture.md)

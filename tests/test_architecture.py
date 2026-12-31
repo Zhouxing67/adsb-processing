@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
+import tomllib
 from collections.abc import Iterator
 from importlib.util import resolve_name
 from pathlib import Path
@@ -12,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = ROOT / "src"
 CORE_SRC = ROOT / "projects" / "adsb-processing" / "src"
 CORE_DIR = CORE_SRC / "adsb_processing"
+RESEARCH_SRC = ROOT / "packages" / "research-data" / "src"
 SCRIPTS_DIR = ROOT / "scripts"
 FRONTEND_SRC = ROOT / "frontend" / "workbench" / "src"
 PEK_ARCHIVES = {"PEK_202407_12_portable", "PEK202407-12"}
@@ -26,6 +29,7 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
     "route_library": {"airport_surface", "db", "path_map"},
     "pek_legacy": {"flight"},
     "match_pipeline": {"airport_surface", "flight", "path_map", "route_library"},
+    "research_export": {"airport_surface", "db", "flight"},
     "surface_enrichment": {
         "utils",
         "airport_surface",
@@ -46,6 +50,7 @@ ALLOWED_PACKAGE_DEPS: dict[str, set[str]] = {
         "utils",
     },
     "adsb_cli": {
+        "research_export",
         "airport_surface",
         "airport_workbench",
         "config",
@@ -67,6 +72,8 @@ OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST: set[str] = set()
 
 
 def _source_root(path: Path) -> Path:
+    if path.is_relative_to(RESEARCH_SRC):
+        return RESEARCH_SRC
     if path.is_relative_to(CORE_SRC):
         return CORE_SRC
     return SRC_DIR if path.is_relative_to(SRC_DIR) else ROOT
@@ -110,6 +117,19 @@ def _business_files(*, scripts: bool = True) -> Iterator[Path]:
                 yield path
 
 
+def test_research_data_is_standalone():
+    assert _packages(RESEARCH_SRC) == {"research_data"}
+    allowed = sys.stdlib_module_names | {"research_data", "pyarrow"}
+    for path in RESEARCH_SRC.rglob("*.py"):
+        unexpected = _imported_top_modules(path) - allowed
+        assert not unexpected, (path, unexpected)
+
+    project = tomllib.loads((RESEARCH_SRC.parent / "pyproject.toml").read_text("utf-8"))
+    dependencies = project["project"]["dependencies"]
+    names = {re.split(r"[ ;<>=!~\[]", dep, maxsplit=1)[0] for dep in dependencies}
+    assert names == {"pyarrow", "tzdata"}
+
+
 def test_no_legacy_top_level_imports():
     legacy = _packages(CORE_DIR) | {"cli"}
     for path in _business_files():
@@ -141,6 +161,8 @@ def test_python_package_dependencies_are_acyclic_and_layered():
         imported = _imported_top_modules(py_file)
         assert not imported & (PEK_ARCHIVES | {"taxi_prediction"}), rel
         if py_file.is_relative_to(CORE_DIR):
+            if rel.parts[0] != "research_export":
+                assert "research_data" not in imported, rel
             assert not imported & (apps | {"scripts", "fastapi", "uvicorn", "typer"}), rel
         if len(rel.parts) < 2:
             continue

@@ -90,6 +90,8 @@ flowchart LR
 
 | 场景 | 命令 | 说明 |
 |---|---|---|
+| 研究数据发布 | `.venv\Scripts\adsb.exe dataset export` | 发布全机场航班及事件证据，详见[研究数据说明](docs/research/architecture.md#导出与离线校验) |
+| 研究数据校验 | `.venv\Scripts\adsb.exe dataset verify <版本目录>` | 离线核对文件、行数和事件关联 |
 | 环境自检 | `.venv\Scripts\adsb.exe doctor` | 只读检查运行环境、配置、机场图、数据库、前端产物与端口 |
 | 启动航班工作台 | `.venv\Scripts\adsb.exe workbench` | 启动工作台（机场图只读；支持 `--host`、`--port`、`--no-browser`） |
 | 机场图编辑 | `.venv\Scripts\adsb.exe workbench edit` | 启动离线浏览器机场图编辑器（`--output` 可另存为修订版） |
@@ -102,6 +104,7 @@ flowchart LR
 
 ## 文档索引
 
+- **科研架构设计**：[研究数据与滑行时间预测实验架构](docs/research/architecture.md)
 - **部署、备份与故障排查**：[环境重建、数据迁移与故障恢复](docs/guides/operations.md)
 - **业务操作指南**：[快速上手总览](docs/guides/quickstart.md)（分册：[机场图](docs/guides/quickstart_airport_surface.md) · [数据源](docs/guides/quickstart_data_source.md) · [路径匹配与科研导出](docs/guides/quickstart_matching.md)）
 - **交互与快捷键**：[航班与路径表格巡检](docs/workbench/flight_inspection.md) · [工作台快捷键](docs/workbench/keyboard_shortcuts.md) · [航班字段修改流程](docs/workbench/flight_field_updates.md)

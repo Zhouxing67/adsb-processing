@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "adsb-processing",
+    "research-data",
     "pydantic>=2",
     "starlette",
     "networkx>=3.6.1",
@@ -19,6 +20,7 @@ dependencies = [
 
 [tool.uv.sources]
 adsb-processing = { path = "projects/adsb-processing", editable = true }
+research-data = { path = "packages/research-data", editable = true }
 
 [project.scripts]
 adsb = "adsb_cli:main"
@@ -44,17 +46,17 @@ build-backend = "uv_build"
 module-name = ["adsb_cli", "airport_workbench"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "packages/research-data/tests"]
 pythonpath = ["."]
 timeout = 60
 
 [tool.ruff]
 target-version = "py313"
 line-length = 100
-src = [".", "src", "projects/adsb-processing/src"]
+src = [".", "src", "projects/adsb-processing/src", "packages/research-data/src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
 
 [tool.ty.src]
-include = ["src", "projects/adsb-processing/src"]
+include = ["src", "projects/adsb-processing/src", "packages/research-data/src"]

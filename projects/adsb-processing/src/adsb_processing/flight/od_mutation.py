@@ -16,6 +16,8 @@ __all__ = [
     "UnsetType",
     "build_od_update",
     "compute_od_mutation",
+    "legacy_original",
+    "legacy_unwritten",
 ]
 
 type ODRevisionSource = Literal["manual", "backfill"]
@@ -45,11 +47,23 @@ def _copy_conflicts(value: Any) -> Any:
     return value
 
 
-def _normalize_legacy_original(value: Any) -> Any:
-    if isinstance(value, str):
-        cleaned = value.strip()
-        return cleaned or None
-    return value
+def legacy_unwritten(entry: object) -> bool:
+    if not isinstance(entry, Mapping):
+        return False
+    written = entry.get("written")
+    return written is False or (written is None and entry.get("action") == "rejected")
+
+
+def legacy_original(entry: Mapping[str, Any], current: str | None) -> str | None | UnsetType:
+    """Distinguish a known null from a legacy record with no recoverable baseline."""
+    if entry.get("written") is True:
+        if "previous_value" not in entry:
+            return UNSET
+        value = entry["previous_value"]
+        return (value.strip() or None) if isinstance(value, str) else value
+    if legacy_unwritten(entry):
+        return current
+    return UNSET
 
 
 def _build_revision_entry(
@@ -69,25 +83,10 @@ def _build_revision_entry(
         return entry
 
     copied_conflicts = _copy_conflicts(original_conflicts)
-    if (
-        isinstance(existing, Mapping)
-        and existing.get("written") is True
-        and "previous_value" in existing
-    ):
-        original_value = _normalize_legacy_original(existing["previous_value"])
-        entry = {
-            "original_value": original_value,
-            "previous_value": current_value,
-            "source": source,
-            "updated_at": updated_at,
-        }
-        if copied_conflicts is not None:
-            entry["original_conflicts"] = copied_conflicts
-        entry["legacy"] = dict(existing)
-        return entry
-
+    original = legacy_original(existing, current_value) if isinstance(existing, Mapping) else UNSET
+    # Preserve the mutation fallback for unrecognized legacy shapes.
     entry = {
-        "original_value": current_value,
+        "original_value": current_value if isinstance(original, UnsetType) else original,
         "previous_value": current_value,
         "source": source,
         "updated_at": updated_at,

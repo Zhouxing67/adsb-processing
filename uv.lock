@@ -12,6 +12,7 @@ dependencies = [
     { name = "networkx" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
+    { name = "research-data" },
     { name = "shapely" },
     { name = "sqlalchemy" },
     { name = "starlette" },
@@ -46,6 +47,7 @@ requires-dist = [
     { name = "networkx", specifier = ">=3.6.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2" },
+    { name = "research-data", editable = "packages/research-data" },
     { name = "shapely", specifier = ">=2.1" },
     { name = "sqlalchemy", specifier = ">=2.0,<3" },
     { name = "starlette" },
@@ -81,9 +83,11 @@ dependencies = [
     { name = "numpy" },
     { name = "pandas" },
     { name = "psycopg", extra = ["binary"] },
+    { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyproj" },
+    { name = "research-data" },
     { name = "scikit-learn" },
     { name = "scipy" },
     { name = "shapely" },
@@ -99,9 +103,11 @@ requires-dist = [
     { name = "numpy" },
     { name = "pandas", specifier = "<3" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "pyarrow", specifier = ">=25,<26" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pydantic-settings", specifier = ">=2.16.3" },
     { name = "pyproj", specifier = ">=3.7" },
+    { name = "research-data", editable = "packages/research-data" },
     { name = "scikit-learn", specifier = ">=1.6,<2" },
     { name = "scipy" },
     { name = "shapely", specifier = ">=2.1" },
@@ -2332,6 +2338,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ac/c3/e2a2b89f2d3e2179abd6d00ebd70bff6273f37fb3e0cc209f48b39d00cbf/requests-2.34.2.tar.gz", hash = "sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed", size = 142856, upload-time = "2026-05-14T19:25:27.735Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl", hash = "sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0", size = 73075, upload-time = "2026-05-14T19:25:26.443Z" },
+]
+
+[[package]]
+name = "research-data"
+version = "0.1.0"
+source = { editable = "packages/research-data" }
+dependencies = [
+    { name = "pyarrow" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pyarrow", specifier = ">=25,<26" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
 
 [[package]]

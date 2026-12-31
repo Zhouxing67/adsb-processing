@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "ADS-B airport surface trajectory processing and HMM map matching"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "research-data",
+    "pyarrow>=25,<26",
     "numpy",
     "numba>=0.68.1,<0.69",
     "scipy",
@@ -19,6 +21,9 @@ dependencies = [
     "scikit-learn>=1.6,<2",
     "pydantic>=2",
 ]
+
+[tool.uv.sources]
+research-data = { path = "../../packages/research-data", editable = true }
 
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]

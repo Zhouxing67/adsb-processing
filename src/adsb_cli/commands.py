@@ -1,6 +1,7 @@
 """Command-group metadata available without importing workflow implementations."""
 
 WORKFLOW_HELP = {
+    "dataset": "Export or verify a versioned airport research dataset.",
     "workbench": "Open the interactive flight workbench or offline airport graph editor.",
     "match": "Run offline batch path matching.",
     "graph": "Build airport surface graphs, import aprons, and export OD references.",
