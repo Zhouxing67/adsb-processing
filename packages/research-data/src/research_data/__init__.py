@@ -1,6 +1,7 @@
 """Public airport surface dataset contracts."""
 
 from .dataset import ResearchDataset, open_dataset, write_dataset
+from .experiment import RESULT_VERSION, Experiment, ExperimentRun, open_experiment
 from .manifest import SCHEMA_VERSION, DatasetError, DatasetInfo, Manifest
 from .schema import (
     ARRIVAL_EVENTS,
@@ -16,6 +17,9 @@ __all__ = [
     "DEPARTURE_EVENTS",
     "DatasetError",
     "DatasetInfo",
+    "Experiment",
+    "ExperimentRun",
+    "RESULT_VERSION",
     "FLIGHTS_SCHEMA",
     "Manifest",
     "Movement",
@@ -24,5 +28,6 @@ __all__ = [
     "TIMING_EVENTS_SCHEMA",
     "flight_key",
     "open_dataset",
+    "open_experiment",
     "write_dataset",
 ]

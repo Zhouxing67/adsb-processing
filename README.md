@@ -105,6 +105,7 @@ flowchart LR
 ## 文档索引
 
 - **科研架构设计**：[研究数据与滑行时间预测实验架构](docs/research/architecture.md)
+- **Phase 3**　[滑行时间预测框架、基准实验与开发计划](docs/research/phase-3-taxi-prediction.md)
 - **部署、备份与故障排查**：[环境重建、数据迁移与故障恢复](docs/guides/operations.md)
 - **业务操作指南**：[快速上手总览](docs/guides/quickstart.md)（分册：[机场图](docs/guides/quickstart_airport_surface.md) · [数据源](docs/guides/quickstart_data_source.md) · [路径匹配与科研导出](docs/guides/quickstart_matching.md)）
 - **交互与快捷键**：[航班与路径表格巡检](docs/workbench/flight_inspection.md) · [工作台快捷键](docs/workbench/keyboard_shortcuts.md) · [航班字段修改流程](docs/workbench/flight_field_updates.md)

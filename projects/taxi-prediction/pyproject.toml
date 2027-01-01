@@ -1,0 +1,37 @@
+[project]
+name = "taxi-prediction"
+version = "0.1.0"
+description = "Offline airport taxi time prediction experiments"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "research-data",
+    "pandas>=2.2,<3",
+    "lightgbm>=4.6,<5",
+]
+
+[tool.uv.sources]
+research-data = { path = "../../packages/research-data", editable = true }
+
+[project.scripts]
+taxi = "taxi_prediction.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "pytest-timeout>=2.4", "ruff", "ty", "pyarrow>=25,<26"]
+
+[build-system]
+requires = ["uv_build>=0.12.10,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 60
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.ty.src]
+include = ["src"]

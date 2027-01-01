@@ -128,3 +128,26 @@ dataset = write_dataset(
 | `surface_build` | 发布图对应的参考和推断算法、过期状态及原因、推断发布状态。没有构建记录时为 null |
 | `tables` | flights 和 timing_events 各自的文件名、行数、字节数、文件 SHA-256 小写十六进制摘要 |
 | `quality_summary`、`warnings` | 质量计数字典和警告列表，不承载训练决策 |
+
+## 实验结果离线回读
+
+结果契约 1.0.0 的入口为实验目录，独立于数据集契约版本。只需安装本包及其依赖，读取过程不会导入模型或训练项目。
+
+```python
+from research_data import open_experiment
+
+experiment = open_experiment(path)
+experiment.validate()  # 完整回读，可在验收或复跑前显式执行
+print(experiment.metadata["snapshot"]["dataset_id"])
+print(experiment.runs(), experiment.summary())
+run = experiment.run("R001")
+print(run.metadata["status"], run.config())
+if run.metadata["status"] == "completed":
+    samples = run.samples()
+    predictions = run.predictions()
+    print(run.metrics())
+```
+
+打开时核对版本、Run 身份、状态及成功汇总。按需读取配置与 Parquet 文件时核对 SHA-256，表返回 Arrow Table。失败 Run 的原因见 metadata，汇总中仅含成功 Run。samples 保留全部航班归属，selected 和 weight 对非候选行可以为空。predictions 每个请求键一行，error_s 为预测秒数减参考秒数。以快照 ID 和 flight_key 回查航班。文件一致性校验不代替对原始标签和实验规则的独立复算。
+
+`validate()` 重新读取清单，核对每个 Run 与实验的配置、评价阶段、请求键、参考值、有符号误差、请求数、配对数、回退数及覆盖率。成功 Run 必须使用相同的评价总体。失败 Run 校验配置并保留失败原因，无需提供预测文件。校验仅依赖实验目录，源快照内容及模型指标的独立复算由调用方负责。

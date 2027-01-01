@@ -15,6 +15,7 @@ SRC_DIR = ROOT / "src"
 CORE_SRC = ROOT / "projects" / "adsb-processing" / "src"
 CORE_DIR = CORE_SRC / "adsb_processing"
 RESEARCH_SRC = ROOT / "packages" / "research-data" / "src"
+TAXI_SRC = ROOT / "projects" / "taxi-prediction" / "src"
 SCRIPTS_DIR = ROOT / "scripts"
 FRONTEND_SRC = ROOT / "frontend" / "workbench" / "src"
 PEK_ARCHIVES = {"PEK_202407_12_portable", "PEK202407-12"}
@@ -72,6 +73,8 @@ OVERSIZED_FRONTEND_COMPONENT_ALLOWLIST: set[str] = set()
 
 
 def _source_root(path: Path) -> Path:
+    if path.is_relative_to(TAXI_SRC):
+        return TAXI_SRC
     if path.is_relative_to(RESEARCH_SRC):
         return RESEARCH_SRC
     if path.is_relative_to(CORE_SRC):
@@ -128,6 +131,19 @@ def test_research_data_is_standalone():
     dependencies = project["project"]["dependencies"]
     names = {re.split(r"[ ;<>=!~\[]", dep, maxsplit=1)[0] for dep in dependencies}
     assert names == {"pyarrow", "tzdata"}
+
+
+def test_taxi_prediction_is_standalone():
+    assert _packages(TAXI_SRC) == {"taxi_prediction"}
+    allowed = sys.stdlib_module_names | {"taxi_prediction", "research_data", "pandas", "lightgbm"}
+    for path in TAXI_SRC.rglob("*.py"):
+        unexpected = _imported_top_modules(path) - allowed
+        assert not unexpected, (path, unexpected)
+    project = tomllib.loads((TAXI_SRC.parent / "pyproject.toml").read_text("utf-8"))
+    assert set(project["tool"]["uv"]["sources"]) == {"research-data"}
+    dependencies = project["project"]["dependencies"]
+    names = {re.split(r"[ ;<>=!~\[]", dep, maxsplit=1)[0] for dep in dependencies}
+    assert names == {"research-data", "pandas", "lightgbm"}
 
 
 def test_no_legacy_top_level_imports():

@@ -1,6 +1,6 @@
 # 研究数据与滑行时间预测实验架构
 
-**状态**　架构设计基于仓库提交 `40a386a`。已实现[公共库读写与校验](../../packages/research-data/README.md)、[只读航班与事件快照](../../projects/adsb-processing/src/adsb_processing/research_export/reader.py)及[发布和校验命令](../../src/adsb_cli/dataset.py)。预测实验仍在规划中。
+**状态**　Phase 1 和 Phase 2 已在 `50a8afe` 完成[公共库读写与校验](../../packages/research-data/README.md)、[只读航班与事件快照](../../projects/adsb-processing/src/adsb_processing/research_export/reader.py)及[发布和校验命令](../../src/adsb_cli/dataset.py)。预测项目的接口、实验配置与开发计划见 [Phase 3 设计](phase-3-taxi-prediction.md)。
 
 首个目标是用同一份 ZBAA 数据比较三种滑入时间预测方法，并能从误差追溯到具体航班和时刻证据。以后替换样本更新算法、增加路网特征或移除某个模型时，其他方法应能继续独立运行。
 

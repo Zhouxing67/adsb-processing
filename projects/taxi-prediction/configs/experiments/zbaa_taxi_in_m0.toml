@@ -1,0 +1,28 @@
+[experiment]
+name = "zbaa_taxi_in_m0"
+
+[dataset]
+id = "ZBAA-20261231T220654Z-8fda92afcb25"
+
+[task]
+name = "taxi_in_at_aldt"
+information_scenario = "original_od_assumed_available"
+label_availability = "aibt_proxy"
+
+[split]
+timezone = "Asia/Shanghai"
+train = ["2024-06-01", "2024-11-01"]
+validation = ["2024-11-01", "2024-12-01"]
+test = ["2024-12-01", "2025-01-01"]
+
+[evaluation]
+metrics = ["mae", "rmse", "bias", "coverage"]
+population = { name = "all_available" }
+
+[[runs]]
+name = "M0"
+strategy = "static"
+sampler = "all_available"
+features = []
+model = "global_median"
+seed = 42
